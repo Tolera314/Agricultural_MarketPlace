@@ -4,6 +4,8 @@
  * Implements fallback mock logging for local development when credentials are not supplied.
  */
 
+import prisma from '../config/prisma.js';
+
 interface SendEmailParams {
   to: string;
   name?: string;
@@ -446,5 +448,62 @@ export class NotificationService {
     // SMS Notice
     const message = `AgriMarket Security: Your account password was successfully reset. If this was not you, please contact support immediately.`;
     await this.sendSMS({ phone, message });
+  }
+
+  /**
+   * Non-blocking Inter-City Logistics & Freight Event Notification.
+   * Persists IN_APP Notification record + dispatches optional SMS/Email without blocking business transactions.
+   */
+  public static async notifyUserLogisticsEvent(params: {
+    userId: string;
+    title: string;
+    message: string;
+    type: string;
+    metadata?: Record<string, any>;
+    sendSms?: boolean;
+    sendEmail?: boolean;
+  }): Promise<void> {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: params.userId },
+        select: { id: true, fullName: true, phone: true, email: true },
+      });
+      if (!user) return;
+
+      await prisma.notification.create({
+        data: {
+          userId: user.id,
+          title: params.title,
+          message: params.message,
+          type: params.type,
+          channel: 'IN_APP',
+          status: 'SENT',
+          sentAt: new Date(),
+          metadata: (params.metadata || {}) as any,
+        },
+      });
+
+      if (params.sendSms && user.phone) {
+        this.sendSMS({
+          phone: user.phone,
+          message: `AgriMarket Freight: ${params.message}`,
+        }).catch(() => {});
+      }
+
+      if (params.sendEmail && user.email) {
+        this.sendEmail({
+          to: user.email,
+          name: user.fullName,
+          subject: `AgriMarket Logistics: ${params.title}`,
+          htmlContent: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #E5E7EB; border-radius: 12px;">
+            <h2 style="color: #075C3B; margin-top: 0;">${params.title}</h2>
+            <p style="color: #374151; font-size: 14px; line-height: 1.6;">${params.message}</p>
+            <p style="color: #6B7280; font-size: 12px; margin-top: 16px;">Log in to your AgriMarket dashboard for live shipment tracking and audit details.</p>
+          </div>`,
+        }).catch(() => {});
+      }
+    } catch (err: any) {
+      console.warn('[NotificationService] Logistics notification skipped:', err?.message || err);
+    }
   }
 }

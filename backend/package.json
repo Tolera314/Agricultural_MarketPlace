@@ -26,6 +26,7 @@
     "test:error": "node --loader ts-node/esm src/tests/error-handling.test.ts",
     "test:corridor": "node --loader ts-node/esm src/tests/corridor-batch.test.ts",
     "test:logistics": "node --loader ts-node/esm src/tests/intercity-logistics.test.ts",
+    "test:e2e:logistics": "node --loader ts-node/esm src/tests/intercity-e2e.test.ts",
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"
   },
   "keywords": [],

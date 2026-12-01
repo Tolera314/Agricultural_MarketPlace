@@ -136,6 +136,8 @@ enum OrderStatus {
   READY_FOR_PICKUP
   IN_TRANSIT
   DELIVERED
+  PARTIALLY_DELIVERED
+  DISPUTED
   CANCELLED
   REFUNDED
 }
@@ -341,6 +343,7 @@ model User {
   buyerConversations   Conversation[]    @relation("BuyerConversations")
   farmerConversations  Conversation[]    @relation("FarmerConversations")
   sentMessages         ChatMessage[]     @relation("UserSentMessages")
+  reportedIncidents    ShipmentIncident[] @relation("UserReportedIncidents")
 
   @@index([role])
   @@index([phone])
@@ -682,16 +685,19 @@ model Order {
   paymentMethod       PaymentMethod
   paymentStatus       PaymentStatus  @default(PENDING)
   buyerNotes          String?
-  fulfillmentType     FulfillmentType @default(LOCAL_DELIVERY)
-  transportFee        Decimal        @db.Decimal(14, 4) @default(0)
-  loadingFee          Decimal        @db.Decimal(14, 4) @default(0)
-  deliveryOtp         String?
-  deliveryOtpExpiresAt DateTime?
-  cancellationReason  String?
-  confirmedAt         DateTime?
-  cancelledAt         DateTime?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  fulfillmentType       FulfillmentType @default(LOCAL_DELIVERY)
+  transportFee          Decimal         @db.Decimal(14, 4) @default(0)
+  loadingFee            Decimal         @db.Decimal(14, 4) @default(0)
+  logisticsCommission   Decimal         @db.Decimal(14, 4) @default(0)
+  deliveryOtp           String?
+  deliveryOtpExpiresAt  DateTime?
+  deliveryOtpAttempts   Int             @default(0)
+  reservationExpiresAt  DateTime?
+  cancellationReason    String?
+  confirmedAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
 
   buyer               User            @relation("BuyerOrders", fields: [buyerId], references: [id])
   intercityRoute      IntercityRoute? @relation(fields: [intercityRouteId], references: [id])
@@ -703,6 +709,7 @@ model Order {
   supportTickets      SupportTicket[]
   quotationSnapshot   QuotationSnapshot?
   shipmentOrders      ShipmentOrder[]
+  settlements         TransportSettlement[]
 
   @@index([buyerId])
   @@index([status])
@@ -1221,6 +1228,7 @@ model TransportProviderProfile {
   vehicles              TransportVehicle[]
   drivers               TransportDriver[]
   shipments             Shipment[]
+  settlements           TransportSettlement[]
 
   @@index([verificationStatus])
   @@index([isActive])
@@ -1287,6 +1295,8 @@ model TransportRate {
   description           String?
   originCityId          String?
   destinationCityId     String?
+  originCityName        String?
+  destinationCityName   String?
   minDistanceKm         Float           @default(0)
   maxDistanceKm         Float?
   vehicleCategory       VehicleCategory
@@ -1297,6 +1307,7 @@ model TransportRate {
   additionalPickupFee   Decimal         @default(100) @db.Decimal(14, 4)
   loadingUnloadingFee   Decimal         @default(150) @db.Decimal(14, 4)
   coldChainMultiplier   Float           @default(1.3)
+  pricingPolicyVersion  String          @default("V1-FIXED")
   isActive              Boolean         @default(true)
   effectiveFrom         DateTime        @default(now())
   effectiveTo           DateTime?
@@ -1304,32 +1315,84 @@ model TransportRate {
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
 
+  versions              TransportRateVersion[]
+
   @@index([vehicleCategory, isActive])
   @@index([originCityId, destinationCityId])
+  @@index([originCityName, destinationCityName])
   @@map("transport_rates")
+}
+
+/// Immutable historical version log whenever an administrator modifies a rate policy.
+model TransportRateVersion {
+  id           String        @id @default(uuid())
+  rateId       String
+  version      Int
+  snapshot     Json
+  changedById  String?
+  changeReason String?
+  createdAt    DateTime      @default(now())
+
+  rate         TransportRate @relation(fields: [rateId], references: [id], onDelete: Cascade)
+
+  @@unique([rateId, version])
+  @@index([rateId])
+  @@map("transport_rate_versions")
+}
+
+/// Admin-governed platform logistics thresholds and V1 fixed-price policy configuration.
+model LogisticsPolicy {
+  id                               String             @id @default(uuid())
+  name                             String             @unique @default("DEFAULT")
+  intercityDistanceThresholdKm     Float              @default(100)
+  adminApprovalWeightThresholdKg   Float              @default(10000)
+  adminApprovalOrderValueThreshold Decimal            @default(250000) @db.Decimal(14, 4)
+  platformLogisticsCommissionPct   Float              @default(5)
+  quotationExpiryMinutes           Int                @default(30)
+  reservationExpiryMinutes         Int                @default(30)
+  otpMaxAttempts                   Int                @default(5)
+  defaultAllocationStrategy        AllocationStrategy @default(WEIGHT_PROPORTIONAL)
+  enableConsolidatedIntercity      Boolean            @default(true)
+  isActive                         Boolean            @default(true)
+  updatedById                      String?
+  createdAt                        DateTime           @default(now())
+  updatedAt                        DateTime           @updatedAt
+
+  @@map("logistics_policies")
 }
 
 /// Immutable snapshot of the exact quotation locked when buyer confirms the order.
 model QuotationSnapshot {
-  id                    String          @id @default(uuid())
-  orderId               String          @unique
+  id                    String                    @id @default(uuid())
+  orderId               String                    @unique
   rateVersionId         String?
   originCity            String
   destinationCity       String
+  originLat             Float?
+  originLng             Float?
+  destinationLat        Float?
+  destinationLng        Float?
   distanceKm            Float
+  cargoWeightKg         Float                     @default(0)
+  cargoVolumeM3         Float                     @default(0)
+  handlingRequirement   CargoHandlingRequirement  @default(STANDARD_DRY)
   vehicleCategory       VehicleCategory
-  baseFee               Decimal         @db.Decimal(14, 4)
-  distanceCharge        Decimal         @db.Decimal(14, 4)
-  weightCharge          Decimal         @db.Decimal(14, 4)
-  volumeCharge          Decimal         @db.Decimal(14, 4)
-  multiStopSurcharge    Decimal         @db.Decimal(14, 4)
-  handlingSurcharge     Decimal         @db.Decimal(14, 4)
-  totalTransportCost    Decimal         @db.Decimal(14, 4)
-  pricingPolicyVersion  String          @default("V1-FIXED")
+  productSubtotal       Decimal                   @default(0) @db.Decimal(14, 4)
+  baseFee               Decimal                   @db.Decimal(14, 4)
+  distanceCharge        Decimal                   @db.Decimal(14, 4)
+  weightCharge          Decimal                   @db.Decimal(14, 4)
+  volumeCharge          Decimal                   @db.Decimal(14, 4)
+  multiStopSurcharge    Decimal                   @db.Decimal(14, 4)
+  handlingSurcharge     Decimal                   @db.Decimal(14, 4)
+  commissionAmount      Decimal                   @default(0) @db.Decimal(14, 4)
+  totalTransportCost    Decimal                   @db.Decimal(14, 4)
+  finalPayableAmount    Decimal                   @default(0) @db.Decimal(14, 4)
+  breakdown             Json?
+  pricingPolicyVersion  String                    @default("V1-FIXED")
   expiresAt             DateTime
-  createdAt             DateTime        @default(now())
+  createdAt             DateTime                  @default(now())
 
-  order                 Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order                 Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@map("quotation_snapshots")
@@ -1341,9 +1404,13 @@ model Shipment {
   trackingNumber        String                    @unique
   originCityId          String?
   destinationCityId     String?
+  originCityName        String?
+  destinationCityName   String?
   originMarketId        String?
   destinationMarketId   String?
   requiredCategory      VehicleCategory
+  requiresColdChain     Boolean                   @default(false)
+  allocationStrategy    AllocationStrategy        @default(WEIGHT_PROPORTIONAL)
   totalCargoWeightKg    Float
   totalCargoVolumeM3    Float
   totalTransportCost    Decimal                   @db.Decimal(14, 4)
@@ -1365,6 +1432,8 @@ model Shipment {
   shipmentOrders        ShipmentOrder[]
   pickups               ShipmentPickup[]
   events                ShipmentEvent[]
+  incidents             ShipmentIncident[]
+  settlements           TransportSettlement[]
 
   @@index([status])
   @@index([assignedProviderId])
@@ -1374,19 +1443,22 @@ model Shipment {
 
 /// Links an Order to a physical Shipment with transparent cost allocation.
 model ShipmentOrder {
-  id                    String                @id @default(uuid())
-  shipmentId            String
-  orderId               String
+  id                     String                @id @default(uuid())
+  shipmentId             String
+  orderId                String
   allocatedTransportCost Decimal               @db.Decimal(14, 4)
-  cargoWeightKg         Float
-  cargoVolumeM3         Float?
-  deliverySequence      Int                   @default(1)
-  status                String                @default("SCHEDULED")
-  createdAt             DateTime              @default(now())
+  originalTransportCost  Decimal?              @db.Decimal(14, 4)
+  adjustmentAmount       Decimal               @default(0) @db.Decimal(14, 4)
+  cargoWeightKg          Float
+  cargoVolumeM3          Float?
+  deliverySequence       Int                   @default(1)
+  consolidationApproved  Boolean               @default(true)
+  status                 String                @default("SCHEDULED")
+  createdAt              DateTime              @default(now())
 
-  shipment              Shipment              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
-  order                 Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  deliveryConfirmation  DeliveryConfirmation?
+  shipment               Shipment              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  order                  Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deliveryConfirmation   DeliveryConfirmation?
 
   @@unique([shipmentId, orderId])
   @@index([orderId])
@@ -1397,7 +1469,9 @@ model ShipmentOrder {
 model ShipmentPickup {
   id                    String    @id @default(uuid())
   shipmentId            String
+  orderId               String?
   farmerId              String
+  pickupSequence        Int       @default(1)
   pickupLatitude        Float
   pickupLongitude       Float
   pickupAddress         String
@@ -1418,6 +1492,7 @@ model ShipmentPickup {
 
   @@index([shipmentId])
   @@index([farmerId])
+  @@index([orderId])
   @@map("shipment_pickups")
 }
 
@@ -1439,6 +1514,66 @@ model ShipmentEvent {
   @@map("shipment_events")
 }
 
+/// Operational incident reported during cargo pickup, loading, or inter-city transit.
+model ShipmentIncident {
+  id                  String   @id @default(uuid())
+  shipmentId          String
+  reportedById        String
+  type                String
+  severity            String   @default("MEDIUM")
+  title               String
+  description         String?
+  latitude            Float?
+  longitude           Float?
+  estimatedDelayHours Float?
+  photoEvidenceUrl    String?
+  status              String   @default("OPEN")
+  resolutionNotes     String?
+  resolvedById        String?
+  resolvedAt          DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  shipment            Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  reportedBy          User     @relation("UserReportedIncidents", fields: [reportedById], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId])
+  @@index([status])
+  @@map("shipment_incidents")
+}
+
+/// Separated financial settlement ledger between Produce (Farmer), Freight (Carrier), and Platform Commission.
+model TransportSettlement {
+  id                 String                    @id @default(uuid())
+  shipmentId         String
+  orderId            String?
+  providerId         String?
+  farmerId           String?
+  produceAmount      Decimal                   @default(0) @db.Decimal(14, 4)
+  transportAmount    Decimal                   @default(0) @db.Decimal(14, 4)
+  loadingFeeAmount   Decimal                   @default(0) @db.Decimal(14, 4)
+  platformCommission Decimal                   @default(0) @db.Decimal(14, 4)
+  adjustmentAmount   Decimal                   @default(0) @db.Decimal(14, 4)
+  netCarrierPayout   Decimal                   @default(0) @db.Decimal(14, 4)
+  netFarmerPayout    Decimal                   @default(0) @db.Decimal(14, 4)
+  status             String                    @default("PENDING_DELIVERY")
+  settledAt          DateTime?
+  reference          String?
+  notes              String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  shipment           Shipment                  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  order              Order?                    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  provider           TransportProviderProfile? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+
+  @@index([shipmentId])
+  @@index([orderId])
+  @@index([providerId])
+  @@index([status])
+  @@map("transport_settlements")
+}
+
 /// Buyer delivery offloading verification receipt.
 model DeliveryConfirmation {
   id                   String        @id @default(uuid())
@@ -1451,6 +1586,8 @@ model DeliveryConfirmation {
   confirmedAt          DateTime      @default(now())
   buyerNotes           String?
   hasDispute           Boolean       @default(false)
+  disputeId            String?
+  resolutionStatus     String        @default("NONE")
   photoEvidenceUrl     String?
 
   shipmentOrder        ShipmentOrder @relation(fields: [shipmentOrderId], references: [id], onDelete: Cascade)

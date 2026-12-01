@@ -32,6 +32,7 @@ export async function getOnboardingStatus(req: Request, res: Response, next: Nex
           buyerProfile: true,
           farmerProfile: true,
           deliveryProfile: true,
+          transportProviderProfile: true,
         },
       });
     } catch (dbErr: any) {
@@ -92,6 +93,15 @@ export async function getOnboardingStatus(req: Request, res: Response, next: Nex
               preferredDeliveryAddress: user.buyerProfile.preferredDeliveryAddress,
             }
           : null,
+        transportProviderProfile: user.transportProviderProfile
+          ? {
+              id: user.transportProviderProfile.id,
+              companyName: user.transportProviderProfile.companyName,
+              verificationStatus: user.transportProviderProfile.verificationStatus,
+              verificationNote: user.transportProviderProfile.verificationNote,
+              operatingCities: user.transportProviderProfile.operatingCities,
+            }
+          : null,
       },
     });
   } catch (err: any) {
@@ -116,13 +126,13 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
     }
 
     const { role } = req.body;
-    const allowedRoles = ['BUYER', 'FARMER', 'DELIVERY_WORKER'];
+    const allowedRoles = ['BUYER', 'FARMER', 'DELIVERY_WORKER', 'TRANSPORT_PROVIDER'];
     if (!role || !allowedRoles.includes(role)) {
       return res.status(400).json({
         success: false,
         error: {
           field: 'role',
-          message: 'Please choose a valid account role: Customer (Buyer), Farmer (Seller), or Delivery Courier.',
+          message: 'Please choose a valid account role: Buyer, Farmer, Local Courier, or Transport Provider.',
         },
       });
     }
@@ -135,8 +145,15 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       });
     }
 
-    // Protection: Prevent switching if already fully completed with verified profile
-    if ((user as any).onboardingStatus === 'COMPLETED' && user.role !== 'BUYER' && user.role !== role) {
+    const isCourierUpgradingToProvider = user.role === 'DELIVERY_WORKER' && role === 'TRANSPORT_PROVIDER';
+
+    // Protection: Prevent arbitrary role switching if already verified (except Buyer -> any or DeliveryWorker upgrading to TransportProvider)
+    if (
+      (user as any).onboardingStatus === 'COMPLETED' &&
+      user.role !== 'BUYER' &&
+      user.role !== role &&
+      !isCourierUpgradingToProvider
+    ) {
       return res.status(403).json({
         success: false,
         error: {
@@ -954,6 +971,159 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
         submittedAt: verificationDocs.submittedAt,
+        user: {
+          id: result.user.id,
+          fullName: result.user.fullName,
+          phone: result.user.phone,
+          email: result.user.email,
+          role: result.user.role,
+          isVerified: result.user.isVerified,
+          onboardingStatus: result.user.onboardingStatus,
+        },
+      },
+    });
+  } catch (err: any) {
+    return next(err);
+  }
+}
+
+/**
+ * 7. POST /api/onboarding/submit-transport-provider
+ * Commercial Freight Fleet & Inter-City Transport Provider onboarding submission.
+ */
+export async function submitTransportProviderApplication(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { field: 'auth', message: 'Authentication required.' } });
+    }
+
+    const {
+      companyName,
+      businessLicenseNo,
+      tinNumber,
+      contactPhone,
+      contactEmail,
+      operatingCities,
+      licenseDocUrl,
+      insuranceDocUrl,
+      plateNumber,
+      vehicleCategory,
+      payloadCapacityKg,
+      usableCargoVolumeM3,
+      hasRefrigeration,
+    } = req.body;
+
+    if (!companyName || String(companyName).trim().length < 2) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'companyName', message: 'Company or commercial transport operator name is required.' },
+      });
+    }
+    if (!contactPhone || String(contactPhone).trim().length < 7) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'contactPhone', message: 'Valid business contact phone is required.' },
+      });
+    }
+
+    const citiesArray = Array.isArray(operatingCities)
+      ? operatingCities.filter((c: any) => typeof c === 'string' && c.trim())
+      : typeof operatingCities === 'string'
+      ? operatingCities.split(',').map((s) => s.trim()).filter(Boolean)
+      : ['Addis Ababa'];
+
+    const docsPayload = {
+      licenseDocUrl: licenseDocUrl || null,
+      insuranceDocUrl: insuranceDocUrl || null,
+      submittedAt: new Date().toISOString(),
+    };
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          role: 'TRANSPORT_PROVIDER',
+          onboardingStatus: 'PENDING_VERIFICATION',
+          onboardingDraft: Prisma.DbNull,
+        },
+      });
+
+      const profile = await tx.transportProviderProfile.upsert({
+        where: { userId },
+        create: {
+          userId,
+          companyName: String(companyName).trim(),
+          businessLicenseNo: businessLicenseNo ? String(businessLicenseNo).trim() : null,
+          tinNumber: tinNumber ? String(tinNumber).trim() : null,
+          contactPhone: String(contactPhone).trim(),
+          contactEmail: contactEmail ? String(contactEmail).trim() : null,
+          operatingCities: citiesArray.length ? citiesArray : ['Addis Ababa'],
+          verificationStatus: 'PENDING',
+          verificationNote: 'Pending administrator commercial carrier & fleet verification.',
+          verificationDocuments: docsPayload as any,
+        },
+        update: {
+          companyName: String(companyName).trim(),
+          businessLicenseNo: businessLicenseNo ? String(businessLicenseNo).trim() : null,
+          tinNumber: tinNumber ? String(tinNumber).trim() : null,
+          contactPhone: String(contactPhone).trim(),
+          contactEmail: contactEmail ? String(contactEmail).trim() : null,
+          operatingCities: citiesArray.length ? citiesArray : ['Addis Ababa'],
+          verificationStatus: 'PENDING',
+          verificationNote: 'Resubmitted — pending administrator commercial carrier verification.',
+          verificationDocuments: docsPayload as any,
+        },
+      });
+
+      if (plateNumber && vehicleCategory && Number(payloadCapacityKg) > 0) {
+        await tx.transportVehicle.upsert({
+          where: { plateNumber: String(plateNumber).trim().toUpperCase() },
+          create: {
+            providerId: profile.id,
+            plateNumber: String(plateNumber).trim().toUpperCase(),
+            category: vehicleCategory,
+            payloadCapacityKg: Number(payloadCapacityKg),
+            usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
+            hasRefrigeration: Boolean(hasRefrigeration),
+            verificationStatus: 'PENDING',
+            status: 'AVAILABLE',
+          },
+          update: {
+            category: vehicleCategory,
+            payloadCapacityKg: Number(payloadCapacityKg),
+            usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
+            hasRefrigeration: Boolean(hasRefrigeration),
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: AuditAction.CREATE,
+          entityType: 'TransportProviderProfile',
+          entityId: profile.id,
+          newValue: { companyName: profile.companyName, verificationStatus: 'PENDING' },
+        },
+      });
+
+      return { user: updatedUser, profile };
+    });
+
+    const token = jwt.sign(
+      { sub: result.user.id, role: result.user.role },
+      JWT_SECRET,
+      { expiresIn: JWT_EXPIRES_IN } as any
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: 'Transport Provider application submitted. Administrator verification is pending.',
+      data: {
+        token,
+        profileId: result.profile.id,
+        verificationStatus: result.profile.verificationStatus,
         user: {
           id: result.user.id,
           fullName: result.user.fullName,
