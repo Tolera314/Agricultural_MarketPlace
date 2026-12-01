@@ -1,6 +1,6 @@
 'use client';
 
-export type UserRole = 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'ADMIN' | 'SUPERADMIN';
+export type UserRole = 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | 'ADMIN' | 'SUPERADMIN';
 
 export interface AuthUser {
   id: string;

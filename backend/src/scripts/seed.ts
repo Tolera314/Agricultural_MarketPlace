@@ -870,6 +870,286 @@ async function seed() {
   console.log(`   ✅ ${pricingRulesData.length} Pricing Rules verified.`);
 
   // ============================================================================
+  // 9B. INTER-CITY FIXED LOGISTICS POLICIES, RATES & VERIFIED FLEET
+  // ============================================================================
+  console.log('\n🚛 [8B/9] Initializing Inter-City Logistics Policies, Fixed Rates & Fleet...');
+
+  await prisma.logisticsPolicy.upsert({
+    where: { name: 'DEFAULT' },
+    update: {
+      intercityDistanceThresholdKm: 100,
+      adminApprovalWeightThresholdKg: 10000,
+      adminApprovalOrderValueThreshold: 250000,
+      platformLogisticsCommissionPct: 5,
+      quotationExpiryMinutes: 30,
+      reservationExpiryMinutes: 30,
+      otpMaxAttempts: 5,
+      defaultAllocationStrategy: 'WEIGHT_PROPORTIONAL',
+      enableConsolidatedIntercity: true,
+      isActive: true,
+      updatedById: superAdmin.id,
+    },
+    create: {
+      name: 'DEFAULT',
+      intercityDistanceThresholdKm: 100,
+      adminApprovalWeightThresholdKg: 10000,
+      adminApprovalOrderValueThreshold: 250000,
+      platformLogisticsCommissionPct: 5,
+      quotationExpiryMinutes: 30,
+      reservationExpiryMinutes: 30,
+      otpMaxAttempts: 5,
+      defaultAllocationStrategy: 'WEIGHT_PROPORTIONAL',
+      enableConsolidatedIntercity: true,
+      isActive: true,
+      updatedById: superAdmin.id,
+    },
+  });
+
+  const defaultTransportRates = [
+    {
+      name: 'National V1 Fixed Rate — Light Pickup (1T)',
+      description: 'Default V1 fixed freight policy for 100–1,000 kg short/medium corridor haulage',
+      vehicleCategory: 'LIGHT_PICKUP_1T' as const,
+      minDistanceKm: 0,
+      basePickupFee: 600,
+      ratePerKm: 28,
+      ratePerKg: 1.5,
+      ratePerM3: 90,
+      additionalPickupFee: 250,
+      loadingUnloadingFee: 200,
+      coldChainMultiplier: 1.0,
+    },
+    {
+      name: 'National V1 Fixed Rate — Isuzu Medium Truck (5T)',
+      description: 'Default V1 fixed freight policy for 1,001–5,000 kg regional agricultural freight',
+      vehicleCategory: 'MEDIUM_TRUCK_ISUZU_5T' as const,
+      minDistanceKm: 0,
+      basePickupFee: 1400,
+      ratePerKm: 42,
+      ratePerKg: 1.2,
+      ratePerM3: 110,
+      additionalPickupFee: 450,
+      loadingUnloadingFee: 500,
+      coldChainMultiplier: 1.0,
+    },
+    {
+      name: 'National V1 Fixed Rate — Heavy Truck (15T)',
+      description: 'Default V1 fixed freight policy for 5,001–15,000 kg inter-regional bulk grain/produce',
+      vehicleCategory: 'HEAVY_TRUCK_15T' as const,
+      minDistanceKm: 0,
+      basePickupFee: 2800,
+      ratePerKm: 65,
+      ratePerKg: 0.9,
+      ratePerM3: 140,
+      additionalPickupFee: 750,
+      loadingUnloadingFee: 900,
+      coldChainMultiplier: 1.0,
+    },
+    {
+      name: 'National V1 Fixed Rate — Heavy Truck (30T)',
+      description: 'Default V1 fixed freight policy for 15,001–30,000 kg national commercial trunk haulage',
+      vehicleCategory: 'HEAVY_TRUCK_30T' as const,
+      minDistanceKm: 0,
+      basePickupFee: 4500,
+      ratePerKm: 88,
+      ratePerKg: 0.75,
+      ratePerM3: 160,
+      additionalPickupFee: 1200,
+      loadingUnloadingFee: 1500,
+      coldChainMultiplier: 1.0,
+    },
+    {
+      name: 'National V1 Fixed Rate — Refrigerated Van Cold-Chain',
+      description: 'Temperature-controlled van tariff for perishable horticultural cargo up to 1,500 kg',
+      vehicleCategory: 'REEFER_VAN_COLD_CHAIN' as const,
+      minDistanceKm: 0,
+      basePickupFee: 1200,
+      ratePerKm: 45,
+      ratePerKg: 2.2,
+      ratePerM3: 150,
+      additionalPickupFee: 400,
+      loadingUnloadingFee: 350,
+      coldChainMultiplier: 1.25,
+    },
+    {
+      name: 'National V1 Fixed Rate — Refrigerated Heavy Truck',
+      description: 'Long-haul cold-chain heavy truck tariff for perishable corridor freight > 1,500 kg',
+      vehicleCategory: 'REEFER_TRUCK_COLD_CHAIN' as const,
+      minDistanceKm: 0,
+      basePickupFee: 3200,
+      ratePerKm: 78,
+      ratePerKg: 1.6,
+      ratePerM3: 180,
+      additionalPickupFee: 900,
+      loadingUnloadingFee: 1000,
+      coldChainMultiplier: 1.3,
+    },
+  ];
+
+  for (const rateData of defaultTransportRates) {
+    const existingRate = await prisma.transportRate.findFirst({
+      where: {
+        vehicleCategory: rateData.vehicleCategory,
+        originCityId: null,
+        destinationCityId: null,
+        originCityName: null,
+        destinationCityName: null,
+      },
+    });
+
+    if (existingRate) {
+      await prisma.transportRate.update({
+        where: { id: existingRate.id },
+        data: {
+          ...rateData,
+          pricingPolicyVersion: 'V1-FIXED',
+          isActive: true,
+        },
+      });
+    } else {
+      const createdRate = await prisma.transportRate.create({
+        data: {
+          ...rateData,
+          pricingPolicyVersion: 'V1-FIXED',
+          isActive: true,
+          version: 1,
+        },
+      });
+      await prisma.transportRateVersion.create({
+        data: {
+          rateId: createdRate.id,
+          version: 1,
+          snapshot: rateData as any,
+          changedById: superAdmin.id,
+          changeReason: 'Initial V1 Fixed-Price policy seed',
+        },
+      });
+    }
+  }
+  console.log(`   ✅ ${defaultTransportRates.length} V1 Transport Rate policies verified.`);
+
+  // Seed verified Commercial Transport Provider + Fleet + Driver
+  let tpUser = await prisma.user.findFirst({
+    where: { OR: [{ email: 'transport@agrimarket.et' }, { phone: '+251911778899' }] },
+  });
+  if (!tpUser) {
+    tpUser = await prisma.user.create({
+      data: {
+        fullName: 'Dawit Bekele (Abay Freight)',
+        phone: '+251911778899',
+        email: 'transport@agrimarket.et',
+        passwordHash: userPasswordHash,
+        role: 'TRANSPORT_PROVIDER',
+        isActive: true,
+        isVerified: true,
+        onboardingStatus: 'COMPLETED',
+      },
+    });
+  } else {
+    tpUser = await prisma.user.update({
+      where: { id: tpUser.id },
+      data: { role: 'TRANSPORT_PROVIDER', isVerified: true, isActive: true, onboardingStatus: 'COMPLETED' },
+    });
+  }
+
+  const tpProfile = await prisma.transportProviderProfile.upsert({
+    where: { userId: tpUser.id },
+    update: {
+      companyName: 'Abay Rift Commercial Freight PLC',
+      businessLicenseNo: 'ET-MOTL-TRN-2026-084',
+      tinNumber: '0048291045',
+      contactPhone: '+251911778899',
+      contactEmail: 'dispatch@abayfreight.et',
+      operatingCities: ['Addis Ababa', 'Adama', 'Hawassa', 'Jimma', 'Bahir Dar', 'Mekelle', 'Dire Dawa'],
+      verificationStatus: 'VERIFIED',
+      verificationNote: 'Commercial transport operator license & heavy fleet insurance verified.',
+      isActive: true,
+    },
+    create: {
+      userId: tpUser.id,
+      companyName: 'Abay Rift Commercial Freight PLC',
+      businessLicenseNo: 'ET-MOTL-TRN-2026-084',
+      tinNumber: '0048291045',
+      contactPhone: '+251911778899',
+      contactEmail: 'dispatch@abayfreight.et',
+      operatingCities: ['Addis Ababa', 'Adama', 'Hawassa', 'Jimma', 'Bahir Dar', 'Mekelle', 'Dire Dawa'],
+      verificationStatus: 'VERIFIED',
+      verificationNote: 'Commercial transport operator license & heavy fleet insurance verified.',
+      isActive: true,
+    },
+  });
+
+  const seededVehicles = [
+    {
+      plateNumber: 'ET-3-84920-AA',
+      category: 'MEDIUM_TRUCK_ISUZU_5T' as const,
+      payloadCapacityKg: 5000,
+      usableCargoVolumeM3: 24,
+      hasRefrigeration: false,
+      makeModel: 'Isuzu FSR 650 Heavy Box',
+      yearOfManufacture: 2022,
+      status: 'AVAILABLE',
+      verificationStatus: 'VERIFIED' as const,
+      currentLatitude: 9.0108,
+      currentLongitude: 38.7613,
+    },
+    {
+      plateNumber: 'ET-3-91045-OR',
+      category: 'REEFER_TRUCK_COLD_CHAIN' as const,
+      payloadCapacityKg: 10000,
+      usableCargoVolumeM3: 40,
+      hasRefrigeration: true,
+      makeModel: 'Iveco Eurocargo Reefer',
+      yearOfManufacture: 2023,
+      status: 'AVAILABLE',
+      verificationStatus: 'VERIFIED' as const,
+      currentLatitude: 8.5414,
+      currentLongitude: 39.2689,
+    },
+    {
+      plateNumber: 'ET-3-77312-AM',
+      category: 'HEAVY_TRUCK_15T' as const,
+      payloadCapacityKg: 15000,
+      usableCargoVolumeM3: 55,
+      hasRefrigeration: false,
+      makeModel: 'SinoTruk HOWO 15T Grain Carrier',
+      yearOfManufacture: 2021,
+      status: 'AVAILABLE',
+      verificationStatus: 'VERIFIED' as const,
+      currentLatitude: 11.5936,
+      currentLongitude: 37.3908,
+    },
+  ];
+
+  let primaryVehicleId: string | null = null;
+  for (const v of seededVehicles) {
+    const vehicle = await prisma.transportVehicle.upsert({
+      where: { plateNumber: v.plateNumber },
+      update: { ...v, providerId: tpProfile.id },
+      create: { ...v, providerId: tpProfile.id },
+    });
+    if (!primaryVehicleId) primaryVehicleId = vehicle.id;
+  }
+
+  const existingDriver = await prisma.transportDriver.findFirst({
+    where: { providerId: tpProfile.id, licenseNumber: 'DL-ET-5582910' },
+  });
+  if (!existingDriver) {
+    await prisma.transportDriver.create({
+      data: {
+        providerId: tpProfile.id,
+        fullName: 'Tadesse Alemu',
+        phone: '+251911556677',
+        licenseNumber: 'DL-ET-5582910',
+        licenseCategory: 'HEAVY_COMMERCIAL_5',
+        vehicleId: primaryVehicleId,
+        isActive: true,
+      },
+    });
+  }
+  console.log('   ✅ Verified Transport Provider (Abay Rift Commercial Freight PLC) & Fleet initialized.');
+
+  // ============================================================================
   // 10. REALISTIC HISTORICAL ORDERS & ANALYTICS DATA
   // ============================================================================
   console.log('\n📈 [9/9] Verifying Platform Orders & Audit Logging...');
@@ -969,6 +1249,7 @@ async function seed() {
   console.log(`   • SuperAdmin : +251911223344 / admin@agrimarket.et  (Pass: ${ADMIN_PASSWORD})`);
   console.log(`   • Farmer     : +251911445566 / abebe.farm@agrimarket.et (Pass: ${USER_PASSWORD})`);
   console.log(`   • Courier    : +251911667788 / haile.delivery@agrimarket.et (Pass: ${USER_PASSWORD})`);
+  console.log(`   • Freight    : +251911778899 / transport@agrimarket.et (Pass: ${USER_PASSWORD})`);
   console.log(`   • Buyer      : +251922334455 / kidist.buyer@gmail.com (Pass: ${USER_PASSWORD})`);
   console.log('   =======================================================\n');
 }

@@ -413,6 +413,27 @@ export default function ProductDetailPage() {
               )}
             </div>
 
+            {/* Inter-City Bulk Eligibility & Origin Info */}
+            <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#075C3B] dark:text-[#34D399]">
+                  {(productData as any).intercityEligible
+                    ? '✓ Inter-City Commercial Freight Supported'
+                    : 'Local Delivery Corridor Only'}
+                </span>
+                <span className="font-semibold text-[#638275] dark:text-[#7A9C8D]">
+                  Origin: {(productData as any).originCity || productData.farmer?.locationName || 'Ethiopia'}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#4C725E] dark:text-[#90B8A3]">
+                Available Stock: <strong>{(productData as any).availableStock ?? productData.stockQuantity} {productData.unit}</strong>
+                {(productData as any).minBulkOrderQty
+                  ? ` · Min Inter-City Bulk Order: ${(productData as any).minBulkOrderQty} ${productData.unit}`
+                  : ''}
+                {(productData as any).handlingRequirement === 'COLD_CHAIN_REFRIGERATED' ? ' · ❄️ Cold-Chain Reefer Required' : ''}
+              </div>
+            </div>
+
             {/* Quantity Selector & Purchase Actions */}
             <div className="space-y-4 pt-4 border-t border-[#E5EDE4] dark:border-[#1E3A2F]">
               <div className="flex items-center justify-between">

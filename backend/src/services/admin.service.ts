@@ -1,6 +1,8 @@
 import prisma from '../config/prisma.js';
 import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
 import { NotificationService } from './notification.service.js';
+import { inventoryService } from './logistics/inventory.service.js';
+import { shipmentService } from './logistics/shipment.service.js';
 
 export interface DateFilterOptions {
   period?: 'today' | '7d' | '30d' | 'month' | 'all' | undefined;
@@ -907,14 +909,20 @@ export class AdminService {
   static async decideIntercityApproval(approvalId: string, decision: 'APPROVED' | 'REJECTED', notes: string, adminId: string) {
     const approval = await prisma.adminApproval.findUnique({
       where: { id: approvalId },
-      include: { order: true },
+      include: { order: { include: { items: true } } },
     });
     if (!approval) throw new Error('Approval request not found.');
 
-    const newOrderStatus = decision === 'APPROVED' ? OrderStatus.APPROVED : OrderStatus.CANCELLED;
+    const isChapaUnpaid = approval.order.paymentMethod === 'CHAPA' && approval.order.paymentStatus !== 'COMPLETED';
+    const newOrderStatus =
+      decision === 'REJECTED'
+        ? OrderStatus.CANCELLED
+        : isChapaUnpaid
+        ? OrderStatus.APPROVED
+        : OrderStatus.CONFIRMED;
 
-    const [updatedApproval] = await prisma.$transaction([
-      prisma.adminApproval.update({
+    const updatedApproval = await prisma.$transaction(async (tx) => {
+      const app = await tx.adminApproval.update({
         where: { id: approvalId },
         data: {
           status: decision === 'APPROVED' ? ApprovalStatus.APPROVED : ApprovalStatus.REJECTED,
@@ -922,21 +930,62 @@ export class AdminService {
           decisionNotes: notes,
           adminId,
         },
-      }),
-      prisma.order.update({
-        where: { id: approval.orderId },
-        data: { status: newOrderStatus },
-      }),
-    ]);
+      });
 
-    await this.logAction({
-      actorId: adminId,
-      action: decision === 'APPROVED' ? AuditAction.APPROVE : AuditAction.REJECT,
-      entityType: 'AdminApproval',
-      entityId: approvalId,
-      previousValue: { status: approval.status },
-      newValue: { status: updatedApproval.status },
-      reason: notes,
+      await tx.order.update({
+        where: { id: approval.orderId },
+        data: {
+          status: newOrderStatus,
+          ...(decision === 'REJECTED' ? { cancelledAt: new Date(), cancellationReason: notes || 'Rejected by admin review' } : {}),
+          ...(newOrderStatus === OrderStatus.CONFIRMED ? { confirmedAt: new Date(), reservationExpiresAt: null } : {}),
+        },
+      });
+
+      if (decision === 'REJECTED') {
+        for (const item of approval.order.items) {
+          await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+        }
+      } else if (newOrderStatus === OrderStatus.CONFIRMED) {
+        for (const item of approval.order.items) {
+          await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: adminId,
+          action: decision === 'APPROVED' ? AuditAction.APPROVE : AuditAction.REJECT,
+          entityType: 'AdminApproval',
+          entityId: approvalId,
+          previousValue: { status: approval.status },
+          newValue: { status: app.status, orderStatus: newOrderStatus },
+          reason: notes,
+        },
+      });
+
+      return app;
+    });
+
+    if (newOrderStatus === OrderStatus.CONFIRMED) {
+      try {
+        await shipmentService.createShipmentFromOrder(approval.orderId);
+      } catch (err: any) {
+        console.warn('[Shipment creation after admin approval]:', err?.message);
+      }
+    }
+
+    NotificationService.notifyUserLogisticsEvent({
+      userId: approval.order.buyerId,
+      title: `Inter-City Order ${decision === 'APPROVED' ? 'Approved' : 'Declined'}`,
+      message:
+        decision === 'APPROVED'
+          ? isChapaUnpaid
+            ? `Your inter-city order #${approval.orderId.slice(-6).toUpperCase()} is approved! Please complete Chapa payment to trigger freight pickup.`
+            : `Your inter-city order #${approval.orderId.slice(-6).toUpperCase()} has been approved and queued for commercial truck dispatch.`
+          : `Your inter-city order #${approval.orderId.slice(-6).toUpperCase()} was declined (${notes || 'see details'}). Reserved stock has been released.`,
+      type: `INTERCITY_APPROVAL_${decision}`,
+      metadata: { orderId: approval.orderId, approvalId },
+      sendSms: true,
     });
 
     return updatedApproval;

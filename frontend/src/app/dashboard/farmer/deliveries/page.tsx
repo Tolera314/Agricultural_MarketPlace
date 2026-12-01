@@ -51,9 +51,11 @@ export default function DeliveriesPage(props: any) {
     collectedQuantityKg: 0,
     packageCount: 0,
     cargoCondition: 'PRIME_HARVEST',
+    photoEvidenceUrl: '',
     notes: '',
     confirmedByFarmer: false,
   });
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submittingHandover, setSubmittingHandover] = useState(false);
   const [notification, setNotification] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
@@ -67,14 +69,15 @@ export default function DeliveriesPage(props: any) {
       setLoading(true);
       const [localRes, freightRes] = await Promise.all([
         farmerApi.getDeliveries().catch(() => ({ success: false, deliveries: [] })),
-        logisticsApi.getFarmerOrders().catch(() => ({ success: false, data: [] })),
+        logisticsApi.getFarmerOrders().catch(() => []),
       ]);
 
       if (localRes?.success && Array.isArray(localRes.deliveries)) {
         setDeliveries(localRes.deliveries);
       }
-      if (freightRes?.success && Array.isArray(freightRes.data)) {
-        setFreightPickups(freightRes.data);
+      const list = Array.isArray(freightRes) ? freightRes : (freightRes as any)?.data;
+      if (Array.isArray(list)) {
+        setFreightPickups(list);
       }
     } catch (err) {
       console.error('Failed to load deliveries or freight pickups:', err);
@@ -88,14 +91,30 @@ export default function DeliveriesPage(props: any) {
   }, []);
 
   const openHandoverModal = (pickup: any) => {
+    const qty = Number(pickup.collectedQuantityKg || 100);
     setSelectedPickupModal(pickup);
     setHandoverForm({
-      collectedQuantityKg: pickup.allocatedWeightKg || 500,
-      packageCount: Math.ceil((pickup.allocatedWeightKg || 500) / 50),
-      cargoCondition: 'PRIME_HARVEST',
+      collectedQuantityKg: qty,
+      packageCount: pickup.packageCount || Math.max(1, Math.ceil(qty / 50)),
+      cargoCondition: pickup.cargoCondition || 'GOOD',
+      photoEvidenceUrl: pickup.photoEvidenceUrl || '',
       notes: '',
       confirmedByFarmer: false,
     });
+  };
+
+  const handleUploadPickupPhoto = async (file?: File) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const uploaded = await logisticsApi.uploadMedia(file, 'pickup_handover');
+      setHandoverForm((p) => ({ ...p, photoEvidenceUrl: uploaded.secureUrl }));
+      showNotification('Loading proof photo uploaded.');
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to upload photo.', 'error');
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   const handleConfirmHandover = async (e: React.FormEvent) => {
@@ -115,6 +134,7 @@ export default function DeliveriesPage(props: any) {
           collectedQuantityKg: Number(handoverForm.collectedQuantityKg),
           packageCount: Number(handoverForm.packageCount),
           cargoCondition: handoverForm.cargoCondition,
+          photoEvidenceUrl: handoverForm.photoEvidenceUrl || undefined,
           notes: handoverForm.notes,
           farmerConfirmed: true,
         }
@@ -352,7 +372,10 @@ export default function DeliveriesPage(props: any) {
                           )}
                         </div>
                         <div className="text-xs text-gray-500 mt-0.5">
-                          Scheduled Pickup: {new Date(pickup.scheduledTime).toLocaleString()}
+                          Corridor: {pickup.shipment?.originCityName || 'Farm Region'} &rarr; {pickup.shipment?.destinationCityName || 'Destination Hub'} · Scheduled:{' '}
+                          {pickup.scheduledTime || pickup.shipment?.scheduledPickupDate
+                            ? new Date(pickup.scheduledTime || pickup.shipment.scheduledPickupDate).toLocaleString()
+                            : 'Pending dispatch schedule'}
                         </div>
                       </div>
 
@@ -376,13 +399,13 @@ export default function DeliveriesPage(props: any) {
                       <div>
                         <span className="font-bold text-gray-500 block">Truck Plate & Model:</span>
                         <span className="font-mono font-bold text-gray-900 dark:text-white">
-                          {pickup.shipment?.vehicle?.plateNumber || 'TBD'} ({pickup.shipment?.vehicle?.category?.replace(/_/g, ' ') || 'Commercial Truck'})
+                          {pickup.shipment?.vehicle?.plateNumber || 'Awaiting Carrier'} ({pickup.shipment?.vehicle?.category?.replace(/_/g, ' ') || pickup.shipment?.requiredCategory?.replace(/_/g, ' ') || 'Commercial Truck'})
                         </span>
                       </div>
                       <div>
                         <span className="font-bold text-gray-500 block">Designated Driver:</span>
                         <div className="flex items-center gap-1.5 text-gray-900 dark:text-white font-semibold">
-                          <span>{pickup.shipment?.driver?.fullName || 'Assigned Carrier Driver'}</span>
+                          <span>{pickup.shipment?.driver?.fullName || pickup.shipment?.provider?.companyName || 'Assigned Carrier Driver'}</span>
                           {pickup.shipment?.driver?.phone && (
                             <a
                               href={`tel:${pickup.shipment.driver.phone}`}
@@ -394,9 +417,9 @@ export default function DeliveriesPage(props: any) {
                         </div>
                       </div>
                       <div>
-                        <span className="font-bold text-gray-500 block">Allocated Cargo Load:</span>
+                        <span className="font-bold text-gray-500 block">Cargo Weight Manifest:</span>
                         <span className="font-mono font-black text-indigo-700 dark:text-indigo-400">
-                          {pickup.allocatedWeightKg} kg Manifest
+                          {pickup.collectedQuantityKg} kg
                         </span>
                       </div>
                     </div>
@@ -405,7 +428,7 @@ export default function DeliveriesPage(props: any) {
                     <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
                       <div className="flex items-center gap-1.5 text-gray-500">
                         <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <span>Farm Gate: {pickup.farmLocation}</span>
+                        <span>Farm Gate: {pickup.pickupAddress}</span>
                       </div>
 
                       <div>
@@ -419,10 +442,10 @@ export default function DeliveriesPage(props: any) {
                           </button>
                         ) : (
                           <div className="text-right text-[11px] text-gray-500">
-                            <div>Loaded: <strong>{pickup.collectedWeightKg} kg</strong></div>
-                            {pickup.confirmedAt && (
+                            <div>Loaded: <strong>{pickup.collectedQuantityKg} kg</strong></div>
+                            {pickup.farmerConfirmedAt && (
                               <div className="text-[10px]">
-                                Confirmed: {new Date(pickup.confirmedAt).toLocaleTimeString()}
+                                Confirmed: {new Date(pickup.farmerConfirmedAt).toLocaleString()}
                               </div>
                             )}
                           </div>
@@ -482,8 +505,24 @@ export default function DeliveriesPage(props: any) {
                   <span className="absolute right-3 top-2.5 text-gray-400 font-bold">kg</span>
                 </div>
                 <span className="text-[10px] text-gray-500 mt-1 block">
-                  Manifest target: {selectedPickupModal.allocatedWeightKg} kg
+                  Manifest target: {selectedPickupModal.collectedQuantityKg} kg
                 </span>
+              </div>
+
+              <div>
+                <label className="block font-bold text-gray-800 dark:text-gray-200 mb-1">
+                  Loading / Scale Photo Proof (Optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => handleUploadPickupPhoto(e.target.files?.[0])}
+                    className="text-[11px] file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-indigo-50 file:text-indigo-700 file:font-bold"
+                  />
+                  {uploadingPhoto && <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />}
+                  {handoverForm.photoEvidenceUrl && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                </div>
               </div>
 
               <div>

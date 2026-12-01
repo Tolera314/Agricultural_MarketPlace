@@ -200,14 +200,14 @@ async function runIntercityLogisticsTests() {
   );
 
   testAssert(
-    quote.multiStopSurcharge === 200,
-    'Applies multi-stop pickup surcharge for extra corridor gate stop (1 extra stop * ETB 200 default)',
+    quote.multiStopSurcharge === 450,
+    'Applies multi-stop pickup surcharge for extra corridor gate stop (1 extra stop * ETB 450 Isuzu 5T rate)',
     `multiStopSurcharge: ETB ${quote.multiStopSurcharge}`
   );
 
   testAssert(
-    quote.handlingSurcharge === 300,
-    'Applies loading assistance surcharge when requested by buyer (ETB 300 default)',
+    quote.handlingSurcharge === 500,
+    'Applies loading assistance surcharge when requested by buyer (ETB 500 Isuzu 5T rate)',
     `handlingSurcharge: ETB ${quote.handlingSurcharge}`
   );
 

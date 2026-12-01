@@ -63,6 +63,7 @@ const EMPTY_FORM = {
   status: 'Active' as Status, image: '',
   intercityEligible: true,
   minBulkOrderQty: '100',
+  cargoVolumePerUnitM3: '0.003',
   handlingRequirement: 'VENTILATED_CRATE',
 };
 
@@ -118,6 +119,7 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
           grade: initial.grade, status: initial.status, image: initial.image,
           intercityEligible: Boolean((initial as any).intercityEligible ?? true),
           minBulkOrderQty: String((initial as any).minBulkOrderQty || '100'),
+          cargoVolumePerUnitM3: String((initial as any).cargoVolumePerUnitM3 || '0.003'),
           handlingRequirement: (initial as any).handlingRequirement || 'VENTILATED_CRATE' }
       : { ...EMPTY_FORM }
   );
@@ -143,6 +145,7 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
       image: form.image || '/images/prod_tomatoes.jpg',
       intercityEligible: Boolean(form.intercityEligible),
       minBulkOrderQty: form.minBulkOrderQty ? Number(form.minBulkOrderQty) : undefined,
+      cargoVolumePerUnitM3: form.cargoVolumePerUnitM3 ? Number(form.cargoVolumePerUnitM3) : undefined,
       handlingRequirement: form.handlingRequirement,
     } as any, draft);
   };
@@ -309,6 +312,17 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
                     <option value="FRAGILE_PERISHABLE">Fragile Produce</option>
                   </select>
                 </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-bold text-gray-600 dark:text-gray-300 mb-1">Volume per {form.unit} (m³)</label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    value={(form as any).cargoVolumePerUnitM3 || '0.003'}
+                    onChange={(e) => set('cargoVolumePerUnitM3', e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0D2118] text-gray-800 dark:text-white"
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -473,6 +487,12 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
             price: Number(l.pricePerUnit),
             unit: (l.unit || 'kg') as Unit,
             stock: Number(l.stockQuantity),
+            reservedQuantity: Number(l.reservedQuantity || 0),
+            availableStock: Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0)),
+            intercityEligible: Boolean(l.intercityEligible),
+            minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : undefined,
+            cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
+            handlingRequirement: l.handlingRequirement || 'STANDARD_DRY',
             grade: l.qualityGrade === 'A' ? 'Grade A' : l.qualityGrade === 'B' ? 'Grade B' : l.qualityGrade === 'C' ? 'Grade C' : 'Grade A',
             status: l.status === 'ACTIVE' ? 'Active' : l.status === 'OUT_OF_STOCK' ? 'Out of Stock' : 'Draft',
             image: l.images?.[0]?.url || '/images/prod_tomatoes.jpg',
@@ -548,6 +568,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           qualityGrade: data.grade.includes('A') ? 'A' : data.grade.includes('B') ? 'B' : 'C',
           intercityEligible: (data as any).intercityEligible,
           ...((data as any).minBulkOrderQty ? { minBulkOrderQty: (data as any).minBulkOrderQty } : {}),
+          ...((data as any).cargoVolumePerUnitM3 ? { cargoVolumePerUnitM3: (data as any).cargoVolumePerUnitM3 } : {}),
           ...((data as any).handlingRequirement ? { handlingRequirement: (data as any).handlingRequirement } : {}),
         } as any);
       } catch (err) {
@@ -564,8 +585,9 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           stockQuantity: data.stock,
           unit: data.unit,
           qualityGrade: data.grade.includes('A') ? 'A' : data.grade.includes('B') ? 'B' : 'C',
-          intercityEligible: (data as any).intercityEligible,
-          minOrderQty: (data as any).minBulkOrderQty,
+          intercityEligible: Boolean((data as any).intercityEligible),
+          ...((data as any).minBulkOrderQty ? { minBulkOrderQty: (data as any).minBulkOrderQty } : {}),
+          ...((data as any).cargoVolumePerUnitM3 ? { cargoVolumePerUnitM3: (data as any).cargoVolumePerUnitM3 } : {}),
           ...((data as any).handlingRequirement ? { handlingRequirement: (data as any).handlingRequirement } : {}),
         } as any);
         if (created?.data?.id) {
@@ -819,7 +841,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
                     <p className="text-[11px] text-gray-500 dark:text-gray-400 line-clamp-2 leading-relaxed flex-1">{p.description}</p>
                     {/* Stock */}
                     <p className={`text-[10px] font-semibold ${p.stock === 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                      {p.stock === 0 ? 'Out of stock' : `${p.stock} ${p.unit} available`}
+                      {p.stock === 0 ? 'Out of stock' : `${(p as any).availableStock ?? p.stock} ${p.unit} avail.${(p as any).reservedQuantity > 0 ? ` (${(p as any).reservedQuantity} reserved)` : ''}`}
                     </p>
                     {/* Status toggle */}
                     {p.status !== 'Out of Stock' && (

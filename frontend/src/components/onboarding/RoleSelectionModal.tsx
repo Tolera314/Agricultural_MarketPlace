@@ -28,12 +28,12 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
   onClose,
 }) => {
   const router = useRouter();
-  const [submittingRole, setSubmittingRole] = useState<'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | null>(null);
+  const [submittingRole, setSubmittingRole] = useState<'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSelectRole = async (role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER') => {
+  const handleSelectRole = async (role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER') => {
     setSubmittingRole(role);
     setErrorMessage(null);
 
@@ -50,6 +50,8 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
         router.push('/onboarding/farmer');
       } else if (role === 'DELIVERY_WORKER') {
         router.push('/onboarding/worker');
+      } else if (role === 'TRANSPORT_PROVIDER') {
+        router.push('/onboarding/transport');
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to select role. Please try again.');
@@ -100,8 +102,8 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
           </div>
         )}
 
-        {/* 3 Role Cards Grid */}
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Role Cards Grid */}
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           
           {/* Farmer Card */}
           <div className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1E4D3B] rounded-2xl p-6 shadow-sm hover:shadow-lg hover:border-emerald-500 transition-all flex flex-col justify-between text-center group">
@@ -162,6 +164,39 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                 ) : (
                   <>
                     <span>Continue as Delivery Worker</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Transport Provider Card */}
+          <div className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1E4D3B] rounded-2xl p-6 shadow-sm hover:shadow-lg hover:border-emerald-500 transition-all flex flex-col justify-between text-center group">
+            <div className="space-y-4 flex flex-col items-center">
+              <div className="p-1 transform group-hover:scale-105 transition-transform">
+                <DeliveryWorkerIllustration size={80} />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">Transport Provider</h3>
+                <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
+                  Operate commercial freight trucks along Ethiopian inter-city corridors.
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-6">
+              <button
+                type="button"
+                onClick={() => handleSelectRole('TRANSPORT_PROVIDER')}
+                disabled={submittingRole !== null}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.99] disabled:opacity-70 transition-all cursor-pointer"
+              >
+                {submittingRole === 'TRANSPORT_PROVIDER' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    <span>Register Fleet</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </>
                 )}
