@@ -102,9 +102,14 @@ export async function getMyProducts(req: Request, res: Response, next: NextFunct
       orderBy: { createdAt: 'desc' },
     });
 
+    const formatted = listings.map((l) => ({
+      ...l,
+      availableStock: Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0)),
+    }));
+
     return res.json({
       success: true,
-      data: listings,
+      data: formatted,
     });
   } catch (error) {
     next(error);
@@ -367,6 +372,21 @@ export async function getFarmerOrders(req: Request, res: Response, next: NextFun
               },
             },
             deliveryJob: true,
+            quotationSnapshot: true,
+            shipmentOrders: {
+              include: {
+                shipment: {
+                  select: {
+                    id: true,
+                    trackingNumber: true,
+                    status: true,
+                    originCityName: true,
+                    destinationCityName: true,
+                    scheduledPickupDate: true,
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -375,22 +395,34 @@ export async function getFarmerOrders(req: Request, res: Response, next: NextFun
       },
     });
 
-    const formatted = orderItems.map((item) => ({
-      id: item.order.id,
-      orderItemId: item.id,
-      orderNumber: `#AGRI-${item.order.id.slice(-6).toUpperCase()}`,
-      productName: item.listing.name,
-      quantity: Number(item.quantity),
-      unit: item.listing.unit,
-      pricePerUnit: Number(item.agreedUnitPrice),
-      totalPrice: Number(item.subtotal),
-      status: item.order.status,
-      buyerName: item.order.buyer.fullName,
-      buyerPhone: item.order.buyer.phone,
-      deliveryAddress: item.order.deliveryAddress,
-      createdAt: item.order.createdAt,
-      deliveryStatus: item.order.deliveryJob?.status || 'PENDING',
-    }));
+    const formatted = orderItems.map((item) => {
+      const activeShipment = item.order.shipmentOrders?.[0]?.shipment;
+      return {
+        id: item.order.id,
+        orderItemId: item.id,
+        orderNumber: `#AGRI-${item.order.id.slice(-6).toUpperCase()}`,
+        productName: item.listing.name,
+        quantity: Number(item.quantity),
+        unit: item.listing.unit,
+        pricePerUnit: Number(item.agreedUnitPrice),
+        totalPrice: Number(item.subtotal),
+        status: item.order.status,
+        tradeType: item.order.tradeType,
+        fulfillmentType: item.order.fulfillmentType,
+        transportFee: Number(item.order.transportFee || 0),
+        originCity: item.order.quotationSnapshot?.originCity || activeShipment?.originCityName || null,
+        destinationCity: item.order.quotationSnapshot?.destinationCity || activeShipment?.destinationCityName || null,
+        shipmentId: activeShipment?.id || null,
+        shipmentTrackingNumber: activeShipment?.trackingNumber || null,
+        shipmentStatus: activeShipment?.status || null,
+        scheduledPickupDate: activeShipment?.scheduledPickupDate || null,
+        buyerName: item.order.buyer.fullName,
+        buyerPhone: item.order.buyer.phone,
+        deliveryAddress: item.order.deliveryAddress,
+        createdAt: item.order.createdAt,
+        deliveryStatus: activeShipment?.status || item.order.deliveryJob?.status || 'PENDING',
+      };
+    });
 
     return res.json({
       success: true,

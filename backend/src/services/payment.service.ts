@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import prisma from '../config/prisma.js';
 import { dispatchOrder } from './dispatch.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
+import { inventoryService } from './logistics/inventory.service.js';
+import { NotificationService } from './notification.service.js';
 
 /**
  * Utility to cleanly extract configuration values, stripping comments and trailing whitespace
@@ -51,18 +53,41 @@ export interface ChapaVerificationResult {
  */
 export async function initializeChapaPayment(
   orderId: string,
-  returnUrl?: string
+  returnUrl?: string,
+  requesterUserId?: string,
+  requesterRole?: string
 ): Promise<InitializePaymentResult> {
   const order = await prisma.order.findUnique({
     where: { id: orderId },
     include: {
       buyer: true,
       payment: true,
+      adminApproval: true,
     },
   });
 
   if (!order) {
     throw Object.assign(new Error(`Order not found: ${orderId}`), { status: 404 });
+  }
+
+  if (
+    requesterUserId &&
+    requesterRole !== 'ADMIN' &&
+    requesterRole !== 'SUPERADMIN' &&
+    order.buyerId !== requesterUserId
+  ) {
+    throw Object.assign(new Error('You are not authorized to pay for this order.'), { status: 403 });
+  }
+
+  if (order.status === 'PENDING_APPROVAL' || order.adminApproval?.status === 'PENDING') {
+    throw Object.assign(
+      new Error('This inter-city order requires administrator approval before payment can be initialized.'),
+      { status: 400, code: 'APPROVAL_REQUIRED' }
+    );
+  }
+
+  if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+    throw Object.assign(new Error(`Cannot initialize payment for ${order.status.toLowerCase()} order.`), { status: 400 });
   }
 
   if (order.paymentStatus === 'COMPLETED') {
@@ -293,17 +318,23 @@ export async function verifyTransactionWithChapaApi(txRef: string): Promise<Chap
 }
 
 /**
- * Finalizes order confirmation and courier dispatch upon verified payment.
- * Employs idempotent atomic transactions to avoid double-crediting or duplicate courier jobs.
+ * Finalizes order confirmation and courier/freight dispatch upon verified payment.
+ * Atomically commits reserved inventory and creates Shipment idempotently.
  */
 export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: any) {
   const payment = await prisma.payment.findFirst({
     where: { gatewayReference: txRef },
-    include: { order: true },
+    include: {
+      order: {
+        include: {
+          items: true,
+          adminApproval: true,
+        },
+      },
+    },
   });
 
   if (!payment) {
-    // Fallback: search by orderId if txRef contained order ID
     const rawSuffix = txRef.replace(/^AGRI-CHAPA-/, '').split('-')[0];
     const possibleOrderId = rawSuffix || '';
     const orderFallback = await prisma.order.findFirst({
@@ -323,7 +354,7 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     throw Object.assign(new Error(`No payment record found matching gateway reference: ${txRef}`), { status: 404 });
   }
 
-  // Idempotency: If already completed, return immediately without re-dispatching
+  // Idempotency: If already completed, ensure shipment exists and return immediately
   if (payment.status === 'COMPLETED' && payment.order.paymentStatus === 'COMPLETED') {
     return {
       success: true,
@@ -334,7 +365,10 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     };
   }
 
-  // Atomic database update in transaction
+  const awaitingApproval =
+    payment.order.status === 'PENDING_APPROVAL' || payment.order.adminApproval?.status === 'PENDING';
+  const wasAlreadyConfirmed = payment.order.status === 'CONFIRMED';
+
   await prisma.$transaction(async (tx) => {
     await tx.payment.update({
       where: { id: payment.id },
@@ -348,43 +382,74 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     await tx.order.update({
       where: { id: payment.orderId },
       data: {
-        status: 'CONFIRMED',
+        status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
         paymentStatus: 'COMPLETED',
-        confirmedAt: new Date(),
+        confirmedAt: awaitingApproval ? null : new Date(),
+        reservationExpiresAt: null,
       },
     });
-  });
 
-  // High performance: Dispatch nearby couriers or schedule inter-city bulk freight asynchronously
-  setImmediate(async () => {
-    try {
-      const order = await prisma.order.findUnique({ where: { id: payment.orderId } });
-      if (order?.tradeType === 'INTERCITY' || order?.fulfillmentType === 'INTERCITY_BULK' || order?.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
-        await shipmentService.createShipmentFromOrder(payment.orderId);
-      } else {
-        await dispatchOrder(payment.orderId);
+    if (!awaitingApproval && !wasAlreadyConfirmed) {
+      for (const item of payment.order.items) {
+        await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
       }
-    } catch (err: any) {
-      console.warn(`[Logistics activation after payment for order ${payment.orderId}]:`, err?.message);
     }
   });
+
+  if (!awaitingApproval) {
+    const order = await prisma.order.findUnique({ where: { id: payment.orderId } });
+    if (order?.tradeType === 'INTERCITY' || order?.fulfillmentType === 'INTERCITY_BULK' || order?.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
+      try {
+        await shipmentService.createShipmentFromOrder(payment.orderId);
+      } catch (err: any) {
+        console.warn(`[Logistics activation after payment for order ${payment.orderId}]:`, err?.message);
+      }
+    } else {
+      dispatchOrder(payment.orderId).catch((err: any) => {
+        console.warn(`[Local dispatch after payment for order ${payment.orderId}]:`, err?.message);
+      });
+    }
+  }
 
   return {
     success: true,
     orderId: payment.orderId,
     txRef,
     alreadyProcessed: false,
-    message: 'Payment confirmed and order dispatched to delivery workers.',
+    message: awaitingApproval
+      ? 'Payment completed. Order remains awaiting administrator approval before freight dispatch.'
+      : 'Payment confirmed and logistics fulfillment activated.',
   };
 }
 
 async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewayResponse?: any) {
+  const existingOrder = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { items: true, adminApproval: true, payment: true },
+  });
+  if (!existingOrder) {
+    throw Object.assign(new Error(`Order not found: ${orderId}`), { status: 404 });
+  }
+  if (existingOrder.paymentStatus === 'COMPLETED' && existingOrder.payment?.status === 'COMPLETED') {
+    return {
+      success: true,
+      orderId,
+      txRef,
+      alreadyProcessed: true,
+      message: 'Payment was previously processed and confirmed.',
+    };
+  }
+
+  const awaitingApproval =
+    existingOrder.status === 'PENDING_APPROVAL' || existingOrder.adminApproval?.status === 'PENDING';
+  const wasAlreadyConfirmed = existingOrder.status === 'CONFIRMED';
+
   await prisma.$transaction(async (tx) => {
     await tx.payment.upsert({
       where: { orderId },
       create: {
         orderId,
-        amount: 0,
+        amount: existingOrder.totalAmount,
         paymentMethod: 'CHAPA',
         status: 'COMPLETED',
         gatewayReference: txRef,
@@ -402,25 +467,34 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
     await tx.order.update({
       where: { id: orderId },
       data: {
-        status: 'CONFIRMED',
+        status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
         paymentStatus: 'COMPLETED',
-        confirmedAt: new Date(),
+        confirmedAt: awaitingApproval ? null : new Date(),
+        reservationExpiresAt: null,
       },
     });
-  });
 
-  setImmediate(async () => {
-    try {
-      const order = await prisma.order.findUnique({ where: { id: orderId } });
-      if (order?.tradeType === 'INTERCITY' || order?.fulfillmentType === 'INTERCITY_BULK' || order?.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
-        await shipmentService.createShipmentFromOrder(orderId);
-      } else {
-        await dispatchOrder(orderId);
+    if (!awaitingApproval && !wasAlreadyConfirmed) {
+      for (const item of existingOrder.items) {
+        await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
       }
-    } catch (err: any) {
-      console.warn(`[Logistics activation fallback for order ${orderId}]:`, err?.message);
     }
   });
+
+  if (!awaitingApproval) {
+    const order = await prisma.order.findUnique({ where: { id: orderId } });
+    if (order?.tradeType === 'INTERCITY' || order?.fulfillmentType === 'INTERCITY_BULK' || order?.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
+      try {
+        await shipmentService.createShipmentFromOrder(orderId);
+      } catch (err: any) {
+        console.warn(`[Logistics activation fallback for order ${orderId}]:`, err?.message);
+      }
+    } else {
+      dispatchOrder(orderId).catch((err: any) => {
+        console.warn(`[Local dispatch fallback for order ${orderId}]:`, err?.message);
+      });
+    }
+  }
 
   return {
     success: true,
@@ -429,6 +503,54 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
     alreadyProcessed: false,
     message: 'Payment confirmed successfully.',
   };
+}
+
+/**
+ * Releases reserved stock and prevents shipment creation when a Chapa payment fails or is declined.
+ */
+export async function finalizePaymentFailure(txRef: string, reason = 'Payment failed or cancelled at gateway') {
+  const payment = await prisma.payment.findFirst({
+    where: { gatewayReference: txRef },
+    include: { order: { include: { items: true } } },
+  });
+  if (!payment || payment.status === 'COMPLETED' || payment.status === 'FAILED') {
+    return { success: true, alreadyHandled: true };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: 'FAILED',
+        gatewayResponse: { reason, failedAt: new Date().toISOString() },
+      },
+    });
+
+    await tx.order.update({
+      where: { id: payment.orderId },
+      data: {
+        paymentStatus: 'FAILED',
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancellationReason: reason,
+        reservationExpiresAt: null,
+      },
+    });
+
+    for (const item of payment.order.items) {
+      await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+    }
+  });
+
+  NotificationService.notifyUserLogisticsEvent({
+    userId: payment.order.buyerId,
+    title: 'Payment Failed — Reserved Stock Released',
+    message: `Your payment (${txRef}) could not be completed. Reserved produce has been released back to the marketplace.`,
+    type: 'PAYMENT_FAILED',
+    metadata: { orderId: payment.orderId, txRef },
+  });
+
+  return { success: true, orderId: payment.orderId, txRef };
 }
 
 /**
@@ -441,6 +563,7 @@ export async function getPaymentDetails(orderId: string) {
       order: {
         select: {
           id: true,
+          buyerId: true,
           status: true,
           paymentStatus: true,
           totalAmount: true,

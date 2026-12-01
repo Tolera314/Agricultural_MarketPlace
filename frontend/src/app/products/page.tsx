@@ -213,10 +213,12 @@ export default function ProductsCatalogPage() {
             description: item.description || '',
             pricePerUnit: item.pricePerUnit || item.price || 50,
             unit: item.unit || 'kg',
-            stockQuantity: item.stockQuantity || 100,
+            stockQuantity: item.availableStock ?? item.stockQuantity ?? 100,
             qualityGrade: item.qualityGrade || 'A',
             distanceKm: item.distanceKm ?? 2.5,
-            distanceDisplay: item.distanceDisplay || `${item.distanceKm ?? 2.5} km`,
+            distanceDisplay: item.originCity
+              ? `${item.originCity} (${item.distanceDisplay || `${item.distanceKm ?? 2.5} km`})`
+              : item.distanceDisplay || `${item.distanceKm ?? 2.5} km`,
             rating: item.rating || 4.8,
             reviewsCount: item.reviewsCount || 40,
             imageUrl:
@@ -224,6 +226,7 @@ export default function ProductsCatalogPage() {
               (item.images && item.images[0]?.url) ||
               '/images/prod_tomatoes.jpg',
             intercityEligible: !!item.intercityEligible,
+            originCity: item.originCity,
           }));
           setProducts(mapped);
         }
@@ -285,7 +288,7 @@ export default function ProductsCatalogPage() {
     minimumOrder: 1,
     harvestDate: 'Fresh Today',
     cultivationMethod: 'Certified Organic',
-    originCity: currentLocation.name,
+    originCity: (item as any).originCity || currentLocation.name,
     isIntercityEligible: !!item.intercityEligible,
     image: item.imageUrl,
     description: item.description,

@@ -26,6 +26,6 @@ router.get('/chapa/verify/:txRef', handleVerifyChapa);
 router.get('/status/:orderId', requireAuth, handleGetPaymentStatus);
 
 // Development Sandbox Simulation endpoint
-router.post('/simulate-success', handleSimulatePayment);
+router.post('/simulate-success', requireAuth, handleSimulatePayment);
 
 export default router;

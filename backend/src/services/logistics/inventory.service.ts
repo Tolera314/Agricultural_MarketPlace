@@ -4,7 +4,8 @@ import { BusinessRuleError } from '../../utils/errors.js';
 
 /**
  * Concurrency-safe atomic inventory reservation engine.
- * Ensures stock availability cannot become negative under high-concurrency ordering.
+ * Uses SQL-level atomic guards + DB CHECK constraints so simultaneous orders
+ * cannot oversell or produce negative stock/reservations.
  */
 export const inventoryService = {
   /**
@@ -13,9 +14,9 @@ export const inventoryService = {
   async getAvailableStock(listingId: string): Promise<number> {
     const listing = await prisma.productListing.findUnique({
       where: { id: listingId },
-      select: { stockQuantity: true, reservedQuantity: true },
+      select: { stockQuantity: true, reservedQuantity: true, status: true },
     });
-    if (!listing) return 0;
+    if (!listing || listing.status !== 'ACTIVE') return 0;
     const stock = Number(listing.stockQuantity);
     const reserved = Number(listing.reservedQuantity);
     return Math.max(0, stock - reserved);
@@ -23,7 +24,8 @@ export const inventoryService = {
 
   /**
    * Atomically reserve stock inside a Prisma interactive transaction.
-   * Fails immediately if unreserved inventory is insufficient.
+   * Performs conditional row-level UPDATE with `(stockQuantity - reservedQuantity) >= qty`
+   * so concurrent requests cannot race past stock limits.
    */
   async reserveStock(
     tx: Prisma.TransactionClient,
@@ -31,97 +33,134 @@ export const inventoryService = {
     quantity: number,
     productName = 'Product'
   ): Promise<void> {
-    const listing = await tx.productListing.findUnique({
-      where: { id: listingId },
-      select: { stockQuantity: true, reservedQuantity: true, status: true, unit: true },
-    });
-
-    if (!listing) {
-      throw new BusinessRuleError(`Product listing ${listingId} not found.`, 'PRODUCT_NOT_FOUND', 'listingId', 404);
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new BusinessRuleError('Reservation quantity must be greater than zero.', 'INVALID_QUANTITY', 'quantity', 400);
     }
 
-    if (listing.status !== 'ACTIVE') {
-      throw new BusinessRuleError(
-        `Product "${productName}" is currently not active for purchase.`,
-        'PRODUCT_INACTIVE',
-        'listingId',
-        400
-      );
-    }
+    const updatedCount = await tx.$executeRaw`
+      UPDATE "product_listings"
+      SET "reservedQuantity" = "reservedQuantity" + ${quantity},
+          "updatedAt" = NOW()
+      WHERE "id" = ${listingId}
+        AND "status" = 'ACTIVE'
+        AND ("stockQuantity" - "reservedQuantity") >= ${quantity}
+    `;
 
-    const currentStock = Number(listing.stockQuantity);
-    const currentReserved = Number(listing.reservedQuantity);
-    const available = currentStock - currentReserved;
+    if (Number(updatedCount) === 0) {
+      const listing = await tx.productListing.findUnique({
+        where: { id: listingId },
+        select: { stockQuantity: true, reservedQuantity: true, status: true, unit: true, name: true },
+      });
 
-    if (quantity > available) {
+      if (!listing) {
+        throw new BusinessRuleError(`Product listing ${listingId} not found.`, 'PRODUCT_NOT_FOUND', 'listingId', 404);
+      }
+      if (listing.status !== 'ACTIVE') {
+        throw new BusinessRuleError(
+          `Product "${listing.name || productName}" is currently not active for purchase.`,
+          'PRODUCT_INACTIVE',
+          'listingId',
+          400
+        );
+      }
+
+      const available = Math.max(0, Number(listing.stockQuantity) - Number(listing.reservedQuantity));
       throw new BusinessRuleError(
-        `The requested quantity (${quantity} ${listing.unit}) is no longer available for "${productName}". Currently available: ${Math.max(0, available)} ${listing.unit}.`,
+        `The requested quantity (${quantity} ${listing.unit}) is no longer available for "${listing.name || productName}". Currently available: ${available} ${listing.unit}.`,
         'INSUFFICIENT_STOCK',
         'quantity',
         400
       );
     }
-
-    // Atomically increment reservedQuantity
-    await tx.productListing.update({
-      where: { id: listingId },
-      data: {
-        reservedQuantity: { increment: quantity },
-      },
-    });
   },
 
   /**
    * Commit reservation upon successful payment / order confirmation:
-   * Decrements stockQuantity and clears the reservation.
+   * Atomically decrements stockQuantity and reservedQuantity, marking OUT_OF_STOCK if depleted.
    */
   async commitReservation(
     tx: Prisma.TransactionClient,
     listingId: string,
     quantity: number
   ): Promise<void> {
-    const listing = await tx.productListing.findUnique({
-      where: { id: listingId },
-      select: { stockQuantity: true, reservedQuantity: true },
-    });
+    if (!Number.isFinite(quantity) || quantity <= 0) return;
 
-    if (!listing) return;
-
-    const newStock = Number(listing.stockQuantity) - quantity;
-    const newReserved = Math.max(0, Number(listing.reservedQuantity) - quantity);
-
-    await tx.productListing.update({
-      where: { id: listingId },
-      data: {
-        stockQuantity: newStock,
-        reservedQuantity: newReserved,
-        ...(newStock <= 0 ? { status: 'OUT_OF_STOCK' } : {}),
-      },
-    });
+    await tx.$executeRaw`
+      UPDATE "product_listings"
+      SET "stockQuantity" = GREATEST(0, "stockQuantity" - ${quantity}),
+          "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${quantity}),
+          "status" = CASE
+            WHEN GREATEST(0, "stockQuantity" - ${quantity}) <= 0 THEN 'OUT_OF_STOCK'::"ListingStatus"
+            ELSE "status"
+          END,
+          "updatedAt" = NOW()
+      WHERE "id" = ${listingId}
+    `;
   },
 
   /**
-   * Release reserved stock on order cancellation, quotation expiration, or payment failure.
+   * Release reserved stock upon cancellation, rejection, or expired unpaid order.
    */
   async releaseReservation(
     tx: Prisma.TransactionClient,
     listingId: string,
     quantity: number
   ): Promise<void> {
-    const listing = await tx.productListing.findUnique({
-      where: { id: listingId },
-      select: { reservedQuantity: true },
-    });
+    if (!Number.isFinite(quantity) || quantity <= 0) return;
 
-    if (!listing) return;
+    await tx.$executeRaw`
+      UPDATE "product_listings"
+      SET "reservedQuantity" = GREATEST(0, "reservedQuantity" - ${quantity}),
+          "updatedAt" = NOW()
+      WHERE "id" = ${listingId}
+    `;
+  },
 
-    const newReserved = Math.max(0, Number(listing.reservedQuantity) - quantity);
-
-    await tx.productListing.update({
-      where: { id: listingId },
-      data: {
-        reservedQuantity: newReserved,
+  /**
+   * Release reservations held by unpaid inter-city/local orders whose reservation window expired.
+   */
+  async releaseExpiredReservations(): Promise<number> {
+    const expiredOrders = await prisma.order.findMany({
+      where: {
+        status: { in: ['PENDING_PAYMENT', 'PENDING_APPROVAL'] },
+        paymentStatus: { in: ['PENDING', 'FAILED'] },
+        reservationExpiresAt: { lt: new Date() },
       },
+      include: { items: true },
+      take: 50,
     });
+
+    let releasedCount = 0;
+    for (const order of expiredOrders) {
+      await prisma.$transaction(async (tx) => {
+        const locked = await tx.order.findUnique({
+          where: { id: order.id },
+          select: { status: true, paymentStatus: true, reservationExpiresAt: true },
+        });
+        if (
+          !locked ||
+          !['PENDING_PAYMENT', 'PENDING_APPROVAL'].includes(locked.status) ||
+          !locked.reservationExpiresAt ||
+          locked.reservationExpiresAt >= new Date()
+        ) {
+          return;
+        }
+
+        for (const item of order.items) {
+          await this.releaseReservation(tx, item.listingId, Number(item.quantity));
+        }
+
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: 'CANCELLED',
+            cancelledAt: new Date(),
+            cancellationReason: 'Inventory reservation expired prior to payment confirmation.',
+          },
+        });
+        releasedCount++;
+      });
+    }
+    return releasedCount;
   },
 };
