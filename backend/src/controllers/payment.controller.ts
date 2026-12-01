@@ -4,6 +4,7 @@ import {
   verifyChapaWebhookSignature,
   verifyTransactionWithChapaApi,
   finalizePaymentSuccess,
+  finalizePaymentFailure,
   getPaymentDetails,
   getChapaWebhookUrl,
 } from '../services/payment.service.js';
@@ -22,7 +23,7 @@ export async function handleInitializeChapa(req: Request, res: Response, next: N
       });
     }
 
-    const result = await initializeChapaPayment(orderId, returnUrl);
+    const result = await initializeChapaPayment(orderId, returnUrl, req.auth?.sub, req.auth?.role);
     return res.json({
       success: true,
       message: 'Payment session initialized.',
@@ -91,6 +92,8 @@ export async function handleChapaWebhook(req: Request, res: Response, next: Next
 
       // 5. Finalize payment, update order status to CONFIRMED, and dispatch couriers
       await finalizePaymentSuccess(txRef, payload);
+    } else if (status === 'failed' || event === 'charge.failed' || status === 'cancelled') {
+      await finalizePaymentFailure(txRef, `Chapa webhook event: ${status || event}`);
     } else {
       console.log(`[Chapa Webhook] Received non-success event for ${txRef}: ${status || event}`);
     }
@@ -154,6 +157,14 @@ export async function handleGetPaymentStatus(req: Request, res: Response, next: 
       return res.status(404).json({ success: false, error: { message: 'Payment record not found.' } });
     }
 
+    const isAdmin = req.auth?.role === 'ADMIN' || req.auth?.role === 'SUPERADMIN';
+    if (!isAdmin && payment.order?.buyerId !== req.auth?.sub) {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'You are not authorized to inspect another customer’s payment details.' },
+      });
+    }
+
     return res.json({ success: true, data: payment });
   } catch (error) {
     next(error);
@@ -166,6 +177,13 @@ export async function handleGetPaymentStatus(req: Request, res: Response, next: 
  */
 export async function handleSimulatePayment(req: Request, res: Response, next: NextFunction) {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'Payment simulation endpoint is disabled in production.' },
+      });
+    }
+
     const { txRef } = req.body;
     if (!txRef) {
       return res.status(400).json({ success: false, error: { message: 'txRef is required.' } });

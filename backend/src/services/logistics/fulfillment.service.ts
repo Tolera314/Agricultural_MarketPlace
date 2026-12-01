@@ -1,4 +1,5 @@
 import prisma from '../../config/prisma.js';
+import { getActiveLogisticsPolicy, haversineDistanceKm } from './policy.service.js';
 import type {
   FulfillmentEvaluationParams,
   FulfillmentDecision,
@@ -6,17 +7,9 @@ import type {
   CargoHandlingRequirement,
 } from './types.js';
 
-/** Haversine formula for straight-line geodetic distance in kilometers */
+/** Canonical great-circle distance wrapper */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371; // Earth's mean radius in km
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+  return haversineDistanceKm(lat1, lon1, lat2, lon2);
 }
 
 /** Known verified highway arterial road distances in Ethiopia */
@@ -31,14 +24,24 @@ const VERIFIED_HIGHWAY_DISTANCES: Record<string, number> = {
   'hawassa:addis ababa': 275,
   'addis ababa:shashamane': 245,
   'shashamane:addis ababa': 245,
-  'addis ababa:ambor': 120,
-  'ambor:addis ababa': 120,
+  'addis ababa:jimma': 352,
+  'jimma:addis ababa': 352,
+  'addis ababa:bahir dar': 565,
+  'bahir dar:addis ababa': 565,
+  'addis ababa:mekelle': 780,
+  'mekelle:addis ababa': 780,
+  'addis ababa:dire dawa': 450,
+  'dire dawa:addis ababa': 450,
+  'addis ababa:ambo': 120,
+  'ambo:addis ababa': 120,
   'addis ababa:debre birhan': 130,
   'debre birhan:addis ababa': 130,
   'adama:mojo': 26,
   'mojo:adama': 26,
   'adama:hawassa': 180,
   'hawassa:adama': 180,
+  'hawassa:jimma': 310,
+  'jimma:hawassa': 310,
 };
 
 /** Get highway road distance estimate with arterial winding factor fallback */
@@ -51,7 +54,9 @@ export function getEstimatedRoadDistance(
   if (VERIFIED_HIGHWAY_DISTANCES[normKey]) {
     return VERIFIED_HIGHWAY_DISTANCES[normKey]!;
   }
-  // Standard highway winding factor for Ethiopian topography is ~1.22 - 1.30x of Haversine
+  if (originCity.trim().toLowerCase() === destCity.trim().toLowerCase()) {
+    return Number(Math.max(1, straightLineKm * 1.15).toFixed(1));
+  }
   return Number((straightLineKm * 1.25).toFixed(1));
 }
 
@@ -64,19 +69,19 @@ export function selectVehicleCategory(
   const requiresColdChain = handling === 'COLD_CHAIN_REFRIGERATED';
 
   if (requiresColdChain) {
-    if (weightKg <= 1200 && volumeM3 <= 5.0) {
+    if (weightKg <= 1500 && volumeM3 <= 6.0) {
       return { category: 'REEFER_VAN_COLD_CHAIN', requiresColdChain: true };
     }
     return { category: 'REEFER_TRUCK_COLD_CHAIN', requiresColdChain: true };
   }
 
-  if (weightKg <= 1200 && volumeM3 <= 4.0) {
+  if (weightKg <= 1000 && volumeM3 <= 4.0) {
     return { category: 'LIGHT_PICKUP_1T', requiresColdChain: false };
   }
-  if (weightKg <= 5000 && volumeM3 <= 16.0) {
+  if (weightKg <= 5000 && volumeM3 <= 24.0) {
     return { category: 'MEDIUM_TRUCK_ISUZU_5T', requiresColdChain: false };
   }
-  if (weightKg <= 15000 && volumeM3 <= 40.0) {
+  if (weightKg <= 15000 && volumeM3 <= 55.0) {
     return { category: 'HEAVY_TRUCK_15T', requiresColdChain: false };
   }
   return { category: 'HEAVY_TRUCK_30T', requiresColdChain: false };
@@ -84,7 +89,8 @@ export function selectVehicleCategory(
 
 /**
  * Centralized Fulfillment Classification & Eligibility Engine.
- * Single source of truth for routing orders between Local Courier vs Inter-City Freight.
+ * Evaluates distance, city boundary, admin policy thresholds, product eligibility,
+ * bulk minimum order qty, cargo limits, and route status.
  */
 export async function evaluateFulfillmentEligibility(
   params: FulfillmentEvaluationParams
@@ -101,19 +107,21 @@ export async function evaluateFulfillmentEligibility(
     handlingRequirement = 'STANDARD_DRY',
     intercityEligible = false,
     minBulkOrderQty,
+    totalOrderValue = 0,
   } = params;
 
+  const policy = await getActiveLogisticsPolicy();
   const straightLineKm = haversineKm(originLat, originLng, destinationLat, destinationLng);
   const roadDistanceKm = getEstimatedRoadDistance(originCity, destinationCity, straightLineKm);
 
   const isSameCity = originCity.trim().toLowerCase() === destinationCity.trim().toLowerCase();
   const { category, requiresColdChain } = selectVehicleCategory(totalWeightKg, totalVolumeM3, handlingRequirement);
 
-  // Business policy threshold: 50 km or cross-city boundary triggers inter-city logistics
-  const INTERCITY_DISTANCE_THRESHOLD_KM = 50.0;
-  const LOCAL_MAX_WEIGHT_KG = 300.0; // Two-wheelers & bajajs maximum capacity
+  const INTERCITY_DISTANCE_THRESHOLD_KM = policy.intercityDistanceThresholdKm || 100.0;
+  const LOCAL_MAX_WEIGHT_KG = 300.0; // Two-wheelers & three-wheelers intracity cap
+  const MAX_SINGLE_TRUCK_KG = 30000.0;
 
-  // Scenario 1: Same city, short distance, light parcel
+  // Scenario 1: Same city, below inter-city distance threshold, within local courier weight cap
   if (isSameCity && roadDistanceKm < INTERCITY_DISTANCE_THRESHOLD_KM && totalWeightKg <= LOCAL_MAX_WEIGHT_KG) {
     return {
       fulfillmentType: 'LOCAL_DELIVERY',
@@ -127,57 +135,109 @@ export async function evaluateFulfillmentEligibility(
     };
   }
 
-  // Scenario 2: Cross-city or bulk freight requires Inter-City logistics
-  // Validate farmer inter-city enablement
+  // Scenario 2: Cross-city, >= threshold distance, or bulk > 300 kg requires Inter-City / Bulk Freight
   if (!intercityEligible) {
     return {
       fulfillmentType: 'UNFULFILLABLE',
       isEligible: false,
-      reason: `This farmer has not enabled inter-city transport for this product. Inter-city transport requires delivery from ${originCity} to ${destinationCity} (${roadDistanceKm} km).`,
+      reason: `This farmer has not enabled inter-city transport for this product (${originCity} to ${destinationCity}, ${roadDistanceKm} km).`,
       estimatedDistanceKm: straightLineKm,
       roadDistanceKm,
       requiredVehicleCategory: category,
       requiresColdChain,
       requiresAdminApproval: false,
-      suggestedAction: 'Please select a local supplier within your city or ask the farmer to enable inter-city delivery.',
+      suggestedAction: 'Select a supplier within your local delivery city or choose products marked Inter-City Eligible.',
     };
   }
 
-  // Validate minimum bulk quantity requirement if farmer configured one
   if (minBulkOrderQty && totalWeightKg < minBulkOrderQty) {
     return {
       fulfillmentType: 'UNFULFILLABLE',
       isEligible: false,
-      reason: `Minimum inter-city order quantity for this item is ${minBulkOrderQty} kg. Current order is ${totalWeightKg} kg.`,
+      reason: `Minimum inter-city order quantity for this item is ${minBulkOrderQty} kg. Requested quantity is ${totalWeightKg} kg.`,
       estimatedDistanceKm: straightLineKm,
       roadDistanceKm,
       requiredVehicleCategory: category,
       requiresColdChain,
       requiresAdminApproval: false,
-      suggestedAction: `Increase order quantity to at least ${minBulkOrderQty} kg to qualify for bulk freight haulage.`,
+      suggestedAction: `Increase your order quantity to at least ${minBulkOrderQty} kg for inter-city dispatch.`,
     };
   }
 
-  // Check highway arterial route feasibility in DB if available
-  let requiresAdminApproval = false;
-  try {
-    const route = await prisma.intercityRoute.findFirst({
-      where: {
-        originCity: { name: { equals: originCity, mode: 'insensitive' } },
-        destinationCity: { name: { equals: destinationCity, mode: 'insensitive' } },
-        status: 'ACTIVE',
-      },
-    });
-
-    if (route && route.requiresApproval) {
-      requiresAdminApproval = true;
-    }
-  } catch {
-    // If DB check not possible, continue with policy heuristics
+  if (totalWeightKg > MAX_SINGLE_TRUCK_KG) {
+    return {
+      fulfillmentType: 'UNFULFILLABLE',
+      isEligible: false,
+      reason: `Order weight (${totalWeightKg.toLocaleString()} kg) exceeds maximum single-truck legal payload (30,000 kg).`,
+      estimatedDistanceKm: straightLineKm,
+      roadDistanceKm,
+      requiredVehicleCategory: category,
+      requiresColdChain,
+      requiresAdminApproval: true,
+      suggestedAction: 'Split your order into shipments of 30,000 kg or less, or contact operations for multi-truck dispatch.',
+    };
   }
 
-  // Large commercial orders (> 10,000 kg) trigger administrative capacity review
-  if (totalWeightKg >= 10000) {
+  let requiresAdminApproval = false;
+  let routeId: string | undefined;
+
+  if (!isSameCity) {
+    try {
+      const route = await prisma.intercityRoute.findFirst({
+        where: {
+          originCity: { name: { equals: originCity, mode: 'insensitive' } },
+          destinationCity: { name: { equals: destinationCity, mode: 'insensitive' } },
+        },
+        include: {
+          originCity: { select: { name: true } },
+          destinationCity: { select: { name: true } },
+        },
+      });
+
+      if (route) {
+        routeId = route.id;
+        if (route.status === 'SUSPENDED') {
+          return {
+            fulfillmentType: 'UNFULFILLABLE',
+            isEligible: false,
+            reason: `The inter-city corridor between ${originCity} and ${destinationCity} is currently suspended by administrators.`,
+            estimatedDistanceKm: straightLineKm,
+            roadDistanceKm,
+            requiredVehicleCategory: category,
+            requiresColdChain,
+            requiresAdminApproval: false,
+            suggestedAction: 'Choose an alternate supplier corridor or try again once the corridor reopens.',
+          };
+        }
+        if (route.requiresApproval) {
+          requiresAdminApproval = true;
+        }
+        if (route.maxTransactionLimit && totalOrderValue > Number(route.maxTransactionLimit)) {
+          requiresAdminApproval = true;
+        }
+        if (route.minTransactionLimit && totalOrderValue > 0 && totalOrderValue < Number(route.minTransactionLimit)) {
+          return {
+            fulfillmentType: 'UNFULFILLABLE',
+            isEligible: false,
+            reason: `Order subtotal (${totalOrderValue} ETB) is below corridor minimum (${Number(route.minTransactionLimit)} ETB) for ${originCity} -> ${destinationCity}.`,
+            estimatedDistanceKm: straightLineKm,
+            roadDistanceKm,
+            requiredVehicleCategory: category,
+            requiresColdChain,
+            requiresAdminApproval: false,
+            suggestedAction: `Increase quantity to meet the ${Number(route.minTransactionLimit)} ETB inter-city trade minimum.`,
+          };
+        }
+      }
+    } catch {
+      // Offline unit test mode
+    }
+  }
+
+  if (totalWeightKg >= policy.adminApprovalWeightThresholdKg) {
+    requiresAdminApproval = true;
+  }
+  if (totalOrderValue > 0 && totalOrderValue >= policy.adminApprovalOrderValueThreshold) {
     requiresAdminApproval = true;
   }
 
@@ -190,5 +250,6 @@ export async function evaluateFulfillmentEligibility(
     requiredVehicleCategory: category,
     requiresColdChain,
     requiresAdminApproval,
+    ...(routeId ? { intercityRouteId: routeId } : {}),
   };
 }

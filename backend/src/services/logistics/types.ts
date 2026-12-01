@@ -49,10 +49,11 @@ export interface FulfillmentEvaluationParams {
   destinationLat: number;
   destinationLng: number;
   totalWeightKg: number;
-  totalVolumeM3?: number;
-  handlingRequirement?: CargoHandlingRequirement;
-  intercityEligible?: boolean;
-  minBulkOrderQty?: number;
+  totalVolumeM3?: number | undefined;
+  handlingRequirement?: CargoHandlingRequirement | undefined;
+  intercityEligible?: boolean | undefined;
+  minBulkOrderQty?: number | undefined;
+  totalOrderValue?: number | undefined;
 }
 
 export interface FulfillmentDecision {
@@ -64,10 +65,12 @@ export interface FulfillmentDecision {
   requiredVehicleCategory: VehicleCategory;
   requiresColdChain: boolean;
   requiresAdminApproval: boolean;
-  suggestedAction?: string;
+  intercityRouteId?: string | undefined;
+  suggestedAction?: string | undefined;
 }
 
 export interface TransportQuotationBreakdown {
+  rateVersionId?: string | undefined;
   originCity: string;
   destinationCity: string;
   distanceKm: number;
@@ -81,6 +84,8 @@ export interface TransportQuotationBreakdown {
   subtotalTransport: number;
   platformLogisticsCommission: number;
   totalPayableTransportCost: number;
+  productSubtotal?: number | undefined;
+  finalPayableAmount?: number | undefined;
   pricingPolicyVersion: string;
   expiresAt: string;
   quotationToken: string;
@@ -89,13 +94,16 @@ export interface TransportQuotationBreakdown {
 export interface QuotationContext {
   originCity: string;
   destinationCity: string;
+  originCityId?: string | undefined;
+  destinationCityId?: string | undefined;
   distanceKm: number;
   vehicleCategory: VehicleCategory;
   totalWeightKg: number;
-  totalVolumeM3?: number;
-  pickupCount?: number;
-  handlingRequirement?: CargoHandlingRequirement;
-  needLoadingAssistance?: boolean;
+  totalVolumeM3?: number | undefined;
+  pickupCount?: number | undefined;
+  handlingRequirement?: CargoHandlingRequirement | undefined;
+  needLoadingAssistance?: boolean | undefined;
+  productSubtotal?: number | undefined;
 }
 
 export interface ITransportPricingStrategy {

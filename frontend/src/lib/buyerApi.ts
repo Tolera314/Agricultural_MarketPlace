@@ -110,10 +110,18 @@ export const buyerApi = {
 
   getCategories: () => apiFetch<any>('/api/buyer/categories'),
 
-  calculateCheckout: (items: { listingId: string; quantity: number }[], deliveryAddressId?: string) =>
+  calculateCheckout: (
+    items: { listingId: string; quantity: number }[],
+    deliveryAddressId?: string,
+    destinationInfo?: { destinationCity?: string; destinationLat?: number; destinationLng?: number }
+  ) =>
     apiFetch<any>('/api/buyer/checkout/calculate', {
       method: 'POST',
-      body: JSON.stringify({ items, deliveryAddressId }),
+      body: JSON.stringify({
+        items,
+        deliveryAddressId,
+        ...(destinationInfo || {}),
+      }),
     }),
 
   createOrder: (data: {
@@ -124,6 +132,9 @@ export const buyerApi = {
     paymentMethod: string;
     idempotencyKey?: string;
     buyerNotes?: string;
+    deliveryAddressId?: string;
+    destinationCity?: string;
+    quotationToken?: string;
   }) =>
     apiFetch<any>('/api/buyer/orders', {
       method: 'POST',

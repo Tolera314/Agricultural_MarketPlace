@@ -7,8 +7,10 @@ import {
 import { dispatchOrder } from './dispatch.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
 import { evaluateFulfillmentEligibility } from './logistics/fulfillment.service.js';
-import { calculateTransportQuotation } from './logistics/pricing.service.js';
+import { calculateTransportQuotation, verifyQuotationToken } from './logistics/pricing.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
+import { getActiveLogisticsPolicy, resolveCityByCoordinatesOrName } from './logistics/policy.service.js';
+import { NotificationService } from './notification.service.js';
 import crypto from 'crypto';
 
 // ─── Mathematical Helpers ─────────────────────────────────────
@@ -631,39 +633,56 @@ export async function searchProducts(options: {
         images: true,
         category: true,
         farmer: { select: { id: true, fullName: true, phone: true } },
-        farmerProfile: true,
+        farmerProfile: { include: { market: { include: { city: true } } } },
       },
     });
 
     if (dbListings.length > 0) {
-      const mapped = dbListings.map((l) => {
-        const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
-        return {
-          id: l.id,
-          name: l.name,
-          cropName: l.name,
-          farmerId: l.farmerId,
-          farmerName: l.farmer.fullName,
-          farmName: l.farmerProfile?.farmName || l.farmer.fullName,
-          categoryId: l.categoryId,
-          categoryName: l.category?.name || 'Produce',
-          description: l.description || '',
-          pricePerUnit: Number(l.pricePerUnit),
-          price: Number(l.pricePerUnit),
-          unit: l.unit,
-          stockQuantity: Number(l.stockQuantity),
-          minOrderQty: Number(l.minOrderQty),
-          qualityGrade: l.qualityGrade,
-          distanceKm: dist,
-          distanceDisplay: `${dist} km`,
-          rating: 4.8,
-          reviewsCount: 40,
-          imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
-          images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
-          intercityEligible: l.intercityEligible,
-          status: l.status,
-        };
-      });
+      const mapped = await Promise.all(
+        dbListings.map(async (l) => {
+          const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
+          const geo = await resolveCityByCoordinatesOrName({
+            cityName: l.farmerProfile?.market?.city?.name,
+            latitude: l.pickupLatitude,
+            longitude: l.pickupLongitude,
+          });
+          const stockQty = Number(l.stockQuantity);
+          const reservedQty = Number(l.reservedQuantity || 0);
+          return {
+            id: l.id,
+            name: l.name,
+            cropName: l.name,
+            farmerId: l.farmerId,
+            farmerName: l.farmer.fullName,
+            farmName: l.farmerProfile?.farmName || l.farmer.fullName,
+            categoryId: l.categoryId,
+            categoryName: l.category?.name || 'Produce',
+            description: l.description || '',
+            pricePerUnit: Number(l.pricePerUnit),
+            price: Number(l.pricePerUnit),
+            unit: l.unit,
+            stockQuantity: stockQty,
+            reservedQuantity: reservedQty,
+            availableStock: Math.max(0, stockQty - reservedQty),
+            minOrderQty: Number(l.minOrderQty),
+            minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : null,
+            cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
+            handlingRequirement: l.handlingRequirement,
+            originCity: geo.cityName,
+            pickupLatitude: l.pickupLatitude,
+            pickupLongitude: l.pickupLongitude,
+            qualityGrade: l.qualityGrade,
+            distanceKm: dist,
+            distanceDisplay: `${dist} km`,
+            rating: 4.8,
+            reviewsCount: 40,
+            imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
+            images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
+            intercityEligible: l.intercityEligible,
+            status: l.status,
+          };
+        })
+      );
 
       if (options.sortBy === 'price_asc') mapped.sort((a, b) => a.pricePerUnit - b.pricePerUnit);
       else if (options.sortBy === 'price_desc') mapped.sort((a, b) => b.pricePerUnit - a.pricePerUnit);
@@ -720,12 +739,19 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
         images: true,
         category: true,
         farmer: { select: { id: true, fullName: true, phone: true } },
-        farmerProfile: true,
+        farmerProfile: { include: { market: { include: { city: true } } } },
       },
     });
 
     if (listing) {
       const dist = haversineKm(userLat, userLng, listing.pickupLatitude, listing.pickupLongitude);
+      const geo = await resolveCityByCoordinatesOrName({
+        cityName: listing.farmerProfile?.market?.city?.name,
+        latitude: listing.pickupLatitude,
+        longitude: listing.pickupLongitude,
+      });
+      const stockQty = Number(listing.stockQuantity);
+      const reservedQty = Number(listing.reservedQuantity || 0);
       return {
         id: listing.id,
         name: listing.name,
@@ -739,10 +765,17 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
         pricePerUnit: Number(listing.pricePerUnit),
         price: Number(listing.pricePerUnit),
         unit: listing.unit,
-        stockQuantity: Number(listing.stockQuantity),
+        stockQuantity: stockQty,
+        reservedQuantity: reservedQty,
+        availableStock: Math.max(0, stockQty - reservedQty),
         minOrderQty: Number(listing.minOrderQty),
+        minBulkOrderQty: listing.minBulkOrderQty ? Number(listing.minBulkOrderQty) : null,
+        cargoVolumePerUnitM3: listing.cargoVolumePerUnitM3 || 0.003,
+        handlingRequirement: listing.handlingRequirement,
         qualityGrade: listing.qualityGrade,
-        originCity: 'Addis Ababa',
+        originCity: geo.cityName,
+        pickupLatitude: listing.pickupLatitude,
+        pickupLongitude: listing.pickupLongitude,
         distanceKm: dist,
         distanceDisplay: `${dist} km`,
         rating: 4.8,
@@ -866,17 +899,33 @@ export function getCategories() {
 export async function calculateCheckout(
   items: { listingId: string; quantity: number }[],
   deliveryAddressId?: string,
-  destinationInfo?: { destinationCity?: string; destinationLat?: number; destinationLng?: number }
+  destinationInfo?: { destinationCity?: string | undefined; destinationLat?: number | undefined; destinationLng?: number | undefined }
 ) {
   let productSubtotal = 0;
   const verifiedItems: any[] = [];
+  let firstListingOrigin: {
+    cityName: string;
+    cityId: string | null;
+    lat: number;
+    lng: number;
+  } | null = null;
+  let totalVolumeM3 = 0;
+  let dominantHandling: any = 'STANDARD_DRY';
 
   for (const item of items) {
     let listing: any = null;
     try {
       listing = await prisma.productListing.findUnique({
         where: { id: item.listingId },
-        include: { farmer: true, images: true },
+        include: {
+          farmer: true,
+          farmerProfile: {
+            include: {
+              market: { include: { city: true } },
+            },
+          },
+          images: true,
+        },
       });
     } catch {
       // fallback
@@ -899,10 +948,10 @@ export async function calculateCheckout(
       );
     }
 
-    const availableStock = Number(listing.stockQuantity);
+    const availableStock = Math.max(0, Number(listing.stockQuantity) - Number(listing.reservedQuantity || 0));
     if (item.quantity > availableStock) {
       throw new BusinessRuleError(
-        `Insufficient stock for "${listing.name}". Available: ${availableStock} ${listing.unit}`,
+        `Insufficient stock for "${listing.name}". Available unreserved: ${availableStock} ${listing.unit}`,
         'INSUFFICIENT_STOCK',
         'quantity',
         400
@@ -912,6 +961,35 @@ export async function calculateCheckout(
     const price = Number(listing.pricePerUnit);
     const itemSubtotal = price * item.quantity;
     productSubtotal += itemSubtotal;
+
+    const volPerUnit = Number(listing.cargoVolumePerUnitM3 || 0.003);
+    totalVolumeM3 += item.quantity * volPerUnit;
+
+    if (listing.handlingRequirement === 'COLD_CHAIN_REFRIGERATED') {
+      dominantHandling = 'COLD_CHAIN_REFRIGERATED';
+    } else if (
+      listing.handlingRequirement === 'FRAGILE_PERISHABLE' &&
+      dominantHandling !== 'COLD_CHAIN_REFRIGERATED'
+    ) {
+      dominantHandling = 'FRAGILE_PERISHABLE';
+    }
+
+    if (!firstListingOrigin) {
+      const originCityFromMarket = listing.farmerProfile?.market?.city?.name || listing.farmerCity;
+      const originLat = listing.pickupLatitude || listing.farmerProfile?.farmLatitude || 9.0108;
+      const originLng = listing.pickupLongitude || listing.farmerProfile?.farmLongitude || 38.7613;
+      const resolvedOrigin = await resolveCityByCoordinatesOrName({
+        cityName: originCityFromMarket,
+        latitude: originLat,
+        longitude: originLng,
+      });
+      firstListingOrigin = {
+        cityName: resolvedOrigin.cityName,
+        cityId: listing.farmerProfile?.market?.city?.id || resolvedOrigin.cityId,
+        lat: originLat,
+        lng: originLng,
+      };
+    }
 
     verifiedItems.push({
       listingId: listing.id,
@@ -924,56 +1002,121 @@ export async function calculateCheckout(
       subtotal: itemSubtotal,
       imageUrl: listing.images?.[0]?.url || '/images/prod_tomatoes.jpg',
       intercityEligible: Boolean(listing.intercityEligible),
+      minBulkOrderQty: listing.minBulkOrderQty ? Number(listing.minBulkOrderQty) : undefined,
+      handlingRequirement: listing.handlingRequirement || 'STANDARD_DRY',
+      cargoVolumePerUnitM3: volPerUnit,
     });
   }
 
-  const totalWeightKg = verifiedItems.reduce((acc, i) => acc + i.quantity, 0);
-  const destCity = destinationInfo?.destinationCity || 'Addis Ababa';
-  const destLat = destinationInfo?.destinationLat || 9.0125;
-  const destLng = destinationInfo?.destinationLng || 38.7636;
+  // Resolve buyer destination city and coordinates from BuyerAddress or explicit input
+  let resolvedDestLat = destinationInfo?.destinationLat;
+  let resolvedDestLng = destinationInfo?.destinationLng;
+  let resolvedDestCity = destinationInfo?.destinationCity;
 
-  let fulfillmentType: 'LOCAL_DELIVERY' | 'INTERCITY_BULK' = 'LOCAL_DELIVERY';
-  let transportFee = 0;
-  let loadingFee = 0;
-  let transportBreakdown: any = null;
-
-  // Inter-city bulk routing evaluation
-  if (totalWeightKg >= 300 || verifiedItems.some((i) => i.intercityEligible)) {
+  if (deliveryAddressId) {
     try {
-      const decision = await evaluateFulfillmentEligibility({
-        originCity: 'Mojo',
-        destinationCity: destCity,
-        originLat: 8.5878,
-        originLng: 39.1245,
-        destinationLat: destLat,
-        destinationLng: destLng,
-        totalWeightKg,
-        intercityEligible: true,
-      });
-
-      if (decision.fulfillmentType === 'INTERCITY_BULK') {
-        fulfillmentType = 'INTERCITY_BULK';
-        const quote = await calculateTransportQuotation({
-          originCity: 'Mojo',
-          destinationCity: destCity,
-          distanceKm: decision.roadDistanceKm,
-          vehicleCategory: decision.requiredVehicleCategory,
-          totalWeightKg,
-          needLoadingAssistance: true,
-        });
-        transportBreakdown = quote;
-        transportFee = quote.totalPayableTransportCost;
-        loadingFee = quote.handlingSurcharge;
+      const addr = await prisma.buyerAddress.findUnique({ where: { id: deliveryAddressId } });
+      if (addr) {
+        resolvedDestCity = resolvedDestCity || addr.city;
+        resolvedDestLat = resolvedDestLat ?? addr.latitude;
+        resolvedDestLng = resolvedDestLng ?? addr.longitude;
       }
     } catch {
-      // Keep local delivery defaults on fallback
+      // ignore offline
     }
   }
 
-  const deliveryFee = fulfillmentType === 'INTERCITY_BULK' ? transportFee : (items.length > 0 ? 50 : 0);
+  const destGeo = await resolveCityByCoordinatesOrName({
+    cityName: resolvedDestCity,
+    latitude: resolvedDestLat ?? 9.0125,
+    longitude: resolvedDestLng ?? 38.7636,
+  });
+
+  const originGeo = firstListingOrigin || {
+    cityName: 'Addis Ababa',
+    cityId: null,
+    lat: 9.0108,
+    lng: 38.7613,
+  };
+
+  const totalWeightKg = verifiedItems.reduce((acc, i) => acc + i.quantity, 0);
+  const allIntercityEligible = verifiedItems.every((i) => i.intercityEligible);
+  const maxMinBulkQty = verifiedItems.reduce((max, i) => Math.max(max, i.minBulkOrderQty || 0), 0) || undefined;
+  const uniqueFarmerPickups = new Set(verifiedItems.map((i) => i.farmerId)).size || 1;
+
+  let fulfillmentType: 'LOCAL_DELIVERY' | 'INTERCITY_BULK' | 'UNFULFILLABLE' = 'LOCAL_DELIVERY';
+  let transportFee = 0;
+  let loadingFee = 0;
+  let logisticsCommission = 0;
+  let transportBreakdown: any = null;
+  let requiresAdminApproval = false;
+  let intercityRouteId: string | undefined;
+  let unfulfillableReason: string | undefined;
+  let suggestedAction: string | undefined;
+
+  const isSameCity = originGeo.cityName.trim().toLowerCase() === destGeo.cityName.trim().toLowerCase();
+  const estDistKm = haversineKm(originGeo.lat, originGeo.lng, destGeo.latitude, destGeo.longitude);
+
+  // Trigger centralized fulfillment engine when cross-city, bulk (>300kg), or distance significant
+  if (!isSameCity || totalWeightKg > 300 || estDistKm >= 50 || (verifiedItems.some((i) => i.intercityEligible) && !isSameCity)) {
+    const decision = await evaluateFulfillmentEligibility({
+      originCity: originGeo.cityName,
+      destinationCity: destGeo.cityName,
+      originLat: originGeo.lat,
+      originLng: originGeo.lng,
+      destinationLat: destGeo.latitude,
+      destinationLng: destGeo.longitude,
+      totalWeightKg,
+      totalVolumeM3: Number(totalVolumeM3.toFixed(3)),
+      handlingRequirement: dominantHandling,
+      intercityEligible: allIntercityEligible,
+      minBulkOrderQty: maxMinBulkQty,
+      totalOrderValue: productSubtotal,
+    });
+
+    if (decision.fulfillmentType === 'UNFULFILLABLE') {
+      fulfillmentType = 'UNFULFILLABLE';
+      unfulfillableReason = decision.reason;
+      suggestedAction = decision.suggestedAction;
+    } else if (decision.fulfillmentType === 'INTERCITY_BULK') {
+      fulfillmentType = 'INTERCITY_BULK';
+      requiresAdminApproval = decision.requiresAdminApproval;
+      intercityRouteId = decision.intercityRouteId;
+
+      const quote = await calculateTransportQuotation({
+        originCity: originGeo.cityName,
+        destinationCity: destGeo.cityName,
+        ...(originGeo.cityId ? { originCityId: originGeo.cityId } : {}),
+        ...(destGeo.cityId ? { destinationCityId: destGeo.cityId } : {}),
+        distanceKm: decision.roadDistanceKm,
+        vehicleCategory: decision.requiredVehicleCategory,
+        totalWeightKg,
+        totalVolumeM3: Number(totalVolumeM3.toFixed(3)),
+        pickupCount: uniqueFarmerPickups,
+        handlingRequirement: dominantHandling,
+        needLoadingAssistance: true,
+        productSubtotal,
+      });
+      transportBreakdown = {
+        ...quote,
+        originLat: originGeo.lat,
+        originLng: originGeo.lng,
+        destinationLat: destGeo.latitude,
+        destinationLng: destGeo.longitude,
+        cargoWeightKg: totalWeightKg,
+        cargoVolumeM3: Number(totalVolumeM3.toFixed(3)),
+        handlingRequirement: dominantHandling,
+      };
+      transportFee = quote.totalPayableTransportCost;
+      loadingFee = quote.handlingSurcharge;
+      logisticsCommission = quote.platformLogisticsCommission;
+    }
+  }
+
+  const deliveryFee = fulfillmentType === 'INTERCITY_BULK' ? transportFee : items.length > 0 ? 50 : 0;
   const platformCommission = Math.round(productSubtotal * 0.05);
   const taxAmount = 0;
-  const totalAmount = productSubtotal + deliveryFee + platformCommission;
+  const totalAmount = Number((productSubtotal + deliveryFee + platformCommission).toFixed(2));
 
   return {
     items: verifiedItems,
@@ -981,16 +1124,24 @@ export async function calculateCheckout(
     deliveryFee,
     transportFee,
     loadingFee,
+    logisticsCommission,
     platformCommission,
     taxAmount,
     totalAmount,
     fulfillmentType,
+    isFulfillable: fulfillmentType !== 'UNFULFILLABLE',
+    unfulfillableReason,
+    suggestedAction,
+    requiresAdminApproval,
+    intercityRouteId,
+    originCity: originGeo.cityName,
+    destinationCity: destGeo.cityName,
     transportBreakdown,
     currency: 'ETB',
   };
 }
 
-/** 5. Create Order with Immutable Snapshots & Idempotency */
+/** 5. Create Order with Immutable Snapshots, Reservation Locking, & Idempotency */
 export async function createBuyerOrder(
   ctx: BuyerContext,
   data: {
@@ -1001,14 +1152,16 @@ export async function createBuyerOrder(
     paymentMethod: string;
     idempotencyKey?: string;
     buyerNotes?: string;
+    deliveryAddressId?: string;
+    destinationCity?: string;
+    quotationToken?: string;
   }
 ) {
-  // Idempotency check in DB and resilient store
   if (data.idempotencyKey) {
     try {
       const existing = await prisma.order.findUnique({
         where: { idempotencyKey: data.idempotencyKey },
-        include: { items: true, deliveryJob: true },
+        include: { items: true, deliveryJob: true, quotationSnapshot: true, adminApproval: true },
       });
       if (existing) {
         return { order: existing, duplicatePrevented: true };
@@ -1023,49 +1176,99 @@ export async function createBuyerOrder(
     }
   }
 
-  const calc = await calculateCheckout(data.items);
+  const calc = await calculateCheckout(data.items, data.deliveryAddressId, {
+    ...(data.destinationCity !== undefined ? { destinationCity: data.destinationCity } : {}),
+    destinationLat: data.deliveryLatitude,
+    destinationLng: data.deliveryLongitude,
+  });
+
+  if (!calc.isFulfillable || calc.fulfillmentType === 'UNFULFILLABLE') {
+    throw new BusinessRuleError(
+      calc.unfulfillableReason || 'Order cannot be fulfilled along the selected route or quantity.',
+      'FULFILLMENT_INELIGIBLE',
+      'items',
+      400
+    );
+  }
+
+  // Validate quotation token integrity & expiration when provided for inter-city bulk orders
+  if (data.quotationToken && calc.fulfillmentType === 'INTERCITY_BULK') {
+    const tokenStatus = verifyQuotationToken(data.quotationToken);
+    if (!tokenStatus.isValid) {
+      throw new BusinessRuleError(
+        'Transport quotation signature is invalid or tampered. Please refresh your quote.',
+        'QUOTATION_TAMPERED',
+        'quotationToken',
+        400
+      );
+    }
+    if (tokenStatus.isExpired) {
+      throw new BusinessRuleError(
+        `Your transportation quotation has expired. Refreshed freight charge is ETB ${calc.transportFee.toLocaleString()}. Please review and confirm again.`,
+        'QUOTATION_EXPIRED',
+        'quotationToken',
+        409
+      );
+    }
+    if (
+      typeof tokenStatus.totalCost === 'number' &&
+      Math.abs(tokenStatus.totalCost - calc.transportFee) > 1.0
+    ) {
+      throw new BusinessRuleError(
+        `Transport tariff changed from ETB ${tokenStatus.totalCost} to ETB ${calc.transportFee}. Please review the updated quotation before confirming.`,
+        'QUOTATION_STALE',
+        'quotationToken',
+        409
+      );
+    }
+  }
+
+  const policy = await getActiveLogisticsPolicy();
 
   // Attempt transactional PostgreSQL persistence
   try {
     const createdOrder = await prisma.$transaction(async (tx) => {
-      // 1. Concurrency safe stock reduction
+      const isChapa = data.paymentMethod === 'CHAPA';
+      const isCod = data.paymentMethod === 'CASH_ON_DELIVERY';
+      const isIntercity = calc.fulfillmentType === 'INTERCITY_BULK';
+      const needsApproval = isIntercity && calc.requiresAdminApproval;
+
+      const initialOrderStatus = needsApproval
+        ? 'PENDING_APPROVAL'
+        : isChapa
+        ? 'PENDING_PAYMENT'
+        : 'CONFIRMED';
+
+      const initialPaymentStatus = isChapa || isCod || needsApproval ? 'PENDING' : 'COMPLETED';
+      const initialConfirmedAt = initialOrderStatus === 'CONFIRMED' ? new Date() : null;
+      const initialPaidAt = initialPaymentStatus === 'COMPLETED' ? new Date() : null;
+      const reservationExpiresAt =
+        initialOrderStatus !== 'CONFIRMED'
+          ? new Date(Date.now() + (policy.reservationExpiryMinutes || 30) * 60 * 1000)
+          : null;
+
+      // 1. Concurrency-safe atomic stock reservation (and commit immediately if instant CONFIRMED)
       for (const item of calc.items) {
-        const dbListing = await tx.productListing.findUnique({ where: { id: item.listingId } });
+        const dbListing = await tx.productListing.findUnique({ where: { id: item.listingId }, select: { id: true } });
         if (dbListing) {
-          if (Number(dbListing.stockQuantity) < item.quantity) {
-            throw new BusinessRuleError(`Stock exhausted for "${dbListing.name}"`, 'INSUFFICIENT_STOCK', 'quantity', 400);
+          await inventoryService.reserveStock(tx, item.listingId, item.quantity, item.name);
+          if (initialOrderStatus === 'CONFIRMED') {
+            await inventoryService.commitReservation(tx, item.listingId, item.quantity);
           }
-          const updatedStock = Number(dbListing.stockQuantity) - item.quantity;
-          await tx.productListing.update({
-            where: { id: item.listingId },
-            data: {
-              stockQuantity: updatedStock,
-              ...(updatedStock <= 0 ? { status: 'OUT_OF_STOCK' } : {}),
-            },
-          });
         }
       }
 
-      // Determine initial order and payment statuses based on payment method
-      const isChapa = data.paymentMethod === 'CHAPA';
-      const isCod = data.paymentMethod === 'CASH_ON_DELIVERY';
-
-      const initialOrderStatus = isChapa ? 'PENDING_PAYMENT' : 'CONFIRMED';
-      const initialPaymentStatus = (isChapa || isCod) ? 'PENDING' : 'COMPLETED';
-      const initialConfirmedAt = isChapa ? null : new Date();
-      const initialPaidAt = (isChapa || isCod) ? null : new Date();
-
-      const isIntercity = calc.fulfillmentType === 'INTERCITY_BULK';
       const deliveryOtp = isIntercity ? crypto.randomInt(100000, 999999).toString() : null;
       const deliveryOtpExpiresAt = isIntercity ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null;
 
-      // 2. Create Order
+      // 2. Create Order + Immutable Snapshots
       const newDbOrder = await tx.order.create({
         data: {
           buyerId: ctx.userId,
           tradeType: isIntercity ? 'INTERCITY' : 'LOCAL',
           fulfillmentType: isIntercity ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
           status: initialOrderStatus as any,
+          intercityRouteId: calc.intercityRouteId || null,
           deliveryAddress: data.deliveryAddress,
           deliveryLatitude: data.deliveryLatitude,
           deliveryLongitude: data.deliveryLongitude,
@@ -1073,6 +1276,7 @@ export async function createBuyerOrder(
           deliveryFee: calc.deliveryFee,
           transportFee: calc.transportFee || 0,
           loadingFee: calc.loadingFee || 0,
+          logisticsCommission: calc.logisticsCommission || 0,
           platformCommission: calc.platformCommission,
           taxAmount: calc.taxAmount,
           totalAmount: calc.totalAmount,
@@ -1081,8 +1285,10 @@ export async function createBuyerOrder(
           idempotencyKey: data.idempotencyKey || null,
           buyerNotes: data.buyerNotes || null,
           confirmedAt: initialConfirmedAt,
+          reservationExpiresAt,
           deliveryOtp,
           deliveryOtpExpiresAt,
+          deliveryOtpAttempts: 0,
           items: {
             create: calc.items.map((i) => ({
               listingId: i.listingId,
@@ -1101,21 +1307,42 @@ export async function createBuyerOrder(
               paidAt: initialPaidAt,
             },
           },
+          ...(needsApproval
+            ? {
+                adminApproval: {
+                  create: {
+                    status: 'PENDING',
+                  },
+                },
+              }
+            : {}),
           ...(calc.transportBreakdown
             ? {
                 quotationSnapshot: {
                   create: {
+                    rateVersionId: calc.transportBreakdown.rateVersionId || null,
                     originCity: calc.transportBreakdown.originCity,
                     destinationCity: calc.transportBreakdown.destinationCity,
+                    originLat: calc.transportBreakdown.originLat ?? null,
+                    originLng: calc.transportBreakdown.originLng ?? null,
+                    destinationLat: calc.transportBreakdown.destinationLat ?? null,
+                    destinationLng: calc.transportBreakdown.destinationLng ?? null,
                     distanceKm: calc.transportBreakdown.distanceKm,
+                    cargoWeightKg: calc.transportBreakdown.cargoWeightKg || 0,
+                    cargoVolumeM3: calc.transportBreakdown.cargoVolumeM3 || 0,
+                    handlingRequirement: (calc.transportBreakdown.handlingRequirement || 'STANDARD_DRY') as any,
                     vehicleCategory: calc.transportBreakdown.vehicleCategory,
+                    productSubtotal: calc.productSubtotal,
                     baseFee: calc.transportBreakdown.basePickupFee,
                     distanceCharge: calc.transportBreakdown.distanceCharge,
                     weightCharge: calc.transportBreakdown.weightCharge,
                     volumeCharge: calc.transportBreakdown.volumeCharge,
                     multiStopSurcharge: calc.transportBreakdown.multiStopSurcharge,
                     handlingSurcharge: calc.transportBreakdown.handlingSurcharge,
+                    commissionAmount: calc.transportBreakdown.platformLogisticsCommission || 0,
                     totalTransportCost: calc.transportBreakdown.totalPayableTransportCost,
+                    finalPayableAmount: calc.totalAmount,
+                    breakdown: calc.transportBreakdown as any,
                     pricingPolicyVersion: calc.transportBreakdown.pricingPolicyVersion,
                     expiresAt: new Date(calc.transportBreakdown.expiresAt),
                   },
@@ -1127,23 +1354,34 @@ export async function createBuyerOrder(
           items: true,
           payment: true,
           quotationSnapshot: true,
+          adminApproval: true,
         },
       });
 
       return newDbOrder;
     });
 
-    // 3. Trigger Courier Dispatch or Freight Shipment activation asynchronously if confirmed
+    // 3. Trigger Shipment or Local Courier Dispatch if immediately CONFIRMED
     if (createdOrder.status === 'CONFIRMED') {
       if (createdOrder.tradeType === 'INTERCITY' || createdOrder.fulfillmentType === 'INTERCITY_BULK') {
-        shipmentService.createShipmentFromOrder(createdOrder.id).catch((err) => {
+        try {
+          await shipmentService.createShipmentFromOrder(createdOrder.id);
+        } catch (err: any) {
           console.warn('[Intercity shipment creation non-blocking error]:', err?.message);
-        });
+        }
       } else {
         dispatchOrder(createdOrder.id).catch((err) => {
           console.warn('[Dispatch broadcast non-blocking error]:', err?.message);
         });
       }
+    } else if (createdOrder.status === 'PENDING_APPROVAL') {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: ctx.userId,
+        title: 'Inter-City Order Submitted for Admin Review',
+        message: `Your inter-city order #${createdOrder.id.slice(-6).toUpperCase()} has been submitted for route/volume verification. Inventory is temporarily reserved.`,
+        type: 'ORDER_PENDING_APPROVAL',
+        metadata: { orderId: createdOrder.id },
+      });
     }
 
     // Keep resilientStore synchronized
@@ -1396,7 +1634,7 @@ export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
   return order || null;
 }
 
-/** 6. Cancel Order (Permitted only before transit) */
+/** 6. Cancel Order (Permitted only before transit; releases reserved or committed stock accurately) */
 export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reason?: string) {
   try {
     const order = await prisma.order.findFirst({
@@ -1404,35 +1642,85 @@ export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reaso
         id: orderId,
         buyerId: ctx.userId,
       },
-      include: { items: true },
+      include: {
+        items: true,
+        shipmentOrders: { include: { shipment: true } },
+      },
     });
 
     if (order) {
-      if (['IN_TRANSIT', 'DELIVERED', 'CANCELLED'].includes(order.status)) {
+      if (['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'].includes(order.status)) {
         throw new BusinessRuleError(
-          `Cannot cancel order in "${order.status}" status. Once courier pickup has occurred, please raise a support ticket.`,
+          `Cannot cancel order in "${order.status}" status. Once transit has begun, please raise a support ticket or dispute.`,
           'ORDER_CANCELLATION_FORBIDDEN',
           undefined,
           400
         );
       }
 
+      const activeShipment = order.shipmentOrders.find((so) =>
+        ['PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'].includes(so.shipment.status)
+      );
+      if (activeShipment) {
+        throw new BusinessRuleError(
+          `Cannot cancel order while shipment #${activeShipment.shipment.trackingNumber} is in status ${activeShipment.shipment.status}.`,
+          'ORDER_CANCELLATION_FORBIDDEN',
+          undefined,
+          400
+        );
+      }
+
+      const wasReservedOnly = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PENDING_PAYMENT'].includes(order.status);
+
       await prisma.$transaction(async (tx) => {
         await tx.order.update({
           where: { id: order.id },
-          data: { status: 'CANCELLED', cancellationReason: reason || 'Cancelled by buyer' },
+          data: {
+            status: 'CANCELLED',
+            cancelledAt: new Date(),
+            cancellationReason: reason || 'Cancelled by buyer',
+          },
         });
 
-        // Restore stock
         for (const item of order.items) {
-          await tx.productListing.update({
-            where: { id: item.listingId },
-            data: {
-              stockQuantity: { increment: item.quantity },
-              status: 'ACTIVE',
-            },
-          });
+          if (wasReservedOnly) {
+            await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+          } else {
+            await tx.productListing.update({
+              where: { id: item.listingId },
+              data: {
+                stockQuantity: { increment: item.quantity },
+                status: 'ACTIVE',
+              },
+            });
+          }
         }
+
+        await tx.adminApproval.updateMany({
+          where: { orderId: order.id, status: 'PENDING' },
+          data: { status: 'CANCELLED', decisionNotes: reason || 'Order cancelled by buyer' },
+        });
+
+        for (const so of order.shipmentOrders) {
+          if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
+            await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
+            await tx.shipment.update({
+              where: { id: so.shipmentId },
+              data: { status: 'CANCELLED' },
+            });
+            if (so.shipment.assignedVehicleId) {
+              await tx.transportVehicle.update({
+                where: { id: so.shipment.assignedVehicleId },
+                data: { status: 'AVAILABLE' },
+              });
+            }
+          }
+        }
+
+        await tx.transportSettlement.updateMany({
+          where: { orderId: order.id },
+          data: { status: 'CANCELLED', notes: reason || 'Cancelled by buyer' },
+        });
       });
 
       return { success: true, orderId: order.id };
