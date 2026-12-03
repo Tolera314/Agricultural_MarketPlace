@@ -234,9 +234,8 @@ export function verifyChapaWebhookSignature(rawBody: Buffer | string, signature?
 
   const candidateSecrets = [CHAPA_WEBHOOK_SECRET, CHAPA_SECRET_KEY].filter(Boolean);
   if (candidateSecrets.length === 0) {
-    // In development without configured secrets, allow test webhook
-    if (process.env.NODE_ENV !== 'production') return true;
-    return false;
+    if (process.env.NODE_ENV === 'production') return false;
+    candidateSecrets.push('dev');
   }
 
   const cleanSig = signature.trim().toLowerCase();
@@ -262,18 +261,73 @@ export function verifyChapaWebhookSignature(rawBody: Buffer | string, signature?
   return false;
 }
 
+export async function resolvePaymentTarget(txRef: string) {
+  const payment = await prisma.payment.findFirst({
+    where: { gatewayReference: txRef },
+    include: { order: { select: { id: true, buyerId: true, totalAmount: true, status: true } } },
+  });
+  if (payment) {
+    return {
+      orderId: payment.orderId,
+      buyerId: payment.order?.buyerId,
+      expectedAmount: Number(payment.amount ?? payment.order?.totalAmount ?? 0),
+    };
+  }
+
+  const rawSuffix = txRef.replace(/^AGRI-CHAPA-/, '').split('-')[0] || '';
+  const orderFallback = await prisma.order.findFirst({
+    where: {
+      OR: [
+        ...(rawSuffix ? [{ id: { endsWith: rawSuffix } }] : []),
+        { id: txRef },
+      ],
+    },
+    select: { id: true, buyerId: true, totalAmount: true },
+  });
+  if (!orderFallback) return null;
+  return {
+    orderId: orderFallback.id,
+    buyerId: orderFallback.buyerId,
+    expectedAmount: Number(orderFallback.totalAmount),
+  };
+}
+
+export async function assertPaymentActorAccess(txRef: string, userId?: string, role?: string) {
+  const target = await resolvePaymentTarget(txRef);
+  if (!target) {
+    throw Object.assign(new Error(`No payment record found matching gateway reference: ${txRef}`), { status: 404 });
+  }
+  const isAdmin = role === 'ADMIN' || role === 'SUPERADMIN';
+  if (!isAdmin && target.buyerId !== userId) {
+    throw Object.assign(new Error('You are not authorized to verify or modify another customer’s payment.'), { status: 403 });
+  }
+  return target;
+}
+
 /**
  * Performs Server-to-Server Verification directly with Chapa Gateway API:
  * GET https://api.chapa.co/v1/transaction/verify/:tx_ref
  */
-export async function verifyTransactionWithChapaApi(txRef: string): Promise<ChapaVerificationResult> {
+export async function verifyTransactionWithChapaApi(
+  txRef: string,
+  expectedAmount?: number,
+  expectedCurrency = 'ETB'
+): Promise<ChapaVerificationResult> {
   if (!CHAPA_SECRET_KEY || !CHAPA_SECRET_KEY.startsWith('CHASECK')) {
-    // In test sandbox without real live API key, accept valid txRef format
+    if (process.env.NODE_ENV === 'production') {
+      return {
+        isVerified: false,
+        error: 'Chapa gateway key is not configured for production verification.',
+      };
+    }
+    // In non-production sandbox without live secret key, accept valid txRef format
     return {
       isVerified: true,
       status: 'success',
       txRef,
-      gatewayData: { mode: 'sandbox_simulation', tx_ref: txRef, status: 'success' },
+      ...(expectedAmount !== undefined ? { amount: expectedAmount } : {}),
+      currency: expectedCurrency,
+      gatewayData: { mode: 'sandbox_simulation', tx_ref: txRef, status: 'success', amount: expectedAmount, currency: expectedCurrency },
     };
   }
 
@@ -291,11 +345,37 @@ export async function verifyTransactionWithChapaApi(txRef: string): Promise<Chap
     if (data.status === 'success' && data.data) {
       const txStatus = (data.data.status || '').toLowerCase();
       const isPaid = txStatus === 'success' || txStatus === 'paid';
+      const paidAmount = Number(data.data.amount);
+      const paidCurrency = String(data.data.currency || '').toUpperCase();
+
+      if (isPaid && paidCurrency && paidCurrency !== expectedCurrency.toUpperCase()) {
+        return {
+          isVerified: false,
+          status: data.data.status,
+          amount: paidAmount,
+          currency: paidCurrency,
+          txRef: data.data.tx_ref || txRef,
+          error: `Gateway currency mismatch: expected ${expectedCurrency}, got ${paidCurrency}.`,
+          gatewayData: data.data,
+        };
+      }
+
+      if (isPaid && expectedAmount !== undefined && (!Number.isFinite(paidAmount) || paidAmount + 0.01 < expectedAmount)) {
+        return {
+          isVerified: false,
+          status: data.data.status,
+          amount: paidAmount,
+          currency: paidCurrency,
+          txRef: data.data.tx_ref || txRef,
+          error: `Gateway verified amount (${paidAmount}) is below order total (${expectedAmount}).`,
+          gatewayData: data.data,
+        };
+      }
 
       return {
         isVerified: isPaid,
         status: data.data.status,
-        amount: Number(data.data.amount),
+        amount: paidAmount,
         currency: data.data.currency,
         txRef: data.data.tx_ref || txRef,
         gatewayData: data.data,
@@ -394,7 +474,7 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
         await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
       }
     }
-  });
+  }, { maxWait: 15000, timeout: 30000 });
 
   if (!awaitingApproval) {
     const order = await prisma.order.findUnique({ where: { id: payment.orderId } });
@@ -479,7 +559,7 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
         await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
       }
     }
-  });
+  }, { maxWait: 15000, timeout: 30000 });
 
   if (!awaitingApproval) {
     const order = await prisma.order.findUnique({ where: { id: orderId } });
@@ -540,7 +620,7 @@ export async function finalizePaymentFailure(txRef: string, reason = 'Payment fa
     for (const item of payment.order.items) {
       await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
     }
-  });
+  }, { maxWait: 15000, timeout: 30000 });
 
   NotificationService.notifyUserLogisticsEvent({
     userId: payment.order.buyerId,

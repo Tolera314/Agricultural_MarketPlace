@@ -35,7 +35,8 @@ function PostSignupDashboardContent() {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
           else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
-          else if (status.role === 'ADMIN' || status.role === 'SUPERADMIN') router.replace('/dashboard/admin');
+          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
+          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
           else router.replace(safeRedirect || '/dashboard/buyer');
           return;
         }
@@ -45,6 +46,8 @@ function PostSignupDashboardContent() {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
           else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
+          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
+          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
           else router.replace(safeRedirect || '/dashboard/buyer');
           return;
         }

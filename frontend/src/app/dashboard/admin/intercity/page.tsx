@@ -29,6 +29,7 @@ import {
   VEHICLE_CATEGORY_LABELS,
 } from '@/lib/logisticsApi';
 import { adminApi } from '@/lib/adminApi';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 type AdminTab =
   | 'overview'
@@ -73,6 +74,13 @@ export default function AdminIntercityLogisticsPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [allocationStrategy, setAllocationStrategy] = useState<'WEIGHT_PROPORTIONAL' | 'VOLUME_PROPORTIONAL' | 'HYBRID'>('WEIGHT_PROPORTIONAL');
   const [consolidationEval, setConsolidationEval] = useState<any | null>(null);
+  const [promptDialog, setPromptDialog] = useState<{
+    title: string;
+    description: string;
+    defaultValue: string;
+    danger?: boolean;
+    onSubmit: (note: string) => Promise<void>;
+  } | null>(null);
 
   // Disputes, incidents, settlements, reports
   const [disputeData, setDisputeData] = useState<{ disputes: any[]; incidents: any[]; settlements: any[] }>({
@@ -180,34 +188,62 @@ export default function AdminIntercityLogisticsPage() {
     }
   };
 
-  const handleDecideApproval = async (approvalId: string, decision: 'APPROVED' | 'REJECTED') => {
-    const notes =
-      window.prompt(`Enter admin review note for ${decision.toLowerCase()} decision:`) ||
-      `Administrator ${decision.toLowerCase()} inter-city request`;
-    try {
-      setBusy(approvalId);
-      await adminApi.decideIntercityApproval(approvalId, decision, notes);
-      notify(`Order approval marked ${decision}.`);
-      await loadAll();
-    } catch (err: any) {
-      notify(err?.message || 'Failed to process order approval.', 'error');
-    } finally {
-      setBusy(null);
-    }
+  const handleDecideApproval = (approvalId: string, decision: 'APPROVED' | 'REJECTED') => {
+    setPromptDialog({
+      title: `${decision === 'APPROVED' ? 'Approve' : 'Reject'} Inter-City Trade Request`,
+      description: `Enter an administrative review note for this ${decision.toLowerCase()} decision.`,
+      defaultValue: `Administrator ${decision.toLowerCase()} inter-city request`,
+      danger: decision === 'REJECTED',
+      onSubmit: async (notes) => {
+        try {
+          setBusy(approvalId);
+          await adminApi.decideIntercityApproval(approvalId, decision, notes);
+          notify(`Order approval marked ${decision}.`);
+          setPromptDialog(null);
+          await loadAll();
+        } catch (err: any) {
+          notify(err?.message || 'Failed to process order approval.', 'error');
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
   };
 
   const handleVerifyProvider = async (providerId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
-    const note = status !== 'VERIFIED' ? window.prompt(`Reason for marking provider ${status}:`) || '' : 'License & insurance verified';
-    try {
-      setBusy(providerId);
-      await logisticsApi.adminVerifyProvider(providerId, status, note);
-      notify(`Transport provider marked ${status}.`);
-      await loadAll();
-    } catch (err: any) {
-      notify(err?.message || 'Verification action failed.', 'error');
-    } finally {
-      setBusy(null);
+    if (status === 'VERIFIED') {
+      try {
+        setBusy(providerId);
+        await logisticsApi.adminVerifyProvider(providerId, status, 'License & insurance verified');
+        notify(`Transport provider marked ${status}.`);
+        await loadAll();
+      } catch (err: any) {
+        notify(err?.message || 'Verification action failed.', 'error');
+      } finally {
+        setBusy(null);
+      }
+      return;
     }
+
+    setPromptDialog({
+      title: `Mark Transport Provider ${status}`,
+      description: `Specify the compliance reason for marking this carrier ${status.toLowerCase()}.`,
+      defaultValue: '',
+      danger: true,
+      onSubmit: async (note) => {
+        try {
+          setBusy(providerId);
+          await logisticsApi.adminVerifyProvider(providerId, status, note);
+          notify(`Transport provider marked ${status}.`);
+          setPromptDialog(null);
+          await loadAll();
+        } catch (err: any) {
+          notify(err?.message || 'Verification action failed.', 'error');
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
   };
 
   const handleVerifyVehicle = async (vehicleId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
@@ -395,18 +431,25 @@ export default function AdminIntercityLogisticsPage() {
     }
   };
 
-  const handleResolveIncident = async (incidentId: string) => {
-    const notes = window.prompt('Resolution notes for roadside/transit incident:') || 'Resolved by operations desk';
-    try {
-      setBusy(incidentId);
-      await logisticsApi.resolveIncident(incidentId, { status: 'RESOLVED', resolutionNotes: notes });
-      notify('Incident marked RESOLVED.');
-      await loadAll();
-    } catch (err: any) {
-      notify(err?.message || 'Failed to resolve incident.', 'error');
-    } finally {
-      setBusy(null);
-    }
+  const handleResolveIncident = (incidentId: string) => {
+    setPromptDialog({
+      title: 'Resolve Transit Incident',
+      description: 'Record administrative resolution notes for this roadside/transit exception.',
+      defaultValue: 'Resolved by operations desk',
+      onSubmit: async (notes) => {
+        try {
+          setBusy(incidentId);
+          await logisticsApi.resolveIncident(incidentId, { status: 'RESOLVED', resolutionNotes: notes });
+          notify('Incident marked RESOLVED.');
+          setPromptDialog(null);
+          await loadAll();
+        } catch (err: any) {
+          notify(err?.message || 'Failed to resolve incident.', 'error');
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
   };
 
   const handleSettlePayout = async (settlementId: string) => {
@@ -1229,6 +1272,19 @@ export default function AdminIntercityLogisticsPage() {
           </div>
         </div>
       )}
+
+      <ActionDialogModal
+        open={Boolean(promptDialog)}
+        mode="prompt"
+        danger={promptDialog?.danger}
+        title={promptDialog?.title || ''}
+        description={promptDialog?.description}
+        defaultValue={promptDialog?.defaultValue || ''}
+        confirmLabel="Submit"
+        loading={Boolean(busy)}
+        onConfirm={(val) => (promptDialog ? promptDialog.onSubmit(val) : undefined)}
+        onClose={() => setPromptDialog(null)}
+      />
     </div>
   );
 }

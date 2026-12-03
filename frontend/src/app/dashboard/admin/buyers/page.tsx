@@ -11,13 +11,17 @@ import {
   UserX,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminBuyersPage() {
   const [buyers, setBuyers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [statusDialog, setStatusDialog] = useState<{ userId: string; nextActive: boolean } | null>(null);
 
   const fetchBuyers = useCallback(async () => {
     setLoading(true);
@@ -35,24 +39,26 @@ export default function AdminBuyersPage() {
     fetchBuyers();
   }, [fetchBuyers]);
 
-  const handleStatusToggle = async (userId: string, currentActive: boolean) => {
-    const nextActive = !currentActive;
-    const reason = prompt(
-      `Reason for ${nextActive ? 'reactivating' : 'restricting'} this buyer account:`,
-      'Account compliance review'
-    );
-    if (!reason) return;
+  const handleStatusToggle = (userId: string, currentActive: boolean) => {
+    setErrorMessage(null);
+    setStatusDialog({ userId, nextActive: !currentActive });
+  };
 
+  const confirmStatusToggle = async (reason: string) => {
+    if (!statusDialog) return;
+    const { userId, nextActive } = statusDialog;
     setUpdatingId(userId);
+    setErrorMessage(null);
     try {
       await adminApi.updateBuyerStatus(userId, nextActive, reason);
       setBuyers((prev) =>
         prev.map((b) => (b.id === userId ? { ...b, isActive: nextActive } : b))
       );
+      setStatusDialog(null);
       setActionMessage(`Buyer account successfully ${nextActive ? 'reactivated' : 'restricted'}.`);
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to update buyer status.');
+      setErrorMessage(err?.message || 'Failed to update buyer status.');
     } finally {
       setUpdatingId(null);
     }
@@ -84,6 +90,13 @@ export default function AdminBuyersPage() {
         <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300 rounded-xl flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           <span>{actionMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 rounded-xl flex items-center justify-between gap-2">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
         </div>
       )}
 
@@ -187,6 +200,21 @@ export default function AdminBuyersPage() {
           </table>
         </div>
       </div>
+
+      <UrlSearchParamSync onSync={setSearch} />
+
+      <ActionDialogModal
+        open={Boolean(statusDialog)}
+        mode="prompt"
+        danger={statusDialog ? !statusDialog.nextActive : false}
+        title={statusDialog?.nextActive ? 'Reactivate Buyer Account' : 'Restrict Buyer Account'}
+        description={`Provide an administrative audit reason to ${statusDialog?.nextActive ? 'reactivate' : 'restrict'} this buyer account.`}
+        defaultValue="Account compliance review"
+        confirmLabel={statusDialog?.nextActive ? 'Reactivate Account' : 'Restrict Account'}
+        loading={Boolean(updatingId)}
+        onConfirm={confirmStatusToggle}
+        onClose={() => setStatusDialog(null)}
+      />
     </div>
   );
 }

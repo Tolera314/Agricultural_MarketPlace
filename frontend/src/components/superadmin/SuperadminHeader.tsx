@@ -22,6 +22,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
   const [adminRole, setAdminRole] = useState('Superadmin');
   const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');
   const [searchVal, setSearchVal] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
 
   useEffect(() => {
@@ -35,6 +36,19 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchVal(e.target.value);
     if (onSearch) onSearch(e.target.value);
+  };
+
+  const handleSearchJump = (path: string) => {
+    const q = searchVal.trim();
+    setSearchFocused(false);
+    router.push(q ? `${path}?search=${encodeURIComponent(q)}` : path);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchVal.trim()) {
+      e.preventDefault();
+      handleSearchJump('/dashboard/superadmin/users');
+    }
   };
 
   const handleLogout = async () => {
@@ -59,11 +73,35 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
           <input
             type="text"
-            placeholder="Search system..."
+            placeholder="Search users, markets, or logs..."
             value={searchVal}
             onChange={handleSearchChange}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+            onKeyDown={handleSearchKeyDown}
             className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm bg-[#F4F7F5] dark:bg-[#0E261D] text-[#1E3028] dark:text-[#E2EBE6] rounded-xl border border-transparent focus:border-[#10B981] focus:bg-white dark:focus:bg-[#071912] focus:outline-none transition-all placeholder:text-gray-400"
           />
+          {searchFocused && searchVal.trim().length > 0 && !onSearch && (
+            <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-xl shadow-xl py-1.5 z-40 text-xs">
+              {[
+                { label: `Search Users & Roles for "${searchVal.trim()}"`, path: '/dashboard/superadmin/users' },
+                { label: `Search Markets & Cities for "${searchVal.trim()}"`, path: '/dashboard/superadmin/markets' },
+                { label: `Open Audit Logs`, path: '/dashboard/superadmin/audit-logs' },
+              ].map((opt) => (
+                <button
+                  key={opt.path}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSearchJump(opt.path);
+                  }}
+                  className="w-full text-left px-3.5 py-2 hover:bg-[#F4F7F5] dark:hover:bg-[#0E261D] text-[#142E24] dark:text-[#E2EBE5] font-medium cursor-pointer"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -14,8 +14,14 @@ import {
   MessageSquare,
   Settings,
   Headphones,
+  LogOut,
   X,
+  Send,
+  Loader2,
+  CheckCircle2,
 } from 'lucide-react';
+import { logout } from '@/lib/auth';
+import { farmerApi } from '@/lib/farmerApi';
 
 export interface FarmerNavItem {
   id: string;
@@ -50,6 +56,35 @@ export default function FarmerSidebar({
   onClose,
 }: FarmerSidebarProps) {
   const pathname = usePathname();
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [supportSubject, setSupportSubject] = useState('Farmer Support Inquiry');
+  const [supportMessage, setSupportMessage] = useState('');
+  const [supportSending, setSupportSending] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportSuccess, setSupportSuccess] = useState(false);
+
+  const handleSubmitSupport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supportMessage.trim() || supportSending) return;
+    setSupportSending(true);
+    setSupportError(null);
+    try {
+      await farmerApi.submitSupportTicket({
+        subject: supportSubject.trim() || 'Farmer Support Inquiry',
+        message: supportMessage.trim(),
+      });
+      setSupportSuccess(true);
+      setSupportMessage('');
+      setTimeout(() => {
+        setSupportSuccess(false);
+        setSupportOpen(false);
+      }, 1500);
+    } catch (err: any) {
+      setSupportError(err?.message || 'Failed to submit support request.');
+    } finally {
+      setSupportSending(false);
+    }
+  };
 
   const SidebarBody = () => (
     <div className="flex flex-col h-full bg-[#003D31] text-white">
@@ -113,18 +148,32 @@ export default function FarmerSidebar({
         })}
       </nav>
 
-      {/* Need Help Card */}
-      <div className="p-3.5 border-t border-[#064E3F]">
+      {/* Need Help Card & Logout */}
+      <div className="p-3.5 border-t border-[#064E3F] space-y-2.5">
         <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53]">
           <p className="text-[11px] font-bold text-white mb-2">Need Help?</p>
-          <a
-            href="tel:+251911234567"
+          <button
+            type="button"
+            onClick={() => {
+              if (onClose) onClose();
+              setSupportError(null);
+              setSupportSuccess(false);
+              setSupportOpen(true);
+            }}
             className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
           >
             <Headphones className="w-3.5 h-3.5 text-emerald-300" />
             <span>Contact Support</span>
-          </a>
+          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => logout()}
+          className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-200 hover:bg-rose-950/50 hover:text-white transition-colors cursor-pointer"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>Sign Out</span>
+        </button>
       </div>
     </div>
   );
@@ -149,6 +198,76 @@ export default function FarmerSidebar({
           >
             <X className="w-5 h-5" />
           </button>
+        </div>
+      )}
+
+      {supportOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] text-slate-800 dark:text-[#EEFAF3]">
+            <div className="px-6 py-4 bg-[#003D31] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Headphones className="w-5 h-5 text-emerald-300" />
+                <h3 className="text-sm font-bold">Farmer Support Desk</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSupportOpen(false)}
+                className="text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitSupport} className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Topic / Subject</label>
+                <input
+                  required
+                  value={supportSubject}
+                  onChange={(e) => setSupportSubject(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] bg-[#F4F8F6] dark:bg-[#12281E]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">How can our team help you?</label>
+                <textarea
+                  required
+                  rows={4}
+                  value={supportMessage}
+                  onChange={(e) => setSupportMessage(e.target.value)}
+                  placeholder="Describe payout, listing, order, or verification questions..."
+                  className="w-full p-3 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] bg-[#F4F8F6] dark:bg-[#12281E]"
+                />
+              </div>
+              {supportError && (
+                <p className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-semibold">
+                  {supportError}
+                </p>
+              )}
+              {supportSuccess && (
+                <p className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" /> Support ticket submitted! Our ops team will reply.
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSupportOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={supportSending || !supportMessage.trim()}
+                  className="px-4 py-2 rounded-xl bg-[#027A5B] hover:bg-[#038C68] disabled:opacity-60 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {supportSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>{supportSending ? 'Sending...' : 'Submit Ticket'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </>

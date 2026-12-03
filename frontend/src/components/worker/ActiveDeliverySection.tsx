@@ -19,6 +19,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { workerApi } from '@/lib/workerApi';
+import { enqueueOfflineAction } from '@/lib/offlineQueue';
 import { ProofOfDeliveryModal } from './ProofOfDeliveryModal';
 import { ReportIncidentModal } from './ReportIncidentModal';
 
@@ -37,6 +38,7 @@ export function ActiveDeliverySection({
   const [proofModalOpen, setProofModalOpen] = useState(false);
   const [incidentModalOpen, setIncidentModalOpen] = useState(false);
   const [handoverModalOpen, setHandoverModalOpen] = useState(false);
+  const [actionBanner, setActionBanner] = useState<{ type: 'error' | 'info'; message: string } | null>(null);
 
   // Handover checklist states
   const [checkProduce, setCheckProduce] = useState(true);
@@ -59,55 +61,71 @@ export function ActiveDeliverySection({
     loadActiveJob();
   }, [loadActiveJob]);
 
-  // Status transition handlers
-  const handleStartHeadingToPickup = async () => {
+  // Shared transition handler with offline queue fallback
+  const runStatusTransition = async (
+    nextStatus: 'HEADING_TO_PICKUP' | 'PICKED_UP' | 'EN_ROUTE',
+    notes: string,
+    label: string,
+    onSuccess?: () => void
+  ) => {
     if (!job) return;
     setActionLoading(true);
+    setActionBanner(null);
     try {
-      await workerApi.updateStatus(job.id, 'HEADING_TO_PICKUP', {
-        notes: 'Worker commenced navigation to farmer collection hub.',
-      });
+      await workerApi.updateStatus(job.id, nextStatus, { notes });
+      onSuccess?.();
       await loadActiveJob();
       onStatusUpdated();
     } catch (err: any) {
-      alert(err?.message || 'Failed to update status.');
+      const isNetworkFailure =
+        err?.status === 0 ||
+        err?.code === 'NETWORK_ERROR' ||
+        (typeof navigator !== 'undefined' && !navigator.onLine);
+      if (isNetworkFailure) {
+        enqueueOfflineAction({
+          type: 'STATUS_UPDATE',
+          endpoint: `/api/worker/deliveries/${job.id}/status`,
+          method: 'PATCH',
+          payload: { status: nextStatus, notes },
+          label,
+        });
+        onSuccess?.();
+        setActionBanner({
+          type: 'info',
+          message: `Connection unavailable — "${label}" queued and will sync automatically when back online.`,
+        });
+      } else {
+        setActionBanner({
+          type: 'error',
+          message: err?.message || `Failed to update status (${label}).`,
+        });
+      }
     } finally {
       setActionLoading(false);
     }
   };
 
-  const handleConfirmPickup = async () => {
-    if (!job) return;
-    setActionLoading(true);
-    try {
-      await workerApi.updateStatus(job.id, 'PICKED_UP', {
-        notes: 'Handover verified with farmer. Packaging intact and quantities matched.',
-      });
-      setHandoverModalOpen(false);
-      await loadActiveJob();
-      onStatusUpdated();
-    } catch (err: any) {
-      alert(err?.message || 'Failed to confirm pickup.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
+  const handleStartHeadingToPickup = () =>
+    runStatusTransition(
+      'HEADING_TO_PICKUP',
+      'Worker commenced navigation to farmer collection hub.',
+      'Heading to Pickup'
+    );
 
-  const handleStartRoute = async () => {
-    if (!job) return;
-    setActionLoading(true);
-    try {
-      await workerApi.updateStatus(job.id, 'EN_ROUTE', {
-        notes: 'Worker departed collection hub, in transit to buyer destination.',
-      });
-      await loadActiveJob();
-      onStatusUpdated();
-    } catch (err: any) {
-      alert(err?.message || 'Failed to update status.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
+  const handleConfirmPickup = () =>
+    runStatusTransition(
+      'PICKED_UP',
+      'Handover verified with farmer. Packaging intact and quantities matched.',
+      'Confirm Pickup Handover',
+      () => setHandoverModalOpen(false)
+    );
+
+  const handleStartRoute = () =>
+    runStatusTransition(
+      'EN_ROUTE',
+      'Worker departed collection hub, in transit to buyer destination.',
+      'Depart for Delivery'
+    );
 
   if (loading) {
     return (
@@ -129,7 +147,7 @@ export function ActiveDeliverySection({
             No Active Delivery In Progress
           </h3>
           <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] mt-1 max-w-sm mx-auto leading-relaxed">
-            You currently have no assigned delivery orders. Check incoming delivery offers or simulate a test order to start.
+            You currently have no assigned delivery orders. Check incoming delivery offers to accept a dispatch job.
           </p>
         </div>
         {onNavigateSection && (
@@ -153,6 +171,25 @@ export function ActiveDeliverySection({
 
   return (
     <div className="space-y-6">
+      {actionBanner && (
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            actionBanner.type === 'error'
+              ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+              : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+          }`}
+        >
+          <span>{actionBanner.message}</span>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            className="text-[11px] font-bold underline shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Top Banner / Summary */}
       <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 sm:p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#EDF5F0] dark:border-[#1A3326]">

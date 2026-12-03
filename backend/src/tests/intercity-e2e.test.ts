@@ -84,30 +84,72 @@ async function runIntercityE2ETests() {
   let createdRateId = '';
 
   try {
+    // Wake serverless PostgreSQL compute cleanly if suspended
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+        break;
+      } catch (warmErr) {
+        if (attempt === 3) throw warmErr;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+
+    // Clean up any leftover synthetic E2E fixtures from previously interrupted test runs
+    const orphanUsers = await prisma.user.findMany({
+      where: { email: { contains: '_e2e_' } },
+      select: { id: true },
+    });
+    if (orphanUsers.length > 0) {
+      const orphanIds = orphanUsers.map((u) => u.id);
+      const orphanOrders = await prisma.order.findMany({
+        where: { buyerId: { in: orphanIds } },
+        select: { id: true },
+      });
+      if (orphanOrders.length > 0) {
+        const orphanOrdIds = orphanOrders.map((o) => o.id);
+        const orphanShips = await prisma.shipment.findMany({
+          where: { shipmentOrders: { some: { orderId: { in: orphanOrdIds } } } },
+          select: { id: true },
+        });
+        await prisma.transportSettlement.deleteMany({ where: { orderId: { in: orphanOrdIds } } });
+        await prisma.dispute.deleteMany({ where: { orderId: { in: orphanOrdIds } } });
+        await prisma.order.deleteMany({ where: { id: { in: orphanOrdIds } } });
+        if (orphanShips.length > 0) {
+          await prisma.shipment.deleteMany({ where: { id: { in: orphanShips.map((s) => s.id) } } });
+        }
+      }
+      await prisma.productListing.deleteMany({ where: { farmerId: { in: orphanIds } } });
+      await prisma.notification.deleteMany({ where: { userId: { in: orphanIds } } });
+      await prisma.auditLog.deleteMany({ where: { actorId: { in: orphanIds } } });
+      await prisma.user.deleteMany({ where: { id: { in: orphanIds } } });
+    }
+    await prisma.transportRate.deleteMany({
+      where: { name: { startsWith: 'Corridor Hawassa-DireDawa e2e_' } },
+    });
+
     // Seed isolated synthetic users + category + listings for this E2E run
     const category = await prisma.category.findFirst();
     if (!category) throw new Error('Database has no Category rows; run npm run seed first.');
 
-    const [adminUser, farmerUser, buyer1User, buyer2User, provider1User, unverifiedProviderUser] = await Promise.all([
-      prisma.user.create({
-        data: { fullName: `Admin ${tag}`, email: `admin_${tag}@test.et`, phone: `+251990${crypto.randomInt(100000, 999999)}`, role: 'ADMIN', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
-      }),
-      prisma.user.create({
-        data: { fullName: `Farmer ${tag}`, email: `farmer_${tag}@test.et`, phone: `+251991${crypto.randomInt(100000, 999999)}`, role: 'FARMER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
-      }),
-      prisma.user.create({
-        data: { fullName: `Buyer1 ${tag}`, email: `buyer1_${tag}@test.et`, phone: `+251992${crypto.randomInt(100000, 999999)}`, role: 'BUYER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
-      }),
-      prisma.user.create({
-        data: { fullName: `Buyer2 ${tag}`, email: `buyer2_${tag}@test.et`, phone: `+251993${crypto.randomInt(100000, 999999)}`, role: 'BUYER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
-      }),
-      prisma.user.create({
-        data: { fullName: `Carrier1 ${tag}`, email: `carrier1_${tag}@test.et`, phone: `+251994${crypto.randomInt(100000, 999999)}`, role: 'TRANSPORT_PROVIDER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
-      }),
-      prisma.user.create({
-        data: { fullName: `Unverified ${tag}`, email: `unv_${tag}@test.et`, phone: `+251995${crypto.randomInt(100000, 999999)}`, role: 'TRANSPORT_PROVIDER', isActive: true, isVerified: true, onboardingStatus: 'PENDING_VERIFICATION' },
-      }),
-    ]);
+    const adminUser = await prisma.user.create({
+      data: { fullName: `Admin ${tag}`, email: `admin_${tag}@test.et`, phone: `+251990${crypto.randomInt(100000, 999999)}`, role: 'ADMIN', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
+    });
+    const farmerUser = await prisma.user.create({
+      data: { fullName: `Farmer ${tag}`, email: `farmer_${tag}@test.et`, phone: `+251991${crypto.randomInt(100000, 999999)}`, role: 'FARMER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
+    });
+    const buyer1User = await prisma.user.create({
+      data: { fullName: `Buyer1 ${tag}`, email: `buyer1_${tag}@test.et`, phone: `+251992${crypto.randomInt(100000, 999999)}`, role: 'BUYER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
+    });
+    const buyer2User = await prisma.user.create({
+      data: { fullName: `Buyer2 ${tag}`, email: `buyer2_${tag}@test.et`, phone: `+251993${crypto.randomInt(100000, 999999)}`, role: 'BUYER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
+    });
+    const provider1User = await prisma.user.create({
+      data: { fullName: `Carrier1 ${tag}`, email: `carrier1_${tag}@test.et`, phone: `+251994${crypto.randomInt(100000, 999999)}`, role: 'TRANSPORT_PROVIDER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
+    });
+    const unverifiedProviderUser = await prisma.user.create({
+      data: { fullName: `Unverified ${tag}`, email: `unv_${tag}@test.et`, phone: `+251995${crypto.randomInt(100000, 999999)}`, role: 'TRANSPORT_PROVIDER', isActive: true, isVerified: true, onboardingStatus: 'PENDING_VERIFICATION' },
+    });
 
     createdUserIds.push(adminUser.id, farmerUser.id, buyer1User.id, buyer2User.id, provider1User.id, unverifiedProviderUser.id);
 
@@ -127,63 +169,61 @@ async function runIntercityE2ETests() {
       },
     });
 
-    const [listingBulk, listingCold, listingLocalOnly] = await Promise.all([
-      prisma.productListing.create({
-        data: {
-          farmerId: farmerUser.id,
-          farmerProfileId: farmerProfile.id,
-          categoryId: category.id,
-          name: `E2E Sidama Maize ${tag}`,
-          pricePerUnit: 50,
-          unit: 'kg',
-          stockQuantity: 15000,
-          minOrderQty: 1,
-          minBulkOrderQty: 100,
-          intercityEligible: true,
-          cargoVolumePerUnitM3: 0.002,
-          handlingRequirement: 'BULK_GRAIN_SACK',
-          status: 'ACTIVE',
-          pickupLatitude: 7.0621,
-          pickupLongitude: 38.4764,
-        },
-      }),
-      prisma.productListing.create({
-        data: {
-          farmerId: farmerUser.id,
-          farmerProfileId: farmerProfile.id,
-          categoryId: category.id,
-          name: `E2E Fresh Dairy/Greens ${tag}`,
-          pricePerUnit: 120,
-          unit: 'kg',
-          stockQuantity: 3000,
-          minOrderQty: 1,
-          minBulkOrderQty: 50,
-          intercityEligible: true,
-          cargoVolumePerUnitM3: 0.003,
-          handlingRequirement: 'COLD_CHAIN_REFRIGERATED',
-          status: 'ACTIVE',
-          pickupLatitude: 7.0621,
-          pickupLongitude: 38.4764,
-        },
-      }),
-      prisma.productListing.create({
-        data: {
-          farmerId: farmerUser.id,
-          farmerProfileId: farmerProfile.id,
-          categoryId: category.id,
-          name: `E2E Local Only Tomatoes ${tag}`,
-          pricePerUnit: 40,
-          unit: 'kg',
-          stockQuantity: 500,
-          minOrderQty: 1,
-          intercityEligible: false,
-          handlingRequirement: 'STANDARD_DRY',
-          status: 'ACTIVE',
-          pickupLatitude: 7.0621,
-          pickupLongitude: 38.4764,
-        },
-      }),
-    ]);
+    const listingBulk = await prisma.productListing.create({
+      data: {
+        farmerId: farmerUser.id,
+        farmerProfileId: farmerProfile.id,
+        categoryId: category.id,
+        name: `E2E Sidama Maize ${tag}`,
+        pricePerUnit: 35,
+        unit: 'kg',
+        stockQuantity: 15000,
+        minOrderQty: 1,
+        minBulkOrderQty: 100,
+        intercityEligible: true,
+        cargoVolumePerUnitM3: 0.002,
+        handlingRequirement: 'BULK_GRAIN_SACK',
+        status: 'ACTIVE',
+        pickupLatitude: 7.0621,
+        pickupLongitude: 38.4764,
+      },
+    });
+    const listingCold = await prisma.productListing.create({
+      data: {
+        farmerId: farmerUser.id,
+        farmerProfileId: farmerProfile.id,
+        categoryId: category.id,
+        name: `E2E Fresh Dairy/Greens ${tag}`,
+        pricePerUnit: 120,
+        unit: 'kg',
+        stockQuantity: 3000,
+        minOrderQty: 1,
+        minBulkOrderQty: 50,
+        intercityEligible: true,
+        cargoVolumePerUnitM3: 0.003,
+        handlingRequirement: 'COLD_CHAIN_REFRIGERATED',
+        status: 'ACTIVE',
+        pickupLatitude: 7.0621,
+        pickupLongitude: 38.4764,
+      },
+    });
+    const listingLocalOnly = await prisma.productListing.create({
+      data: {
+        farmerId: farmerUser.id,
+        farmerProfileId: farmerProfile.id,
+        categoryId: category.id,
+        name: `E2E Local Only Tomatoes ${tag}`,
+        pricePerUnit: 40,
+        unit: 'kg',
+        stockQuantity: 500,
+        minOrderQty: 1,
+        intercityEligible: false,
+        handlingRequirement: 'STANDARD_DRY',
+        status: 'ACTIVE',
+        pickupLatitude: 7.0621,
+        pickupLongitude: 38.4764,
+      },
+    });
 
     createdListingIntercityId = listingBulk.id;
     createdListingColdId = listingCold.id;
@@ -259,14 +299,26 @@ async function runIntercityE2ETests() {
     // ─── TEST A: Fulfillment Classification & Unfulfillable Enforcement ─────
     console.log('\n--- Test A: Fulfillment Classification & Checkout Rules ---');
 
+    const { calculateOrderPricingBreakdown } = await import('../services/governance.service.js');
     const localCalc = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer1Token), {
       items: [{ listingId: listingLocalOnly.id, quantity: 20 }],
       destinationCity: 'Hawassa',
       destinationLat: 7.065,
       destinationLng: 38.48,
     });
+    const expectedLocalPricing = await calculateOrderPricingBreakdown({
+      items: (localCalc.body.data?.items || []).map((i: any) => ({
+        subtotal: Number(i.subtotal),
+        categoryId: i.categoryId ?? null,
+        marketId: i.marketId ?? null,
+      })),
+      fulfillmentType: 'LOCAL_DELIVERY',
+    });
     assert(
-      localCalc.status === 200 && localCalc.body.data?.fulfillmentType === 'LOCAL_DELIVERY' && localCalc.body.data?.deliveryFee === 50,
+      localCalc.status === 200 &&
+        localCalc.body.data?.fulfillmentType === 'LOCAL_DELIVERY' &&
+        localCalc.body.data?.deliveryFee === expectedLocalPricing.deliveryFee &&
+        localCalc.body.data?.platformCommission === expectedLocalPricing.platformCommission,
       'Local same-city order routes cleanly to LOCAL_DELIVERY without intercity coercion'
     );
 
@@ -431,6 +483,28 @@ async function runIntercityE2ETests() {
     );
 
     // Concurrent overselling check: create 2 parallel orders requesting 10,000 kg each against 15,000 kg
+    // Missing quotationToken rejected on inter-city checkout
+    const missingTokenOrderRes = await makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer1Token), {
+      items: [{ listingId: listingCold.id, quantity: 2000 }],
+      deliveryAddress: 'Addis Ababa Cold Hub',
+      destinationCity: 'Addis Ababa',
+      deliveryLatitude: 9.0108,
+      deliveryLongitude: 38.7613,
+      paymentMethod: 'CHAPA',
+    });
+    assert(
+      missingTokenOrderRes.status === 400 && missingTokenOrderRes.body?.error?.code === 'QUOTATION_REQUIRED',
+      'Inter-city checkout without quotationToken is rejected (400 QUOTATION_REQUIRED)'
+    );
+
+    const coldQuoteRes = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer1Token), {
+      items: [{ listingId: listingCold.id, quantity: 2000 }],
+      destinationCity: 'Addis Ababa',
+      destinationLat: 9.0108,
+      destinationLng: 38.7613,
+    });
+    const coldToken = coldQuoteRes.body?.data?.transportBreakdown?.quotationToken;
+
     const oversellRes = await Promise.all([
       makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer1Token), {
         items: [{ listingId: listingCold.id, quantity: 2000 }], // stock = 3000
@@ -438,6 +512,7 @@ async function runIntercityE2ETests() {
         destinationCity: 'Addis Ababa',
         deliveryLatitude: 9.0108,
         deliveryLongitude: 38.7613,
+        quotationToken: coldToken,
         paymentMethod: 'CHAPA',
       }),
       makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer2Token), {
@@ -446,6 +521,7 @@ async function runIntercityE2ETests() {
         destinationCity: 'Addis Ababa',
         deliveryLatitude: 9.0108,
         deliveryLongitude: 38.7613,
+        quotationToken: coldToken,
         paymentMethod: 'CHAPA',
       }),
     ]);
@@ -497,11 +573,19 @@ async function runIntercityE2ETests() {
       );
     }
 
-    // Initialize + simulate payment twice (duplicate webhook idempotency)
+    // Initialize + payment auth/IDOR checks + simulate payment twice (duplicate webhook idempotency)
     const chapaInit = await makeRequest(server, 'POST', '/api/payment/chapa/initialize', authHeader(buyer1Token), {
       orderId: mainOrderId,
     });
     const txRef = chapaInit.body?.data?.txRef;
+
+    const anonVerifyRes = await makeRequest(server, 'GET', `/api/payment/chapa/verify/${txRef}`, {});
+    const idorVerifyRes = await makeRequest(server, 'GET', `/api/payment/chapa/verify/${txRef}`, authHeader(buyer2Token));
+    const idorSimRes = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer2Token), { txRef });
+    assert(
+      anonVerifyRes.status === 401 && idorVerifyRes.status === 403 && idorSimRes.status === 403,
+      'Payment verification/simulation enforces authentication (401) and buyer ownership (403)'
+    );
 
     const sim1 = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer1Token), { txRef });
     const sim2 = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer1Token), { txRef });
@@ -641,14 +725,54 @@ async function runIntercityE2ETests() {
     // ─── TEST E & H: Consolidation + Roadside Incident Reporting ──────────
     console.log('\n--- Test E & H: Corridor Consolidation + Roadside Incident Handling ---');
 
-    // Create 2 direct CONFIRMED orders on Hawassa -> Addis Ababa and remove auto-shipments to simulate consolidation queue, OR consolidate orders created cleanly
+    // Verify digital non-Chapa payment methods (e.g. TELEBIRR) remain PENDING_PAYMENT until verified
+    const telebirrHoldQuote = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer1Token), {
+      items: [{ listingId: listingBulk.id, quantity: 400 }],
+      destinationCity: 'Addis Ababa',
+      destinationLat: 9.0108,
+      destinationLng: 38.7613,
+    });
+    const telebirrHoldToken = telebirrHoldQuote.body?.data?.transportBreakdown?.quotationToken;
+    const telebirrHoldRes = await makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer1Token), {
+      items: [{ listingId: listingBulk.id, quantity: 400 }],
+      deliveryAddress: 'Addis Ababa Unpaid Hold',
+      destinationCity: 'Addis Ababa',
+      deliveryLatitude: 9.0108,
+      deliveryLongitude: 38.7613,
+      quotationToken: telebirrHoldToken,
+      paymentMethod: 'TELEBIRR',
+      idempotencyKey: `${tag}-telebirr-hold`,
+    });
+    if (telebirrHoldRes.body?.data?.id) createdOrderIds.push(telebirrHoldRes.body.data.id);
+    assert(
+      telebirrHoldRes.status === 201 &&
+        (telebirrHoldRes.body?.data?.status === 'PENDING_PAYMENT' || telebirrHoldRes.body?.data?.status === 'PENDING_APPROVAL') &&
+        telebirrHoldRes.body?.data?.paymentStatus === 'PENDING',
+      'Digital TELEBIRR checkout remains PENDING_PAYMENT / unpaid until verified'
+    );
+
+    // Create 2 direct CONFIRMED (CASH_ON_DELIVERY) orders on Hawassa -> Addis Ababa cleanly for consolidation queue
+    const quote1Res = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer1Token), {
+      items: [{ listingId: listingBulk.id, quantity: 400 }],
+      destinationCity: 'Addis Ababa',
+      destinationLat: 9.0108,
+      destinationLng: 38.7613,
+    });
+    const quote2Res = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer2Token), {
+      items: [{ listingId: listingBulk.id, quantity: 600 }],
+      destinationCity: 'Addis Ababa',
+      destinationLat: 9.0108,
+      destinationLng: 38.7613,
+    });
+
     const consOrd1Res = await makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer1Token), {
       items: [{ listingId: listingBulk.id, quantity: 400 }],
       deliveryAddress: 'Addis Ababa Terminal A',
       destinationCity: 'Addis Ababa',
       deliveryLatitude: 9.0108,
       deliveryLongitude: 38.7613,
-      paymentMethod: 'TELEBIRR',
+      quotationToken: quote1Res.body?.data?.transportBreakdown?.quotationToken,
+      paymentMethod: 'CASH_ON_DELIVERY',
       idempotencyKey: `${tag}-con1`,
     });
     const consOrd2Res = await makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer2Token), {
@@ -657,12 +781,15 @@ async function runIntercityE2ETests() {
       destinationCity: 'Addis Ababa',
       deliveryLatitude: 9.0108,
       deliveryLongitude: 38.7613,
-      paymentMethod: 'TELEBIRR',
+      quotationToken: quote2Res.body?.data?.transportBreakdown?.quotationToken,
+      paymentMethod: 'CASH_ON_DELIVERY',
       idempotencyKey: `${tag}-con2`,
     });
     const co1 = consOrd1Res.body?.data?.id;
     const co2 = consOrd2Res.body?.data?.id;
-    createdOrderIds.push(co1, co2);
+    if (co1) createdOrderIds.push(co1);
+    if (co2) createdOrderIds.push(co2);
+    assert(Boolean(co1 && co2), 'Consolidation test orders co1 & co2 created in PostgreSQL');
 
     if (consOrd1Res.body?.data?.adminApproval?.id) {
       await makeRequest(server, 'PATCH', `/api/admin/intercity/approvals/${consOrd1Res.body.data.adminApproval.id}`, authHeader(adminToken), { decision: 'APPROVED', notes: 'Approve co1' });
@@ -672,10 +799,13 @@ async function runIntercityE2ETests() {
     }
 
     // Cancel initial unallocated auto-shipments on co1 & co2 cleanly so they appear in admin consolidation candidates
-    const autoShipments = await prisma.shipment.findMany({
-      where: { shipmentOrders: { some: { orderId: { in: [co1, co2] } } } },
-      select: { id: true },
-    });
+    const validCoIds = [co1, co2].filter(Boolean);
+    const autoShipments = validCoIds.length > 0
+      ? await prisma.shipment.findMany({
+          where: { shipmentOrders: { some: { orderId: { in: validCoIds } } } },
+          select: { id: true },
+        })
+      : [];
     for (const s of autoShipments) createdShipmentIds.push(s.id);
     await prisma.shipment.updateMany({
       where: { id: { in: autoShipments.map((s) => s.id) } },
@@ -782,12 +912,20 @@ async function runIntercityE2ETests() {
     // ─── TEST G: High-Volume Admin Approval Gate & Rejection Stock Release ───
     console.log('\n--- Test G: High-Weight Order Admin Approval Gate & Rejection ---');
 
+    const heavyQuoteRes = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer1Token), {
+      items: [{ listingId: listingBulk.id, quantity: 11000 }],
+      destinationCity: 'Addis Ababa',
+      destinationLat: 9.0108,
+      destinationLng: 38.7613,
+    });
+
     const heavyOrdRes = await makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer1Token), {
       items: [{ listingId: listingBulk.id, quantity: 11000 }], // > 10,000 kg threshold!
       deliveryAddress: 'Addis Wholesale Yard',
       destinationCity: 'Addis Ababa',
       deliveryLatitude: 9.0108,
       deliveryLongitude: 38.7613,
+      quotationToken: heavyQuoteRes.body?.data?.transportBreakdown?.quotationToken,
       paymentMethod: 'CHAPA',
     });
     const heavyOrderId = heavyOrdRes.body?.data?.id;
@@ -821,14 +959,39 @@ async function runIntercityE2ETests() {
         Number(afterRejectListing?.reservedQuantity) === Number(beforeRejectListing?.reservedQuantity) - 11000,
       'Rejecting PENDING_APPROVAL inter-city order atomically releases all 11,000 kg reserved inventory'
     );
+
+    await prisma.productListing.update({ where: { id: listingBulk.id }, data: { stockQuantity: 25000 } });
+    const exceedQuoteRes = await makeRequest(server, 'POST', '/api/buyer/checkout/calculate', authHeader(buyer1Token), {
+      items: [{ listingId: listingBulk.id, quantity: 14500 }],
+      destinationCity: 'Addis Ababa',
+      destinationLat: 9.0108,
+      destinationLng: 38.7613,
+    });
+    const exceedOrdRes = await makeRequest(server, 'POST', '/api/buyer/orders', authHeader(buyer1Token), {
+      items: [{ listingId: listingBulk.id, quantity: 14500 }],
+      deliveryAddress: 'Addis Wholesale Yard',
+      destinationCity: 'Addis Ababa',
+      deliveryLatitude: 9.0108,
+      deliveryLongitude: 38.7613,
+      quotationToken: exceedQuoteRes.body?.data?.transportBreakdown?.quotationToken,
+      paymentMethod: 'CHAPA',
+    });
+    assert(
+      exceedOrdRes.status === 400 && exceedOrdRes.body?.error?.code === 'ORDER_LIMIT_EXCEEDED',
+      'Orders exceeding SuperAdmin intercityMaxOrderValue limit are blocked server-side (400 ORDER_LIMIT_EXCEEDED)'
+    );
   } finally {
     // Teardown all synthetic E2E test records cleanly without affecting seeded data
     try {
-      await prisma.transportSettlement.deleteMany({ where: { orderId: { in: createdOrderIds } } });
-      await prisma.dispute.deleteMany({ where: { orderId: { in: createdOrderIds } } });
-      await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } });
-      if (createdShipmentIds.length > 0) {
-        await prisma.shipment.deleteMany({ where: { id: { in: createdShipmentIds } } });
+      const validOrderIds = createdOrderIds.filter(Boolean);
+      if (validOrderIds.length > 0) {
+        await prisma.transportSettlement.deleteMany({ where: { orderId: { in: validOrderIds } } });
+        await prisma.dispute.deleteMany({ where: { orderId: { in: validOrderIds } } });
+        await prisma.order.deleteMany({ where: { id: { in: validOrderIds } } });
+      }
+      const validShipmentIds = createdShipmentIds.filter(Boolean);
+      if (validShipmentIds.length > 0) {
+        await prisma.shipment.deleteMany({ where: { id: { in: validShipmentIds } } });
       }
       const listingsToDelete = [createdListingIntercityId, createdListingColdId, createdListingLocalOnlyId].filter(Boolean);
       if (listingsToDelete.length > 0) {

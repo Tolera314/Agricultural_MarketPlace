@@ -1,6 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
-import { requireAuth, requireRole } from '../middleware/requireAuth.js';
+import { requireAuth, requireRole, getJwtSecret } from '../middleware/requireAuth.js';
 import {
   handleGetDashboard,
   handleGetNearbyFarmers,
@@ -27,15 +27,13 @@ import {
   handleCreateSupportTicket,
 } from '../controllers/buyer.controller.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
-
 /** Optional auth middleware: sets req.auth if valid token present, otherwise proceeds */
 function optionalAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     const token = header.slice(7);
     try {
-      const payload = jwt.verify(token, JWT_SECRET) as any;
+      const payload = jwt.verify(token, getJwtSecret()) as any;
       req.auth = payload;
     } catch {
       // ignore invalid token for optional endpoints

@@ -209,11 +209,11 @@ export function WorkerBottomNav({
 }) {
   const items: BottomNavItem[] = [
     {
-      id: 'radar',
-      label: 'Radar',
+      id: 'offers',
+      label: 'Requests',
       icon: Compass,
       badge: availableOrdersCount && availableOrdersCount > 0 ? availableOrdersCount : undefined,
-      action: () => onSelectSection('radar'),
+      action: () => onSelectSection('offers'),
     },
     {
       id: 'active',
@@ -223,7 +223,7 @@ export function WorkerBottomNav({
       action: () => onSelectSection('active'),
     },
     { id: 'earnings', label: 'Earnings', icon: DollarSign, action: () => onSelectSection('earnings') },
-    { id: 'history', label: 'History', icon: Clock, action: () => onSelectSection('history') },
+    { id: 'deliveries', label: 'Deliveries', icon: Clock, action: () => onSelectSection('deliveries') },
     { id: 'menu', label: 'Menu', icon: Menu, action: onOpenMenu },
   ];
 

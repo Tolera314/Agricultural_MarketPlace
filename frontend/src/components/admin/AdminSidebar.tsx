@@ -131,14 +131,17 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
             <ChevronRight className="w-3.5 h-3.5 opacity-70" />
           </Link>
           <div className="pt-2 border-t border-[#0D6B53]">
-            <p className="text-[11px] font-bold text-white mb-2">Need Help?</p>
-            <a
-              href="tel:+251911234567"
+            <p className="text-[11px] font-bold text-white mb-2">Operations Help</p>
+            <Link
+              href="/dashboard/admin/reports"
+              onClick={() => {
+                if (onClose) onClose();
+              }}
               className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
             >
               <Headphones className="w-3.5 h-3.5 text-emerald-300" />
-              <span>Contact Support</span>
-            </a>
+              <span>Incident &amp; Ticket Logs</span>
+            </Link>
           </div>
         </div>
       </div>

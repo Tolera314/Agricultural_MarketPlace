@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 interface DeliveryItem {
   id: string;
@@ -39,7 +40,8 @@ interface DeliveryItem {
 }
 
 export default function DeliveriesPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const [activeTab, setActiveTab] = useState<'local' | 'freight'>('local');
   const [deliveries, setDeliveries] = useState<DeliveryItem[]>([]);
   const [freightPickups, setFreightPickups] = useState<any[]>([]);
@@ -72,8 +74,11 @@ export default function DeliveriesPage(props: any) {
         logisticsApi.getFarmerOrders().catch(() => []),
       ]);
 
-      if (localRes?.success && Array.isArray(localRes.deliveries)) {
-        setDeliveries(localRes.deliveries);
+      const localList = Array.isArray((localRes as any)?.data)
+        ? (localRes as any).data
+        : (localRes as any)?.deliveries;
+      if (Array.isArray(localList)) {
+        setDeliveries(localList);
       }
       const list = Array.isArray(freightRes) ? freightRes : (freightRes as any)?.data;
       if (Array.isArray(list)) {

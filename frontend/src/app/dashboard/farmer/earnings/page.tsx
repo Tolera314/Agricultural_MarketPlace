@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { farmerApi } from '@/lib/farmerApi';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 import {
   DollarSign,
   TrendingUp,
@@ -17,35 +18,32 @@ import {
 } from 'lucide-react';
 
 export default function FarmerEarningsPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const { user } = useAuth();
   const [withdrawModal, setWithdrawModal] = useState(false);
   const [withdrawSuccess, setWithdrawSuccess] = useState(false);
-  const [withdrawAmount, setWithdrawAmount] = useState('5000');
+  const [withdrawAmount, setWithdrawAmount] = useState('');
   const [destination, setDestination] = useState('Telebirr Wallet');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
   const [earningsData, setEarningsData] = useState<{
     availableBalance: number;
     pendingSettlement: number;
     lifetimeRevenue: number;
     transactions: any[];
   }>({
-    availableBalance: 18720,
-    pendingSettlement: 3450,
-    lifetimeRevenue: 142800,
-    transactions: [
-      { id: 'tx-1', type: 'Payout (Telebirr)', orderId: 'Settlement Oct 25', date: 'Today, 10:15 AM', amount: '+ ETB 6,450', status: 'Completed' },
-      { id: 'tx-2', type: 'Produce Sale', orderId: 'Order #AG-8819 (Onions)', date: 'Today, 08:30 AM', amount: '+ ETB 1,250', status: 'Pending Courier' },
-      { id: 'tx-3', type: 'Produce Sale', orderId: 'Order #AG-8812 (Coffee)', date: 'Yesterday', amount: '+ ETB 4,200', status: 'Completed' },
-      { id: 'tx-4', type: 'Payout (CBE Bank)', orderId: 'Settlement Oct 20', date: 'Oct 20, 2026', amount: '- ETB 15,000', status: 'Transferred' },
-      { id: 'tx-5', type: 'Produce Sale', orderId: 'Order #AG-8805 (Oranges)', date: 'Oct 19, 2026', amount: '+ ETB 1,320', status: 'Completed' },
-    ],
+    availableBalance: 0,
+    pendingSettlement: 0,
+    lifetimeRevenue: 0,
+    transactions: [],
   });
 
   const loadEarnings = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const res = await farmerApi.getEarnings();
       if (res && res.data) {
@@ -53,13 +51,11 @@ export default function FarmerEarningsPage(props: any) {
           availableBalance: res.data.availableBalance ?? 0,
           pendingSettlement: res.data.pendingSettlement ?? 0,
           lifetimeRevenue: res.data.lifetimeRevenue ?? 0,
-          transactions: res.data.transactions && res.data.transactions.length > 0
-            ? res.data.transactions
-            : earningsData.transactions,
+          transactions: Array.isArray(res.data.transactions) ? res.data.transactions : [],
         });
       }
-    } catch (err) {
-      console.warn('Failed to load live earnings from API, using cached baseline:', err);
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load earnings and payout ledger from database.');
     } finally {
       setIsLoading(false);
     }
@@ -70,13 +66,14 @@ export default function FarmerEarningsPage(props: any) {
   }, [loadEarnings]);
 
   const handleWithdraw = async () => {
+    setWithdrawError(null);
     const amt = parseFloat(withdrawAmount);
     if (!amt || amt <= 0) {
-      alert('Please enter a valid transfer amount.');
+      setWithdrawError('Please enter a valid transfer amount.');
       return;
     }
-    if (amt > earningsData.availableBalance && earningsData.availableBalance > 0) {
-      alert(`Transfer amount exceeds available balance (ETB ${earningsData.availableBalance.toLocaleString()}).`);
+    if (amt > earningsData.availableBalance) {
+      setWithdrawError(`Transfer amount exceeds available balance (ETB ${earningsData.availableBalance.toLocaleString()}).`);
       return;
     }
 
@@ -86,7 +83,7 @@ export default function FarmerEarningsPage(props: any) {
       setWithdrawSuccess(true);
       await loadEarnings();
     } catch (err: any) {
-      alert(err?.message || 'Failed to process withdrawal request.');
+      setWithdrawError(err?.message || 'Failed to process withdrawal request.');
     } finally {
       setIsSubmitting(false);
     }
@@ -160,6 +157,14 @@ export default function FarmerEarningsPage(props: any) {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        {loadError && (
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+            <span className="font-semibold">{loadError}</span>
+            <button onClick={loadEarnings} className="underline font-bold cursor-pointer shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
         {/* Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white dark:bg-[#0D2118] p-5 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs">
@@ -283,7 +288,7 @@ export default function FarmerEarningsPage(props: any) {
                     <Smartphone className="w-5 h-5 text-emerald-600" />
                     <div className="text-xs">
                       <div className="font-bold text-emerald-900 dark:text-emerald-200">Telebirr Wallet</div>
-                      <div className="text-gray-500">{user?.phone || '+251 911 234 567'} ({user?.fullName || 'Verified Farmer'})</div>
+                      <div className="text-gray-500">{user?.phone || 'Registered mobile wallet'} ({user?.fullName || 'Account holder'})</div>
                     </div>
                   </div>
                   <div
@@ -297,10 +302,16 @@ export default function FarmerEarningsPage(props: any) {
                     <Building className="w-5 h-5 text-gray-500" />
                     <div className="text-xs">
                       <div className="font-bold text-gray-800 dark:text-white">Commercial Bank of Ethiopia (CBE)</div>
-                      <div className="text-gray-500">Account: 1000293847291</div>
+                      <div className="text-gray-500">Use payout bank account saved in Settings</div>
                     </div>
                   </div>
                 </div>
+
+                {withdrawError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                    {withdrawError}
+                  </div>
+                )}
 
                 <div className="pt-2 flex justify-end gap-2">
                   <button

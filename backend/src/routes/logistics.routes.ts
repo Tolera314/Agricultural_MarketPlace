@@ -7,6 +7,7 @@ const router = Router();
 
 // ─── Public / Evaluative Logistics Capabilities ─────────────────────────────
 router.get('/policies/public', logisticsController.getPublicPolicy);
+router.get('/corridors/public', logisticsController.getPublicCorridors);
 router.post('/fulfillment/evaluate', logisticsController.evaluateFulfillment);
 router.post('/quotations/calculate', logisticsController.calculateQuotation);
 router.get('/quotations/:orderId', requireAuth, logisticsController.getOrderQuotation);
@@ -15,14 +16,15 @@ router.get('/quotations/:orderId', requireAuth, logisticsController.getOrderQuot
 router.post(
   '/upload',
   requireAuth,
+  requireRole('BUYER', 'FARMER', 'DELIVERY_WORKER', 'TRANSPORT_PROVIDER', 'ADMIN', 'SUPERADMIN'),
   handleSingleUpload('file', uploadMemoryDocument),
   logisticsController.uploadLogisticsMedia
 );
 
 // ─── Transport Provider, Fleet & Driver Management ──────────────────────────
 router.get('/providers/profile', requireAuth, logisticsController.getProviderProfile);
-router.put('/providers/profile', requireAuth, logisticsController.updateProviderProfile);
-router.post('/providers/register', requireAuth, logisticsController.registerProvider);
+router.put('/providers/profile', requireAuth, requireRole('TRANSPORT_PROVIDER', 'ADMIN', 'SUPERADMIN'), logisticsController.updateProviderProfile);
+router.post('/providers/register', requireAuth, requireRole('BUYER', 'FARMER', 'DELIVERY_WORKER', 'TRANSPORT_PROVIDER', 'ADMIN', 'SUPERADMIN'), logisticsController.registerProvider);
 
 router.get(
   '/providers/vehicles',
@@ -87,6 +89,12 @@ router.post(
   requireAuth,
   requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   logisticsController.acceptShipment
+);
+router.patch(
+  '/shipments/:id/driver',
+  requireAuth,
+  requireRole('TRANSPORT_PROVIDER', 'ADMIN', 'SUPERADMIN'),
+  logisticsController.reassignShipmentDriver
 );
 router.post(
   '/shipments/:id/reject',

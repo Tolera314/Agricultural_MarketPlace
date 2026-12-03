@@ -22,6 +22,9 @@ import {
   RefreshCw,
   LogOut,
   XCircle,
+  Upload,
+  FileText,
+  UserCheck,
 } from 'lucide-react';
 import { RouteGuard } from '@/components/auth/RouteGuard';
 import { useAuth } from '@/context/AuthContext';
@@ -71,7 +74,18 @@ function TransportPortalContent() {
     contactPhone: '',
     contactEmail: '',
     operatingCities: ['Addis Ababa', 'Hawassa'],
+    verificationDocuments: {
+      businessLicenseDocUrl: '',
+      tinDocUrl: '',
+    },
   });
+
+  // Release Load Modal
+  const [releaseModal, setReleaseModal] = useState<any | null>(null);
+  const [releaseReason, setReleaseReason] = useState('');
+
+  // Reassign Driver Modal
+  const [driverModal, setDriverModal] = useState<{ shipment: any; driverId: string } | null>(null);
 
   // Add Vehicle Modal
   const [isVehicleModalOpen, setIsVehicleModalOpen] = useState(false);
@@ -139,6 +153,7 @@ function TransportPortalContent() {
 
       setProfile(profRes);
       if (profRes) {
+        const docs = (profRes.verificationDocuments as Record<string, string> | null) || {};
         setProfileForm({
           companyName: profRes.companyName || '',
           businessLicenseNo: profRes.businessLicenseNo || '',
@@ -146,6 +161,10 @@ function TransportPortalContent() {
           contactPhone: profRes.contactPhone || '',
           contactEmail: profRes.contactEmail || '',
           operatingCities: profRes.operatingCities?.length ? profRes.operatingCities : ['Addis Ababa'],
+          verificationDocuments: {
+            businessLicenseDocUrl: docs.businessLicenseDocUrl || '',
+            tinDocUrl: docs.tinDocUrl || '',
+          },
         });
       } else if (user) {
         setProfileForm((p) => ({ ...p, companyName: `${user.fullName} Transport`, contactPhone: user.phone || '' }));
@@ -196,11 +215,22 @@ function TransportPortalContent() {
     e.preventDefault();
     try {
       setBusyId('profile');
+      const docsPayload: Record<string, string> = {};
+      if (profileForm.verificationDocuments.businessLicenseDocUrl) {
+        docsPayload.businessLicenseDocUrl = profileForm.verificationDocuments.businessLicenseDocUrl;
+      }
+      if (profileForm.verificationDocuments.tinDocUrl) {
+        docsPayload.tinDocUrl = profileForm.verificationDocuments.tinDocUrl;
+      }
+      const payload = {
+        ...profileForm,
+        ...(Object.keys(docsPayload).length > 0 ? { verificationDocuments: docsPayload } : {}),
+      };
       if (profile) {
-        await logisticsApi.updateProviderProfile(profileForm);
+        await logisticsApi.updateProviderProfile(payload);
         notify('Transport provider profile updated.');
       } else {
-        await logisticsApi.registerProvider(profileForm);
+        await logisticsApi.registerProvider(payload);
         notify('Provider registered and submitted for administrator verification!');
       }
       await loadData();
@@ -323,16 +353,40 @@ function TransportPortalContent() {
     }
   };
 
-  const handleRejectShipment = async (shipmentId: string) => {
-    const reason = window.prompt('Reason for releasing assignment back to dispatch pool:');
-    if (!reason) return;
+  const handleConfirmReleaseShipment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!releaseModal || !releaseReason.trim()) {
+      notify('Please provide a reason for releasing this assignment.', 'error');
+      return;
+    }
     try {
-      setBusyId(shipmentId);
-      await logisticsApi.rejectShipment(shipmentId, reason);
+      setBusyId(releaseModal.id);
+      await logisticsApi.rejectShipment(releaseModal.id, releaseReason.trim());
       notify('Assignment released back to dispatch board.');
+      setReleaseModal(null);
+      setReleaseReason('');
       await loadData();
     } catch (err: any) {
       notify(err?.message || 'Cannot release shipment.', 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReassignDriver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!driverModal || !driverModal.driverId) {
+      notify('Select an active driver to assign.', 'error');
+      return;
+    }
+    try {
+      setBusyId(driverModal.shipment.id);
+      await logisticsApi.reassignDriver(driverModal.shipment.id, driverModal.driverId);
+      notify(`Driver updated for #${driverModal.shipment.trackingNumber}.`);
+      setDriverModal(null);
+      await loadData();
+    } catch (err: any) {
+      notify(err?.message || 'Failed to reassign driver.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -679,9 +733,24 @@ function TransportPortalContent() {
                         >
                           Report Incident
                         </button>
+                        <button
+                          onClick={() =>
+                            setDriverModal({
+                              shipment: s,
+                              driverId: s.assignedDriverId || s.driver?.id || drivers.find((d) => d.isActive)?.id || '',
+                            })
+                          }
+                          className="px-3 py-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50 dark:hover:bg-white/5"
+                        >
+                          <UserCheck className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399]" />
+                          Reassign Driver
+                        </button>
                         {['SCHEDULED', 'PICKUP_IN_PROGRESS'].includes(s.status) && (
                           <button
-                            onClick={() => handleRejectShipment(s.id)}
+                            onClick={() => {
+                              setReleaseModal(s);
+                              setReleaseReason('');
+                            }}
                             className="px-3 py-2 rounded-xl border border-rose-300 text-rose-600 text-xs font-bold cursor-pointer"
                           >
                             Release Load
@@ -975,7 +1044,69 @@ function TransportPortalContent() {
                 })}
               </div>
             </div>
-            <button type="submit" disabled={busyId === 'profile'} className="px-6 py-2.5 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer">
+            <div className="grid sm:grid-cols-2 gap-4 text-xs border-t border-[#DEECE2] dark:border-[#1A3F2E] pt-4">
+              <div>
+                <label className="block font-bold mb-1">Business License Copy (PDF/Image)</label>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  disabled={uploadingMedia}
+                  onChange={(e) =>
+                    handleUploadFile(
+                      e.target.files?.[0],
+                      (url) =>
+                        setProfileForm((p) => ({
+                          ...p,
+                          verificationDocuments: { ...p.verificationDocuments, businessLicenseDocUrl: url },
+                        })),
+                      'provider_doc'
+                    )
+                  }
+                  className="w-full text-[11px] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#075C3B] file:text-white file:font-bold cursor-pointer"
+                />
+                {profileForm.verificationDocuments.businessLicenseDocUrl && (
+                  <a
+                    href={profileForm.verificationDocuments.businessLicenseDocUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> View Uploaded License
+                  </a>
+                )}
+              </div>
+              <div>
+                <label className="block font-bold mb-1">TIN Certificate (PDF/Image)</label>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  disabled={uploadingMedia}
+                  onChange={(e) =>
+                    handleUploadFile(
+                      e.target.files?.[0],
+                      (url) =>
+                        setProfileForm((p) => ({
+                          ...p,
+                          verificationDocuments: { ...p.verificationDocuments, tinDocUrl: url },
+                        })),
+                      'provider_doc'
+                    )
+                  }
+                  className="w-full text-[11px] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#075C3B] file:text-white file:font-bold cursor-pointer"
+                />
+                {profileForm.verificationDocuments.tinDocUrl && (
+                  <a
+                    href={profileForm.verificationDocuments.tinDocUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> View Uploaded TIN Doc
+                  </a>
+                )}
+              </div>
+            </div>
+            <button type="submit" disabled={busyId === 'profile' || uploadingMedia} className="px-6 py-2.5 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer disabled:opacity-60">
               {profile ? 'Save Profile Changes' : 'Register Company for Verification'}
             </button>
           </form>
@@ -1144,9 +1275,104 @@ function TransportPortalContent() {
               <input required placeholder="Incident Headline (e.g. Tire blowout near Mojo)" value={incidentForm.title} onChange={(e) => setIncidentForm({ ...incidentForm, title: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
               <textarea rows={2} placeholder="Description and recovery status..." value={incidentForm.description} onChange={(e) => setIncidentForm({ ...incidentForm, description: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
               <input type="number" step="0.5" placeholder="Estimated Delay (hours)" value={incidentForm.estimatedDelayHours} onChange={(e) => setIncidentForm({ ...incidentForm, estimatedDelayHours: Number(e.target.value) })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              <button type="submit" disabled={busyId === incidentModal.id} className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold cursor-pointer">
+              <div>
+                <label className="block font-bold mb-1">Photo Evidence (Optional)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingMedia}
+                    onChange={(e) =>
+                      handleUploadFile(
+                        e.target.files?.[0],
+                        (url) => setIncidentForm((p) => ({ ...p, photoEvidenceUrl: url })),
+                        'incident_photo'
+                      )
+                    }
+                    className="w-full text-[11px] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-amber-600 file:text-white file:font-bold cursor-pointer"
+                  />
+                  {uploadingMedia && <Loader2 className="w-4 h-4 animate-spin text-amber-600 shrink-0" />}
+                </div>
+                {incidentForm.photoEvidenceUrl && (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <Upload className="w-3.5 h-3.5" /> Evidence attached
+                  </div>
+                )}
+              </div>
+              <button type="submit" disabled={busyId === incidentModal.id || uploadingMedia} className="w-full py-2.5 rounded-xl bg-amber-600 text-white font-bold cursor-pointer disabled:opacity-60">
                 Submit Incident &amp; Notify Dispatch
               </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: RELEASE ASSIGNMENT */}
+      {releaseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-sm">Release Load #{releaseModal.trackingNumber}</h3>
+              <button onClick={() => setReleaseModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <p className="text-xs text-[#4C725E] dark:text-[#90B8A3]">
+              Explain why your fleet must release this assignment back to the open inter-city dispatch board.
+            </p>
+            <form onSubmit={handleConfirmReleaseShipment} className="space-y-3 text-xs">
+              <textarea
+                required
+                rows={3}
+                placeholder="Reason (e.g. Truck mechanical maintenance before farm departure)..."
+                value={releaseReason}
+                onChange={(e) => setReleaseReason(e.target.value)}
+                className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setReleaseModal(null)} className="px-4 py-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] font-bold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" disabled={busyId === releaseModal.id} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold cursor-pointer disabled:opacity-60">
+                  Release to Board
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REASSIGN DRIVER */}
+      {driverModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-sm">Reassign Driver · #{driverModal.shipment.trackingNumber}</h3>
+              <button onClick={() => setDriverModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <form onSubmit={handleReassignDriver} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Active Fleet Driver *</label>
+                <select
+                  required
+                  value={driverModal.driverId}
+                  onChange={(e) => setDriverModal({ ...driverModal, driverId: e.target.value })}
+                  className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]"
+                >
+                  <option value="">-- Select active driver --</option>
+                  {drivers.filter((d) => d.isActive).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.fullName} · {d.phone} ({d.licenseNumber})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setDriverModal(null)} className="px-4 py-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] font-bold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" disabled={busyId === driverModal.shipment.id || !driverModal.driverId} className="px-4 py-2 rounded-xl bg-[#075C3B] text-white font-bold cursor-pointer disabled:opacity-60">
+                  Update Driver
+                </button>
+              </div>
             </form>
           </div>
         </div>

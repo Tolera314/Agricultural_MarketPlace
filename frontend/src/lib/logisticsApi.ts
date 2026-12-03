@@ -1,8 +1,5 @@
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
-
-const API = API_BASE_URL;
 
 export const VEHICLE_CATEGORIES = [
   { value: 'LIGHT_PICKUP_1T', label: 'Light Pickup (Up to 1,000 kg)', maxKg: 1000 },
@@ -38,20 +35,9 @@ export const ETHIOPIAN_CITIES = [
 ];
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getAccessToken();
-  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
-
   let res: Response;
   try {
-    res = await fetch(`${API}${path}`, {
-      ...options,
-      credentials: 'include',
-      headers: {
-        ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers ?? {}),
-      },
-    });
+    res = await authFetch(path, options);
   } catch (netErr: any) {
     throw new ApiClientError({
       code: 'NETWORK_ERROR',
@@ -68,10 +54,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     });
   }
 
-  // Unwrap backend `{ success, data, meta? }` envelopes cleanly while keeping meta when present
-  const body: any = parsed.data;
-  if (body && typeof body === 'object' && 'data' in body && body.data !== undefined && !('meta' in body)) {
-    return body.data as T;
+  if (parsed.meta !== undefined) {
+    return { data: parsed.data, meta: parsed.meta } as unknown as T;
   }
   return parsed.data as T;
 }
@@ -79,6 +63,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 export const logisticsApi = {
   // ─── Policy & Media Upload ──────────────────────────────────
   getPublicPolicy: () => apiFetch<any>('/api/logistics/policies/public'),
+  getPublicCorridors: () => apiFetch<{ corridors: any[]; rateCards: any[] }>('/api/logistics/corridors/public'),
 
   uploadMedia: async (file: File, category = 'evidence'): Promise<{ secureUrl: string; publicId: string }> => {
     const fd = new FormData();
@@ -208,6 +193,11 @@ export const logisticsApi = {
     apiFetch<any>(`/api/logistics/shipments/${shipmentId}/reject`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
+    }),
+  reassignDriver: (shipmentId: string, driverId: string) =>
+    apiFetch<any>(`/api/logistics/shipments/${shipmentId}/driver`, {
+      method: 'PATCH',
+      body: JSON.stringify({ driverId }),
     }),
   updateMilestone: (
     shipmentId: string,

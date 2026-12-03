@@ -35,30 +35,9 @@ import { getCachedUserProfile } from '@/lib/auth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 
 // ────────────────────────────────────────────────────────────
-// Global search data — products, orders, buyers, categories
 // ────────────────────────────────────────────────────────────
-const SEARCH_DATA = [
-  { type: 'product', label: 'Tomatoes',    sub: 'Vegetables · ETB 40/kg · 30 kg available', image: '/images/prod_tomatoes.jpg' },
-  { type: 'product', label: 'Onions',      sub: 'Vegetables · ETB 25/kg · 50 kg available', image: '/images/cat_vegetables.jpg' },
-  { type: 'product', label: 'Potatoes',    sub: 'Vegetables · ETB 18/kg · 80 kg available', image: '/images/prod_maize.jpg' },
-  { type: 'product', label: 'Green Beans', sub: 'Vegetables · ETB 35/kg · 20 kg available', image: '/images/prod_lettuce.jpg' },
-  { type: 'product', label: 'Maize',       sub: 'Grains · ETB 12/kg · 200 kg available',    image: '/images/prod_maize.jpg' },
-  { type: 'product', label: 'Coffee',      sub: 'Coffee & Spices · ETB 280/kg · 15 kg available', image: '/images/prod_coffee.jpg' },
-  { type: 'product', label: 'Oranges',     sub: 'Fruits · ETB 22/kg · 60 kg available',     image: '/images/prod_orange.jpg' },
-  { type: 'product', label: 'Lettuce',     sub: 'Vegetables · ETB 15/kg · 40 kg available', image: '/images/prod_lettuce.jpg' },
-  { type: 'order',   label: 'Order #1 — Tomatoes',    sub: 'Buyer: Addis Abeba · ETB 1,200 · Processing', image: '/images/prod_tomatoes.jpg' },
-  { type: 'order',   label: 'Order #2 — Onions',      sub: 'Buyer: Bole · ETB 900 · Shipped',             image: '/images/cat_vegetables.jpg' },
-  { type: 'order',   label: 'Order #3 — Potatoes',    sub: 'Buyer: Lideta · ETB 2,500 · Delivered',       image: '/images/prod_maize.jpg' },
-  { type: 'order',   label: 'Order #4 — Green Beans', sub: 'Buyer: Bole · ETB 850 · Pending',             image: '/images/prod_lettuce.jpg' },
-  { type: 'buyer',   label: 'Addis Abeba Market',  sub: 'Buyer · 3 orders',  image: '' },
-  { type: 'buyer',   label: 'Bole Fresh Market',   sub: 'Buyer · 2 orders',  image: '' },
-  { type: 'buyer',   label: 'Lideta Wholesale',    sub: 'Buyer · 1 order',   image: '' },
-  { type: 'category', label: 'Vegetables', sub: 'Category · 5 products', image: '/images/cat_vegetables.jpg' },
-  { type: 'category', label: 'Grains',     sub: 'Category · 2 products', image: '/images/cat_grains.jpg' },
-  { type: 'category', label: 'Fruits',     sub: 'Category · 1 product',  image: '/images/cat_fruits.jpg' },
-  { type: 'category', label: 'Coffee & Spices', sub: 'Category · 1 product', image: '/images/cat_coffee_spices.jpg' },
-];
-
+// Global search item types (derived strictly from live API data)
+// ────────────────────────────────────────────────────────────
 const TYPE_ICON: Record<string, React.ReactNode> = {
   product:  <Package  className="w-3.5 h-3.5" />,
   order:    <ShoppingCart className="w-3.5 h-3.5" />,
@@ -76,28 +55,50 @@ const TYPE_COLOR: Record<string, string> = {
 // ────────────────────────────────────────────────────────────
 // GlobalSearch component
 // ────────────────────────────────────────────────────────────
-function GlobalSearch({ products = [], orders = [] }: { products?: any[]; orders?: any[] }) {
+function GlobalSearch({
+  products = [],
+  orders = [],
+  onSelectTarget,
+}: {
+  products?: any[];
+  orders?: any[];
+  onSelectTarget?: (page: string) => void;
+}) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
 
-  const searchItems = [
+  const uniqueCategories = Array.from(
+    new Map(
+      products
+        .filter((p) => p.category?.name)
+        .map((p) => [p.category.name, p.category.name])
+    ).values()
+  );
+
+  const dataSource = [
     ...products.map((p) => ({
       type: 'product',
+      targetPage: 'products',
       label: p.name,
       sub: `${p.category?.name || 'Produce'} · ETB ${p.pricePerUnit}/${p.unit || 'kg'} · ${p.stockQuantity} ${p.unit || 'kg'} available`,
-      image: p.images?.[0]?.imageUrl || '/images/prod_tomatoes.jpg',
+      image: p.images?.[0]?.url || p.images?.[0]?.imageUrl || '/images/prod_tomatoes.jpg',
     })),
     ...orders.map((o) => ({
       type: 'order',
+      targetPage: 'orders',
       label: `${o.orderNumber} — ${o.productName}`,
       sub: `Buyer: ${o.buyerName} · ETB ${o.totalPrice?.toLocaleString()} · ${o.status}`,
       image: o.productImage || '/images/prod_tomatoes.jpg',
     })),
-    ...SEARCH_DATA.filter((d) => d.type === 'category'),
+    ...uniqueCategories.map((catName) => ({
+      type: 'category',
+      targetPage: 'products',
+      label: String(catName),
+      sub: `Category in your farm catalog`,
+      image: '',
+    })),
   ];
-
-  const dataSource = searchItems.length > 0 ? searchItems : SEARCH_DATA;
 
   const results = query.trim().length >= 1
     ? dataSource.filter((d) =>
@@ -171,7 +172,13 @@ function GlobalSearch({ products = [], orders = [] }: { products?: any[]; orders
                   <li key={i}>
                     <button
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] transition-colors cursor-pointer text-left"
-                      onClick={() => { setQuery(item.label); setOpen(false); }}
+                      onClick={() => {
+                        setQuery(item.label);
+                        setOpen(false);
+                        if ((item as any).targetPage && onSelectTarget) {
+                          onSelectTarget((item as any).targetPage);
+                        }
+                      }}
                     >
                       {/* Thumbnail */}
                       <div className="w-8 h-8 rounded-lg overflow-hidden bg-gray-100 dark:bg-white/5 shrink-0 border border-gray-100 dark:border-white/5 flex items-center justify-center">
@@ -205,136 +212,22 @@ function GlobalSearch({ products = [], orders = [] }: { products?: any[]; orders
   );
 }
 
-const STATS = [
-  {
-    id: 'products',
-    label: 'Total Products',
-    value: '8',
-    change: '+2 new',
-    trend: 'up' as const,
-    icon: <Package className="w-5 h-5" />,
-    color: 'text-emerald-600 dark:text-emerald-400',
-    bg: 'bg-emerald-50 dark:bg-emerald-900/25',
-    border: 'border-emerald-100 dark:border-emerald-800/30',
-    iconBg: 'bg-white dark:bg-emerald-900/40',
-  },
-  {
-    id: 'orders',
-    label: 'Total Orders',
-    value: '24',
-    change: '+5 this week',
-    trend: 'up' as const,
-    icon: <ShoppingCart className="w-5 h-5" />,
-    color: 'text-sky-600 dark:text-sky-400',
-    bg: 'bg-sky-50 dark:bg-sky-900/25',
-    border: 'border-sky-100 dark:border-sky-800/30',
-    iconBg: 'bg-white dark:bg-sky-900/40',
-  },
-  {
-    id: 'earnings',
-    label: 'Total Earnings',
-    value: 'ETB 12,450',
-    change: '+12%',
-    trend: 'up' as const,
-    icon: <DollarSign className="w-5 h-5" />,
-    color: 'text-amber-600 dark:text-amber-400',
-    bg: 'bg-amber-50 dark:bg-amber-900/25',
-    border: 'border-amber-100 dark:border-amber-800/30',
-    iconBg: 'bg-white dark:bg-amber-900/40',
-  },
-  {
-    id: 'products',
-    label: 'Active Listings',
-    value: '6',
-    change: 'out of 8',
-    trend: 'neutral' as const,
-    icon: <ListChecks className="w-5 h-5" />,
-    color: 'text-violet-600 dark:text-violet-400',
-    bg: 'bg-violet-50 dark:bg-violet-900/25',
-    border: 'border-violet-100 dark:border-violet-800/30',
-    iconBg: 'bg-white dark:bg-violet-900/40',
-  },
-];
-
-const ORDERS = [
-  {
-    id: 'ord-1',
-    product: 'Tomatoes',
-    image: '/images/prod_tomatoes.jpg',
-    buyer: 'Addis Abeba',
-    qty: '15 kg',
-    amount: 'ETB 1,200',
-    status: 'Processing',
-    statusColor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
-  },
-  {
-    id: 'ord-2',
-    product: 'Onions',
-    image: '/images/cat_vegetables.jpg',
-    buyer: 'Bole',
-    qty: '15 kg',
-    amount: 'ETB 900',
-    status: 'Shipped',
-    statusColor: 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300',
-  },
-  {
-    id: 'ord-3',
-    product: 'Potatoes',
-    image: '/images/prod_maize.jpg',
-    buyer: 'Lideta',
-    qty: '50 kg',
-    amount: 'ETB 2,500',
-    status: 'Delivered',
-    statusColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
-  },
-  {
-    id: 'ord-4',
-    product: 'Green Beans',
-    image: '/images/prod_lettuce.jpg',
-    buyer: 'Bole',
-    qty: '10 kg',
-    amount: 'ETB 850',
-    status: 'Pending',
-    statusColor: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300',
-  },
-];
-
-// Sales Overview bar chart data
-const CHART_DATA: Record<string, { label: string; value: number }[]> = {
-  week: [
-    { label: 'Mon', value: 1200 },
-    { label: 'Tue', value: 2800 },
-    { label: 'Wed', value: 1900 },
-    { label: 'Thu', value: 3400 },
-    { label: 'Fri', value: 2200 },
-    { label: 'Sat', value: 4500 },
-    { label: 'Sun', value: 3100 },
-  ],
-  month: [
-    { label: 'W1',  value: 8200  },
-    { label: 'W2',  value: 11400 },
-    { label: 'W3',  value: 9800  },
-    { label: 'W4',  value: 13200 },
-  ],
-  year: [
-    { label: 'Jan', value: 22000 },
-    { label: 'Feb', value: 18500 },
-    { label: 'Mar', value: 31000 },
-    { label: 'Apr', value: 27500 },
-    { label: 'May', value: 35000 },
-    { label: 'Jun', value: 29000 },
-    { label: 'Jul', value: 41000 },
-    { label: 'Aug', value: 38000 },
-    { label: 'Sep', value: 33000 },
-    { label: 'Oct', value: 44500 },
-    { label: 'Nov', value: 39000 },
-    { label: 'Dec', value: 51000 },
-  ],
-};
-
 // ────────────────────────────────────────────────────────────
 // Sub-components
 // ────────────────────────────────────────────────────────────
+
+interface StatCardProps {
+  id?: string;
+  label: string;
+  value: string;
+  change: string;
+  trend: 'up' | 'neutral';
+  icon: React.ReactNode;
+  color: string;
+  bg: string;
+  border: string;
+  iconBg: string;
+}
 
 function StatCard({
   label,
@@ -346,7 +239,7 @@ function StatCard({
   bg,
   border,
   iconBg,
-}: (typeof STATS)[0]) {
+}: StatCardProps) {
   return (
     <div
       className={`rounded-2xl border ${border} ${bg} px-4 py-4 flex flex-col gap-2.5 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer`}
@@ -381,10 +274,10 @@ function StatCard({
 // ────────────────────────────────────────────────────────────
 type Period = 'week' | 'month' | 'year';
 
-const PERIODS: { key: Period; label: string; growth: number; prevLabel: string }[] = [
-  { key: 'week',  label: 'This Week',  growth: 12.4, prevLabel: 'last week'  },
-  { key: 'month', label: 'This Month', growth:  8.7, prevLabel: 'last month' },
-  { key: 'year',  label: 'This Year',  growth: 23.1, prevLabel: 'last year'  },
+const PERIODS: { key: Period; label: string; prevLabel: string }[] = [
+  { key: 'week',  label: 'This Week',  prevLabel: 'last week'  },
+  { key: 'month', label: 'This Month', prevLabel: 'last month' },
+  { key: 'year',  label: 'This Year',  prevLabel: 'last year'  },
 ];
 
 const BAR_COLORS = [
@@ -404,14 +297,39 @@ const BAR_COLORS = [
 
 function SalesBarChart() {
   const [period, setPeriod] = useState<Period>('week');
+  const [data, setData] = useState<{ label: string; value: number }[]>([]);
+  const [growth, setGrowth] = useState<number>(0);
+  const [prevLabel, setPrevLabel] = useState<string>('last week');
+  const [loadingChart, setLoadingChart] = useState(true);
+  const [chartError, setChartError] = useState<string | null>(null);
   const [tooltip, setTooltip] = useState<{ index: number; x: number; y: number } | null>(null);
   const [animKey, setAnimKey] = useState(0); // triggers re-mount animation
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const data = CHART_DATA[period];
-  const maxVal = Math.max(...data.map((d) => d.value));
+  const loadAnalytics = async (targetPeriod: Period) => {
+    setLoadingChart(true);
+    setChartError(null);
+    try {
+      const res = await farmerApi.getAnalytics(targetPeriod);
+      const payload = res?.data;
+      setData(Array.isArray(payload?.bars) ? payload.bars : []);
+      setGrowth(typeof payload?.growth === 'number' ? payload.growth : 0);
+      setPrevLabel(payload?.prevLabel || (targetPeriod === 'week' ? 'last week' : targetPeriod === 'month' ? 'last month' : 'last year'));
+    } catch (err: any) {
+      setData([]);
+      setGrowth(0);
+      setChartError(err?.message || 'Unable to load revenue analytics.');
+    } finally {
+      setLoadingChart(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAnalytics(period);
+  }, [period]);
+
+  const maxVal = data.length > 0 ? Math.max(...data.map((d) => d.value), 0) : 0;
   const total = data.reduce((s, d) => s + d.value, 0);
-  const meta = PERIODS.find((p) => p.key === period)!;
 
   // Current bar = today (week), current week (month), current month (year)
   const NOW_INDEX: Record<Period, number> = {
@@ -419,7 +337,7 @@ function SalesBarChart() {
     month: Math.min(Math.ceil(new Date().getDate() / 7) - 1, 3),
     year:  new Date().getMonth(),
   };
-  const activeIndex = Math.min(NOW_INDEX[period], data.length - 1);
+  const activeIndex = data.length > 0 ? Math.min(NOW_INDEX[period], data.length - 1) : 0;
 
   const formatETB = (v: number) =>
     v >= 1_000_000
@@ -429,8 +347,8 @@ function SalesBarChart() {
       : `ETB ${v}`;
 
   // Nice Y-axis: 4 steps from 0 → rounded max
-  const niceMax = Math.ceil(maxVal / (maxVal > 10000 ? 10000 : maxVal > 1000 ? 1000 : 100)) *
-    (maxVal > 10000 ? 10000 : maxVal > 1000 ? 1000 : 100);
+  const stepUnit = maxVal > 10000 ? 10000 : maxVal > 1000 ? 1000 : 100;
+  const niceMax = Math.max(stepUnit, Math.ceil((maxVal || 100) / stepUnit) * stepUnit);
   const ySteps = [niceMax, Math.round(niceMax * 0.75), Math.round(niceMax * 0.5), Math.round(niceMax * 0.25), 0];
 
   const handlePeriodChange = (val: Period) => {
@@ -448,7 +366,7 @@ function SalesBarChart() {
             Total Revenue
           </p>
           <p className="text-xl font-extrabold text-[#1B4332] dark:text-emerald-400 leading-tight">
-            {formatETB(total)}
+            {loadingChart ? '...' : chartError ? '—' : formatETB(total)}
           </p>
         </div>
 
@@ -468,6 +386,25 @@ function SalesBarChart() {
       </div>
 
       {/* ── Chart ── */}
+      {chartError ? (
+        <div className="h-[150px] flex flex-col items-center justify-center text-center border border-dashed border-rose-200 dark:border-rose-800/40 rounded-xl p-3">
+          <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">{chartError}</p>
+          <button
+            onClick={() => loadAnalytics(period)}
+            className="mt-2 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 underline cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : loadingChart ? (
+        <div className="h-[150px] flex items-center justify-center text-[11px] text-gray-400">
+          Loading revenue chart...
+        </div>
+      ) : data.length === 0 ? (
+        <div className="h-[150px] flex items-center justify-center text-center text-[11px] text-gray-400 border border-dashed border-gray-100 dark:border-white/10 rounded-xl p-3">
+          No revenue data recorded for this period yet.
+        </div>
+      ) : (
       <div className="flex gap-2 items-end" ref={containerRef}>
         {/* Y-axis labels */}
         <div
@@ -575,12 +512,13 @@ function SalesBarChart() {
           })()}
         </div>
       </div>
+      )}
 
       {/* ── Footer: growth stat ── */}
       <div className="flex items-center gap-1.5 pt-1 border-t border-gray-100 dark:border-white/5">
         <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
         <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-          +{meta.growth}% vs {meta.prevLabel}
+          {growth >= 0 ? `+${growth}%` : `${growth}%`} vs {prevLabel}
         </span>
       </div>
 
@@ -628,7 +566,7 @@ export default function FarmerDashboardContent({
     const initialName = user?.fullName || cachedUser?.fullName || 'Farmer';
     return {
       fullName: initialName,
-      farmName: 'My Farm',
+      farmName: '',
       verificationStatus: 'PENDING',
     };
   });
@@ -638,62 +576,119 @@ export default function FarmerDashboardContent({
     activeProducts: number;
     totalOrders: number;
     pendingOrders?: number;
+    totalRevenue?: number;
   }>({
-    totalProducts: 8,
-    activeProducts: 6,
-    totalOrders: 24,
-    pendingOrders: 3,
+    totalProducts: 0,
+    activeProducts: 0,
+    totalOrders: 0,
+    pendingOrders: 0,
+    totalRevenue: 0,
   });
 
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [liveProducts, setLiveProducts] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [farmLocationLabel, setFarmLocationLabel] = useState<string>('');
+  const notifRef = useRef<HTMLDivElement>(null);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [loadingDashboard, setLoadingDashboard] = useState(true);
 
   useEffect(() => {
-    async function checkFarmerVerification() {
-      try {
-        const res = await onboardingApi.getStatus();
-        setFarmerAccount({
-          fullName: res.fullName || user?.fullName || cachedUser?.fullName || 'Farmer',
-          farmName: res.farmerProfile?.farmName || 'My Farm',
-          verificationStatus:
-            res.farmerProfile?.verificationStatus || (res.role === 'FARMER' ? 'PENDING' : 'VERIFIED'),
-          verificationNote: res.farmerProfile?.verificationNote || undefined,
-        });
-      } catch (e) {
-        setFarmerAccount({
-          fullName: user?.fullName || cachedUser?.fullName || 'Farmer',
-          farmName: 'My Farm',
-          verificationStatus: 'PENDING',
-        });
+    const handleClickOutside = (e: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
       }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
+  const loadDashboardData = async () => {
+    setLoadingDashboard(true);
+    setDashboardError(null);
+    try {
+      const res = await onboardingApi.getStatus();
+      setFarmerAccount({
+        fullName: res.fullName || user?.fullName || cachedUser?.fullName || 'Farmer',
+        farmName: res.farmerProfile?.farmName || '',
+        verificationStatus:
+          res.farmerProfile?.verificationStatus || (res.role === 'FARMER' ? 'PENDING' : 'VERIFIED'),
+        verificationNote: res.farmerProfile?.verificationNote || undefined,
+      });
+      const fp = res.farmerProfile as any;
+      const locParts = [fp?.farmLocation, fp?.region, fp?.woreda].filter(Boolean);
+      if (locParts.length > 0) setFarmLocationLabel(locParts.join(', '));
+    } catch {
+      setFarmerAccount({
+        fullName: user?.fullName || cachedUser?.fullName || 'Farmer',
+        farmName: '',
+        verificationStatus: 'PENDING',
+      });
+    }
+
+    try {
+      const [dashRes, ordersRes, prodsRes, notifsRes] = await Promise.all([
+        farmerApi.getDashboard(),
+        farmerApi.getOrders(),
+        farmerApi.getMyProducts(),
+        farmerApi.getNotifications().catch(() => ({ data: [] })),
+      ]);
+      if (dashRes?.data?.metrics) {
+        setMetrics(dashRes.data.metrics);
+      }
+      if (dashRes?.data?.profile) {
+        const p = dashRes.data.profile as any;
+        const loc = [p.farmLocation, p.region, p.woreda].filter(Boolean).join(', ');
+        if (loc) setFarmLocationLabel(loc);
+      }
+      const ordersList = Array.isArray(ordersRes?.data) ? ordersRes.data : (ordersRes as any)?.orders;
+      if (ordersList && Array.isArray(ordersList)) {
+        setLiveOrders(ordersList);
+      }
+      if (prodsRes?.data && Array.isArray(prodsRes.data)) {
+        setLiveProducts(prodsRes.data);
+      }
+      if (Array.isArray(notifsRes?.data)) {
+        setNotifications(notifsRes.data);
+      }
+    } catch (err: any) {
+      setDashboardError(err?.message || 'Unable to load farm metrics and orders from database.');
+    } finally {
+      setLoadingDashboard(false);
+    }
+  };
+
+  const unreadNotifsCount = notifications.filter((n) => !n.isRead).length;
+
+  const handleNotificationClick = async (notif: any) => {
+    if (!notif.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
+      );
       try {
-        const [dashRes, ordersRes, prodsRes] = await Promise.all([
-          farmerApi.getDashboard().catch(() => null),
-          farmerApi.getOrders().catch(() => null),
-          farmerApi.getMyProducts().catch(() => null),
-        ]);
-        if (dashRes?.data?.metrics) {
-          setMetrics(dashRes.data.metrics);
-        }
-        if (ordersRes?.orders && Array.isArray(ordersRes.orders)) {
-          setLiveOrders(ordersRes.orders);
-        }
-        if (prodsRes?.data && Array.isArray(prodsRes.data)) {
-          setLiveProducts(prodsRes.data);
-        }
-      } catch (err) {
-        console.warn('Farmer dashboard metrics fallback:', err);
+        await farmerApi.markNotificationRead(notif.id);
+      } catch {
+        // non-blocking
       }
     }
-    checkFarmerVerification();
+    setNotifOpen(false);
+    if (String(notif.type || '').toUpperCase().includes('ORDER')) {
+      onNavigate('orders');
+    } else if (String(notif.type || '').toUpperCase().includes('PAYOUT')) {
+      onNavigate('earnings');
+    }
+  };
+
+  useEffect(() => {
+    loadDashboardData();
   }, [user]);
 
   const liveStats = [
     {
       id: 'products',
       label: 'Active Listings',
-      value: String(metrics.activeProducts),
+      value: loadingDashboard ? '...' : String(metrics.activeProducts),
       change: `out of ${metrics.totalProducts}`,
       trend: 'up' as const,
       icon: <Package className="w-5 h-5" />,
@@ -705,7 +700,7 @@ export default function FarmerDashboardContent({
     {
       id: 'orders',
       label: 'Pending Orders',
-      value: String(metrics.pendingOrders ?? 0),
+      value: loadingDashboard ? '...' : String(metrics.pendingOrders ?? 0),
       change: 'needs packing',
       trend: 'neutral' as const,
       icon: <Clock className="w-5 h-5" />,
@@ -717,8 +712,8 @@ export default function FarmerDashboardContent({
     {
       id: 'orders',
       label: 'Total Orders',
-      value: String(metrics.totalOrders),
-      change: '+14% this month',
+      value: loadingDashboard ? '...' : String(metrics.totalOrders),
+      change: 'fulfilled & active',
       trend: 'up' as const,
       icon: <ShoppingCart className="w-5 h-5" />,
       color: 'text-sky-600 dark:text-sky-400',
@@ -727,9 +722,9 @@ export default function FarmerDashboardContent({
       iconBg: 'bg-white dark:bg-sky-900/40',
     },
     {
-      id: 'finances',
+      id: 'products',
       label: 'Total Products',
-      value: String(metrics.totalProducts),
+      value: loadingDashboard ? '...' : String(metrics.totalProducts),
       change: 'farm catalog',
       trend: 'neutral' as const,
       icon: <ListChecks className="w-5 h-5" />,
@@ -802,15 +797,70 @@ export default function FarmerDashboardContent({
 
         {/* Centered global search — takes remaining space */}
         <div className="flex-1 flex justify-center">
-          <GlobalSearch products={liveProducts} orders={liveOrders} />
+          <GlobalSearch products={liveProducts} orders={liveOrders} onSelectTarget={onNavigate} />
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Notification bell */}
-          <button className="relative p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 transition-colors cursor-pointer text-gray-500 dark:text-gray-400" aria-label="Notifications">
-            <Bell className="w-5 h-5" />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
-          </button>
+          {/* Notification bell + live dropdown */}
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={() => setNotifOpen((p) => !p)}
+              className="relative p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 transition-colors cursor-pointer text-gray-500 dark:text-gray-400"
+              aria-label="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadNotifsCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {unreadNotifsCount > 9 ? '9+' : unreadNotifsCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-[#0D2118] rounded-2xl border border-[#DEECE2] dark:border-[#1E4130] shadow-xl z-50 overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-100 dark:border-white/5 flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-800 dark:text-white">
+                    Farm Alerts ({notifications.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setNotifOpen(false)}
+                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 dark:divide-white/5">
+                  {notifications.length === 0 ? (
+                    <p className="p-6 text-center text-xs text-gray-400">No notifications yet.</p>
+                  ) : (
+                    notifications.slice(0, 12).map((n) => (
+                      <button
+                        type="button"
+                        key={n.id}
+                        onClick={() => handleNotificationClick(n)}
+                        className={`w-full text-left px-4 py-3 hover:bg-emerald-50/50 dark:hover:bg-white/5 transition-colors cursor-pointer ${
+                          !n.isRead ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-gray-800 dark:text-gray-100 truncate">
+                            {!n.isRead && <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5 align-middle" />}
+                            {n.title}
+                          </span>
+                          <span className="text-[10px] text-gray-400 shrink-0">
+                            {new Date(n.createdAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">{n.message}</p>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* User avatar + name */}
           <button className="flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer">
@@ -872,6 +922,19 @@ export default function FarmerDashboardContent({
               </p>
             </div>
           </div>
+
+          {/* Dashboard Error Banner */}
+          {dashboardError && (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 flex items-center justify-between gap-3 text-xs">
+              <span className="font-semibold">{dashboardError}</span>
+              <button
+                onClick={loadDashboardData}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* Onboarding Success Banner */}
           {isJustSubmitted && !dismissSubmitted && (
@@ -1065,9 +1128,9 @@ export default function FarmerDashboardContent({
                   {liveProducts.length > 0 ? (
                     <div className="flex gap-3 items-start">
                       <div className="w-[68px] h-[68px] rounded-xl overflow-hidden bg-gray-100 dark:bg-white/5 shrink-0 border border-gray-100 dark:border-white/5 flex items-center justify-center">
-                        {liveProducts[0].images?.[0]?.imageUrl ? (
+                        {(liveProducts[0].images?.[0]?.url || liveProducts[0].images?.[0]?.imageUrl) ? (
                           <Image
-                            src={liveProducts[0].images[0].imageUrl}
+                            src={liveProducts[0].images[0].url || liveProducts[0].images[0].imageUrl}
                             alt={liveProducts[0].name}
                             width={68}
                             height={68}
@@ -1123,10 +1186,14 @@ export default function FarmerDashboardContent({
               <div className="flex-1 min-w-0">
                 <p className="text-xs font-bold text-gray-800 dark:text-white">Local Market</p>
                 <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                  You are in Addis Ababa (Bole)
+                  {farmLocationLabel ? `Serving ${farmLocationLabel}` : 'Set your farm region & woreda in Profile'}
                 </p>
               </div>
-              <button className="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-200 dark:hover:bg-emerald-900/40 transition-colors cursor-pointer border border-emerald-200 dark:border-emerald-800/30">
+              <button
+                type="button"
+                onClick={() => onNavigate('profile')}
+                className="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-100 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-200 dark:hover:bg-emerald-900/40 transition-colors cursor-pointer border border-emerald-200 dark:border-emerald-800/30"
+              >
                 Change
               </button>
             </div>

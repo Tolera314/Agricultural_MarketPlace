@@ -26,6 +26,8 @@ import {
 import { superadminApi, AdminUser } from '@/lib/superadminApi';
 import { API_BASE_URL } from '@/lib/apiConfig';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function SuperadminUsersPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -43,6 +45,8 @@ export default function SuperadminUsersPage() {
   const [inspectUser, setInspectUser] = useState<AdminUser | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
   const [updatingVerification, setUpdatingVerification] = useState(false);
+  const [revokeDialogUserId, setRevokeDialogUserId] = useState<string | null>(null);
+  const [revokingSessions, setRevokingSessions] = useState(false);
 
   const resolveDocUrl = (url?: string | null) => {
     if (!url) return '';
@@ -60,7 +64,7 @@ export default function SuperadminUsersPage() {
       : inspectUser.id;
 
     if (!profileId) {
-      alert('Account identifier could not be resolved.');
+      setActionMessage({ type: 'error', text: 'Account identifier could not be resolved.' });
       return;
     }
 
@@ -88,7 +92,7 @@ export default function SuperadminUsersPage() {
       setDecisionNote('');
       loadUsers();
     } catch (err: any) {
-      alert(err?.message || 'Failed to update verification status.');
+      setActionMessage({ type: 'error', text: err?.message || 'Failed to update verification status.' });
     } finally {
       setUpdatingVerification(false);
     }
@@ -202,14 +206,22 @@ export default function SuperadminUsersPage() {
     }
   };
 
-  const handleRevokeSessions = async (userId: string) => {
-    if (!confirm('Are you sure you want to invalidate all active sessions for this user?')) return;
+  const handleRevokeSessions = (userId: string) => {
+    setRevokeDialogUserId(userId);
+  };
+
+  const confirmRevokeSessions = async () => {
+    if (!revokeDialogUserId) return;
+    setRevokingSessions(true);
     try {
-      await superadminApi.revokeSessions(userId, 'Superadmin initiated session revocation');
+      await superadminApi.revokeSessions(revokeDialogUserId, 'Superadmin initiated session revocation');
+      setRevokeDialogUserId(null);
       setActionMessage({ type: 'success', text: 'All active sessions have been invalidated.' });
       loadUsers();
     } catch (err: any) {
       setActionMessage({ type: 'error', text: err?.message || 'Failed to revoke sessions.' });
+    } finally {
+      setRevokingSessions(false);
     }
   };
 
@@ -988,6 +1000,20 @@ export default function SuperadminUsersPage() {
           </div>
         </div>
       )}
+
+      <UrlSearchParamSync onSync={setSearch} />
+
+      <ActionDialogModal
+        open={Boolean(revokeDialogUserId)}
+        mode="confirm"
+        danger
+        title="Revoke Active User Sessions"
+        description="Are you sure you want to invalidate all active refresh tokens and sessions for this user?"
+        confirmLabel="Revoke Sessions"
+        loading={revokingSessions}
+        onConfirm={confirmRevokeSessions}
+        onClose={() => setRevokeDialogUserId(null)}
+      />
     </div>
   );
 }

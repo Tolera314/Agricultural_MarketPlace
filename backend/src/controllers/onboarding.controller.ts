@@ -6,8 +6,8 @@ import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
 import { uploadToCloudinary, validateFileBuffer, inMemoryAssetStore } from '../services/cloudinary.service.js';
 import { VerificationStatus, AuditAction, VehicleType, Prisma } from '@prisma/client';
 import { NotificationService } from '../services/notification.service.js';
+import { getJwtSecret } from '../middleware/requireAuth.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
 
 /**
@@ -200,7 +200,7 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
     // Refresh JWT with the newly assigned role
     const token = jwt.sign(
       { sub: updatedUser.id, role: updatedUser.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: JWT_EXPIRES_IN } as any
     );
 
@@ -706,7 +706,7 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
     // Refresh JWT with the newly updated FARMER role
     const token = jwt.sign(
       { sub: result.user.id, role: result.user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: JWT_EXPIRES_IN } as any
     );
 
@@ -959,7 +959,7 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
     // Refresh JWT with the newly updated DELIVERY_WORKER role
     const token = jwt.sign(
       { sub: result.user.id, role: result.user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: JWT_EXPIRES_IN } as any
     );
 
@@ -1077,25 +1077,40 @@ export async function submitTransportProviderApplication(req: Request, res: Resp
       });
 
       if (plateNumber && vehicleCategory && Number(payloadCapacityKg) > 0) {
-        await tx.transportVehicle.upsert({
-          where: { plateNumber: String(plateNumber).trim().toUpperCase() },
-          create: {
-            providerId: profile.id,
-            plateNumber: String(plateNumber).trim().toUpperCase(),
-            category: vehicleCategory,
-            payloadCapacityKg: Number(payloadCapacityKg),
-            usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
-            hasRefrigeration: Boolean(hasRefrigeration),
-            verificationStatus: 'PENDING',
-            status: 'AVAILABLE',
-          },
-          update: {
-            category: vehicleCategory,
-            payloadCapacityKg: Number(payloadCapacityKg),
-            usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
-            hasRefrigeration: Boolean(hasRefrigeration),
-          },
+        const normalizedPlate = String(plateNumber).trim().toUpperCase();
+        const existingVehicle = await tx.transportVehicle.findUnique({
+          where: { plateNumber: normalizedPlate },
         });
+        if (existingVehicle && existingVehicle.providerId !== profile.id) {
+          throw Object.assign(new Error(`Vehicle with plate number ${normalizedPlate} is already registered to another transport provider.`), {
+            status: 409,
+            field: 'plateNumber',
+          });
+        }
+        if (existingVehicle) {
+          await tx.transportVehicle.update({
+            where: { id: existingVehicle.id },
+            data: {
+              category: vehicleCategory,
+              payloadCapacityKg: Number(payloadCapacityKg),
+              usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
+              hasRefrigeration: Boolean(hasRefrigeration),
+            },
+          });
+        } else {
+          await tx.transportVehicle.create({
+            data: {
+              providerId: profile.id,
+              plateNumber: normalizedPlate,
+              category: vehicleCategory,
+              payloadCapacityKg: Number(payloadCapacityKg),
+              usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
+              hasRefrigeration: Boolean(hasRefrigeration),
+              verificationStatus: 'PENDING',
+              status: 'AVAILABLE',
+            },
+          });
+        }
       }
 
       await tx.auditLog.create({
@@ -1113,7 +1128,7 @@ export async function submitTransportProviderApplication(req: Request, res: Resp
 
     const token = jwt.sign(
       { sub: result.user.id, role: result.user.role },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: JWT_EXPIRES_IN } as any
     );
 

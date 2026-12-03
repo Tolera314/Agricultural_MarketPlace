@@ -35,7 +35,8 @@ function getRoleDashboardUrl(role?: string): string {
   if (role === 'FARMER') return '/dashboard/farmer';
   if (role === 'DELIVERY_WORKER') return '/dashboard/worker';
   if (role === 'TRANSPORT_PROVIDER') return '/dashboard/transport';
-  if (role === 'ADMIN' || role === 'SUPERADMIN') return '/dashboard/admin';
+  if (role === 'SUPERADMIN') return '/dashboard/superadmin';
+  if (role === 'ADMIN') return '/dashboard/admin';
   return '/dashboard/buyer';
 }
 

@@ -3,25 +3,8 @@
  * Handles role selection, draft persistence, document upload, and farmer/worker verification submissions.
  */
 
-import { getAccessToken, setAccessToken, setCurrentUser, getCurrentUser } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch, setAccessToken, setCurrentUser, getCurrentUser } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
-
-const API_BASE = API_BASE_URL;
-
-function getAuthHeaders(isFormData = false): HeadersInit {
-  const headers: Record<string, string> = {};
-  if (!isFormData) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const token = getAccessToken();
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  return headers;
-}
 
 export interface OnboardingStatusData {
   userId: string;
@@ -78,9 +61,8 @@ export const onboardingApi = {
   async getStatus(): Promise<OnboardingStatusData> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/status`, {
+      res = await authFetch('/api/onboarding/status', {
         method: 'GET',
-        headers: getAuthHeaders(),
       });
     } catch (netErr: any) {
       throw new ApiClientError({
@@ -118,9 +100,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/select-role`, {
+      res = await authFetch('/api/onboarding/select-role', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify({ role }),
       });
     } catch (netErr: any) {
@@ -154,9 +135,8 @@ export const onboardingApi = {
   async saveDraft(draft: any): Promise<{ savedAt: string }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/draft`, {
+      res = await authFetch('/api/onboarding/draft', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify({ draft }),
       });
     } catch (netErr: any) {
@@ -184,9 +164,8 @@ export const onboardingApi = {
   async getDraft(): Promise<any> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/draft`, {
+      res = await authFetch('/api/onboarding/draft', {
         method: 'GET',
-        headers: getAuthHeaders(),
       });
     } catch (netErr: any) {
       throw new ApiClientError({
@@ -222,9 +201,8 @@ export const onboardingApi = {
 
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/upload`, {
+      res = await authFetch('/api/onboarding/upload', {
         method: 'POST',
-        headers: getAuthHeaders(true),
         body: formData,
       });
     } catch (netErr: any) {
@@ -256,9 +234,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/submit-farmer`, {
+      res = await authFetch('/api/onboarding/submit-farmer', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
     } catch (netErr: any) {
@@ -309,9 +286,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/submit-worker`, {
+      res = await authFetch('/api/onboarding/submit-worker', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
     } catch (netErr: any) {
@@ -361,9 +337,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/submit-transport-provider`, {
+      res = await authFetch('/api/onboarding/submit-transport-provider', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
     } catch (netErr: any) {

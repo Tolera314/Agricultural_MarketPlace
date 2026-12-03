@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/requireAuth.js';
+import { requireAuth, requireRole } from '../middleware/requireAuth.js';
 import {
   startOrGetConversation,
   getConversations,
@@ -10,8 +10,8 @@ import {
 
 const router = Router();
 
-// Protect ALL messaging routes with authentication
-router.use(requireAuth);
+// Protect ALL messaging routes with authentication & role guard
+router.use(requireAuth, requireRole('BUYER', 'FARMER', 'ADMIN', 'SUPERADMIN'));
 
 router.post('/conversations', startOrGetConversation);
 router.get('/conversations', getConversations);

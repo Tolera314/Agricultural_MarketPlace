@@ -5,6 +5,7 @@ import { MapPin, Navigation, ShieldCheck, Trash2, CheckCircle2 } from 'lucide-re
 import { LocationConsentModal } from './LocationConsentModal';
 import { locationApi, LatestLocationResponse } from '@/lib/locationApi';
 import { GeolocationCoordinates } from '@/hooks/useGeolocation';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 interface LocationShareWidgetProps {
   variant?: 'pill' | 'card';
@@ -26,24 +27,26 @@ export function LocationShareWidget({
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchActive = async () => {
     try {
       const res = await locationApi.getMyLatest();
-      if (res?.data?.deliveryProfileLocation?.lastLatitude && res?.data?.deliveryProfileLocation?.lastLongitude) {
+      const locData = (res as any)?.data ?? res;
+      if (locData?.deliveryProfileLocation?.lastLatitude && locData?.deliveryProfileLocation?.lastLongitude) {
         setActiveLocation({
-          latitude: res.data.deliveryProfileLocation.lastLatitude,
-          longitude: res.data.deliveryProfileLocation.lastLongitude,
-          accuracy: res.data.deliveryProfileLocation.lastAccuracy,
-          capturedAt: res.data.deliveryProfileLocation.lastLocationAt,
+          latitude: locData.deliveryProfileLocation.lastLatitude,
+          longitude: locData.deliveryProfileLocation.lastLongitude,
+          accuracy: locData.deliveryProfileLocation.lastAccuracy,
+          capturedAt: locData.deliveryProfileLocation.lastLocationAt,
         });
-      } else if (res?.data?.latestRecord) {
+      } else if (locData?.latestRecord) {
         setActiveLocation({
-          latitude: res.data.latestRecord.latitude,
-          longitude: res.data.latestRecord.longitude,
-          accuracy: res.data.latestRecord.accuracy,
-          capturedAt: res.data.latestRecord.capturedAt,
+          latitude: locData.latestRecord.latitude,
+          longitude: locData.latestRecord.longitude,
+          accuracy: locData.latestRecord.accuracy,
+          capturedAt: locData.latestRecord.capturedAt,
         });
       } else {
         // Check local storage fallback for demo mode
@@ -90,20 +93,23 @@ export function LocationShareWidget({
     }
   };
 
-  const handleRevoke = async () => {
-    if (!confirm('Are you sure you want to revoke your shared location and clear active GPS records?')) {
-      return;
-    }
+  const handleRevoke = () => {
+    setConfirmRevokeOpen(true);
+  };
+
+  const confirmRevoke = async () => {
     setRevoking(true);
     try {
       await locationApi.revokeHistory();
       setActiveLocation(null);
       localStorage.removeItem('agrimarket_worker_location');
+      setConfirmRevokeOpen(false);
       setToast('Location consent revoked. Position cleared.');
       setTimeout(() => setToast(null), 3000);
     } catch {
       setActiveLocation(null);
       localStorage.removeItem('agrimarket_worker_location');
+      setConfirmRevokeOpen(false);
       setToast('Location cleared locally.');
       setTimeout(() => setToast(null), 3000);
     } finally {
@@ -301,6 +307,18 @@ export function LocationShareWidget({
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         onLocationShared={handleLocationShared}
+      />
+
+      <ActionDialogModal
+        open={confirmRevokeOpen}
+        mode="confirm"
+        danger
+        title="Revoke Location Sharing Consent"
+        description="Are you sure you want to revoke your shared location and clear active GPS records?"
+        confirmLabel="Revoke & Clear"
+        loading={revoking}
+        onConfirm={confirmRevoke}
+        onClose={() => setConfirmRevokeOpen(false)}
       />
     </>
   );

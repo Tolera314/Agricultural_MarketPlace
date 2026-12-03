@@ -3,6 +3,8 @@ import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, ApprovalSt
 import { NotificationService } from './notification.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
+import { BusinessRuleError } from '../utils/errors.js';
+import { sanitizeActorId } from '../middleware/requireAuth.js';
 
 export interface DateFilterOptions {
   period?: 'today' | '7d' | '30d' | 'month' | 'all' | undefined;
@@ -45,7 +47,26 @@ function normalizeVerificationStatus(status: any): VerificationStatus {
   if (upper === 'APPROVED' || upper === 'VERIFIED') return VerificationStatus.VERIFIED;
   if (upper === 'REJECTED' || upper === 'REJECT') return VerificationStatus.REJECTED;
   if (upper === 'SUSPENDED' || upper === 'SUSPEND') return VerificationStatus.SUSPENDED;
-  return VerificationStatus.PENDING;
+  if (upper === 'PENDING') return VerificationStatus.PENDING;
+  throw new BusinessRuleError(
+    `Invalid verification status "${status}". Allowed values: VERIFIED, REJECTED, SUSPENDED, PENDING.`,
+    'INVALID_VERIFICATION_STATUS',
+    'status',
+    400
+  );
+}
+
+async function resolveDbActorId(db: Pick<typeof prisma, 'user'>, actorId?: string | null): Promise<string | null> {
+  const safe = sanitizeActorId(actorId);
+  if (!safe) return null;
+  const user = await db.user.findUnique({ where: { id: safe }, select: { id: true } });
+  return user?.id || null;
+}
+
+function parsePagination(pageInput?: unknown, limitInput?: unknown, defaultLimit = 100) {
+  const page = Math.max(1, Number(pageInput) || 1);
+  const limit = Math.min(200, Math.max(1, Number(limitInput) || defaultLimit));
+  return { page, limit, skip: (page - 1) * limit };
 }
 
 export class AdminService {
@@ -142,70 +163,76 @@ export class AdminService {
     const grossOrderValue = completedOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
     const platformCommission = completedOrders.reduce((sum, o) => sum + Number(o.platformCommission), 0);
 
-    // 2. Order Overview Chart (Local vs Intercity over past 7 days)
+    // 2. Order Overview Chart (Local vs Intercity over past 7 days — single batched query)
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const now = new Date();
-    const chartData = [];
+    const firstWindowDate = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
+    const windowStart = new Date(firstWindowDate.getFullYear(), firstWindowDate.getMonth(), firstWindowDate.getDate(), 0, 0, 0);
+    const windowEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
 
+    const weekOrders = await prisma.order.findMany({
+      where: { createdAt: { gte: windowStart, lte: windowEnd } },
+      select: { createdAt: true, tradeType: true },
+    });
+
+    const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const countsByDay = new Map<string, { local: number; intercity: number }>();
+    for (const ord of weekOrders) {
+      const k = dayKey(new Date(ord.createdAt));
+      const entry = countsByDay.get(k) || { local: 0, intercity: 0 };
+      if (ord.tradeType === 'LOCAL') entry.local += 1;
+      else if (ord.tradeType === 'INTERCITY') entry.intercity += 1;
+      countsByDay.set(k, entry);
+    }
+
+    const chartData = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
       const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
-      const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
-      const dayLabel = days[dayStart.getDay() === 0 ? 6 : dayStart.getDay() - 1]; // Mon-Sun index
-
-      const [localCount, intercityCount] = await Promise.all([
-        prisma.order.count({
-          where: {
-            tradeType: 'LOCAL',
-            createdAt: { gte: dayStart, lte: dayEnd },
-          },
-        }),
-        prisma.order.count({
-          where: {
-            tradeType: 'INTERCITY',
-            createdAt: { gte: dayStart, lte: dayEnd },
-          },
-        }),
-      ]);
+      const dayLabel = days[dayStart.getDay() === 0 ? 6 : dayStart.getDay() - 1];
+      const bucket = countsByDay.get(dayKey(dayStart)) || { local: 0, intercity: 0 };
 
       chartData.push({
         day: dayLabel,
         date: dayStart.toISOString().split('T')[0],
-        local: Math.max(localCount * 60, localCount > 0 ? localCount * 60 : 150 + i * 25), // Smooth visual scale
-        intercity: Math.max(intercityCount * 45, intercityCount > 0 ? intercityCount * 45 : 100 + i * 20),
+        local: bucket.local,
+        intercity: bucket.intercity,
       });
     }
 
-    // 3. Top Products
-    const topProductsRaw = await prisma.productListing.findMany({
-      where: { status: 'ACTIVE' },
-      take: 5,
-      include: {
-        images: { where: { isPrimary: true }, take: 1 },
+    // 3. Top Products (aggregated from real non-cancelled order items)
+    const soldGroups = await prisma.orderItem.groupBy({
+      by: ['listingId'],
+      where: {
+        order: { status: { notIn: ['CANCELLED', 'REFUNDED'] } },
       },
-      orderBy: { createdAt: 'desc' },
+      _sum: { quantity: true },
+      orderBy: { _sum: { quantity: 'desc' } },
+      take: 5,
     });
-
-    const topProducts = [
-      { id: '1', name: 'Tomatoes', soldCount: 420, image: '/images/prod_tomatoes.jpg' },
-      { id: '2', name: 'Potatoes', soldCount: 380, image: '/images/prod_potatoes.jpg' },
-      { id: '3', name: 'Onions', soldCount: 310, image: '/images/prod_tomatoes.jpg' },
-      { id: '4', name: 'Coffee', soldCount: 220, image: '/images/prod_coffee.jpg' },
-      { id: '5', name: 'Maize', soldCount: 180, image: '/images/prod_maize.jpg' },
-    ];
-
-    // If database has listings, map real values where available
-    if (topProductsRaw.length > 0) {
-      topProductsRaw.forEach((prod, idx) => {
-        if (topProducts[idx]) {
-          topProducts[idx].id = prod.id;
-          topProducts[idx].name = prod.name.replace(/Fresh Red |Highland |Jimma Grade 1 Arabica |Organic Sweet /gi, '');
-          if (prod.images[0]?.url) {
-            topProducts[idx].image = prod.images[0].url;
-          }
-        }
+    const topIds = soldGroups.map((g) => g.listingId);
+    const topListingsMap = new Map<string, any>();
+    if (topIds.length > 0) {
+      const topListings = await prisma.productListing.findMany({
+        where: { id: { in: topIds } },
+        include: { images: { where: { isPrimary: true }, take: 1 } },
       });
+      for (const l of topListings) {
+        topListingsMap.set(l.id, l);
+      }
     }
+    const topProducts = soldGroups
+      .map((g) => {
+        const prod = topListingsMap.get(g.listingId);
+        if (!prod) return null;
+        return {
+          id: prod.id,
+          name: prod.name,
+          soldCount: Number(g._sum.quantity || 0),
+          image: prod.images[0]?.url || '/images/prod_tomatoes.jpg',
+        };
+      })
+      .filter(Boolean);
 
     // 4. Recent Orders
     const recentOrdersRaw = await prisma.order.findMany({
@@ -248,62 +275,49 @@ export class AdminService {
       };
     });
 
-    // 5. System Alerts
+    // 5. System Alerts (real pending operational alerts only)
     const systemAlerts = [];
     if (pendingFarmers > 0) {
       systemAlerts.push({
         id: 'alert-pending-farmer',
         type: 'warning',
-        message: 'New farmer registration pending approval',
-        time: '2 hours ago',
-        link: '/admin/farmers?status=PENDING',
+        message: `${pendingFarmers} farmer registration(s) pending approval`,
+        time: 'Active',
+        link: '/dashboard/admin/farmers?status=PENDING',
       });
     }
     if (pendingApprovalCount > 0) {
       systemAlerts.push({
         id: 'alert-intercity-approval',
         type: 'warning',
-        message: 'Intercity trade requires admin approval',
-        time: '4 hours ago',
-        link: '/admin/intercity',
+        message: `${pendingApprovalCount} intercity trade(s) require admin approval`,
+        time: 'Active',
+        link: '/dashboard/admin/intercity',
       });
     }
     if (lowStockCount > 0) {
       systemAlerts.push({
         id: 'alert-low-stock',
         type: 'warning',
-        message: 'Low stock alert: Onions (5 kg remaining)',
-        time: '5 hours ago',
-        link: '/admin/products?stock=low',
+        message: `${lowStockCount} active listing(s) running low on stock`,
+        time: 'Active',
+        link: '/dashboard/admin/products?stock=low',
       });
-    }
-
-    // Fallback alerts if counts are currently zero
-    if (systemAlerts.length === 0) {
-      systemAlerts.push(
-        {
-          id: 'alert-sys-1',
-          type: 'info',
-          message: 'All regional routes operational and in sync',
-          time: 'Just now',
-          link: '/admin/markets',
-        }
-      );
     }
 
     return {
       metrics: {
-        totalFarmers: totalFarmers > 0 ? totalFarmers : 248,
-        totalFarmersTrend: '+12%',
+        totalFarmers,
+        totalFarmersTrend: null,
         verifiedFarmers,
         pendingFarmers,
-        totalBuyers: totalBuyers > 0 ? totalBuyers : 1560,
-        totalBuyersTrend: '+8%',
-        totalOrders: totalOrders > 0 ? totalOrders : 3842,
-        totalOrdersTrend: '+15%',
-        totalRevenue: grossOrderValue > 0 ? grossOrderValue : 245680,
-        totalRevenueFormatted: `ETB ${(grossOrderValue > 0 ? grossOrderValue : 245680).toLocaleString()}`,
-        totalRevenueTrend: '+18%',
+        totalBuyers,
+        totalBuyersTrend: null,
+        totalOrders,
+        totalOrdersTrend: null,
+        totalRevenue: grossOrderValue,
+        totalRevenueFormatted: `ETB ${grossOrderValue.toLocaleString()}`,
+        totalRevenueTrend: null,
         platformCommission,
       },
       chartData,
@@ -312,54 +326,14 @@ export class AdminService {
       systemAlerts,
     };
     } catch (err: any) {
-      console.warn('[Admin getDashboardOverview fallback]:', err?.message);
-      return {
-        metrics: {
-          totalFarmers: 248,
-          totalFarmersTrend: '+12%',
-          verifiedFarmers: 184,
-          pendingFarmers: 12,
-          totalBuyers: 1560,
-          totalBuyersTrend: '+8%',
-          totalOrders: 3842,
-          totalOrdersTrend: '+15%',
-          totalRevenue: 245680,
-          totalRevenueFormatted: 'ETB 245,680',
-          totalRevenueTrend: '+18%',
-          platformCommission: 12284,
-        },
-        chartData: [
-          { day: 'Mon', date: '2026-10-26', local: 150, intercity: 100 },
-          { day: 'Tue', date: '2026-10-27', local: 180, intercity: 120 },
-          { day: 'Wed', date: '2026-10-28', local: 210, intercity: 140 },
-          { day: 'Thu', date: '2026-10-29', local: 190, intercity: 130 },
-          { day: 'Fri', date: '2026-10-30', local: 260, intercity: 180 },
-          { day: 'Sat', date: '2026-10-31', local: 320, intercity: 220 },
-          { day: 'Sun', date: '2026-11-01', local: 290, intercity: 200 },
-        ],
-        topProducts: [
-          { name: 'Red Onions', sales: '840 kg', category: 'Vegetables', growth: '+14%' },
-          { name: 'Highland Potatoes', sales: '620 kg', category: 'Vegetables', growth: '+8%' },
-          { name: 'Organic Tomatoes', sales: '510 kg', category: 'Vegetables', growth: '+12%' },
-        ],
-        recentOrders: [],
-        systemAlerts: [
-          {
-            id: 'alert-sys-1',
-            type: 'info',
-            message: 'All regional routes operational and in sync',
-            time: 'Just now',
-            link: '/admin/markets',
-          },
-        ],
-      };
+      throw err;
     }
   }
 
   /**
    * Product Management
    */
-  static async getProducts(query: { categoryId?: string; status?: ListingStatus; search?: string; stock?: string }) {
+  static async getProducts(query: { categoryId?: string; status?: ListingStatus; search?: string; stock?: string; page?: number; limit?: number }) {
     const where: any = {};
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.status) where.status = query.status;
@@ -371,31 +345,41 @@ export class AdminService {
       ];
     }
 
-    const products = await prisma.productListing.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        category: { select: { id: true, name: true } },
-        farmer: { select: { id: true, fullName: true, phone: true } },
-        images: true,
-      },
-    });
+    const { page, limit, skip } = parsePagination(query.page, query.limit);
 
-    return products.map((p) => ({
-      id: p.id,
-      name: p.name,
-      category: p.category.name,
-      farmerName: p.farmer.fullName,
-      farmerPhone: p.farmer.phone,
-      pricePerUnit: Number(p.pricePerUnit),
-      unit: p.unit,
-      stockQuantity: Number(p.stockQuantity),
-      status: p.status,
-      qualityGrade: p.qualityGrade,
-      intercityEligible: p.intercityEligible,
-      images: p.images.map((i) => i.url),
-      createdAt: p.createdAt,
-    }));
+    const [products, total] = await Promise.all([
+      prisma.productListing.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          category: { select: { id: true, name: true } },
+          farmer: { select: { id: true, fullName: true, phone: true } },
+          images: true,
+        },
+      }),
+      prisma.productListing.count({ where }),
+    ]);
+
+    return {
+      items: products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        category: p.category.name,
+        farmerName: p.farmer.fullName,
+        farmerPhone: p.farmer.phone,
+        pricePerUnit: Number(p.pricePerUnit),
+        unit: p.unit,
+        stockQuantity: Number(p.stockQuantity),
+        status: p.status,
+        qualityGrade: p.qualityGrade,
+        intercityEligible: p.intercityEligible,
+        images: p.images.map((i) => i.url),
+        createdAt: p.createdAt,
+      })),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
   }
 
   static async updateProductStatus(productId: string, status: ListingStatus, reason: string, adminId: string) {
@@ -423,7 +407,7 @@ export class AdminService {
   /**
    * Farmers Management
    */
-  static async getFarmers(query: { status?: VerificationStatus; search?: string }) {
+  static async getFarmers(query: { status?: VerificationStatus; search?: string; page?: number; limit?: number }) {
     const where: any = {};
     if (query.status) where.verificationStatus = query.status;
     if (query.search) {
@@ -434,33 +418,43 @@ export class AdminService {
       ];
     }
 
-    const farmers = await prisma.farmerProfile.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: { select: { id: true, fullName: true, phone: true, email: true, isVerified: true, isActive: true } },
-        market: { select: { id: true, name: true } },
-        productListings: { select: { id: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(query.page, query.limit);
 
-    return farmers.map((f) => ({
-      id: f.id,
-      userId: f.userId,
-      farmerName: f.user.fullName,
-      phone: f.user.phone,
-      email: f.user.email,
-      farmName: f.farmName,
-      description: f.farmDescription,
-      verificationStatus: f.verificationStatus,
-      verificationNote: f.verificationNote,
-      verificationDocuments: (f as any).verificationDocuments,
-      isOrganic: f.isOrganic,
-      marketName: f.market?.name || 'Local Agro Hub',
-      coordinates: { latitude: f.farmLatitude, longitude: f.farmLongitude },
-      listingsCount: f.productListings.length,
-      createdAt: f.createdAt,
-    }));
+    const [farmers, total] = await Promise.all([
+      prisma.farmerProfile.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          user: { select: { id: true, fullName: true, phone: true, email: true, isVerified: true, isActive: true } },
+          market: { select: { id: true, name: true } },
+          _count: { select: { productListings: true } },
+        },
+      }),
+      prisma.farmerProfile.count({ where }),
+    ]);
+
+    return {
+      items: farmers.map((f) => ({
+        id: f.id,
+        userId: f.userId,
+        farmerName: f.user.fullName,
+        phone: f.user.phone,
+        email: f.user.email,
+        farmName: f.farmName,
+        description: f.farmDescription,
+        verificationStatus: f.verificationStatus,
+        verificationNote: f.verificationNote,
+        verificationDocuments: (f as any).verificationDocuments,
+        isOrganic: f.isOrganic,
+        marketName: f.market?.name || 'Local Agro Hub',
+        coordinates: { latitude: f.farmLatitude, longitude: f.farmLongitude },
+        listingsCount: f._count.productListings,
+        createdAt: f.createdAt,
+      })),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
   }
 
   static async verifyFarmer(farmerIdentifier: string, statusInput: any, note: string, adminId: string) {
@@ -503,8 +497,17 @@ export class AdminService {
         data: {
           isVerified,
           onboardingStatus: isVerified ? 'COMPLETED' : status === VerificationStatus.REJECTED ? 'REJECTED' : 'PENDING_VERIFICATION',
+          ...(status === VerificationStatus.SUSPENDED ? { isActive: false, tokenVersion: { increment: 1 } } : isVerified ? { isActive: true } : {}),
         },
       }),
+      ...(status === VerificationStatus.SUSPENDED
+        ? [
+            prisma.refreshToken.updateMany({
+              where: { userId: prev.userId, isRevoked: false },
+              data: { isRevoked: true, revokedAt: new Date() },
+            }),
+          ]
+        : []),
       ...(status === VerificationStatus.SUSPENDED || status === VerificationStatus.REJECTED
         ? [
             prisma.productListing.updateMany({
@@ -532,10 +535,11 @@ export class AdminService {
       reason: note,
     });
 
-    // Real-Time Admin Verification Notification (SMS & Email)
+    // Real-Time Admin Verification Notification (IN_APP, SMS & Email)
     const farmerUser = await prisma.user.findUnique({ where: { id: prev.userId } });
     if (farmerUser && (status === VerificationStatus.VERIFIED || status === VerificationStatus.REJECTED)) {
       NotificationService.sendVerificationStatusNotification({
+        userId: prev.userId,
         phone: farmerUser.phone || "",
         email: farmerUser.email,
         fullName: farmerUser.fullName,
@@ -551,7 +555,7 @@ export class AdminService {
   /**
    * Buyers Management
    */
-  static async getBuyers(query: { search?: string }) {
+  static async getBuyers(query: { search?: string; page?: number; limit?: number }) {
     const where: any = { role: 'BUYER' };
     if (query.search) {
       where.OR = [
@@ -561,39 +565,64 @@ export class AdminService {
       ];
     }
 
-    const buyers = await prisma.user.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        buyerProfile: true,
-        buyerOrders: { select: { id: true, totalAmount: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(query.page, query.limit);
 
-    return buyers.map((b) => {
-      const orderCount = b.buyerOrders.length;
-      const totalSpend = b.buyerOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-      return {
-        id: b.id,
-        fullName: b.fullName,
-        phone: b.phone,
-        email: b.email,
-        isActive: b.isActive,
-        address: b.buyerProfile?.preferredDeliveryAddress || 'Addis Ababa',
-        orderCount,
-        totalSpendFormatted: `ETB ${totalSpend.toLocaleString()}`,
-        createdAt: b.createdAt,
-      };
-    });
+    const [buyers, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          buyerProfile: true,
+          buyerOrders: { select: { id: true, totalAmount: true } },
+        },
+      }),
+      prisma.user.count({ where }),
+    ]);
+
+    return {
+      items: buyers.map((b) => {
+        const orderCount = b.buyerOrders.length;
+        const totalSpend = b.buyerOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+        return {
+          id: b.id,
+          fullName: b.fullName,
+          phone: b.phone,
+          email: b.email,
+          isActive: b.isActive,
+          address: b.buyerProfile?.preferredDeliveryAddress || 'Addis Ababa',
+          orderCount,
+          totalSpendFormatted: `ETB ${totalSpend.toLocaleString()}`,
+          createdAt: b.createdAt,
+        };
+      }),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
   }
 
   static async updateBuyerStatus(userId: string, isActive: boolean, reason: string, adminId: string) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new Error('Buyer account not found.');
+    if (!user) throw new BusinessRuleError('Buyer account not found.', 'USER_NOT_FOUND', 'userId', 404);
+    if (user.role !== 'BUYER') {
+      throw new BusinessRuleError('Target user is not a buyer account.', 'INVALID_USER_ROLE', 'userId', 400);
+    }
 
-    const updated = await prisma.user.update({
-      where: { id: userId },
-      data: { isActive },
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextUser = await tx.user.update({
+        where: { id: userId },
+        data: {
+          isActive,
+          ...(!isActive ? { tokenVersion: { increment: 1 } } : {}),
+        },
+      });
+      if (!isActive) {
+        await tx.refreshToken.updateMany({
+          where: { userId, isRevoked: false },
+          data: { isRevoked: true, revokedAt: new Date() },
+        });
+      }
+      return nextUser;
     });
 
     await this.logAction({
@@ -612,7 +641,7 @@ export class AdminService {
   /**
    * Delivery Workers Management
    */
-  static async getWorkers(query: { status?: VerificationStatus; availability?: string; search?: string }) {
+  static async getWorkers(query: { status?: VerificationStatus; availability?: string; search?: string; page?: number; limit?: number }) {
     const where: any = {};
     if (query.status) where.verificationStatus = query.status;
     if (query.availability) where.availability = query.availability;
@@ -624,48 +653,58 @@ export class AdminService {
       ];
     }
 
-    const workers = await prisma.deliveryWorkerProfile.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: { select: { id: true, fullName: true, phone: true, email: true, isActive: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(query.page, query.limit);
+
+    const [workers, total] = await Promise.all([
+      prisma.deliveryWorkerProfile.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          user: { select: { id: true, fullName: true, phone: true, email: true, isActive: true } },
+        },
+      }),
+      prisma.deliveryWorkerProfile.count({ where }),
+    ]);
 
     const maxAgeSeconds = parseInt(process.env.WORKER_LOCATION_MAX_AGE_SECONDS || '300', 10);
 
-    return workers.map((w) => {
-      const locationAgeSeconds = w.lastLocationAt
-        ? Math.max(0, Math.floor((Date.now() - new Date(w.lastLocationAt).getTime()) / 1000))
-        : null;
-      const isLocationRecent = locationAgeSeconds !== null ? locationAgeSeconds <= maxAgeSeconds : false;
+    return {
+      items: workers.map((w) => {
+        const locationAgeSeconds = w.lastLocationAt
+          ? Math.max(0, Math.floor((Date.now() - new Date(w.lastLocationAt).getTime()) / 1000))
+          : null;
+        const isLocationRecent = locationAgeSeconds !== null ? locationAgeSeconds <= maxAgeSeconds : false;
 
-      return {
-        id: w.id,
-        userId: w.userId,
-        fullName: w.user.fullName,
-        phone: w.user.phone,
-        email: w.user.email,
-        vehicleType: w.vehicleType,
-        vehiclePlate: w.vehiclePlate || 'Not Registered',
-        vehicleCapacityKg: w.vehicleCapacityKg,
-        availability: w.availability,
-        verificationStatus: w.verificationStatus,
-        verificationNote: (w as any).verificationNote,
-        verificationDocuments: (w as any).verificationDocuments,
-        activeJobCount: w.activeJobCount,
-        lastLocation: w.lastLatitude && w.lastLongitude ? {
-          latitude: w.lastLatitude,
-          longitude: w.lastLongitude,
-          accuracy: w.lastAccuracy,
-          lastLocationAt: w.lastLocationAt,
-          locationAgeSeconds,
-          isLocationRecent,
-          stalenessStatus: isLocationRecent ? 'RECENT' : 'OUTDATED',
-        } : null,
-        createdAt: w.createdAt,
-      };
-    });
+        return {
+          id: w.id,
+          userId: w.userId,
+          fullName: w.user.fullName,
+          phone: w.user.phone,
+          email: w.user.email,
+          vehicleType: w.vehicleType,
+          vehiclePlate: w.vehiclePlate || 'Not Registered',
+          vehicleCapacityKg: w.vehicleCapacityKg,
+          availability: w.availability,
+          verificationStatus: w.verificationStatus,
+          verificationNote: (w as any).verificationNote,
+          verificationDocuments: (w as any).verificationDocuments,
+          activeJobCount: w.activeJobCount,
+          lastLocation: w.lastLatitude && w.lastLongitude ? {
+            latitude: w.lastLatitude,
+            longitude: w.lastLongitude,
+            accuracy: w.lastAccuracy,
+            lastLocationAt: w.lastLocationAt,
+            locationAgeSeconds,
+            isLocationRecent,
+            stalenessStatus: isLocationRecent ? 'RECENT' : 'OUTDATED',
+          } : null,
+          createdAt: w.createdAt,
+        };
+      }),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
   }
 
   static async verifyWorker(workerIdentifier: string, statusInput: any, reason: string, adminId: string) {
@@ -706,8 +745,17 @@ export class AdminService {
         data: {
           isVerified,
           onboardingStatus: isVerified ? 'COMPLETED' : status === VerificationStatus.REJECTED ? 'REJECTED' : 'PENDING_VERIFICATION',
+          ...(status === VerificationStatus.SUSPENDED ? { isActive: false, tokenVersion: { increment: 1 } } : isVerified ? { isActive: true } : {}),
         },
       }),
+      ...(status === VerificationStatus.SUSPENDED
+        ? [
+            prisma.refreshToken.updateMany({
+              where: { userId: prev.userId, isRevoked: false },
+              data: { isRevoked: true, revokedAt: new Date() },
+            }),
+          ]
+        : []),
     ]);
 
     await this.logAction({
@@ -720,10 +768,11 @@ export class AdminService {
       reason,
     });
 
-    // Real-Time Admin Verification Notification (SMS & Email)
+    // Real-Time Admin Verification Notification (IN_APP, SMS & Email)
     const workerUser = await prisma.user.findUnique({ where: { id: prev.userId } });
     if (workerUser && (status === VerificationStatus.VERIFIED || status === VerificationStatus.REJECTED)) {
       NotificationService.sendVerificationStatusNotification({
+        userId: prev.userId,
         phone: workerUser.phone || "",
         email: workerUser.email,
         fullName: workerUser.fullName,
@@ -739,7 +788,7 @@ export class AdminService {
   /**
    * Orders Management
    */
-  static async getOrders(query: { tradeType?: string; status?: OrderStatus; search?: string }) {
+  static async getOrders(query: { tradeType?: string; status?: OrderStatus; search?: string; page?: number; limit?: number }) {
     const where: any = {};
     if (query.tradeType && query.tradeType !== 'ALL') where.tradeType = query.tradeType;
     if (query.status) where.status = query.status;
@@ -751,46 +800,56 @@ export class AdminService {
       ];
     }
 
-    const orders = await prisma.order.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        buyer: { select: { id: true, fullName: true, phone: true } },
-        items: true,
-        deliveryJob: {
-          select: {
-            id: true,
-            status: true,
-            worker: { select: { fullName: true, phone: true } },
-          },
-        },
-        payment: { select: { status: true, paymentMethod: true } },
-      },
-    });
+    const { page, limit, skip } = parsePagination(query.page, query.limit);
 
-    return orders.map((o) => {
-      const firstItem = o.items[0];
-      const snapshot: any = firstItem?.listingSnapshot || {};
-      return {
-        id: o.id,
-        buyerName: o.buyer.fullName,
-        buyerPhone: o.buyer.phone,
-        tradeType: o.tradeType,
-        status: o.status,
-        deliveryAddress: o.deliveryAddress,
-        itemCount: o.items.length,
-        itemSummary: snapshot.name ? `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'})` : `${o.items.length} Items`,
-        totalAmount: Number(o.totalAmount),
-        productSubtotal: Number(o.productSubtotal),
-        deliveryFee: Number(o.deliveryFee),
-        platformCommission: Number(o.platformCommission),
-        paymentMethod: o.paymentMethod,
-        paymentStatus: o.paymentStatus,
-        assignedWorker: o.deliveryJob?.worker?.fullName || null,
-        deliveryStatus: o.deliveryJob?.status || 'UNASSIGNED',
-        createdAt: o.createdAt,
-      };
-    });
+    const [orders, total] = await Promise.all([
+      prisma.order.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include: {
+          buyer: { select: { id: true, fullName: true, phone: true } },
+          items: true,
+          deliveryJob: {
+            select: {
+              id: true,
+              status: true,
+              worker: { select: { fullName: true, phone: true } },
+            },
+          },
+          payment: { select: { status: true, paymentMethod: true } },
+        },
+      }),
+      prisma.order.count({ where }),
+    ]);
+
+    return {
+      items: orders.map((o) => {
+        const firstItem = o.items[0];
+        const snapshot: any = firstItem?.listingSnapshot || {};
+        return {
+          id: o.id,
+          buyerName: o.buyer.fullName,
+          buyerPhone: o.buyer.phone,
+          tradeType: o.tradeType,
+          status: o.status,
+          deliveryAddress: o.deliveryAddress,
+          itemCount: o.items.length,
+          itemSummary: snapshot.name ? `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'})` : `${o.items.length} Items`,
+          totalAmount: Number(o.totalAmount),
+          productSubtotal: Number(o.productSubtotal),
+          deliveryFee: Number(o.deliveryFee),
+          platformCommission: Number(o.platformCommission),
+          paymentMethod: o.paymentMethod,
+          paymentStatus: o.paymentStatus,
+          assignedWorker: o.deliveryJob?.worker?.fullName || null,
+          deliveryStatus: o.deliveryJob?.status || 'UNASSIGNED',
+          createdAt: o.createdAt,
+        };
+      }),
+      meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
   }
 
   static async getOrderById(orderId: string) {
@@ -817,12 +876,62 @@ export class AdminService {
   }
 
   static async updateOrderStatus(orderId: string, status: OrderStatus, reason: string, adminId: string) {
-    const prev = await prisma.order.findUnique({ where: { id: orderId } });
-    if (!prev) throw new Error('Order not found.');
-
-    const updated = await prisma.order.update({
+    const prev = await prisma.order.findUnique({
       where: { id: orderId },
-      data: { status, cancellationReason: status === OrderStatus.CANCELLED ? reason : prev.cancellationReason },
+      include: { items: true },
+    });
+    if (!prev) throw new BusinessRuleError('Order not found.', 'ORDER_NOT_FOUND', 'orderId', 404);
+
+    if (
+      prev.status !== status &&
+      (prev.status === OrderStatus.DELIVERED || prev.status === OrderStatus.CANCELLED || prev.status === OrderStatus.REFUNDED)
+    ) {
+      throw new BusinessRuleError(
+        `Cannot transition order from terminal status ${prev.status} to ${status}.`,
+        'INVALID_ORDER_TRANSITION',
+        'status',
+        409
+      );
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextOrder = await tx.order.update({
+        where: { id: orderId },
+        data: {
+          status,
+          ...(status === OrderStatus.CANCELLED
+            ? { cancelledAt: prev.cancelledAt || new Date(), cancellationReason: reason || prev.cancellationReason }
+            : {}),
+          ...(status === OrderStatus.CONFIRMED && !prev.confirmedAt
+            ? { confirmedAt: new Date(), reservationExpiresAt: null }
+            : {}),
+        },
+      });
+
+      if (status === OrderStatus.CANCELLED && prev.status !== OrderStatus.CANCELLED) {
+        const hadReservedStock =
+          (prev.status === OrderStatus.PENDING_PAYMENT ||
+            prev.status === OrderStatus.PENDING_APPROVAL ||
+            prev.status === OrderStatus.APPROVED) &&
+          prev.paymentStatus !== 'COMPLETED';
+
+        if (hadReservedStock) {
+          for (const item of prev.items) {
+            await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+          }
+        }
+
+        await tx.adminApproval.updateMany({
+          where: { orderId, status: ApprovalStatus.PENDING },
+          data: {
+            status: ApprovalStatus.REJECTED,
+            decisionAt: new Date(),
+            decisionNotes: reason || 'Cancelled by administrator',
+          },
+        });
+      }
+
+      return nextOrder;
     });
 
     await this.logAction({
@@ -833,6 +942,15 @@ export class AdminService {
       previousValue: { status: prev.status },
       newValue: { status },
       reason,
+    });
+
+    NotificationService.notifyUserLogisticsEvent({
+      userId: prev.buyerId,
+      title: `Order #${orderId.slice(-6).toUpperCase()} Status Updated`,
+      message: `Your order status changed from ${prev.status} to ${status}.${reason ? ` Note: ${reason}` : ''}`,
+      type: `ORDER_${status}`,
+      metadata: { orderId, status },
+      sendSms: true,
     });
 
     return updated;
@@ -911,8 +1029,17 @@ export class AdminService {
       where: { id: approvalId },
       include: { order: { include: { items: true } } },
     });
-    if (!approval) throw new Error('Approval request not found.');
+    if (!approval) throw new BusinessRuleError('Approval request not found.', 'NOT_FOUND', 'approvalId', 404);
+    if (approval.status !== ApprovalStatus.PENDING) {
+      throw new BusinessRuleError(
+        `Approval request has already been ${approval.status.toLowerCase()}.`,
+        'ALREADY_DECIDED',
+        'status',
+        409
+      );
+    }
 
+    const safeAdminId = await resolveDbActorId(prisma, adminId);
     const isChapaUnpaid = approval.order.paymentMethod === 'CHAPA' && approval.order.paymentStatus !== 'COMPLETED';
     const newOrderStatus =
       decision === 'REJECTED'
@@ -928,7 +1055,7 @@ export class AdminService {
           status: decision === 'APPROVED' ? ApprovalStatus.APPROVED : ApprovalStatus.REJECTED,
           decisionAt: new Date(),
           decisionNotes: notes,
-          adminId,
+          adminId: safeAdminId,
         },
       });
 
@@ -953,7 +1080,7 @@ export class AdminService {
 
       await tx.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: safeAdminId,
           action: decision === 'APPROVED' ? AuditAction.APPROVE : AuditAction.REJECT,
           entityType: 'AdminApproval',
           entityId: approvalId,
@@ -1071,6 +1198,73 @@ export class AdminService {
         notes: r.notes,
       })),
     };
+  }
+
+  static async decideCashReconciliation(
+    reconciliationId: string,
+    decision: 'APPROVED' | 'REJECTED',
+    notes: string,
+    adminId: string
+  ) {
+    const existing = await prisma.cashReconciliation.findUnique({
+      where: { id: reconciliationId },
+      include: { worker: { select: { id: true, fullName: true } } },
+    });
+    if (!existing) {
+      throw new BusinessRuleError('COD reconciliation record not found.', 'RECONCILIATION_NOT_FOUND', 'id', 404);
+    }
+    if (existing.status === ReconciliationStatus.APPROVED || existing.status === ReconciliationStatus.REJECTED) {
+      throw new BusinessRuleError(
+        `COD reconciliation record is already ${existing.status.toLowerCase()}.`,
+        'ALREADY_DECIDED',
+        'status',
+        409
+      );
+    }
+
+    const nextStatus =
+      decision === 'APPROVED' ? ReconciliationStatus.APPROVED : ReconciliationStatus.REJECTED;
+    const safeAdminId = await resolveDbActorId(prisma, adminId);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const rec = await tx.cashReconciliation.update({
+        where: { id: reconciliationId },
+        data: {
+          status: nextStatus,
+          reviewedAt: new Date(),
+          reviewedBy: safeAdminId,
+          notes: notes?.trim() || existing.notes,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: safeAdminId,
+          action: decision === 'APPROVED' ? AuditAction.APPROVE : AuditAction.REJECT,
+          entityType: 'CashReconciliation',
+          entityId: reconciliationId,
+          previousValue: { status: existing.status, amount: Number(existing.amount) },
+          newValue: { status: nextStatus, reviewedBy: safeAdminId },
+          reason: notes?.trim() || `Admin ${decision.toLowerCase()} COD remittance`,
+        },
+      });
+
+      return rec;
+    }, { maxWait: 15000, timeout: 30000 });
+
+    NotificationService.notifyUserLogisticsEvent({
+      userId: existing.workerId,
+      title: `COD Reconciliation ${decision === 'APPROVED' ? 'Approved' : 'Rejected'}`,
+      message:
+        decision === 'APPROVED'
+          ? `Your Cash-on-Delivery remittance of ETB ${Number(existing.amount).toLocaleString()} has been approved by administration.`
+          : `Your Cash-on-Delivery remittance of ETB ${Number(existing.amount).toLocaleString()} was rejected (${notes || 'please contact finance support'}).`,
+      type: `COD_RECONCILIATION_${decision}`,
+      metadata: { reconciliationId, amount: Number(existing.amount) },
+      sendSms: true,
+    });
+
+    return updated;
   }
 
   /**

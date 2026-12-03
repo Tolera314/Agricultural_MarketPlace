@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
 import { API_BASE_URL } from '@/lib/apiConfig';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminWorkersPage() {
   const [workers, setWorkers] = useState<any[]>([]);
@@ -23,7 +25,9 @@ export default function AdminWorkersPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [verifyDialog, setVerifyDialog] = useState<{ workerProfileId: string; status: string } | null>(null);
 
   // Inspection modal
   const [inspectWorker, setInspectWorker] = useState<any | null>(null);
@@ -49,34 +53,30 @@ export default function AdminWorkersPage() {
   }, [fetchWorkers]);
 
   const handleVerify = async (workerProfileId: string, status: string, customReason?: string) => {
-    const reason =
-      customReason !== undefined
-        ? customReason
-        : prompt(
-            `Please provide an administrative reason to change status to ${status}:`,
-            status === 'VERIFIED'
-              ? 'Commercial driving license and vehicle registration verified.'
-              : 'Safety compliance audit'
-          );
-    if (!reason) return;
+    setErrorMessage(null);
+    if (customReason === undefined) {
+      setVerifyDialog({ workerProfileId, status });
+      return;
+    }
 
     setUpdatingId(workerProfileId);
     try {
-      await adminApi.verifyWorker(workerProfileId, status, reason);
+      await adminApi.verifyWorker(workerProfileId, status, customReason);
       setWorkers((prev) =>
         prev.map((w) =>
           w.id === workerProfileId
-            ? { ...w, verificationStatus: status, verificationNote: reason }
+            ? { ...w, verificationStatus: status, verificationNote: customReason }
             : w
         )
       );
       if (inspectWorker && inspectWorker.id === workerProfileId) {
-        setInspectWorker({ ...inspectWorker, verificationStatus: status, verificationNote: reason });
+        setInspectWorker({ ...inspectWorker, verificationStatus: status, verificationNote: customReason });
       }
+      setVerifyDialog(null);
       setActionMessage(`Worker verification status successfully updated to ${status}.`);
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to update worker status.');
+      setErrorMessage(err?.message || 'Failed to update worker status.');
     } finally {
       setUpdatingId(null);
     }
@@ -187,7 +187,7 @@ export default function AdminWorkersPage() {
                   <tr key={w.id} className="hover:bg-gray-50/50 dark:hover:bg-[#0E2F22]/30 transition-colors">
                     <td className="px-5 py-3.5">
                       <div className="font-bold text-[#142E24] dark:text-[#E2EAE5]">
-                        {w.workerName}
+                        {w.fullName || w.workerName}
                       </div>
                       <div className="text-[11px] text-gray-500 dark:text-gray-400">
                         {w.phone} {w.email ? `· ${w.email}` : ''}
@@ -290,7 +290,7 @@ export default function AdminWorkersPage() {
                     Courier Fleet Compliance Dossier
                   </h3>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {inspectWorker.workerName} · {inspectWorker.phone}
+                    {inspectWorker.fullName || inspectWorker.workerName} · {inspectWorker.phone}
                   </span>
                 </div>
               </div>
@@ -432,6 +432,34 @@ export default function AdminWorkersPage() {
           </div>
         </div>
       )}
+
+      {errorMessage && (
+        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
+        </div>
+      )}
+
+      <UrlSearchParamSync onSync={setSearch} />
+
+      <ActionDialogModal
+        open={Boolean(verifyDialog)}
+        mode="prompt"
+        danger={verifyDialog ? verifyDialog.status !== 'VERIFIED' : false}
+        title={`Set Delivery Worker Status to ${verifyDialog?.status || ''}`}
+        description="Provide an administrative compliance reason for this courier verification decision."
+        defaultValue={
+          verifyDialog?.status === 'VERIFIED'
+            ? 'Commercial driving license and vehicle registration verified.'
+            : 'Safety compliance audit'
+        }
+        confirmLabel="Submit Decision"
+        loading={Boolean(updatingId)}
+        onConfirm={(reason) =>
+          verifyDialog ? handleVerify(verifyDialog.workerProfileId, verifyDialog.status, reason) : undefined
+        }
+        onClose={() => setVerifyDialog(null)}
+      />
     </div>
   );
 }

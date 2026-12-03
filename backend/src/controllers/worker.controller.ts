@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
 import {
@@ -8,6 +9,7 @@ import {
   acceptCorridorBatch,
 } from '../services/dispatch.service.js';
 import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
+import { getPlatformSettings } from '../services/governance.service.js';
 
 // ─── GET /api/worker/dashboard ────────────────────────────────
 export async function getDashboard(req: Request, res: Response, next: NextFunction) {
@@ -172,8 +174,8 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
           todayDeliveries: todayJobs.length,
           completedToday,
           todayEarnings,
-          rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 4.8,
-          ratingCount: ratingAgg._count.rating || 12,
+          rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
+          ratingCount: ratingAgg._count.rating || 0,
           pendingCodBalance: Number(pendingCod._sum.amount || 0),
           pendingCodCount: pendingCod._count.id,
           activeIncidents: incidentCount,
@@ -344,20 +346,67 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
     const workerId = req.auth!.sub;
     const offerId = String(req.params.offerId);
 
-    // 1. Validate worker profile eligibility before atomic assignment
-    const workerProfile = await prisma.deliveryWorkerProfile.findUnique({
-      where: { userId: workerId },
-    });
+    // 1. Validate worker profile & platform governance before atomic assignment
+    const [workerProfile, settings] = await Promise.all([
+      prisma.deliveryWorkerProfile.findUnique({
+        where: { userId: workerId },
+      }),
+      getPlatformSettings(),
+    ]);
+
+    if (settings.platform.maintenanceMode) {
+      return res.status(503).json({
+        success: false,
+        error: {
+          code: 'MAINTENANCE_MODE',
+          message: 'AgriMarket is undergoing scheduled maintenance. Accepting deliveries is temporarily paused.',
+        },
+      });
+    }
 
     if (!workerProfile) {
       return res.status(404).json({ success: false, error: { message: 'Worker profile not found.' } });
     }
 
-    if (workerProfile.verificationStatus !== 'VERIFIED') {
+    if (settings.policies.requireDriverInspection && workerProfile.verificationStatus !== 'VERIFIED') {
       return res.status(403).json({
         success: false,
         error: { message: 'Account is pending verification. Only approved workers can accept deliveries.' },
       });
+    }
+
+    // Enforce SuperAdmin daily COD limit per worker
+    const offerPreview = await prisma.deliveryOffer.findUnique({
+      where: { id: offerId },
+      include: { job: { include: { order: { select: { paymentMethod: true, totalAmount: true } } } } },
+    });
+    if (offerPreview?.job?.order?.paymentMethod === 'CASH_ON_DELIVERY' && settings.limits.dailyCodLimitPerWorker > 0) {
+      const incomingCodAmount = Number(offerPreview.job.order.totalAmount || 0);
+      const [pendingReconAgg, activeCodJobs] = await Promise.all([
+        prisma.cashReconciliation.aggregate({
+          where: { workerId, status: { in: ['PENDING', 'SUBMITTED'] } },
+          _sum: { amount: true },
+        }),
+        prisma.deliveryJob.findMany({
+          where: {
+            assignedWorker: workerId,
+            status: { in: ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'] },
+            order: { paymentMethod: 'CASH_ON_DELIVERY' },
+          },
+          include: { order: { select: { totalAmount: true } } },
+        }),
+      ]);
+      const unreconciledCod = Number(pendingReconAgg._sum?.amount || 0);
+      const activeCod = activeCodJobs.reduce((sum, j) => sum + Number(j.order?.totalAmount || 0), 0);
+      if (unreconciledCod + activeCod + incomingCodAmount > settings.limits.dailyCodLimitPerWorker) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'DAILY_COD_LIMIT_EXCEEDED',
+            message: `Accepting this COD order (ETB ${incomingCodAmount.toLocaleString()}) exceeds your maximum Cash-on-Delivery holding limit (ETB ${settings.limits.dailyCodLimitPerWorker.toLocaleString()}). Please reconcile existing cash first.`,
+          },
+        });
+      }
     }
 
     if (workerProfile.availability !== 'ONLINE') {
@@ -446,7 +495,7 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
       });
 
       return job;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     return res.json({
       success: true,
@@ -666,12 +715,48 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
       });
     }
 
-    // Enforce Proof of Delivery when marking DELIVERED
+    // Enforce Proof of Delivery / Delivery OTP when marking DELIVERED
+    let otpVerified = false;
     if (status === 'DELIVERED') {
-      if (!proofOfDeliveryCode && !proofOfDeliveryUrl && (!notes || notes.trim().length < 3)) {
+      const expectedOtp = job.order?.deliveryOtp?.trim();
+      const submittedCode = typeof proofOfDeliveryCode === 'string' ? proofOfDeliveryCode.trim() : '';
+
+      if (expectedOtp) {
+        if ((job.order.deliveryOtpAttempts || 0) >= 5) {
+          return res.status(429).json({
+            success: false,
+            error: { message: 'Maximum OTP verification attempts exceeded. Please contact support or an administrator.' },
+          });
+        }
+        if (job.order.deliveryOtpExpiresAt && job.order.deliveryOtpExpiresAt < new Date()) {
+          return res.status(410).json({
+            success: false,
+            error: { message: 'Delivery verification OTP has expired.' },
+          });
+        }
+        if (!submittedCode) {
+          return res.status(400).json({
+            success: false,
+            error: { message: 'Delivery verification OTP code is required to complete this delivery.' },
+          });
+        }
+        const a = Buffer.from(submittedCode, 'utf8');
+        const b = Buffer.from(expectedOtp, 'utf8');
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+          await prisma.order.update({
+            where: { id: job.orderId },
+            data: { deliveryOtpAttempts: { increment: 1 } },
+          });
+          return res.status(400).json({
+            success: false,
+            error: { message: 'Invalid delivery verification code. Please confirm the code with the buyer.' },
+          });
+        }
+        otpVerified = true;
+      } else if (!proofOfDeliveryUrl && submittedCode.length < 4) {
         return res.status(400).json({
           success: false,
-          error: { message: 'Proof of delivery required: Please provide delivery verification code, notes, or receipt confirmation.' },
+          error: { message: 'Proof of delivery required: Please provide the buyer delivery verification code or upload a delivery proof photo.' },
         });
       }
     }
@@ -710,8 +795,13 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
         });
 
         if (status === 'DELIVERED') {
-          // Update Order Status
+          // Update Order Status and clear consumed delivery OTP
           const orderUpdateData: any = { status: 'DELIVERED' };
+          if (otpVerified) {
+            orderUpdateData.deliveryOtp = null;
+            orderUpdateData.deliveryOtpExpiresAt = null;
+            orderUpdateData.deliveryOtpAttempts = 0;
+          }
           if (job.order.paymentMethod === 'CASH_ON_DELIVERY') {
             orderUpdateData.paymentStatus = 'COMPLETED';
           }
@@ -742,7 +832,7 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
       }
 
       return j;
-    }, { maxWait: 10000, timeout: 15000 });
+    }, { maxWait: 15000, timeout: 30000 });
 
     return res.json({ success: true, message: `Delivery status updated to ${status}.`, data: { id: updated.id, status: updated.status } });
   } catch (err) {
@@ -810,7 +900,7 @@ export async function reportDeliveryIncident(req: Request, res: Response, next: 
           data: { activeJobCount: { decrement: 1 } },
         });
       }
-    }, { maxWait: 10000, timeout: 15000 });
+    }, { maxWait: 15000, timeout: 30000 });
 
     return res.json({
       success: true,
@@ -1013,20 +1103,71 @@ export async function getWorkerProfile(req: Request, res: Response, next: NextFu
 }
 
 // ─── PATCH /api/worker/profile ────────────────────────────────
+const VALID_WORKER_AVAILABILITY = ['ONLINE', 'OFFLINE', 'BUSY'] as const;
+
 export async function updateWorkerProfile(req: Request, res: Response, next: NextFunction) {
   try {
     const workerId = req.auth!.sub;
-    const { availability, vehiclePlate, vehicleCapacityKg, vehicleType, latitude, longitude } = req.body;
+    const { availability, vehiclePlate, vehicleCapacityKg, vehicleType, latitude, longitude, consentGranted } = req.body;
+
+    const existing = await prisma.deliveryWorkerProfile.findUnique({ where: { userId: workerId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: { message: 'Worker profile not found.' } });
+    }
 
     const updateData: any = {};
-    if (availability) updateData.availability = availability;
-    if (vehicleType) updateData.vehicleType = vehicleType;
-    if (vehiclePlate !== undefined) updateData.vehiclePlate = vehiclePlate;
-    if (vehicleCapacityKg !== undefined) updateData.vehicleCapacityKg = Number(vehicleCapacityKg);
-    if (latitude !== undefined && longitude !== undefined) {
-      updateData.lastLatitude = Number(latitude);
-      updateData.lastLongitude = Number(longitude);
+    if (availability !== undefined) {
+      if (!VALID_WORKER_AVAILABILITY.includes(availability)) {
+        return res.status(400).json({
+          success: false,
+          error: { field: 'availability', message: 'Availability must be ONLINE, OFFLINE, or BUSY.' },
+        });
+      }
+      updateData.availability = availability;
+    }
+
+    const editingVehicle = vehicleType !== undefined || vehiclePlate !== undefined || vehicleCapacityKg !== undefined;
+    if (editingVehicle && existing.verificationStatus === 'VERIFIED') {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'Verified vehicle details cannot be modified directly. Please contact an administrator.' },
+      });
+    }
+
+    if (vehicleType !== undefined) updateData.vehicleType = String(vehicleType).trim();
+    if (vehiclePlate !== undefined) updateData.vehiclePlate = vehiclePlate ? String(vehiclePlate).trim().toUpperCase() : null;
+    if (vehicleCapacityKg !== undefined) {
+      const cap = Number(vehicleCapacityKg);
+      if (!Number.isFinite(cap) || cap <= 0) {
+        return res.status(400).json({
+          success: false,
+          error: { field: 'vehicleCapacityKg', message: 'Vehicle capacity (kg) must be a positive number.' },
+        });
+      }
+      updateData.vehicleCapacityKg = cap;
+    }
+
+    if (latitude !== undefined || longitude !== undefined) {
+      if (!existing.locationConsentGranted && consentGranted !== true) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'LOCATION_CONSENT_REQUIRED', message: 'GPS tracking consent must be granted before updating coordinates.' },
+        });
+      }
+      const lat = Number(latitude);
+      const lng = Number(longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        return res.status(400).json({
+          success: false,
+          error: { message: 'Valid latitude (-90..90) and longitude (-180..180) are required.' },
+        });
+      }
+      updateData.lastLatitude = lat;
+      updateData.lastLongitude = lng;
       updateData.lastLocationAt = new Date();
+      if (consentGranted === true && !existing.locationConsentGranted) {
+        updateData.locationConsentGranted = true;
+      }
     }
 
     const profile = await prisma.deliveryWorkerProfile.update({
@@ -1055,10 +1196,86 @@ export async function getNotifications(req: Request, res: Response, next: NextFu
   }
 }
 
+// ─── PATCH /api/worker/notifications/:id/read ─────────────────
+export async function markWorkerNotificationRead(req: Request, res: Response, next: NextFunction) {
+  try {
+    const workerId = req.auth!.sub;
+    const notifId = String(req.params.id || '');
+    const existing = await prisma.notification.findUnique({ where: { id: notifId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: { message: 'Notification not found.' } });
+    }
+    if (existing.userId !== workerId) {
+      return res.status(403).json({ success: false, error: { message: 'Access denied.' } });
+    }
+    const updated = await prisma.notification.update({
+      where: { id: notifId },
+      data: { readAt: existing.readAt || new Date(), status: 'READ' },
+    });
+    return res.json({ success: true, data: updated });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ─── POST /api/worker/support ─────────────────────────────────
+export async function submitWorkerSupportTicket(req: Request, res: Response, next: NextFunction) {
+  try {
+    const workerId = req.auth!.sub;
+    const { subject, message, category, orderId } = req.body;
+    if (!subject || !message || !String(subject).trim() || !String(message).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Subject and message description are required.' },
+      });
+    }
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        buyerId: workerId,
+        orderId: orderId ? String(orderId) : null,
+        subject: String(subject).trim(),
+        message: String(message).trim(),
+        category: String(category || 'COURIER_SUPPORT').trim(),
+        status: 'OPEN',
+      },
+    });
+    return res.status(201).json({
+      success: true,
+      message: 'Support ticket submitted to AgriMarket dispatch desk.',
+      data: ticket,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // ─── POST /api/worker/dispatch/:orderId ───────────────────────
 export async function dispatchOrderAction(req: Request, res: Response, next: NextFunction) {
   try {
+    const actorId = req.auth!.sub;
+    const actorRole = req.auth!.role;
     const orderId = String(req.params.orderId);
+
+    if (actorRole !== 'ADMIN' && actorRole !== 'SUPERADMIN') {
+      const order = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: {
+          buyerId: true,
+          items: { select: { listing: { select: { farmerId: true } } } },
+        },
+      });
+      if (!order) {
+        return res.status(404).json({ success: false, error: { message: 'Order not found.' } });
+      }
+      const isParticipant = order.buyerId === actorId || order.items.some((i) => i.listing.farmerId === actorId);
+      if (!isParticipant) {
+        return res.status(403).json({
+          success: false,
+          error: { message: 'You are not authorized to dispatch this order.' },
+        });
+      }
+    }
+
     const result = await dispatchOrder(orderId);
     return res.json({ success: true, message: 'Order dispatched successfully.', data: result });
   } catch (err: any) {
@@ -1070,6 +1287,12 @@ export async function dispatchOrderAction(req: Request, res: Response, next: Nex
 // ─── POST /api/worker/seed-demo-order ─────────────────────────
 export async function seedDemoOrderAction(req: Request, res: Response, next: NextFunction) {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'Demo order seeding is disabled in production.' },
+      });
+    }
     const result = await seedDemoOrderAndDispatch();
     return res.json({
       success: true,

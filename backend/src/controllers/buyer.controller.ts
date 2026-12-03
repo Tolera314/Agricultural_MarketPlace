@@ -23,7 +23,6 @@ import {
   getBuyerNotifications,
   markNotificationAsRead,
   createSupportTicket,
-  resilientStore,
 } from '../services/buyer.service.js';
 
 function getBuyerContext(req: Request) {
@@ -175,7 +174,7 @@ export async function handleGetFarmerProfile(req: Request, res: Response, next: 
 // ─── Public Categories Taxonomy ───────────────────────────────
 export async function handleGetCategories(req: Request, res: Response, next: NextFunction) {
   try {
-    const data = getCategories();
+    const data = await getCategories();
     return res.json({ success: true, count: data.length, data });
   } catch (err: any) {
     return next(err);

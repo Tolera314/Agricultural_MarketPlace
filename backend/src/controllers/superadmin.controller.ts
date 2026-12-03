@@ -183,7 +183,7 @@ export async function revokeUserSessions(req: Request, res: Response, next: Next
 
 export async function getSettings(req: Request, res: Response, next: NextFunction) {
   try {
-    const data = SuperadminService.getSettings();
+    const data = await SuperadminService.getSettings();
     return res.json({ success: true, data });
   } catch (err) {
     next(err);

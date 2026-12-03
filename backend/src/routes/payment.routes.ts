@@ -19,8 +19,8 @@ router.post('/chapa/webhook', handleChapaWebhook);
 // Webhook alias for /api/payment/webhook
 router.post('/webhook', handleChapaWebhook);
 
-// Client return verification endpoint
-router.get('/chapa/verify/:txRef', handleVerifyChapa);
+// Client return verification endpoint (authenticated owner or admin)
+router.get('/chapa/verify/:txRef', requireAuth, handleVerifyChapa);
 
 // Check payment status for an order
 router.get('/status/:orderId', requireAuth, handleGetPaymentStatus);

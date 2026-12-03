@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   Plus,
@@ -173,12 +174,12 @@ export default function SuperadminRoutesPage() {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => alert(`Reviewing ${pendingApprovals.length} pending intercity shipments.`)}
-            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+          <Link
+            href="/dashboard/admin/intercity"
+            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1"
           >
             Review Queue
-          </button>
+          </Link>
         </div>
       )}
 

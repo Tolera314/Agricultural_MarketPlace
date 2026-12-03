@@ -25,6 +25,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
   });
   const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');
   const [searchVal, setSearchVal] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
 
   useEffect(() => {
@@ -39,6 +40,19 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchVal(e.target.value);
     if (onSearch) onSearch(e.target.value);
+  };
+
+  const handleSearchJump = (path: string) => {
+    const q = searchVal.trim();
+    setSearchFocused(false);
+    router.push(q ? `${path}?search=${encodeURIComponent(q)}` : path);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && searchVal.trim()) {
+      e.preventDefault();
+      handleSearchJump('/dashboard/admin/orders');
+    }
   };
 
   const handleLogout = async () => {
@@ -62,23 +76,49 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
           <input
             type="text"
-            placeholder="Search anything..."
+            placeholder="Search orders, farmers, buyers, products..."
             value={searchVal}
             onChange={handleSearchChange}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+            onKeyDown={handleSearchKeyDown}
             className="w-full pl-10 pr-4 py-2 text-sm bg-[#F4F7F5] dark:bg-[#0E261D] text-[#1E3028] dark:text-[#E2EBE6] rounded-xl border border-transparent focus:border-[#10B981] focus:bg-white dark:focus:bg-[#071912] focus:outline-none transition-all placeholder:text-gray-400"
           />
+          {searchFocused && searchVal.trim().length > 0 && !onSearch && (
+            <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-xl shadow-xl py-1.5 z-40 text-xs">
+              {[
+                { label: `Search Orders for "${searchVal.trim()}"`, path: '/dashboard/admin/orders' },
+                { label: `Search Farmers for "${searchVal.trim()}"`, path: '/dashboard/admin/farmers' },
+                { label: `Search Buyers for "${searchVal.trim()}"`, path: '/dashboard/admin/buyers' },
+                { label: `Search Products for "${searchVal.trim()}"`, path: '/dashboard/admin/products' },
+                { label: `Search Workers for "${searchVal.trim()}"`, path: '/dashboard/admin/workers' },
+              ].map((opt) => (
+                <button
+                  key={opt.path}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    handleSearchJump(opt.path);
+                  }}
+                  className="w-full text-left px-3.5 py-2 hover:bg-[#F4F7F5] dark:hover:bg-[#0E261D] text-[#142E24] dark:text-[#E2EBE5] font-medium cursor-pointer"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Right Controls: Notification, Theme, Profile */}
       <div className="flex items-center gap-5">
-        {/* Notification Icon */}
+        {/* Operational Reports / Alerts Link */}
         <button
-          title="System Notifications"
-          className="relative p-2 text-gray-500 dark:text-gray-400 hover:text-[#064E3B] dark:hover:text-[#34D399] transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-[#0E261D]"
+          title="Open Operational Reports & Alerts"
+          onClick={() => router.push('/dashboard/admin/reports')}
+          className="relative p-2 text-gray-500 dark:text-gray-400 hover:text-[#064E3B] dark:hover:text-[#34D399] transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
         >
           <Bell className="w-5 h-5" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white dark:ring-[#071912]" />
         </button>
 
         {/* Theme Toggle */}
