@@ -16,19 +16,27 @@ interface OrderOverviewChartProps {
 export function OrderOverviewChart({ data = [] }: OrderOverviewChartProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  // Fallback points if empty
-  const points: ChartPoint[] =
-    data.length === 7
-      ? data
-      : [
-          { day: 'Mon', date: '2026-10-19', local: 160, intercity: 110 },
-          { day: 'Tue', date: '2026-10-20', local: 260, intercity: 180 },
-          { day: 'Wed', date: '2026-10-21', local: 220, intercity: 150 },
-          { day: 'Thu', date: '2026-10-22', local: 320, intercity: 230 },
-          { day: 'Fri', date: '2026-10-23', local: 280, intercity: 220 },
-          { day: 'Sat', date: '2026-10-24', local: 360, intercity: 280 },
-          { day: 'Sun', date: '2026-10-25', local: 400, intercity: 310 },
-        ];
+  if (!data || data.length === 0) {
+    return (
+      <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display">
+            Order Overview
+          </h3>
+        </div>
+        <div className="h-[190px] flex flex-col items-center justify-center text-center border border-dashed border-[#E3EAE5] dark:border-[#163D2F] rounded-xl">
+          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+            No order activity recorded yet
+          </p>
+          <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
+            Daily Local vs. Intercity order volume will appear here once transactions occur.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const points: ChartPoint[] = data;
 
   const svgWidth = 600;
   const svgHeight = 240;
@@ -39,10 +47,12 @@ export function OrderOverviewChart({ data = [] }: OrderOverviewChartProps) {
 
   const chartW = svgWidth - paddingLeft - paddingRight;
   const chartH = svgHeight - paddingTop - paddingBottom;
-  const maxVal = 400;
+  const rawMax = points.reduce((acc, p) => Math.max(acc, p.local, p.intercity), 0);
+  const maxVal = Math.max(4, Math.ceil((rawMax * 1.15) / 4) * 4);
 
   // Compute coordinate points
-  const getX = (index: number) => paddingLeft + (index / (points.length - 1)) * chartW;
+  const getX = (index: number) =>
+    points.length <= 1 ? paddingLeft + chartW / 2 : paddingLeft + (index / (points.length - 1)) * chartW;
   const getY = (val: number) => paddingTop + chartH - (Math.min(val, maxVal) / maxVal) * chartH;
 
   // Build SVG smooth path strings
@@ -69,7 +79,7 @@ export function OrderOverviewChart({ data = [] }: OrderOverviewChartProps) {
   const localArea = `${localPath} L ${getX(points.length - 1)} ${paddingTop + chartH} L ${getX(0)} ${paddingTop + chartH} Z`;
   const intercityArea = `${intercityPath} L ${getX(points.length - 1)} ${paddingTop + chartH} L ${getX(0)} ${paddingTop + chartH} Z`;
 
-  const yTicks = [0, 100, 200, 300, 400];
+  const yTicks = [0, Math.round(maxVal * 0.25), Math.round(maxVal * 0.5), Math.round(maxVal * 0.75), maxVal];
 
   return (
     <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm">

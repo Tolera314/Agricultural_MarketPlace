@@ -1,5 +1,6 @@
 import prisma from '../config/prisma.js';
 import type { VehicleType, TradeType } from '@prisma/client';
+import { getPlatformSettings } from './governance.service.js';
 
 /** Haversine distance in km between two lat/lon pairs */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -391,6 +392,8 @@ export async function seedDemoOrderAndDispatch(buyerId?: string): Promise<{ orde
       totalAmount: 390.0,
       paymentMethod: 'CASH_ON_DELIVERY',
       paymentStatus: 'PENDING',
+      deliveryOtp: '749201',
+      deliveryOtpExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       buyerNotes: 'Please ring bell upon arrival.',
       confirmedAt: new Date(),
       items: {
@@ -692,107 +695,6 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
     }
   }
 
-  // If no dynamic pairs currently exist in DB, provide calibrated standard corridor cluster for courier operations
-  if (batches.length === 0) {
-    const demoCorridorDistance = 14.8;
-    const demoDistanceSaved = 9.4;
-    batches.push({
-      corridorId: 'corridor-mojo-bishoftu-addis',
-      corridorName: 'Mojo-Bishoftu Agricultural Corridor → Addis Central Agro Hub',
-      originRegion: 'East Shewa / Lume Farming Belt',
-      destinationZone: 'Addis Ababa Central Commercial Core',
-      jobIds: ['demo-corridor-job-1', 'demo-corridor-job-2'],
-      jobs: [
-        {
-          id: 'demo-corridor-job-1',
-          orderId: 'ord-mjo-8912',
-          orderNumber: 'ORD-8912',
-          pickupAddress: 'Lume Farmers Cooperative, Mojo',
-          dropoffAddress: 'Bole Medhanealem Commercial District',
-          cargoWeightKg: 40,
-          deliveryFee: 160,
-          farmerName: 'Mojo Valley Agro Collective',
-          buyerName: 'Fresh Greens Addis Store',
-        },
-        {
-          id: 'demo-corridor-job-2',
-          orderId: 'ord-bsh-4401',
-          orderNumber: 'ORD-4401',
-          pickupAddress: 'Ada Lakeview Farms, Bishoftu',
-          dropoffAddress: 'Kirkos Fresh Produce Kitchen, Addis Ababa',
-          cargoWeightKg: 35,
-          deliveryFee: 140,
-          farmerName: 'Bishoftu Volcanic Soil Growers',
-          buyerName: 'Hilton Addis Kitchen',
-        },
-      ],
-      totalCargoWeightKg: 75,
-      totalStops: 4,
-      stops: [
-        {
-          stopSequence: 1,
-          stopType: 'PICKUP',
-          orderId: 'ord-mjo-8912',
-          jobId: 'demo-corridor-job-1',
-          orderNumber: 'ORD-8912',
-          address: 'Lume Farmers Cooperative, Mojo',
-          latitude: 8.5878,
-          longitude: 39.1245,
-          cargoWeightKg: 40,
-          contactName: 'Mojo Valley Agro Collective',
-          instructions: 'Collect 4 crates of fresh red onions.',
-        },
-        {
-          stopSequence: 2,
-          stopType: 'PICKUP',
-          orderId: 'ord-bsh-4401',
-          jobId: 'demo-corridor-job-2',
-          orderNumber: 'ORD-4401',
-          address: 'Ada Lakeview Farms, Bishoftu',
-          latitude: 8.7523,
-          longitude: 38.9785,
-          cargoWeightKg: 35,
-          contactName: 'Bishoftu Volcanic Soil Growers',
-          instructions: 'Collect 3 boxes of Roma greenhouse tomatoes.',
-        },
-        {
-          stopSequence: 3,
-          stopType: 'DROPOFF',
-          orderId: 'ord-mjo-8912',
-          jobId: 'demo-corridor-job-1',
-          orderNumber: 'ORD-8912',
-          address: 'Bole Medhanealem Commercial District',
-          latitude: 8.9954,
-          longitude: 38.7892,
-          cargoWeightKg: 40,
-          contactName: 'Fresh Greens Addis Store',
-          contactPhone: '+251911445566',
-          instructions: 'Verify 4-digit buyer secret OTP and confirm delivery.',
-        },
-        {
-          stopSequence: 4,
-          stopType: 'DROPOFF',
-          orderId: 'ord-bsh-4401',
-          jobId: 'demo-corridor-job-2',
-          orderNumber: 'ORD-4401',
-          address: 'Kirkos Fresh Produce Kitchen, Addis Ababa',
-          latitude: 9.0125,
-          longitude: 38.7612,
-          cargoWeightKg: 35,
-          contactName: 'Hilton Addis Kitchen',
-          contactPhone: '+251922338899',
-          instructions: 'Capture geotagged delivery photo at loading dock.',
-        },
-      ],
-      estimatedTotalDistanceKm: demoCorridorDistance,
-      distanceSavedKm: demoDistanceSaved,
-      carbonReductionKg: Number((demoDistanceSaved * 0.192).toFixed(2)),
-      basePayout: 300,
-      corridorBonus: 120,
-      combinedCourierPayout: 420,
-    });
-  }
-
   return batches;
 }
 
@@ -806,17 +708,24 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
     throw Object.assign(new Error('At least one job ID required in batch.'), { status: 400 });
   }
 
-  const worker = await prisma.user.findUnique({
-    where: { id: workerId },
-    include: { deliveryProfile: true },
-  });
+  const [worker, settings] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: workerId },
+      include: { deliveryProfile: true },
+    }),
+    getPlatformSettings(),
+  ]);
+
+  if (settings.platform.maintenanceMode) {
+    throw Object.assign(new Error('Platform is currently undergoing scheduled maintenance.'), { status: 503 });
+  }
 
   if (!worker || worker.role !== 'DELIVERY_WORKER') {
     throw Object.assign(new Error('Only registered delivery couriers can accept corridor batches.'), { status: 403 });
   }
 
   const profile = worker.deliveryProfile;
-  if (profile?.verificationStatus !== 'VERIFIED') {
+  if (settings.policies.requireDriverInspection && profile?.verificationStatus !== 'VERIFIED') {
     throw Object.assign(new Error('Account is pending verification.'), { status: 403 });
   }
 
@@ -832,17 +741,10 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
     );
   }
 
-  // Filter out demo synthetic IDs if running on seed template
-  const realJobIds = jobIds.filter(id => !id.startsWith('demo-'));
+  const realJobIds = jobIds.filter((id) => Boolean(id) && !id.startsWith('demo-'));
 
   if (realJobIds.length === 0) {
-    // Demo batch accepted successfully
-    return {
-      success: true,
-      message: 'Demo Corridor Batch accepted successfully. Multi-stop route sequenced.',
-      assignedJobCount: jobIds.length,
-      isDemoBatch: true,
-    };
+    throw Object.assign(new Error('Valid real delivery job IDs are required to accept a corridor batch.'), { status: 400 });
   }
 
   // Atomic database assignment for real jobs
@@ -897,5 +799,5 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
       assignedJobCount: realJobIds.length,
       jobIds: realJobIds,
     };
-  });
+  }, { maxWait: 15000, timeout: 30000 });
 }

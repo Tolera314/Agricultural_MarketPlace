@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { AllocationStrategy, AuditAction } from '@prisma/client';
 import prisma from '../../config/prisma.js';
+import { sanitizeActorId } from '../../middleware/requireAuth.js';
 import { BusinessRuleError, ConflictError, NotFoundError } from '../../utils/errors.js';
 import { NotificationService } from '../notification.service.js';
 import { selectVehicleCategory } from './fulfillment.service.js';
@@ -424,7 +425,7 @@ export const consolidationService = {
               status: 'REQUESTED',
               title: 'Consolidated Corridor Shipment Created',
               description: `Merged ${orders.length} orders into consolidated truckload #${trackingNumber} (${evaluation.totalWeightKg} kg). Combined buyer savings: ETB ${evaluation.estimatedSavings}.`,
-              actorId: adminId || null,
+              actorId: sanitizeActorId(adminId),
             },
           },
         },
@@ -553,7 +554,7 @@ export const consolidationService = {
       if (adminId) {
         await tx.auditLog.create({
           data: {
-            actorId: adminId,
+            actorId: sanitizeActorId(adminId),
             action: AuditAction.CREATE,
             entityType: 'Shipment',
             entityId: shipment.id,
@@ -570,7 +571,7 @@ export const consolidationService = {
       }
 
       return shipment;
-    });
+    }, { maxWait: 15000, timeout: 45000 });
 
     // Notify buyers of consolidation & savings
     for (const ord of orders) {

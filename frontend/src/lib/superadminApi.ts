@@ -1,38 +1,17 @@
-import { getAccessToken, getCurrentUser } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
-const DEV_BYPASS_HEADER = 'x-dev-admin-bypass';
-const DEV_BYPASS_SECRET = 'agrimarket_dev_2026';
-
-
-
-function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    [DEV_BYPASS_HEADER]: DEV_BYPASS_SECRET,
-  };
-
-  const token = getAccessToken();
-  const user = getCurrentUser();
-  if (token && user && (user.role === 'SUPERADMIN' || user.role === 'ADMIN')) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-
-  return headers;
-}
-
 async function fetchSuperadmin<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers = {
-    'Content-Type': 'application/json',
-    ...getAuthHeaders(),
-    ...((options.headers as Record<string, string>) || {}),
-  };
-
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await authFetch(path, options);
+  } catch (netErr: any) {
+    throw new ApiClientError({
+      code: 'NETWORK_ERROR',
+      message: getHumanReadableErrorMessage(netErr),
+      status: 0,
+    });
+  }
 
   const parsed = await safeParseApiResponse<T>(res);
   if (!parsed.ok) {

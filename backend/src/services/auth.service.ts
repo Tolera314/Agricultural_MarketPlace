@@ -4,9 +4,9 @@ import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import prisma from "../config/prisma.js";
 import { NotificationService } from "./notification.service.js";
+import { getJwtSecret } from "../middleware/requireAuth.js";
 
 const SALT_ROUNDS = 12;
-const JWT_SECRET = process.env.JWT_SECRET || "changeme_dev_secret";
 const ACCESS_TOKEN_EXPIRES_IN = "15m";
 const REFRESH_TOKEN_DAYS = 7;
 
@@ -97,7 +97,7 @@ export async function createSession(
   // 1. Short-lived Access Token
   const accessToken = jwt.sign(
     { sub: user.id, role: user.role, tokenVersion: user.tokenVersion },
-    JWT_SECRET,
+    getJwtSecret(),
     { expiresIn: ACCESS_TOKEN_EXPIRES_IN }
   );
 
@@ -134,7 +134,7 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
 
   const existingToken = await prisma.refreshToken.findUnique({
     where: { tokenHash },
-    include: { user: true },
+    include: { user: { include: { userProfile: { select: { avatarUrl: true } } } } },
   });
 
   if (!existingToken) {
@@ -199,6 +199,7 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
       role: user.role,
       isVerified: user.isVerified,
       onboardingStatus: user.onboardingStatus,
+      avatarUrl: (user as any).userProfile?.avatarUrl ?? null,
     },
   };
 }
@@ -503,6 +504,9 @@ export async function loginUser(identifier: string, password: string, meta: Requ
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   // Constant-time comparison prevention of timing attacks
@@ -540,6 +544,7 @@ export async function loginUser(identifier: string, password: string, meta: Requ
       role: user.role,
       isVerified: user.isVerified,
       onboardingStatus: (user as any).onboardingStatus || "PENDING_ROLE",
+      avatarUrl: (user as any).userProfile?.avatarUrl ?? null,
     },
   };
 }
@@ -563,6 +568,9 @@ export async function forgotPassword(identifier: string) {
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   if (!user || !user.isActive) {
@@ -621,6 +629,9 @@ export async function verifyPasswordResetCode(identifier: string, code: string) 
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   if (!user) {
@@ -672,6 +683,9 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   if (!user) {
@@ -747,6 +761,7 @@ export async function getUserById(userId: string) {
       isVerified: true,
       onboardingStatus: true,
       createdAt: true,
+      userProfile: { select: { avatarUrl: true } },
     },
   });
 
@@ -756,7 +771,18 @@ export async function getUserById(userId: string) {
     throw err;
   }
 
-  return user;
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    phone: user.phone,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
+    isVerified: user.isVerified,
+    onboardingStatus: user.onboardingStatus,
+    createdAt: user.createdAt,
+    avatarUrl: user.userProfile?.avatarUrl ?? null,
+  };
 }
 
 let googleOAuthClient: OAuth2Client | null = null;

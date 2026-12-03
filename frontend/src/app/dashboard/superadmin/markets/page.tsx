@@ -17,6 +17,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { superadminApi, CityItem, MarketItem } from '@/lib/superadminApi';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function SuperadminMarketsPage() {
   const [cities, setCities] = useState<CityItem[]>([]);
@@ -50,8 +51,9 @@ export default function SuperadminMarketsPage() {
   const [isDetectingMarketGps, setIsDetectingMarketGps] = useState(false);
 
   const handleDetectGps = (target: 'city' | 'market') => {
+    setError(null);
     if (typeof window === 'undefined' || !navigator.geolocation) {
-      alert('Geolocation is not supported by your browser.');
+      setError('Geolocation is not supported by your browser.');
       return;
     }
     if (target === 'city') setIsDetectingCityGps(true);
@@ -72,7 +74,7 @@ export default function SuperadminMarketsPage() {
       () => {
         if (target === 'city') setIsDetectingCityGps(false);
         else setIsDetectingMarketGps(false);
-        alert('Could not acquire GPS coordinates. Please verify device permissions.');
+        setError('Could not acquire GPS coordinates. Please verify device permissions.');
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -629,6 +631,8 @@ export default function SuperadminMarketsPage() {
           </div>
         </div>
       )}
+
+      <UrlSearchParamSync onSync={setSearch} />
     </div>
   );
 }

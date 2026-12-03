@@ -47,6 +47,7 @@ import {
   Scale,
   AlertTriangle,
   Copy,
+  CreditCard,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { buyerApi } from '@/lib/buyerApi';
@@ -96,15 +97,12 @@ interface Address {
   deliveryNotes?: string;
 }
 
-// ─── Popular Categories Data ──────────────────────────────────
-const POPULAR_CATEGORIES = [
-  { id: 'vegetables', name: 'Vegetables', image: '/images/cat_vegetables.jpg', count: '240+ Items' },
-  { id: 'fruits', name: 'Fruits', image: '/images/cat_fruits.jpg', count: '180+ Items' },
-  { id: 'grains-cereals', name: 'Grains & Cereals', image: '/images/cat_grains.jpg', count: '95+ Items' },
-  { id: 'coffee-spices', name: 'Coffee & Spices', image: '/images/cat_coffee_spices.jpg', count: '140+ Items' },
-  { id: 'livestock', name: 'Livestock', image: '/images/cat_livestock.jpg', count: '60+ Listings' },
-  { id: 'seeds-inputs', name: 'Seeds & Inputs', image: '/images/cat_seeds.jpg', count: '85+ Items' },
-];
+interface BuyerCategory {
+  id: string;
+  name: string;
+  image: string;
+  count: string;
+}
 
 export type BuyerTab =
   | 'dashboard'
@@ -193,6 +191,7 @@ function BuyerDashboardContent(props: any) {
 
   // Cart & Checkout State
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [categories, setCategories] = useState<BuyerCategory[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
@@ -339,17 +338,29 @@ function BuyerDashboardContent(props: any) {
   const fetchAllData = useCallback(async () => {
     setIsLoading(true);
     try {
-      // 1. Dashboard Overview
-      const dashRes = await buyerApi.getDashboard().catch(() => null);
+      // 1. Dashboard Overview & Full Order History
+      const [dashRes, ordersRes] = await Promise.all([
+        buyerApi.getDashboard().catch(() => null),
+        buyerApi.getOrders().catch(() => null),
+      ]);
       if (dashRes?.data) {
         setDashboardData(dashRes.data);
         if (dashRes.data.nearbyFarmers) setNearbyFarmers(dashRes.data.nearbyFarmers);
-        if (dashRes.data.recentOrders) setOrders(dashRes.data.recentOrders);
+        if (!ordersRes?.data && dashRes.data.recentOrders) setOrders(dashRes.data.recentOrders);
+      }
+      if (ordersRes?.data) {
+        setOrders(ordersRes.data);
       }
 
-      // 2. Products with nearest-first default
-      const prodRes = await buyerApi.searchProducts({ sortBy: 'distance' }).catch(() => null);
+      // 2. Products with nearest-first default & real category catalog
+      const [prodRes, catRes] = await Promise.all([
+        buyerApi.searchProducts({ sortBy: 'distance' }).catch(() => null),
+        buyerApi.getCategories().catch(() => null),
+      ]);
       if (prodRes?.data) setProducts(prodRes.data);
+      if (catRes?.data && Array.isArray(catRes.data)) {
+        setCategories(catRes.data.filter((c: any) => c.id !== 'all'));
+      }
 
       // 3. Addresses
       const addrRes = await buyerApi.getAddresses().catch(() => null);
@@ -1256,7 +1267,9 @@ function BuyerDashboardContent(props: any) {
                     </div>
 
                     <div className="grid grid-cols-3 gap-3 text-center">
-                      {POPULAR_CATEGORIES.map((cat) => (
+                      {categories.length === 0 ? (
+                        <p className="col-span-3 text-xs text-[#6B8F7C] py-3">No categories loaded yet.</p>
+                      ) : categories.map((cat) => (
                         <button
                           key={cat.id}
                           onClick={() => {
@@ -1438,7 +1451,7 @@ function BuyerDashboardContent(props: any) {
                 >
                   All Products
                 </button>
-                {POPULAR_CATEGORIES.map((cat) => (
+                {categories.map((cat) => (
                   <button
                     key={cat.id}
                     onClick={() => setSelectedCategory(cat.id)}
@@ -1560,10 +1573,12 @@ function BuyerDashboardContent(props: any) {
                       <div>
                         <div className="font-bold text-sm text-[#1E2923] dark:text-white flex items-center gap-2">
                           <span>Order #{order.orderNumber}</span>
-                          {order.fulfillmentType === 'INTERCITY_BULK' && (
+                          {(order.fulfillmentType === 'INTERCITY_BULK' ||
+                            order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ||
+                            order.tradeType === 'INTERCITY') && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1">
                               <Truck className="w-3 h-3" />
-                              INTERCITY BULK
+                              {order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ? 'INTERCITY CONSOLIDATED' : 'INTERCITY BULK'}
                             </span>
                           )}
                           <span
@@ -1635,7 +1650,9 @@ function BuyerDashboardContent(props: any) {
                           </div>
                         </div>
                         <span className="text-[10px] font-medium text-[#517663] dark:text-[#88B8A0]">
-                          Provide to truck driver upon scale weight confirmation
+                          {order.tradeType === 'INTERCITY'
+                            ? 'Provide to truck driver upon scale weight confirmation'
+                            : 'Share this OTP with your local courier at delivery handover'}
                         </span>
                       </div>
                     )}
@@ -1647,7 +1664,28 @@ function BuyerDashboardContent(props: any) {
                         <span className="truncate max-w-sm">{order.deliveryAddress}</span>
                       </div>
 
-                      <div className="flex items-center gap-2 self-stretch sm:self-auto">
+                      <div className="flex items-center gap-2 self-stretch sm:self-auto flex-wrap">
+                        {order.paymentStatus !== 'COMPLETED' &&
+                          ['PENDING_PAYMENT', 'APPROVED'].includes(order.status) &&
+                          order.paymentMethod === 'CHAPA' && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const res = await paymentApi.initializeChapa(order.id);
+                                if (res?.data?.checkoutUrl) {
+                                  window.location.href = res.data.checkoutUrl;
+                                }
+                              } catch (err: any) {
+                                showNotification(err?.message || 'Unable to start Chapa checkout.', 'error');
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>Complete Payment</span>
+                          </button>
+                        )}
+
                         <button
                           onClick={() => handleTrackOrder(order.id)}
                           className="px-3.5 py-1.5 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] hover:bg-[#075C3B] hover:text-white text-[#075C3B] dark:text-[#34D399] font-bold text-xs transition-colors cursor-pointer"
@@ -1696,7 +1734,18 @@ function BuyerDashboardContent(props: any) {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {nearbyFarmers.map((farmer) => (
+                {savedFarmers.length === 0 ? (
+                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
+                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No saved farmers yet</p>
+                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Save farmers from your overview or product pages for quick direct reordering.</p>
+                    <button
+                      onClick={() => setActiveTab('products')}
+                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Explore Harvest Catalog
+                    </button>
+                  </div>
+                ) : savedFarmers.map((farmer) => (
                   <div
                     key={farmer.id}
                     className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
@@ -1776,16 +1825,25 @@ function BuyerDashboardContent(props: any) {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {products
-                  .filter((p) => p.isFavorite)
-                  .map((prod) => (
+                {favorites.length === 0 ? (
+                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
+                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No favorite produce saved yet</p>
+                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Tap the heart icon on any produce card to save it here for quick reordering.</p>
+                    <button
+                      onClick={() => setActiveTab('products')}
+                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Browse Produce
+                    </button>
+                  </div>
+                ) : favorites.map((prod) => (
                     <div
                       key={prod.id}
                       className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-4 shadow-xs space-y-3"
                     >
                       <div className="relative h-36 w-full rounded-xl overflow-hidden bg-[#EBF2EE]">
                         <Image
-                          src={prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
+                          src={prod.imageUrl || prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
                           alt={prod.name}
                           fill
                           className="object-cover"
@@ -2828,6 +2886,10 @@ function BuyerDashboardContent(props: any) {
       <BuyerBottomNav
         activeTab={activeTab === 'dashboard' ? 'overview' : activeTab}
         onSelectTab={(tab) => {
+          if (tab === 'cart') {
+            setIsCartOpen(true);
+            return;
+          }
           setActiveTab(tab === 'overview' ? 'dashboard' : tab);
         }}
         onOpenMenu={() => setSidebarOpen(true)}

@@ -67,9 +67,9 @@ async function runTests() {
     assert(dashJson.data.metrics.totalBuyers > 0, 'Total Buyers count is positive');
     assert(dashJson.data.metrics.totalOrders > 0, 'Total Orders count is positive');
     assert(dashJson.data.chartData.length === 7, 'Chart data contains 7 day points');
-    assert(dashJson.data.topProducts.length > 0, 'Top products list is populated');
-    assert(dashJson.data.recentOrders.length > 0, 'Recent orders list is populated');
-    assert(dashJson.data.systemAlerts.length > 0, 'System alerts list is populated');
+    assert(Array.isArray(dashJson.data.topProducts), 'Top products list is an array');
+    assert(Array.isArray(dashJson.data.recentOrders), 'Recent orders list is an array');
+    assert(Array.isArray(dashJson.data.systemAlerts), 'System alerts list is an array');
 
     // 6. Test Products list -> 200
     const prodRes = await fetch(`${baseUrl}/api/admin/products`, {

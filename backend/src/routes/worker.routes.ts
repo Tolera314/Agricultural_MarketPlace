@@ -16,6 +16,8 @@ import {
   getWorkerProfile,
   updateWorkerProfile,
   getNotifications,
+  markWorkerNotificationRead,
+  submitWorkerSupportTicket,
   dispatchOrderAction,
   seedDemoOrderAction,
   uploadProofOfDelivery,
@@ -51,6 +53,8 @@ router.get('/profile', getWorkerProfile);
 router.patch('/profile', updateWorkerProfile);
 
 router.get('/notifications', getNotifications);
+router.patch('/notifications/:id/read', markWorkerNotificationRead);
+router.post('/support', submitWorkerSupportTicket);
 
 // Operational Dispatch & Testing actions
 router.post('/dispatch/:orderId', dispatchOrderAction);

@@ -1,14 +1,33 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Sparkles, MapPin, Star, Heart, Check, ArrowRight, Zap, ShoppingBag } from 'lucide-react';
-import { EXACT_FEATURED_PRODUCTS, FeaturedProductItem } from '@/data/marketplaceData';
+import { Sparkles, MapPin, Star, Heart, Check, ArrowRight, Zap, ShoppingBag, RefreshCw } from 'lucide-react';
 import { Product } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
 import { buyerApi } from '@/lib/buyerApi';
+
+interface FeaturedProductItem {
+  id: string;
+  name: string;
+  farmerId: string;
+  farmerName: string;
+  farmName: string;
+  categoryTag: string;
+  distanceKm: number;
+  pricePerKg: number;
+  rating: number;
+  reviewsCount: number;
+  image: string;
+  description: string;
+  unit: string;
+  stockQuantity: number;
+  originCity?: string;
+  intercityEligible?: boolean;
+  isOrganic?: boolean;
+}
 
 interface FreshAndSeasonalProductsProps {
   onAddToCart?: (product: Product) => void;
@@ -21,36 +40,54 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
   const { user, isAuthenticated } = useAuth();
   const { addToCart, setIsCartDrawerOpen } = useCart();
 
-  const [productsList, setProductsList] = useState<FeaturedProductItem[]>(EXACT_FEATURED_PRODUCTS);
+  const [productsList, setProductsList] = useState<FeaturedProductItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authRedirectUrl, setAuthRedirectUrl] = useState<string>('/products');
 
-  useEffect(() => {
-    async function loadLiveFeatured() {
-      try {
-        const res = await buyerApi.searchProducts({ limit: 8 });
-        if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-          const mapped: FeaturedProductItem[] = res.data.map((p: any) => ({
-            id: p.id,
-            name: p.name || p.title,
-            farmerName: p.farmer?.fullName || p.farmerProfile?.farmName || 'Verified Regional Producer',
-            distanceKm: p.distanceKm ? Math.round(p.distanceKm) : 12,
-            pricePerKg: Number(p.pricePerUnit || p.price || 40),
-            rating: 4.9,
-            reviewCount: 38,
-            image: p.images?.[0]?.imageUrl || '/images/prod_tomatoes.jpg',
-            description: p.description || 'Harvested fresh from verified local growers.',
-          }));
-          setProductsList(mapped);
-        }
-      } catch (err) {
-        // Fallback to EXACT_FEATURED_PRODUCTS silently
+  const loadLiveFeatured = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await buyerApi.searchProducts({ limit: 8 });
+      if (res?.data && Array.isArray(res.data)) {
+        const mapped: FeaturedProductItem[] = res.data.map((p: any) => ({
+          id: p.id,
+          name: p.name || p.title || 'Farm Harvest',
+          farmerId: p.farmerId || '',
+          farmerName: p.farmerName || p.farmer?.fullName || p.farmerProfile?.farmName || 'Verified Regional Producer',
+          farmName: p.farmName || p.farmerProfile?.farmName || p.farmerName || 'Family Farm',
+          categoryTag: p.categoryName || 'Fresh Produce',
+          distanceKm: typeof p.distanceKm === 'number' ? Number(p.distanceKm.toFixed(1)) : 0,
+          pricePerKg: Number(p.pricePerUnit || p.price || 0),
+          rating: typeof p.rating === 'number' ? p.rating : 0,
+          reviewsCount: p.reviewsCount ?? 0,
+          image: p.imageUrl || p.images?.[0]?.url || p.images?.[0]?.imageUrl || '/images/prod_tomatoes.jpg',
+          description: p.description || '',
+          unit: p.unit || 'kg',
+          stockQuantity: p.availableStock ?? p.stockQuantity ?? 0,
+          originCity: p.originCity,
+          intercityEligible: Boolean(p.intercityEligible),
+          isOrganic: Boolean(p.isOrganic),
+        }));
+        setProductsList(mapped);
+      } else {
+        setProductsList([]);
       }
+    } catch (err: any) {
+      setProductsList([]);
+      setLoadError(err?.message || 'Unable to load fresh seasonal products from server.');
+    } finally {
+      setLoading(false);
     }
-    loadLiveFeatured();
   }, []);
+
+  useEffect(() => {
+    loadLiveFeatured();
+  }, [loadLiveFeatured]);
 
   const toggleFavorite = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -60,19 +97,19 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
   const createProduct = (item: FeaturedProductItem): Product => ({
     id: item.id,
     name: item.name,
-    category: item.name === 'Orange' ? 'fruits' : item.name === 'Maize' ? 'grains' : item.name === 'Coffee Beans' ? 'specialty' : 'vegetables',
-    farmerId: 'farmer-1',
+    category: 'vegetables',
+    farmerId: item.farmerId,
     farmerName: item.farmerName,
-    farmName: item.farmerName,
+    farmName: item.farmName,
     farmerLocation: `${item.distanceKm} km away`,
     price: item.pricePerKg,
-    unit: 'kg',
-    availableQty: 250,
+    unit: item.unit || 'kg',
+    availableQty: item.stockQuantity,
     minimumOrder: 1,
-    harvestDate: 'Today, 6:00 AM',
-    cultivationMethod: 'Certified Organic',
-    originCity: 'Debre Zeit',
-    isIntercityEligible: true,
+    harvestDate: 'Fresh Harvest',
+    cultivationMethod: item.isOrganic ? 'Certified Organic' : 'Heirloom / Natural',
+    originCity: item.originCity || 'Ethiopia',
+    isIntercityEligible: Boolean(item.intercityEligible),
     image: item.image,
     description: item.description,
     storageNotes: 'Keep in ventilated produce crate or refrigeration.',
@@ -157,6 +194,28 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
       </div>
 
       {/* 5 Product Cards Grid (5th card spans 2 columns on mobile for a balanced 2-column layout) */}
+      {loading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4 lg:gap-5">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div key={idx} className="h-64 rounded-2xl bg-slate-100 dark:bg-[#11221C] animate-pulse border border-[#E2EAE5] dark:border-[#1E3A2F]" />
+          ))}
+        </div>
+      ) : loadError ? (
+        <div className="p-8 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-center space-y-2">
+          <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{loadError}</p>
+          <button
+            onClick={loadLiveFeatured}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : productsList.length === 0 ? (
+        <div className="p-8 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] text-center text-xs text-[#638275] dark:text-[#7A9C8D]">
+          No active farm listings available right now. Check back soon as local harvests are posted.
+        </div>
+      ) : (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4 lg:gap-5">
         {productsList.slice(0, 5).map((prod, idx) => {
           const isFav = !!favorites[prod.id];
@@ -257,6 +316,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
           );
         })}
       </div>
+      )}
 
       <AuthRequiredModal
         isOpen={showAuthModal}

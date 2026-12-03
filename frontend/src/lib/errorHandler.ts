@@ -161,6 +161,7 @@ export async function safeParseApiResponse<T = any>(
   ok: boolean;
   status: number;
   data?: T;
+  meta?: any;
   error?: NormalizedApiError;
 }> {
   const status = res.status;
@@ -204,6 +205,7 @@ export async function safeParseApiResponse<T = any>(
       ok: true,
       status,
       data: (json?.data !== undefined ? json.data : json) as T,
+      ...(json?.meta !== undefined ? { meta: json.meta } : {}),
     };
   }
 

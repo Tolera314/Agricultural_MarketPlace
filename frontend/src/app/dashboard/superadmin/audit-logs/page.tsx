@@ -8,26 +8,23 @@ const ACTION_COLORS: Record<string, string> = {
   CREATE:         'bg-emerald-100 text-emerald-800',
   UPDATE:         'bg-blue-100   text-blue-800',
   DELETE:         'bg-red-100    text-red-800',
-  STATUS_CHANGE:  'bg-amber-100  text-amber-800',
-  ROLE_CHANGE:    'bg-purple-100 text-purple-800',
+  APPROVE:        'bg-green-100  text-green-800',
+  REJECT:         'bg-rose-100   text-rose-800',
+  CANCEL:         'bg-slate-100  text-slate-700',
   PRICE_CHANGE:   'bg-orange-100 text-orange-800',
-  ADMIN_OVERRIDE: 'bg-rose-100   text-rose-800',
-  LOGIN:          'bg-sky-100    text-sky-800',
-  LOGOUT:         'bg-slate-100  text-slate-700',
-  SUSPENSION:     'bg-red-100    text-red-700',
-  REINSTATE:      'bg-green-100  text-green-800',
-  CONFIG_CHANGE:  'bg-indigo-100 text-indigo-800',
+  STATUS_CHANGE:  'bg-amber-100  text-amber-800',
+  PAYMENT_EVENT:  'bg-sky-100    text-sky-800',
+  ADMIN_OVERRIDE: 'bg-purple-100 text-purple-800',
 };
 
 const ENTITY_TYPE_OPTIONS = [
   '', 'User', 'Market', 'City', 'IntercityRoute', 'PricingRule',
-  'SystemSettings', 'DatabaseBackup', 'Order', 'DeliveryJob',
+  'SystemSettings', 'DatabaseBackup', 'Order', 'DeliveryJob', 'LogisticsPolicy', 'Shipment',
 ];
 
 const ACTION_OPTIONS = [
-  '', 'CREATE', 'UPDATE', 'DELETE', 'STATUS_CHANGE', 'ROLE_CHANGE',
-  'PRICE_CHANGE', 'ADMIN_OVERRIDE', 'LOGIN', 'LOGOUT', 'SUSPENSION',
-  'REINSTATE', 'CONFIG_CHANGE',
+  '', 'CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'REJECT', 'CANCEL',
+  'PRICE_CHANGE', 'STATUS_CHANGE', 'PAYMENT_EVENT', 'ADMIN_OVERRIDE',
 ];
 
 function formatTs(ts: string) {

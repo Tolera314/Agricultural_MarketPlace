@@ -1,5 +1,6 @@
 import { AuditAction } from '@prisma/client';
 import prisma from '../../config/prisma.js';
+import { sanitizeActorId } from '../../middleware/requireAuth.js';
 import { BusinessRuleError, NotFoundError } from '../../utils/errors.js';
 import type { VehicleCategory, CarrierVerificationStatus } from './types.js';
 
@@ -110,6 +111,20 @@ export const providerService = {
       verificationDocuments?: any;
     }
   ) {
+    const existing = await prisma.transportProviderProfile.findUnique({ where: { id: providerId } });
+    if (!existing) throw new NotFoundError('Transport provider profile');
+
+    const licenseChanged =
+      updates.businessLicenseNo !== undefined &&
+      (updates.businessLicenseNo.trim() || null) !== existing.businessLicenseNo;
+    const tinChanged =
+      updates.tinNumber !== undefined &&
+      (updates.tinNumber.trim() || null) !== existing.tinNumber;
+    const docsChanged = updates.verificationDocuments !== undefined;
+
+    const requiresReVerification =
+      existing.verificationStatus === 'VERIFIED' && (licenseChanged || tinChanged || docsChanged);
+
     return prisma.transportProviderProfile.update({
       where: { id: providerId },
       data: {
@@ -120,6 +135,12 @@ export const providerService = {
         ...(updates.contactEmail !== undefined ? { contactEmail: updates.contactEmail.trim() || null } : {}),
         ...(updates.operatingCities !== undefined ? { operatingCities: updates.operatingCities } : {}),
         ...(updates.verificationDocuments !== undefined ? { verificationDocuments: updates.verificationDocuments } : {}),
+        ...(requiresReVerification
+          ? {
+              verificationStatus: 'PENDING',
+              verificationNote: 'Compliance license, TIN, or documents modified — pending administrator re-verification.',
+            }
+          : {}),
       },
     });
   },
@@ -213,6 +234,24 @@ export const providerService = {
 
     if (updates.status && !['AVAILABLE', 'IN_TRANSIT', 'MAINTENANCE', 'RETIRED'].includes(updates.status)) {
       throw new BusinessRuleError('Invalid vehicle operational status.', 'INVALID_VEHICLE_STATUS', 'status', 400);
+    }
+
+    if (updates.status === 'AVAILABLE' || updates.status === 'RETIRED') {
+      const activeRun = await prisma.shipment.findFirst({
+        where: {
+          assignedVehicleId: vehicleId,
+          status: { in: ['SCHEDULED', 'PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'] },
+        },
+        select: { trackingNumber: true, status: true },
+      });
+      if (activeRun) {
+        throw new BusinessRuleError(
+          `Cannot mark vehicle ${updates.status} while assigned to active shipment ${activeRun.trackingNumber} (${activeRun.status}).`,
+          'VEHICLE_IN_ACTIVE_SHIPMENT',
+          'status',
+          409
+        );
+      }
     }
 
     return prisma.transportVehicle.update({
@@ -468,10 +507,11 @@ export const providerService = {
         });
       }
 
-      if (adminId) {
+      const safeAdminId = sanitizeActorId(adminId);
+      if (safeAdminId || adminId) {
         await tx.auditLog.create({
           data: {
-            actorId: adminId,
+            actorId: safeAdminId,
             action: status === 'VERIFIED' ? AuditAction.APPROVE : AuditAction.REJECT,
             entityType: 'TransportProviderProfile',
             entityId: providerId,
@@ -504,10 +544,11 @@ export const providerService = {
         data: { verificationStatus: status },
       });
 
-      if (adminId) {
+      const safeAdminId = sanitizeActorId(adminId);
+      if (safeAdminId || adminId) {
         await tx.auditLog.create({
           data: {
-            actorId: adminId,
+            actorId: safeAdminId,
             action: status === 'VERIFIED' ? AuditAction.APPROVE : AuditAction.REJECT,
             entityType: 'TransportVehicle',
             entityId: vehicleId,

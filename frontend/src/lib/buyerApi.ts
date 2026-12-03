@@ -1,31 +1,12 @@
 'use client';
 
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
-const API = API_BASE_URL;
-
-function getToken(): string | null {
-  return getAccessToken();
-}
-
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...((options.headers as Record<string, string>) ?? {}),
-  };
-
   let res: Response;
   try {
-    res = await fetch(`${API}${path}`, {
-      ...options,
-      credentials: 'include',
-      headers,
-    });
+    res = await authFetch(path, options);
   } catch (netErr: any) {
     throw new ApiClientError({
       code: 'NETWORK_ERROR',
@@ -47,7 +28,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   return {
     success: true,
     data: parsed.data,
-    ...(typeof parsed.data === 'object' && parsed.data !== null ? parsed.data : {}),
+    ...(parsed.meta !== undefined ? { meta: parsed.meta } : {}),
+    ...(typeof parsed.data === 'object' && parsed.data !== null && !Array.isArray(parsed.data) ? parsed.data : {}),
   } as T;
 }
 

@@ -56,6 +56,7 @@ import { CodReconciliationModal } from '@/components/worker/CodReconciliationMod
 import { ReportIncidentModal } from '@/components/worker/ReportIncidentModal';
 import { workerApi } from '@/lib/workerApi';
 import { getAccessToken, logout } from '@/lib/auth';
+import { flushOfflineQueue, getOfflineQueue } from '@/lib/offlineQueue';
 import type {
   DashboardData,
   DeliveryOffer,
@@ -113,39 +114,6 @@ interface NearbyRequestItem {
   image: string;
   accepted?: boolean;
 }
-
-const INITIAL_NEARBY_REQUESTS: NearbyRequestItem[] = [
-  {
-    id: 'req-1',
-    title: 'Fresh Tomatoes',
-    distance: '2.1 km',
-    location: 'Addis Ababa',
-    fee: 120,
-    weightKg: 5,
-    timerMinutes: 5,
-    image: '/images/prod_tomatoes.jpg',
-  },
-  {
-    id: 'req-2',
-    title: 'Green Beans',
-    distance: '3.4 km',
-    location: 'Bole',
-    fee: 100,
-    weightKg: 3,
-    timerMinutes: 8,
-    image: '/images/prod_green_beans.jpg',
-  },
-  {
-    id: 'req-3',
-    title: 'Potatoes',
-    distance: '4.2 km',
-    location: 'Lideta',
-    fee: 90,
-    weightKg: 10,
-    timerMinutes: 12,
-    image: '/images/prod_potatoes.jpg',
-  },
-];
 
 // ─── Metric Card Component ─────────────────────────────────────
 
@@ -460,42 +428,78 @@ function RecentActivityCard({
 function FullRouteModal({
   open,
   onClose,
-  deliveriesCount = 3,
-  distanceKm = '12.5 km',
+  activeJob,
+  todayJobs = [],
+  nearbyRequests = [],
 }: {
   open: boolean;
   onClose: () => void;
-  deliveriesCount?: number;
-  distanceKm?: string;
+  activeJob?: any | null;
+  todayJobs?: any[];
+  nearbyRequests?: NearbyRequestItem[];
 }) {
   if (!open) return null;
 
-  const stops = [
-    {
-      step: 1,
+  const stops: Array<{
+    step: number;
+    type: string;
+    location: string;
+    product: string;
+    contact: string;
+    status: string;
+  }> = [];
+
+  if (activeJob) {
+    stops.push({
+      step: stops.length + 1,
       type: 'Pickup',
-      location: 'Lideta Farm Cooperative, Hub #4',
-      product: '5 kg Fresh Tomatoes',
-      farmer: 'Farmer Abebe Bikila (+251 911 445 566)',
-      status: 'Ready for pickup',
-    },
-    {
-      step: 2,
+      location: activeJob.pickupLocation || 'Assigned Farm Hub',
+      product: `${activeJob.product || 'Agricultural Order'}${activeJob.weightKg ? ` (${activeJob.weightKg} kg)` : ''}`,
+      contact: activeJob.farmerName ? `Farmer: ${activeJob.farmerName}` : 'Farmer Pickup Point',
+      status: activeJob.status === 'ASSIGNED' || activeJob.status === 'HEADING_TO_PICKUP' ? 'Current Stop' : 'Picked Up',
+    });
+    stops.push({
+      step: stops.length + 1,
       type: 'Dropoff',
-      location: 'Bole Rwanda, House 342, Addis Ababa',
-      product: '3 kg Green Beans',
-      customer: 'Selamawit Tadesse (+251 922 112 233)',
-      status: 'Next in sequence',
-    },
-    {
-      step: 3,
-      type: 'Dropoff',
-      location: 'Kazanchis, Near ECA Building, Addis Ababa',
-      product: '10 kg Golden Potatoes',
-      customer: 'Dawit Mengistu (+251 933 778 899)',
-      status: 'Scheduled (ETA 40m)',
-    },
-  ];
+      location: activeJob.dropoffAddress || 'Buyer Delivery Address',
+      product: activeJob.product || 'Order Delivery',
+      contact: activeJob.buyerName ? `Buyer: ${activeJob.buyerName}` : 'Buyer Destination',
+      status: STATUS_LABELS[activeJob.status as DeliveryStatus] || activeJob.status,
+    });
+  }
+
+  for (const j of todayJobs) {
+    if (activeJob && j.id === activeJob.id) continue;
+    stops.push({
+      step: stops.length + 1,
+      type: j.status === 'DELIVERED' ? 'Completed' : 'Scheduled',
+      location: j.dropoffAddress || 'Local Delivery Route',
+      product: j.product || 'Produce Batch',
+      contact: j.deliveryFee ? `Fee: ETB ${j.deliveryFee}` : 'Assigned Job',
+      status: STATUS_LABELS[j.status as DeliveryStatus] || j.status,
+    });
+  }
+
+  if (stops.length === 0) {
+    for (const req of nearbyRequests.filter((r) => !r.accepted).slice(0, 3)) {
+      stops.push({
+        step: stops.length + 1,
+        type: 'Available Offer',
+        location: req.location,
+        product: `${req.title} (${req.weightKg} kg)`,
+        contact: `Payout: ETB ${req.fee}`,
+        status: req.distance,
+      });
+    }
+  }
+
+  const totalEstimatedFee =
+    (activeJob?.deliveryFee ? Number(activeJob.deliveryFee) : 0) +
+    todayJobs
+      .filter((j) => !activeJob || j.id !== activeJob.id)
+      .reduce((sum, j) => sum + Number(j.deliveryFee || 0), 0);
+
+  const primaryDestination = stops[0]?.location || 'Ethiopia';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -504,9 +508,9 @@ function FullRouteModal({
           <div className="flex items-center gap-2">
             <Compass className="w-5 h-5 text-emerald-400" />
             <div>
-              <h3 className="text-base font-bold">Optimized Route Plan</h3>
+              <h3 className="text-base font-bold">Route Stops Overview</h3>
               <p className="text-xs text-emerald-200">
-                {deliveriesCount} Deliveries &bull; {distanceKm} &bull; Est. 45 mins
+                {stops.length} {stops.length === 1 ? 'Stop' : 'Stops'} Loaded
               </p>
             </div>
           </div>
@@ -520,30 +524,36 @@ function FullRouteModal({
 
         <div className="p-6 overflow-y-auto space-y-4">
           <div className="bg-[#E8F6EE] dark:bg-[#133A27] p-3 rounded-2xl flex items-center justify-between text-xs font-bold text-[#075C3B] dark:text-[#34D399]">
-            <span>Traffic status: Normal</span>
-            <span>Total Earnings for route: ETB 310</span>
+            <span>{activeJob ? `Active Job #${String(activeJob.orderId || activeJob.id).slice(0, 8)}` : 'Live Dispatch Overview'}</span>
+            <span>{totalEstimatedFee > 0 ? `Route Payout: ETB ${totalEstimatedFee.toLocaleString()}` : `${stops.length} Open Nearby`}</span>
           </div>
 
-          <div className="space-y-3 relative pl-4 before:absolute before:left-6 before:top-3 before:bottom-3 before:w-0.5 before:bg-[#D4E8DC] dark:before:bg-[#1E4130]">
-            {stops.map(s => (
-              <div key={s.step} className="relative flex items-start gap-3 bg-[#F9FCFA] dark:bg-[#12281E] p-3.5 rounded-2xl border border-[#E6F0EA] dark:border-[#1C3E2C]">
-                <div className="w-6 h-6 rounded-full bg-[#075C3B] text-white text-xs font-bold flex items-center justify-center shrink-0 z-10">
-                  {s.step}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399] bg-[#E3F4EA] dark:bg-[#163828] px-2 py-0.5 rounded-md">
-                      {s.type}
-                    </span>
-                    <span className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] font-medium">{s.status}</span>
+          {stops.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#6B8B7B] dark:text-[#88B8A0] bg-[#F9FCFA] dark:bg-[#12281E] rounded-2xl border border-[#E6F0EA] dark:border-[#1C3E2C]">
+              No active deliveries or open route stops available right now. Go online to receive broadcast offers.
+            </div>
+          ) : (
+            <div className="space-y-3 relative pl-4 before:absolute before:left-6 before:top-3 before:bottom-3 before:w-0.5 before:bg-[#D4E8DC] dark:before:bg-[#1E4130]">
+              {stops.map(s => (
+                <div key={`${s.step}-${s.type}`} className="relative flex items-start gap-3 bg-[#F9FCFA] dark:bg-[#12281E] p-3.5 rounded-2xl border border-[#E6F0EA] dark:border-[#1C3E2C]">
+                  <div className="w-6 h-6 rounded-full bg-[#075C3B] text-white text-xs font-bold flex items-center justify-center shrink-0 z-10">
+                    {s.step}
                   </div>
-                  <p className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-1">{s.location}</p>
-                  <p className="text-xs text-[#517663] dark:text-[#97C2AC] mt-0.5 font-medium">{s.product}</p>
-                  <p className="text-[11px] text-[#7B998A] dark:text-[#6E9581] mt-0.5">{s.farmer || s.customer}</p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399] bg-[#E3F4EA] dark:bg-[#163828] px-2 py-0.5 rounded-md">
+                        {s.type}
+                      </span>
+                      <span className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] font-medium">{s.status}</span>
+                    </div>
+                    <p className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-1">{s.location}</p>
+                    <p className="text-xs text-[#517663] dark:text-[#97C2AC] mt-0.5 font-medium">{s.product}</p>
+                    <p className="text-[11px] text-[#7B998A] dark:text-[#6E9581] mt-0.5">{s.contact}</p>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="p-5 border-t border-[#E3EDE6] dark:border-[#1E4130] flex gap-3 bg-slate-50 dark:bg-[#0A1812]">
@@ -554,11 +564,15 @@ function FullRouteModal({
             Close
           </button>
           <button
+            disabled={stops.length === 0}
             onClick={() => {
-              window.open('https://www.google.com/maps/dir/?api=1&destination=Addis+Ababa+Ethiopia', '_blank');
+              window.open(
+                `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(primaryDestination)}`,
+                '_blank'
+              );
               onClose();
             }}
-            className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+            className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
           >
             <Navigation className="w-4 h-4" />
             <span>Launch Navigation</span>
@@ -574,9 +588,9 @@ function FullRouteModal({
 function EditVehicleModal({
   open,
   onClose,
-  initialType = 'Motorcycle',
-  initialCapacity = 50,
-  initialPlate = '3-A45129 ET',
+  initialType = 'MOTORCYCLE',
+  initialCapacity = 0,
+  initialPlate = '',
   onSave,
 }: {
   open: boolean;
@@ -664,10 +678,35 @@ function EditVehicleModal({
 // ─── Modal: Contact Support ───────────────────────────────────
 
 function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [subject, setSubject] = useState('Driver Support Request');
   const [msg, setMsg] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
   if (!open) return null;
+
+  const handleSubmitSupport = async () => {
+    if (!msg.trim() || sending) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      await workerApi.submitSupportTicket({
+        subject: subject.trim() || 'Driver Support Request',
+        message: msg.trim(),
+      });
+      setSent(true);
+      setMsg('');
+      setTimeout(() => {
+        setSent(false);
+        onClose();
+      }, 1600);
+    } catch (err: any) {
+      setSendError(err?.message || 'Failed to submit support ticket.');
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -675,7 +714,7 @@ function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => 
         <div className="px-6 py-4 bg-[#083827] dark:bg-[#062419] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Headphones className="w-5 h-5 text-emerald-400" />
-            <h3 className="text-base font-bold">AgriMarket Support</h3>
+            <h3 className="text-base font-bold">AgriMarket Driver Support</h3>
           </div>
           <button onClick={onClose} className="text-white/80 hover:text-white cursor-pointer">
             <X className="w-5 h-5" />
@@ -686,13 +725,23 @@ function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => 
           <div className="bg-[#EBF7F0] dark:bg-[#133A27] p-3 rounded-2xl text-xs text-[#075C3B] dark:text-[#34D399] space-y-1">
             <p className="font-bold flex items-center gap-1.5">
               <PhoneCall className="w-3.5 h-3.5" />
-              Direct Driver Hotline: 8899 / +251 911 234 567
+              AgriMarket Dispatch Operations Desk
             </p>
-            <p className="text-[11px] text-[#4F7360] dark:text-[#88B8A0]">Available 24/7 for delivery workers on active routes.</p>
+            <p className="text-[11px] text-[#4F7360] dark:text-[#88B8A0]">Tickets are routed directly to operations administrators.</p>
           </div>
 
           <div>
-            <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Send a quick dispatch note</label>
+            <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Subject</label>
+            <input
+              type="text"
+              value={subject}
+              onChange={e => setSubject(e.target.value)}
+              className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Message / Issue Details</label>
             <textarea
               rows={3}
               value={msg}
@@ -702,9 +751,15 @@ function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => 
             />
           </div>
 
+          {sendError && (
+            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 p-2 rounded-lg">
+              {sendError}
+            </p>
+          )}
+
           {sent && (
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 p-2 rounded-lg text-center">
-              Message dispatched! Support agent will call you within 2 minutes.
+              Support ticket recorded! Operations team has been notified.
             </p>
           )}
         </div>
@@ -717,19 +772,12 @@ function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => 
             Close
           </button>
           <button
-            onClick={() => {
-              if (!msg) return;
-              setSent(true);
-              setTimeout(() => {
-                setSent(false);
-                setMsg('');
-                onClose();
-              }, 1800);
-            }}
-            className="flex-1 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+            disabled={sending || !msg.trim()}
+            onClick={handleSubmitSupport}
+            className="flex-1 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
           >
-            <Send className="w-3.5 h-3.5" />
-            Send Note
+            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+            <span>{sending ? 'Sending...' : 'Submit Ticket'}</span>
           </button>
         </div>
       </div>
@@ -886,7 +934,7 @@ function DashboardSection({
         <DashboardMetricCard
           icon={<Package className="w-5 h-5" />}
           label="Available Orders"
-          value={metrics?.availableOrders ?? 3}
+          value={metrics?.availableOrders ?? 0}
           sub="broadcasted"
           iconBg="bg-[#E7F7ED]"
           iconColor="text-[#075C3B]"
@@ -894,24 +942,24 @@ function DashboardSection({
         <DashboardMetricCard
           icon={<Truck className="w-5 h-5" />}
           label="Today's Deliveries"
-          value={metrics?.todayDeliveries ?? 5}
-          sub={`${metrics?.completedToday ?? 5} completed`}
+          value={metrics?.todayDeliveries ?? 0}
+          sub={`${metrics?.completedToday ?? 0} completed`}
           iconBg="bg-[#E7F7ED]"
           iconColor="text-[#075C3B]"
         />
         <DashboardMetricCard
           icon={<DollarSign className="w-5 h-5" />}
           label="Today's Earnings"
-          value={formatCurrency(metrics?.todayEarnings ?? 2450)}
-          badge="+15%"
+          value={formatCurrency(metrics?.todayEarnings ?? 0)}
+          badge={metrics?.todayEarnings ? 'Live' : '0 today'}
           iconBg="bg-[#E7F7ED]"
           iconColor="text-[#075C3B]"
         />
         <DashboardMetricCard
           icon={<Star className="w-5 h-5" />}
           label="Rating"
-          value={metrics?.rating ? metrics.rating.toFixed(1) : '4.8'}
-          sub={metrics?.ratingCount ? `(${metrics.ratingCount})` : '(124)'}
+          value={metrics?.ratingCount ? (metrics.rating ?? 0).toFixed(1) : '—'}
+          sub={metrics?.ratingCount ? `(${metrics.ratingCount})` : '(No ratings yet)'}
           iconBg="bg-[#E7F7ED]"
           iconColor="text-[#075C3B]"
         />
@@ -931,14 +979,20 @@ function DashboardSection({
 
         <div className="lg:col-span-5 space-y-5">
           <RouteCardVisual
-            deliveriesCount={3}
-            distanceKm="12.5 km"
+            deliveriesCount={activeJob ? 1 : nearbyRequests.length}
+            distanceKm={
+              activeJob
+                ? `${Number((activeJob as any).estimatedDistanceKm || 0).toFixed(1)} km`
+                : nearbyRequests.length > 0
+                  ? `${nearbyRequests.length} nearby`
+                  : '0 km'
+            }
             onOpenRouteModal={onOpenRouteModal}
           />
           <VehicleCard
-            vehicleType={data?.profile?.vehicleType || 'Motorcycle'}
-            capacityKg={data?.profile?.vehicleCapacityKg || 50}
-            plate={data?.profile?.vehiclePlate || '3-A45129 ET'}
+            vehicleType={data?.profile?.vehicleType || 'Not configured'}
+            capacityKg={data?.profile?.vehicleCapacityKg || 0}
+            plate={data?.profile?.vehiclePlate || 'Unassigned'}
             onEdit={onOpenVehicleModal}
           />
         </div>
@@ -951,32 +1005,37 @@ function DashboardSection({
 
 function OffersSection({
   isVerified = true,
+  searchQuery = '',
   onAcceptSuccess,
   onSeedDemoOrder,
 }: {
   isVerified?: boolean;
+  searchQuery?: string;
   onAcceptSuccess: (jobId: string) => void;
   onSeedDemoOrder: () => void;
 }) {
   const [offers, setOffers] = useState<DeliveryOffer[]>([]);
   const [corridorBatches, setCorridorBatches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [actingOfferId, setActingOfferId] = useState<string | null>(null);
   const [acceptingBatchId, setAcceptingBatchId] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [offersRes, corridorRes] = await Promise.all([
-        workerApi.offers().catch(() => ({ data: [] })),
+        workerApi.offers(),
         workerApi.corridorBatches().catch(() => ({ data: [] })),
       ]);
       setOffers(offersRes.data || []);
       setCorridorBatches(corridorRes.data || []);
-    } catch {
+    } catch (err: any) {
       setOffers([]);
       setCorridorBatches([]);
+      setLoadError(err?.message || 'Unable to load available delivery requests.');
     } finally {
       setLoading(false);
     }
@@ -988,15 +1047,16 @@ function OffersSection({
 
   const handleAccept = async (offer: DeliveryOffer) => {
     if (!isVerified) {
-      alert('Order Acceptance Locked: Your delivery courier account is pending administrator verification. You cannot accept delivery orders until approved.');
+      setLoadError('Order Acceptance Locked: Your delivery courier account is pending administrator verification. You cannot accept delivery orders until approved.');
       return;
     }
     setActingOfferId(offer.offerId);
+    setLoadError(null);
     try {
       const res = await workerApi.acceptOffer(offer.offerId);
       onAcceptSuccess(res?.data?.jobId || offer.jobId);
     } catch (err: any) {
-      alert(err?.message || 'Failed to accept offer. It may have expired or been assigned to another driver.');
+      setLoadError(err?.message || 'Failed to accept offer. It may have expired or been assigned to another driver.');
       loadData();
     } finally {
       setActingOfferId(null);
@@ -1005,16 +1065,17 @@ function OffersSection({
 
   const handleAcceptCorridorBatch = async (batch: any) => {
     if (!isVerified) {
-      alert('Order Acceptance Locked: Your delivery courier account is pending administrator verification.');
+      setLoadError('Order Acceptance Locked: Your delivery courier account is pending administrator verification.');
       return;
     }
     setAcceptingBatchId(batch.corridorId);
+    setLoadError(null);
     try {
       const res = await workerApi.acceptCorridorBatch(batch.jobIds);
-      const targetJobId = res?.jobIds?.[0] || batch.jobIds[0];
+      const targetJobId = res?.data?.jobIds?.[0] || res?.jobIds?.[0] || batch.jobIds[0];
       onAcceptSuccess(targetJobId);
     } catch (err: any) {
-      alert(err?.message || 'Failed to accept corridor batch.');
+      setLoadError(err?.message || 'Failed to accept corridor batch.');
       loadData();
     } finally {
       setAcceptingBatchId(null);
@@ -1023,11 +1084,12 @@ function OffersSection({
 
   const handleReject = async (offer: DeliveryOffer) => {
     setActingOfferId(offer.offerId);
+    setLoadError(null);
     try {
       await workerApi.rejectOffer(offer.offerId, 'Worker declined');
       setOffers(prev => prev.filter(o => o.offerId !== offer.offerId));
     } catch (err: any) {
-      alert(err?.message || 'Failed to decline offer.');
+      setLoadError(err?.message || 'Failed to decline offer.');
     } finally {
       setActingOfferId(null);
     }
@@ -1035,12 +1097,13 @@ function OffersSection({
 
   const handleSimulateSeed = async () => {
     setSeeding(true);
+    setLoadError(null);
     try {
       await workerApi.seedDemoOrder();
       await loadData();
       onSeedDemoOrder();
     } catch (err: any) {
-      alert(err?.message || 'Failed to seed demo order.');
+      setLoadError(err?.message || 'Failed to seed demo order.');
     } finally {
       setSeeding(false);
     }
@@ -1056,14 +1119,16 @@ function OffersSection({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={handleSimulateSeed}
-            disabled={seeding}
-            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-[#075C3B] hover:from-emerald-700 hover:to-[#05462D] text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
-          >
-            {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            <span>Simulate Order Dispatch</span>
-          </button>
+          {process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_ENABLE_DEMO_TOOLS === 'true' && (
+            <button
+              onClick={handleSimulateSeed}
+              disabled={seeding}
+              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-[#075C3B] hover:from-emerald-700 hover:to-[#05462D] text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
+            >
+              {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>Simulate Order Dispatch</span>
+            </button>
+          )}
           <button
             onClick={loadData}
             className="p-2 rounded-xl bg-white dark:bg-[#0D2118] border border-[#D7E6DD] dark:border-[#1E4130] text-[#075C3B] dark:text-[#34D399] hover:bg-[#EBF6EE] dark:hover:bg-[#163828] transition-colors cursor-pointer"
@@ -1073,6 +1138,18 @@ function OffersSection({
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300">
+          <span className="font-semibold">{loadError}</span>
+          <button
+            onClick={loadData}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700 cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* ─── DYNAMIC FARM CORRIDOR BATCHES (MULTI-STOP ROUTE BUNDLES) ──── */}
       {corridorBatches.length > 0 && (
@@ -1203,30 +1280,43 @@ function OffersSection({
         </div>
       )}
 
-      {loading ? (
+      {(() => {
+        const needle = searchQuery.trim().toLowerCase();
+        const visibleOffers = needle
+          ? offers.filter((o) =>
+              `${o.product} ${o.pickupAddress || ''} ${o.dropoffAddress || ''}`.toLowerCase().includes(needle)
+            )
+          : offers;
+        return loading ? (
         <div className="py-16 text-center">
           <Loader2 className="w-7 h-7 text-[#075C3B] dark:text-[#34D399] animate-spin mx-auto mb-2" />
           <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Scanning nearby farm hubs for delivery offers...</p>
         </div>
-      ) : offers.length === 0 ? (
+      ) : visibleOffers.length === 0 ? (
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-12 text-center">
           <Package className="w-12 h-12 text-[#7B998A] dark:text-[#5B806E] mx-auto mb-3 opacity-60" />
-          <h3 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">No Available Requests Right Now</h3>
+          <h3 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">
+            {needle ? 'No Matching Offers Found' : 'No Available Requests Right Now'}
+          </h3>
           <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] mt-1 max-w-sm mx-auto">
-            Make sure your availability is set to <strong>Online</strong> and your location is shared. You can also simulate an incoming dispatch!
+            {needle
+              ? `No delivery offers match "${searchQuery.trim()}". Try clearing the header search filter.`
+              : <>Make sure your availability is set to <strong>Online</strong> and your location is shared to receive live nearby dispatch offers.</>}
           </p>
-          <button
-            onClick={handleSimulateSeed}
-            disabled={seeding}
-            className="mt-4 px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Generate & Dispatch Test Order</span>
-          </button>
+          {!needle && process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_ENABLE_DEMO_TOOLS === 'true' && (
+            <button
+              onClick={handleSimulateSeed}
+              disabled={seeding}
+              className="mt-4 px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Generate & Dispatch Test Order</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {offers.map(offer => {
+          {visibleOffers.map(offer => {
             const isActing = actingOfferId === offer.offerId;
             return (
               <div
@@ -1300,7 +1390,8 @@ function OffersSection({
             );
           })}
         </div>
-      )}
+      );
+      })()}
     </div>
   );
 }
@@ -1308,8 +1399,10 @@ function OffersSection({
 // ─── Section 4: My Deliveries (History) ─────────────────────────
 
 function DeliveriesSection({
+  searchQuery = '',
   onSelectActive,
 }: {
+  searchQuery?: string;
   onSelectActive: () => void;
 }) {
   const [jobs, setJobs] = useState<DeliveryJob[]>([]);
@@ -1358,22 +1451,31 @@ function DeliveriesSection({
         </div>
       </div>
 
-      {loading ? (
+      {(() => {
+        const needle = searchQuery.trim().toLowerCase();
+        const visibleJobs = needle
+          ? jobs.filter((j) =>
+              `${j.product} ${j.orderId} ${j.dropoffAddress || ''}`.toLowerCase().includes(needle)
+            )
+          : jobs;
+        return loading ? (
         <div className="py-16 text-center">
           <Loader2 className="w-7 h-7 text-[#075C3B] dark:text-[#34D399] animate-spin mx-auto mb-2" />
           <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Loading delivery records...</p>
         </div>
-      ) : jobs.length === 0 ? (
+      ) : visibleJobs.length === 0 ? (
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-12 text-center">
           <Truck className="w-12 h-12 text-[#7B998A] dark:text-[#5B806E] mx-auto mb-3 opacity-60" />
           <h3 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">No Deliveries Found</h3>
           <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] mt-1">
-            {filter === 'ALL' ? 'No delivery jobs assigned yet.' : `No jobs with status ${filter}.`}
+            {needle
+              ? `No deliveries match "${searchQuery.trim()}".`
+              : filter === 'ALL' ? 'No delivery jobs assigned yet.' : `No jobs with status ${filter}.`}
           </p>
         </div>
       ) : (
         <div className="space-y-3">
-          {jobs.map(job => {
+          {visibleJobs.map(job => {
             const isOngoing = ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(job.status);
             return (
               <div
@@ -1437,7 +1539,8 @@ function DeliveriesSection({
             );
           })}
         </div>
-      )}
+      );
+      })()}
     </div>
   );
 }
@@ -1450,10 +1553,12 @@ function EarningsSection() {
   const [reconciliations, setReconciliations] = useState<any[]>([]);
   const [pendingCodTotal, setPendingCodTotal] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [earningsError, setEarningsError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setEarningsError(null);
     try {
       const [earnRes, recRes] = await Promise.all([
         workerApi.earnings(period),
@@ -1462,15 +1567,11 @@ function EarningsSection() {
       setEarnings(earnRes?.data || null);
       setReconciliations(recRes?.data?.records || []);
       setPendingCodTotal(recRes?.data?.pendingTotal || 0);
-    } catch {
-      // Fallback
-      setEarnings({
-        totalEarnings: 2450,
-        deliveryCount: 5,
-        deliveries: [],
-      });
-      setPendingCodTotal(680);
+    } catch (err: any) {
+      setEarnings(null);
       setReconciliations([]);
+      setPendingCodTotal(0);
+      setEarningsError(err?.message || 'Unable to load earnings and COD reconciliation ledger.');
     } finally {
       setLoading(false);
     }
@@ -1507,19 +1608,31 @@ function EarningsSection() {
         </div>
       </div>
 
+      {earningsError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-3 text-xs text-rose-700 dark:text-rose-300">
+          <span className="font-semibold">{earningsError}</span>
+          <button
+            onClick={loadData}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-700 cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* 3 Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 shadow-xs">
           <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] font-medium">Net Delivery Payout</p>
           <p className="text-2xl font-black text-[#0B3322] dark:text-[#EEFAF3] mt-1">
-            {formatCurrency(earnings?.totalEarnings ?? 2450)}
+            {loading ? '...' : earningsError ? '—' : formatCurrency(earnings?.totalEarnings ?? 0)}
           </p>
           <p className="text-[11px] text-[#088647] dark:text-[#34D399] font-bold mt-1">Worker commission earned</p>
         </div>
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 shadow-xs">
           <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] font-medium">Completed Deliveries</p>
           <p className="text-2xl font-black text-[#0B3322] dark:text-[#EEFAF3] mt-1">
-            {earnings?.deliveryCount ?? 5} Deliveries
+            {loading ? '...' : earningsError ? '—' : `${earnings?.deliveryCount ?? 0} Deliveries`}
           </p>
           <p className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] mt-1">100% verified proof of delivery</p>
         </div>
@@ -1585,7 +1698,7 @@ function EarningsSection() {
                     <td className="py-3 font-bold text-[#075C3B] dark:text-[#34D399]">ETB {r.amount}</td>
                     <td className="py-3">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${r.status === 'VERIFIED'
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${(r.status === 'VERIFIED' || r.status === 'APPROVED')
                           ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                           : r.status === 'SUBMITTED'
                             ? 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300'
@@ -1637,6 +1750,7 @@ function VehicleSection({
 }) {
   const [online, setOnline] = useState(data?.profile?.availability === 'ONLINE');
   const [updating, setUpdating] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
 
   useEffect(() => {
     if (data?.profile?.availability) {
@@ -1647,12 +1761,13 @@ function VehicleSection({
   const toggleAvailability = async () => {
     const next = !online;
     setUpdating(true);
+    setAvailabilityError(null);
     try {
       await workerApi.updateProfile({ availability: next ? 'ONLINE' : 'OFFLINE' });
       setOnline(next);
       onAvailabilityChanged?.(next);
     } catch (err: any) {
-      alert(err?.message || 'Failed to update availability.');
+      setAvailabilityError(err?.message || 'Failed to update availability.');
     } finally {
       setUpdating(false);
     }
@@ -1666,6 +1781,12 @@ function VehicleSection({
           Manage broadcast eligibility, cargo specifications, and consent-based browser GPS sharing.
         </p>
       </div>
+
+      {availabilityError && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+          {availabilityError}
+        </div>
+      )}
 
       <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 shadow-xs flex items-center justify-between">
         <div>
@@ -1703,19 +1824,19 @@ function VehicleSection({
           <div className="bg-[#F7FAF8] dark:bg-[#12281E] p-3 rounded-xl border border-[#E8F0EB] dark:border-[#1E4130]">
             <p className="text-[#6B8B7B] dark:text-[#88B8A0]">Vehicle Type</p>
             <p className="font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-0.5">
-              {data?.profile?.vehicleType || 'Motorcycle'}
+              {data?.profile?.vehicleType || 'Not configured'}
             </p>
           </div>
           <div className="bg-[#F7FAF8] dark:bg-[#12281E] p-3 rounded-xl border border-[#E8F0EB] dark:border-[#1E4130]">
             <p className="text-[#6B8B7B] dark:text-[#88B8A0]">Payload Capacity</p>
             <p className="font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-0.5">
-              {data?.profile?.vehicleCapacityKg || 50} kg
+              {data?.profile?.vehicleCapacityKg ?? 0} kg
             </p>
           </div>
           <div className="bg-[#F7FAF8] dark:bg-[#12281E] p-3 rounded-xl border border-[#E8F0EB] dark:border-[#1E4130]">
             <p className="text-[#6B8B7B] dark:text-[#88B8A0]">License Plate</p>
             <p className="font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-0.5">
-              {data?.profile?.vehiclePlate || '3-A45129 ET'}
+              {data?.profile?.vehiclePlate || 'Unassigned'}
             </p>
           </div>
         </div>
@@ -1731,7 +1852,11 @@ function VehicleSection({
 
 // ─── Section 7: Notifications ──────────────────────────────────
 
-function NotificationsSection() {
+function NotificationsSection({
+  onUnreadCountChange,
+}: {
+  onUnreadCountChange?: (count: number) => void;
+}) {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -1739,17 +1864,33 @@ function NotificationsSection() {
     setLoading(true);
     try {
       const res = await workerApi.notifications();
-      setNotifications(res?.data || []);
+      const items = res?.data || [];
+      setNotifications(items);
+      onUnreadCountChange?.(items.filter((n: any) => !n.isRead).length);
     } catch {
       setNotifications([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onUnreadCountChange]);
 
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+
+  const handleMarkRead = async (n: any) => {
+    if (n.isRead) return;
+    setNotifications((prev) => {
+      const next = prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item));
+      onUnreadCountChange?.(next.filter((item) => !item.isRead).length);
+      return next;
+    });
+    try {
+      await workerApi.markNotificationRead(n.id);
+    } catch {
+      // ignore non-blocking failure
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -1784,20 +1925,30 @@ function NotificationsSection() {
       ) : (
         <div className="divide-y divide-[#EDF5F0] dark:divide-[#1A3326] bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-4">
           {notifications.map(n => (
-            <div key={n.id} className="py-3.5 first:pt-1 last:pb-1 flex items-start gap-3">
+            <button
+              type="button"
+              key={n.id}
+              onClick={() => handleMarkRead(n)}
+              className={`w-full text-left py-3.5 first:pt-1 last:pb-1 flex items-start gap-3 transition-colors rounded-xl px-2 cursor-pointer ${
+                !n.isRead ? 'bg-emerald-50/60 dark:bg-emerald-950/20' : ''
+              }`}
+            >
               <div className="w-8 h-8 rounded-full bg-[#EBF5EE] dark:bg-[#163828] text-[#075C3B] dark:text-[#34D399] flex items-center justify-center shrink-0 mt-0.5">
                 <Bell className="w-4 h-4" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3]">{n.title}</h4>
-                  <span className="text-[10px] text-[#7B998A] dark:text-[#6E9581]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {!n.isRead && <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />}
+                    <h4 className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] truncate">{n.title}</h4>
+                  </div>
+                  <span className="text-[10px] text-[#7B998A] dark:text-[#6E9581] shrink-0">
                     {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
                 <p className="text-xs text-[#517663] dark:text-[#97C2AC] mt-0.5">{n.message}</p>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -1926,14 +2077,19 @@ function WorkerDashboardContent(props: any) {
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [incidentModalOpen, setIncidentModalOpen] = useState(false);
 
-  // Nearby requests state (synced with reference image)
-  const [nearbyRequests, setNearbyRequests] = useState<NearbyRequestItem[]>(INITIAL_NEARBY_REQUESTS);
+  // Nearby requests loaded strictly from real delivery offers API
+  const [nearbyRequests, setNearbyRequests] = useState<NearbyRequestItem[]>([]);
+  const [dashError, setDashError] = useState<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [queuedCount, setQueuedCount] = useState<number>(0);
+  const [syncingQueue, setSyncingQueue] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Vehicle settings state
+  // Vehicle settings synced from worker profile
   const [vehicleState, setVehicleState] = useState({
     vehicleType: 'MOTORCYCLE',
-    capacityKg: 50,
-    plate: '3-A45129 ET',
+    capacityKg: 0,
+    plate: '',
   });
 
   // Toast notification
@@ -1944,69 +2100,95 @@ function WorkerDashboardContent(props: any) {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Auth Guarantee: Automatically log in demo worker Abebe Mekonnen with real JWT if token is missing
-  useEffect(() => {
-    const ensureAuth = async () => {
-      try {
-        const token = getAccessToken();
-        if (!token) {
-          await workerApi.demoAuth();
-        }
-      } catch {
-        // silent fallback
-      }
-    };
-    ensureAuth();
-  }, []);
-
-  // Load Dashboard Data from backend
+  // Load Dashboard & Live Nearby Offers from backend
   const loadDashboard = useCallback(async () => {
     setLoading(true);
+    setDashError(null);
     try {
-      const res = await workerApi.dashboard();
+      const [res, offersRes, notifRes] = await Promise.all([
+        workerApi.dashboard(),
+        workerApi.offers().catch(() => ({ data: [] })),
+        workerApi.notifications().catch(() => ({ data: [] })),
+      ]);
       if (res?.data) {
         setDashData(res.data);
+        if (res.data.profile) {
+          setVehicleState({
+            vehicleType: res.data.profile.vehicleType || 'MOTORCYCLE',
+            capacityKg: res.data.profile.vehicleCapacityKg || 0,
+            plate: res.data.profile.vehiclePlate || '',
+          });
+        }
+      } else {
+        setDashData(null);
       }
-    } catch {
-      // Fallback data matching reference
-      setDashData({
-        worker: {
-          id: user?.id || 'worker-current',
-          fullName: user?.fullName || 'Delivery Partner',
-          email: user?.email || '',
-          phone: user?.phone || '',
-        },
-        profile: {
-          vehicleType: vehicleState.vehicleType as any,
-          vehiclePlate: vehicleState.plate,
-          vehicleCapacityKg: vehicleState.capacityKg,
-          availability: 'ONLINE',
-          lastLatitude: 9.01,
-          lastLongitude: 38.75,
-          lastLocationAt: new Date().toISOString(),
-          activeJobCount: 0,
-          verificationStatus: (user as any)?.deliveryProfile?.verificationStatus || (user?.isVerified ? 'VERIFIED' : 'PENDING'),
-        },
-        metrics: {
-          availableOrders: 3,
-          todayDeliveries: 5,
-          completedToday: 5,
-          todayEarnings: 2450,
-          rating: 4.8,
-          ratingCount: 124,
-        },
-        todayJobs: [],
-        activeJob: null,
-        recentActivity: [],
-      });
+      const notifs = Array.isArray(notifRes?.data) ? notifRes.data : [];
+      setUnreadCount(notifs.filter((n: any) => !n.isRead).length);
+      const rawOffers: any[] = Array.isArray(offersRes?.data) ? offersRes.data : [];
+      setNearbyRequests(
+        rawOffers.slice(0, 5).map((o: any) => ({
+          id: o.offerId,
+          title: o.productSummary || o.product || 'Agricultural Order',
+          distance: `${Number(o.distanceKm || 0).toFixed(1)} km`,
+          location: o.pickupLocation || o.dropoffAddress || 'Nearby Farm',
+          fee: Number(o.deliveryFee || 0),
+          weightKg: Number(o.weightKg || 0),
+          timerMinutes: Math.max(
+            1,
+            Math.ceil((new Date(o.expiresAt || Date.now()).getTime() - Date.now()) / 60000)
+          ),
+          image: o.imageUrl || '/images/prod_tomatoes.jpg',
+          accepted: o.status === 'ACCEPTED',
+        }))
+      );
+    } catch (err: any) {
+      setDashData(null);
+      setNearbyRequests([]);
+      setDashError(err?.message || 'Unable to load courier dashboard data from database.');
     } finally {
       setLoading(false);
     }
-  }, [vehicleState, user]);
+  }, [user?.id]);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
+
+  const syncOfflineQueue = useCallback(async () => {
+    const q = getOfflineQueue();
+    setQueuedCount(q.length);
+    if (q.length === 0 || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    setSyncingQueue(true);
+    try {
+      const result = await flushOfflineQueue();
+      setQueuedCount(getOfflineQueue().length);
+      if (result.synced > 0) {
+        showToast(`Synced ${result.synced} offline delivery action${result.synced > 1 ? 's' : ''}.`);
+        loadDashboard();
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    setQueuedCount(getOfflineQueue().length);
+    if (typeof navigator !== 'undefined' && navigator.onLine && getOfflineQueue().length > 0) {
+      syncOfflineQueue();
+    }
+    const handleOnline = () => {
+      syncOfflineQueue();
+    };
+    const handleQueueChange = () => {
+      setQueuedCount(getOfflineQueue().length);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('agrimarket:offline-queue-changed', handleQueueChange);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('agrimarket:offline-queue-changed', handleQueueChange);
+    };
+  }, [syncOfflineQueue]);
 
   // Dynamic calculation of verification status
   const isWorkerVerified = useMemo(() => {
@@ -2090,9 +2272,11 @@ function WorkerDashboardContent(props: any) {
           let badgeText: string | number | null = null;
           if ('badgeKey' in item) {
             if (item.badgeKey === 'availableOrders' && (dashData?.metrics?.availableOrders ?? 0) > 0) {
-              badgeText = dashData?.metrics?.availableOrders ?? 3;
+              badgeText = dashData?.metrics?.availableOrders ?? null;
             } else if (item.badgeKey === 'hasActive' && dashData?.activeJob) {
               badgeText = 'LIVE';
+            } else if (item.badgeKey === 'notifications' && unreadCount > 0) {
+              badgeText = unreadCount;
             }
           }
 
@@ -2180,13 +2364,43 @@ function WorkerDashboardContent(props: any) {
               <Search className="w-4 h-4 text-[#7B998A] dark:text-[#5B806E]" />
               <input
                 type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim() && activeSection !== 'offers' && activeSection !== 'deliveries') {
+                    navigateToSection('deliveries');
+                  }
+                }}
                 placeholder="Search orders or addresses..."
                 className="w-full bg-transparent text-xs text-[#0B3322] dark:text-[#EEFAF3] placeholder-[#8EA89B] dark:placeholder-[#4E7361] focus:outline-none"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-[#7B998A] hover:text-[#0B3322] dark:hover:text-white cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
+            {queuedCount > 0 && (
+              <button
+                type="button"
+                onClick={syncOfflineQueue}
+                disabled={syncingQueue}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-amber-100 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-bold cursor-pointer"
+                title="Click to sync offline delivery actions"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
+                <span>{queuedCount} Queued</span>
+              </button>
+            )}
+
             <LocationShareWidget
               variant="pill"
               onLocationUpdated={() => loadDashboard()}
@@ -2196,10 +2410,15 @@ function WorkerDashboardContent(props: any) {
 
             <button
               onClick={() => navigateToSection('notifications')}
+              aria-label="Notifications"
               className="relative p-2 rounded-full text-[#47705B] dark:text-[#88B8A0] hover:text-[#0B3322] dark:hover:text-white hover:bg-[#F0F5F2] dark:hover:bg-[#12281E] transition-colors cursor-pointer"
             >
               <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#10B981] border-2 border-white dark:border-[#0A1812]" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-white dark:border-[#0A1812]">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
             </button>
 
             <div className="relative">
@@ -2269,6 +2488,18 @@ function WorkerDashboardContent(props: any) {
 
         {/* ─── Page Content Body ─── */}
         <main className="p-4 sm:p-6 lg:p-7 max-w-7xl mx-auto w-full space-y-4">
+          {dashError && (
+            <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 flex items-center justify-between gap-3 text-xs">
+              <span className="font-semibold">{dashError}</span>
+              <button
+                onClick={loadDashboard}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {/* Onboarding Success Celebration Banner */}
           {isJustSubmitted && !dismissSubmitted && (
             <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100 shadow-sm flex items-start justify-between gap-4 animate-in fade-in duration-200">
@@ -2308,6 +2539,7 @@ function WorkerDashboardContent(props: any) {
           {activeSection === 'offers' && (
             <OffersSection
               isVerified={isWorkerVerified}
+              searchQuery={searchQuery}
               onAcceptSuccess={(jobId) => {
                 showToast('Offer accepted! Starting delivery job.');
                 loadDashboard();
@@ -2328,7 +2560,10 @@ function WorkerDashboardContent(props: any) {
           )}
 
           {activeSection === 'deliveries' && (
-            <DeliveriesSection onSelectActive={() => navigateToSection('active')} />
+            <DeliveriesSection
+              searchQuery={searchQuery}
+              onSelectActive={() => navigateToSection('active')}
+            />
           )}
 
           {activeSection === 'earnings' && <EarningsSection />}
@@ -2345,7 +2580,9 @@ function WorkerDashboardContent(props: any) {
             />
           )}
 
-          {activeSection === 'notifications' && <NotificationsSection />}
+          {activeSection === 'notifications' && (
+            <NotificationsSection onUnreadCountChange={setUnreadCount} />
+          )}
 
           {activeSection === 'incidents' && (
             <IncidentsSection
@@ -2384,8 +2621,9 @@ function WorkerDashboardContent(props: any) {
       <FullRouteModal
         open={routeModalOpen}
         onClose={() => setRouteModalOpen(false)}
-        deliveriesCount={3}
-        distanceKm="12.5 km"
+        activeJob={dashData?.activeJob || null}
+        todayJobs={dashData?.todayJobs || []}
+        nearbyRequests={nearbyRequests}
       />
 
       <EditVehicleModal

@@ -340,6 +340,7 @@ model User {
   farmerFollowers   SavedFarmer[]         @relation("FarmerFollowers")
   productFavorites  ProductFavorite[]     @relation("BuyerFavorites")
   supportTickets    SupportTicket[]       @relation("BuyerTickets")
+  farmerWithdrawals FarmerWithdrawal[]    @relation("FarmerWithdrawals")
   buyerConversations   Conversation[]    @relation("BuyerConversations")
   farmerConversations  Conversation[]    @relation("FarmerConversations")
   sentMessages         ChatMessage[]     @relation("UserSentMessages")
@@ -382,6 +383,11 @@ model FarmerProfile {
   farmLatitude       Float
   farmLongitude      Float
   marketId           String?
+  region             String?
+  woreda             String?
+  specialties        String[]           @default([])
+  notificationPreferences Json?
+  defaultPayoutConfig     Json?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -894,6 +900,8 @@ model Review {
   targetUserId String?
   rating       Int
   comment      String?
+  reply        String?
+  repliedAt    DateTime?
   isVerified   Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -1593,4 +1601,56 @@ model DeliveryConfirmation {
   shipmentOrder        ShipmentOrder @relation(fields: [shipmentOrderId], references: [id], onDelete: Cascade)
 
   @@map("delivery_confirmations")
+}
+
+// ============================================================
+// ------------  SUPERADMIN GOVERNANCE & WITHDRAWALS  ---------
+// ============================================================
+
+/// Persistent platform-wide settings, notification controls, and financial limits.
+model PlatformSettings {
+  id                              String   @id @default("default")
+  platformName                    String   @default("AgriMarket Ethiopia")
+  tagline                         String   @default("Farmers · Buyers · Better Tomorrow")
+  currency                        String   @default("ETB")
+  supportedLanguages              String[] @default(["English", "Amharic", "Oromiffa"])
+  supportContact                  String   @default("+251 911 22 33 44")
+  supportEmail                    String   @default("support@agrimarket.et")
+  maintenanceMode                 Boolean  @default(false)
+  requireFarmerVerification       Boolean  @default(true)
+  requireDriverInspection         Boolean  @default(true)
+  autoCancelUnpaidOrdersMinutes   Int      @default(120)
+  defaultServiceRadiusKm          Float    @default(35)
+  smsEnabled                      Boolean  @default(true)
+  inAppEnabled                    Boolean  @default(true)
+  emailEnabled                    Boolean  @default(true)
+  localMaxOrderValue              Decimal  @default(50000) @db.Decimal(14, 4)
+  intercityMaxOrderValue          Decimal  @default(500000) @db.Decimal(14, 4)
+  adminApprovalThreshold          Decimal  @default(25000) @db.Decimal(14, 4)
+  dailyCodLimitPerWorker          Decimal  @default(15000) @db.Decimal(14, 4)
+  maxListingsPerUnverifiedFarmer  Int      @default(5)
+  updatedById                     String?
+  createdAt                       DateTime @default(now())
+  updatedAt                       DateTime @updatedAt
+
+  @@map("platform_settings")
+}
+
+/// Persistent withdrawal & payout ledger for farmers (replaces JSON array storage).
+model FarmerWithdrawal {
+  id            String    @id @default(uuid())
+  farmerId      String
+  reference     String    @unique
+  amount        Decimal   @db.Decimal(14, 4)
+  destination   String
+  accountNumber String?
+  status        String    @default("COMPLETED")
+  notes         String?
+  requestedAt   DateTime  @default(now())
+  processedAt   DateTime?
+
+  farmer        User      @relation("FarmerWithdrawals", fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId, status])
+  @@map("farmer_withdrawals")
 }

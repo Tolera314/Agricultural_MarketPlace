@@ -17,6 +17,7 @@ import { shipmentService } from '../services/logistics/shipment.service.js';
 import { consolidationService } from '../services/logistics/consolidation.service.js';
 import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
 import { NotificationService } from '../services/notification.service.js';
+import { sanitizeActorId } from '../middleware/requireAuth.js';
 
 function isAdminRole(role?: string) {
   return role === 'ADMIN' || role === 'SUPERADMIN';
@@ -38,6 +39,74 @@ export const logisticsController = {
           quotationExpiryMinutes: policy.quotationExpiryMinutes,
           platformLogisticsCommissionPct: policy.platformLogisticsCommissionPct,
         },
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getPublicCorridors(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const [routes, rates] = await Promise.all([
+        prisma.intercityRoute.findMany({
+          where: { status: 'ACTIVE' },
+          include: {
+            originCity: { select: { name: true, region: true, latitude: true, longitude: true } },
+            destinationCity: { select: { name: true, region: true, latitude: true, longitude: true } },
+            originMarket: { select: { name: true, latitude: true, longitude: true } },
+            destinationMarket: { select: { name: true, latitude: true, longitude: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        prisma.transportRate.findMany({
+          where: { isActive: true },
+          orderBy: { vehicleCategory: 'asc' },
+        }),
+      ]);
+
+      const toRad = (d: number) => (d * Math.PI) / 180;
+      const calcKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a =
+          Math.sin(dLat / 2) ** 2 +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+        return Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+      };
+
+      const corridors = routes.map((r) => {
+        const oLat = r.originMarket?.latitude ?? r.originCity?.latitude ?? 0;
+        const oLng = r.originMarket?.longitude ?? r.originCity?.longitude ?? 0;
+        const dLat = r.destinationMarket?.latitude ?? r.destinationCity?.latitude ?? 0;
+        const dLng = r.destinationMarket?.longitude ?? r.destinationCity?.longitude ?? 0;
+        const distanceKm = oLat && dLat ? calcKm(oLat, oLng, dLat, dLng) : 0;
+        const cfg = (r.configuration as Record<string, any> | null) || {};
+        return {
+          id: r.id,
+          origin: r.originCity?.name ? `${r.originCity.name} (${r.originCity.region || 'Hub'})` : 'Origin Hub',
+          destination: r.destinationCity?.name || 'Destination Hub',
+          originMarket: r.originMarket?.name || null,
+          destinationMarket: r.destinationMarket?.name || null,
+          distanceKm,
+          estimatedTransitDays: r.estimatedTransitDays ?? 1,
+          requiresApproval: r.requiresApproval,
+          produceTypes: cfg.produceTypes || r.notes || 'Regional agricultural commodities',
+        };
+      });
+
+      const rateCards = rates.map((r) => ({
+        id: r.id,
+        name: r.name,
+        vehicleCategory: r.vehicleCategory,
+        baseFee: Number(r.basePickupFee),
+        ratePerKm: Number(r.ratePerKm),
+        multiStopSurcharge: Number(r.additionalPickupFee),
+        coldChainMultiplier: Number(r.coldChainMultiplier),
+      }));
+
+      res.json({
+        success: true,
+        data: { corridors, rateCards },
       });
     } catch (err) {
       next(err);
@@ -501,6 +570,24 @@ export const logisticsController = {
   },
 
   /**
+   * PATCH /api/logistics/shipments/:id/driver
+   */
+  async reassignShipmentDriver(req: Request, res: Response, next: NextFunction) {
+    try {
+      const shipmentId = req.params.id as string;
+      const { driverId } = req.body;
+      const updated = await shipmentService.reassignShipmentDriver(
+        shipmentId,
+        { userId: req.auth!.sub, role: req.auth!.role },
+        String(driverId || '')
+      );
+      res.json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  /**
    * POST /api/logistics/shipments/:id/reject
    */
   async rejectShipment(req: Request, res: Response, next: NextFunction) {
@@ -521,11 +608,16 @@ export const logisticsController = {
    */
   async confirmPickup(req: Request, res: Response, next: NextFunction) {
     try {
+      const shipmentId = req.params.id as string;
       const pickupId = req.params.pickupId as string;
-      const updated = await shipmentService.confirmPickupHandover(pickupId, req.body, {
-        userId: req.auth!.sub,
-        role: req.auth!.role,
-      });
+      const updated = await shipmentService.confirmPickupHandover(
+        pickupId,
+        { ...req.body, shipmentId },
+        {
+          userId: req.auth!.sub,
+          role: req.auth!.role,
+        }
+      );
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);
@@ -836,7 +928,7 @@ export const logisticsController = {
           });
         }
         return nextOrder;
-      });
+      }, { maxWait: 15000, timeout: 30000 });
 
       NotificationService.notifyUserLogisticsEvent({
         userId: orderItem.order.buyerId,
@@ -1230,7 +1322,7 @@ export const logisticsController = {
 
         await tx.auditLog.create({
           data: {
-            actorId: req.auth!.sub,
+            actorId: sanitizeActorId(req.auth!.sub),
             action: AuditAction.PAYMENT_EVENT,
             entityType: 'TransportSettlement',
             entityId: settlementId,
