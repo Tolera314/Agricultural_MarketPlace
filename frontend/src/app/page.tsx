@@ -96,7 +96,7 @@ export default function Home() {
         <ConnectAcrossCities
           onLearnMore={() => handleScrollTo('cta')}
           onBrowseBulk={() => router.push('/products')}
-          onJoinTransport={() => router.push('/dashboard/transport')}
+          onJoinTransport={() => router.push('/dashboard/worker')}
         />
 
         {/* 8. Testimonials (Lucide Star Rating) */}

@@ -7,46 +7,30 @@ import {
   MapPin,
   Trash2,
   RefreshCw,
-  ArrowLeft,
   Filter,
   CheckCircle2,
   Clock,
   Lock,
   Truck,
-  User,
-  AlertCircle,
 } from 'lucide-react';
-import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { locationApi, AdminLocationRecordItem } from '@/lib/locationApi';
+import { useAuth } from '@/context/AuthContext';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 export default function AdminLocationsPage() {
+  const { user } = useAuth();
   const [records, setRecords] = useState<AdminLocationRecordItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purposeFilter, setPurposeFilter] = useState<string>('ALL');
   const [includeRevoked, setIncludeRevoked] = useState(true);
-  const [userRole, setUserRole] = useState<string | null>(null);
   const [isAuthorized, setIsAuthorized] = useState<boolean>(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Check client role with graceful unauthenticated default for dev / demo navigation
-  useEffect(() => {
-    try {
-      const rawUser = localStorage.getItem('agrimarket_user');
-      if (rawUser) {
-        const u = JSON.parse(rawUser);
-        setUserRole(u.role || 'SUPERADMIN');
-        setIsAuthorized(true);
-      } else {
-        setUserRole('ADMIN (Dev Mode)');
-        setIsAuthorized(true);
-      }
-    } catch {
-      setUserRole('ADMIN (Dev Mode)');
-      setIsAuthorized(true);
-    }
-  }, []);
+  const userRole = user?.role || null;
 
   const fetchRecords = useCallback(async () => {
     setLoading(true);
@@ -78,18 +62,19 @@ export default function AdminLocationsPage() {
     fetchRecords();
   }, [fetchRecords]);
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Permanent Privacy Deletion: Are you sure you want to permanently purge this location record from the database?')) {
-      return;
-    }
+  const confirmDelete = async () => {
+    if (!confirmDeleteId) return;
+    const id = confirmDeleteId;
     setDeletingId(id);
+    setActionError(null);
     try {
       await locationApi.deleteAdminRecord(id);
       setRecords(prev => prev.filter(r => r.id !== id));
+      setConfirmDeleteId(null);
       setActionMessage('Record permanently purged in accordance with privacy retention policy.');
       setTimeout(() => setActionMessage(null), 4000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to delete record.');
+      setActionError(err?.message || 'Failed to delete record.');
     } finally {
       setDeletingId(null);
     }
@@ -99,31 +84,22 @@ export default function AdminLocationsPage() {
   const revokedCount = records.filter(r => r.isRevoked).length;
 
   return (
-    <div className="min-h-screen bg-[#F4F7F5] dark:bg-[#07130D] text-[#0B3322] dark:text-[#EEFAF3] transition-colors">
-      {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0A1812]/95 backdrop-blur-md border-b border-[#E3EDE6] dark:border-[#1A3326] h-16 px-4 sm:px-8 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/dashboard/worker"
-            className="flex items-center gap-1.5 text-xs font-bold text-[#517663] dark:text-[#88B8A0] hover:text-[#0B3322] dark:hover:text-white transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Worker Dashboard</span>
-          </Link>
-          <div className="h-5 w-px bg-slate-200 dark:bg-slate-700" />
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            <h1 className="text-sm sm:text-base font-black">Admin GPS Location Audit Console</h1>
-          </div>
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+      {/* Page Title */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2.5">
+            <ShieldCheck className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
+            <span>GPS Location Audit Console</span>
+          </h1>
+          <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
+            Consented courier &amp; delivery GPS telemetry logs governed by strict RBAC and retention rules.
+          </p>
         </div>
-
-        <div className="flex items-center gap-3">
-          <ThemeToggle />
-        </div>
-      </header>
+      </div>
 
       {/* Main Container */}
-      <main className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      <div className="space-y-6">
         {/* Banner with Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white dark:bg-[#0D2118] p-5 rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] shadow-xs">
@@ -144,6 +120,15 @@ export default function AdminLocationsPage() {
           <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{actionMessage}</span>
+          </div>
+        )}
+
+        {actionError && (
+          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-center justify-between gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+            <span>{actionError}</span>
+            <button type="button" onClick={() => setActionError(null)} className="underline cursor-pointer">
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -311,7 +296,7 @@ export default function AdminLocationsPage() {
 
                         <td className="py-4 px-6 text-right">
                           <button
-                            onClick={() => handleDelete(rec.id)}
+                            onClick={() => setConfirmDeleteId(rec.id)}
                             disabled={deletingId === rec.id}
                             title="Permanently purge record"
                             className="p-2 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer disabled:opacity-50"
@@ -336,7 +321,19 @@ export default function AdminLocationsPage() {
             </div>
           </div>
         )}
-      </main>
+      </div>
+
+      <ActionDialogModal
+        open={Boolean(confirmDeleteId)}
+        mode="confirm"
+        danger
+        title="Purge GPS Location Record"
+        description="Permanent Privacy Deletion: Are you sure you want to permanently purge this location record from the database?"
+        confirmLabel="Purge Record"
+        loading={Boolean(deletingId)}
+        onConfirm={confirmDelete}
+        onClose={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }

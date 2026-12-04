@@ -2,13 +2,23 @@ import app from '../app.js';
 import jwt from 'jsonwebtoken';
 import http from 'http';
 import prisma from '../config/prisma.js';
-import { resilientStore } from '../services/buyer.service.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 
 let buyer1Token = '';
-let buyer2Token = '';
 let workerToken = '';
+
+async function warmupDatabase() {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await prisma.$queryRawUnsafe('SELECT 1');
+      return;
+    } catch (err) {
+      if (attempt === 3) throw err;
+      await new Promise((r) => setTimeout(r, attempt * 1500));
+    }
+  }
+}
 
 function makeRequest(
   server: http.Server,
@@ -56,17 +66,189 @@ function makeRequest(
 
 async function runBuyerTests() {
   console.log('🧪 Starting AgriMarket Buyer Dashboard & Business Rules Test Suite...\n');
+  await warmupDatabase();
+
+  const tag = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+  let testBuyerId = '';
+  let farmer1Id = '';
+  let farmer2Id = '';
+  let farmer3Id = '';
+  let farmer1ProfileId = '';
+  let farmer2ProfileId = '';
+  let farmer3ProfileId = '';
+  let catId = '';
+  let createdTempCategory = false;
+  let tomatoesId = '';
+  let potatoesId = '';
+  let beansId = '';
+  let inTransitOrderId = '';
+  let linkedAddressId = '';
+  const createdOrderIds: string[] = [];
 
   try {
-    const dbBuyer = await prisma.user.findFirst({ where: { role: 'BUYER' } });
-    const buyerId = dbBuyer?.id || 'default-buyer';
-    buyer1Token = jwt.sign({ sub: buyerId, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
-    buyer2Token = jwt.sign({ sub: buyerId, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
-    workerToken = jwt.sign({ sub: 'test-worker-uuid', role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
-  } catch {
-    buyer1Token = jwt.sign({ sub: 'default-buyer', role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
-    buyer2Token = jwt.sign({ sub: 'default-buyer', role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
-    workerToken = jwt.sign({ sub: 'test-worker-uuid', role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
+    // Seed isolated PostgreSQL fixtures
+    const testBuyer = await prisma.user.create({
+      data: {
+        fullName: `Buyer Test ${tag}`,
+        phone: `+25199${tag.slice(-7)}`,
+        email: `buyer_test_${tag}@agrimarket.local`,
+        role: 'BUYER',
+        isActive: true,
+        isVerified: true,
+      },
+    });
+    testBuyerId = testBuyer.id;
+
+    let category = await prisma.category.findFirst({ orderBy: { name: 'asc' } });
+    if (!category) {
+      category = await prisma.category.create({
+        data: {
+          name: `Test Vegetables ${tag}`,
+          slug: `test-veg-${tag}`,
+          isActive: true,
+        },
+      });
+      createdTempCategory = true;
+    }
+    catId = category.id;
+
+    const createTestFarmer = async (suffix: string, fullName: string, lat: number, lng: number) => {
+      const user = await prisma.user.create({
+        data: {
+          fullName,
+          phone: `+25198${suffix}${tag.slice(-6)}`,
+          email: `farmer_${suffix}_${tag}@agrimarket.local`,
+          role: 'FARMER',
+          isActive: true,
+          isVerified: true,
+        },
+      });
+      const profile = await prisma.farmerProfile.create({
+        data: {
+          userId: user.id,
+          farmName: `${fullName} Farm`,
+          farmLatitude: lat,
+          farmLongitude: lng,
+          verificationStatus: 'VERIFIED',
+          region: 'Addis Ababa',
+        },
+      });
+      return { user, profile };
+    };
+
+    // Distances from Addis center (9.0125, 38.7636): ~0.5km < ~1.5km < ~3.0km
+    const f1 = await createTestFarmer('1', `Test Nearest Farmer ${tag}`, 9.0170, 38.7636);
+    const f2 = await createTestFarmer('2', `Test Mid Farmer ${tag}`, 9.0260, 38.7636);
+    const f3 = await createTestFarmer('3', `Test Far Farmer ${tag}`, 9.0395, 38.7636);
+
+    farmer1Id = f1.user.id;
+    farmer2Id = f2.user.id;
+    farmer3Id = f3.user.id;
+    farmer1ProfileId = f1.profile.id;
+    farmer2ProfileId = f2.profile.id;
+    farmer3ProfileId = f3.profile.id;
+
+    const t1 = await prisma.productListing.create({
+      data: {
+        farmerId: farmer1Id,
+        farmerProfileId: farmer1ProfileId,
+        categoryId: catId,
+        name: `Test Roma Tomatoes ${tag}`,
+        pricePerUnit: 60,
+        unit: 'kg',
+        stockQuantity: 250,
+        minOrderQty: 1,
+        status: 'ACTIVE',
+        pickupLatitude: 9.0170,
+        pickupLongitude: 38.7636,
+      },
+    });
+    const t2 = await prisma.productListing.create({
+      data: {
+        farmerId: farmer2Id,
+        farmerProfileId: farmer2ProfileId,
+        categoryId: catId,
+        name: `Test Red Potatoes ${tag}`,
+        pricePerUnit: 45,
+        unit: 'kg',
+        stockQuantity: 200,
+        minOrderQty: 1,
+        status: 'ACTIVE',
+        pickupLatitude: 9.0260,
+        pickupLongitude: 38.7636,
+      },
+    });
+    const t3 = await prisma.productListing.create({
+      data: {
+        farmerId: farmer3Id,
+        farmerProfileId: farmer3ProfileId,
+        categoryId: catId,
+        name: `Test Green Beans ${tag}`,
+        pricePerUnit: 95,
+        unit: 'kg',
+        stockQuantity: 120,
+        minOrderQty: 1,
+        status: 'ACTIVE',
+        pickupLatitude: 9.0395,
+        pickupLongitude: 38.7636,
+      },
+    });
+    tomatoesId = t1.id;
+    potatoesId = t2.id;
+    beansId = t3.id;
+
+    const linkedStreet = `Bole Test Linked Road ${tag}`;
+    const linkedAddr = await prisma.buyerAddress.create({
+      data: {
+        buyerId: testBuyerId,
+        label: 'Active Delivery Home',
+        streetAddress: linkedStreet,
+        city: 'Addis Ababa',
+        latitude: 9.0125,
+        longitude: 38.7636,
+        isDefault: true,
+      },
+    });
+    linkedAddressId = linkedAddr.id;
+
+    const inTransitOrder = await prisma.order.create({
+      data: {
+        buyerId: testBuyerId,
+        status: 'IN_TRANSIT',
+        fulfillmentType: 'LOCAL_DELIVERY',
+        tradeType: 'LOCAL',
+        paymentMethod: 'CASH_ON_DELIVERY',
+        productSubtotal: 300,
+        totalAmount: 350,
+        deliveryAddress: `${linkedStreet}, Addis Ababa`,
+        deliveryLatitude: 9.0125,
+        deliveryLongitude: 38.7636,
+        items: {
+          create: [
+            {
+              listingId: tomatoesId,
+              listingSnapshot: {
+                listingId: tomatoesId,
+                name: t1.name,
+                unit: 'kg',
+                pricePerUnit: 60,
+              },
+              quantity: 5,
+              agreedUnitPrice: 60,
+              subtotal: 300,
+            },
+          ],
+        },
+      },
+    });
+    inTransitOrderId = inTransitOrder.id;
+    createdOrderIds.push(inTransitOrderId);
+
+    buyer1Token = jwt.sign({ sub: testBuyerId, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
+    workerToken = jwt.sign({ sub: `test-worker-${tag}`, role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
+  } catch (setupErr) {
+    console.error('Failed to seed buyer test fixtures:', setupErr);
+    process.exit(1);
   }
 
   const server = http.createServer(app);
@@ -101,17 +283,29 @@ async function runBuyerTests() {
 
     // 2. Core Business Rule: Nearest Eligible Farmer First (Strict Distance Sorting)
     {
-      // Coordinates at Addis Ababa center: 9.0125, 38.7636
       const res = await makeRequest(server, 'GET', '/api/buyer/farmers/nearby?lat=9.0125&lng=38.7636');
+      const allFarmers: any[] = Array.isArray(res.body.data) ? res.body.data : [];
+      let isSortedAll = true;
+      for (let i = 0; i < allFarmers.length - 1; i++) {
+        if (allFarmers[i].distanceKm > allFarmers[i + 1].distanceKm) {
+          isSortedAll = false;
+          break;
+        }
+      }
+      const fixtureOrder = allFarmers
+        .filter((f) => [farmer1Id, farmer2Id, farmer3Id].includes(f.id))
+        .map((f) => f.id);
+
       assert(
         res.status === 200 &&
-          Array.isArray(res.body.data) &&
-          res.body.data.length >= 3 &&
-          res.body.data[0].name === 'Abebe Tadesse' &&
-          res.body.data[0].distanceKm <= res.body.data[1].distanceKm &&
-          res.body.data[1].distanceKm <= res.body.data[2].distanceKm,
-        '2. Strictly ranks eligible farmers nearest-first (Abebe 2.1km < Mekannen 3.1km < Heran 4.7km)',
-        JSON.stringify(res.body.data.map((f: any) => ({ name: f.name, dist: f.distanceKm })))
+          allFarmers.length >= 3 &&
+          isSortedAll &&
+          fixtureOrder.length === 3 &&
+          fixtureOrder[0] === farmer1Id &&
+          fixtureOrder[1] === farmer2Id &&
+          fixtureOrder[2] === farmer3Id,
+        '2. Strictly ranks eligible farmers nearest-first from real PostgreSQL locations',
+        JSON.stringify({ fixtureOrder, sample: allFarmers.slice(0, 5).map((f: any) => ({ id: f.id, dist: f.distanceKm })) })
       );
     }
 
@@ -119,7 +313,7 @@ async function runBuyerTests() {
     {
       const res = await makeRequest(server, 'GET', '/api/buyer/farmers/nearby');
       assert(
-        res.status === 200 && res.body.data.length > 0,
+        res.status === 200 && Array.isArray(res.body.data) && res.body.data.length > 0,
         '3. Gracefully supports manual/default location when location permission is denied without blocking the marketplace'
       );
     }
@@ -127,7 +321,7 @@ async function runBuyerTests() {
     // 4. Products default to nearest-first ranking
     {
       const res = await makeRequest(server, 'GET', '/api/buyer/products');
-      const products = res.body.data;
+      const products = res.body.data || [];
       let isSorted = true;
       for (let i = 0; i < products.length - 1; i++) {
         if (products[i].distanceKm > products[i + 1].distanceKm) {
@@ -135,13 +329,13 @@ async function runBuyerTests() {
           break;
         }
       }
-      assert(isSorted, '4. Browse products defaults to nearest-first distance ranking');
+      assert(products.length > 0 && isSorted, '4. Browse products defaults to nearest-first distance ranking');
     }
 
     // 5. Optional sorting without changing default (price ascending)
     {
       const res = await makeRequest(server, 'GET', '/api/buyer/products?sortBy=price_asc');
-      const products = res.body.data;
+      const products = res.body.data || [];
       let isPriceSorted = true;
       for (let i = 0; i < products.length - 1; i++) {
         if (products[i].pricePerUnit > products[i + 1].pricePerUnit) {
@@ -149,11 +343,12 @@ async function runBuyerTests() {
           break;
         }
       }
-      assert(isPriceSorted, '5. Optional sorting by price_asc sorts correctly while preserving option transparency');
+      assert(products.length > 0 && isPriceSorted, '5. Optional sorting by price_asc sorts correctly while preserving option transparency');
     }
 
-    // 6. Farmer-Controlled Pricing calculation & breakdown at checkout
+    // 6. Farmer-Controlled Pricing calculation & active DB PricingRule commission breakdown at checkout
     {
+      const { calculateOrderPricingBreakdown } = await import('../services/governance.service.js');
       const res = await makeRequest(
         server,
         'POST',
@@ -161,19 +356,27 @@ async function runBuyerTests() {
         {},
         {
           items: [
-            { listingId: 'prod-tomatoes-1', quantity: 10 }, // 60 * 10 = 600
-            { listingId: 'prod-potatoes-2', quantity: 10 }, // 50 * 10 = 500
+            { listingId: tomatoesId, quantity: 10 },
+            { listingId: potatoesId, quantity: 10 },
           ],
         }
       );
       const data = res.body.data;
+      const expected = await calculateOrderPricingBreakdown({
+        items: (data?.items || []).map((i: any) => ({
+          subtotal: Number(i.subtotal),
+          categoryId: i.categoryId ?? null,
+          marketId: i.marketId ?? null,
+        })),
+        fulfillmentType: 'LOCAL_DELIVERY',
+      });
       assert(
         res.status === 200 &&
-          data.productSubtotal > 0 &&
-          data.deliveryFee === 50 &&
-          data.platformCommission === Math.round(data.productSubtotal * 0.05) &&
-          data.totalAmount === data.productSubtotal + data.deliveryFee + data.platformCommission,
-        '6. Transparent checkout calculation verifies farmer-controlled price subtotal and platform fee',
+          data.productSubtotal === 1050 &&
+          data.deliveryFee === expected.deliveryFee &&
+          data.platformCommission === expected.platformCommission &&
+          data.totalAmount === expected.totalAmount,
+        '6. Transparent checkout calculation verifies farmer-controlled price subtotal and DB PricingRule fees',
         JSON.stringify(data)
       );
     }
@@ -186,30 +389,31 @@ async function runBuyerTests() {
         '/api/buyer/checkout/calculate',
         {},
         {
-          items: [{ listingId: 'prod-greenbeans-1', quantity: 99999 }], // Exceeds available 120kg
+          items: [{ listingId: beansId, quantity: 99999 }],
         }
       );
       assert(
         res.status === 400 && res.body.error.message.includes('Insufficient stock'),
-        '7. Concurrency-safe inventory validation rejects purchasing unavailable stock'
+        '7. Concurrency-safe inventory validation rejects purchasing unavailable stock',
+        JSON.stringify(res.body)
       );
     }
 
-    // 8. Order creation with immutable price snapshot & stock decrement
+    // 8. Order creation with immutable price snapshot & atomic stock reservation in PostgreSQL
     let createdOrderId = '';
-    let initialStock = 0;
+    let initialReserved = 0;
     {
-      const listingBefore = resilientStore.listings.find((l) => l.id === 'prod-tomatoes-1')!;
-      initialStock = listingBefore.stockQuantity;
+      const listingBefore = await prisma.productListing.findUniqueOrThrow({ where: { id: tomatoesId } });
+      initialReserved = Number(listingBefore.reservedQuantity || 0);
 
-      const idempotencyKey = `idemp-${Date.now()}`;
+      const idempotencyKey = `idemp-${tag}`;
       const res = await makeRequest(
         server,
         'POST',
         '/api/buyer/orders',
         { Authorization: `Bearer ${buyer1Token}` },
         {
-          items: [{ listingId: 'prod-tomatoes-1', quantity: 5 }],
+          items: [{ listingId: tomatoesId, quantity: 5 }],
           deliveryAddress: 'Bole Subcity, Woreda 03, House 412, Addis Ababa',
           deliveryLatitude: 9.0125,
           deliveryLongitude: 38.7636,
@@ -219,13 +423,21 @@ async function runBuyerTests() {
       );
 
       createdOrderId = res.body.data?.id;
+      if (createdOrderId) createdOrderIds.push(createdOrderId);
+
+      const listingAfter = await prisma.productListing.findUniqueOrThrow({ where: { id: tomatoesId } });
+      const afterReserved = Number(listingAfter.reservedQuantity || 0);
 
       assert(
         res.status === 201 &&
           res.body.success === true &&
           res.body.data?.items?.length > 0 &&
-          res.body.data.totalAmount > 0,
-        '8. Order creation creates immutable price snapshot and atomically decrements inventory'
+          res.body.data.totalAmount > 0 &&
+          res.body.data.status === 'PENDING_PAYMENT' &&
+          res.body.data.paymentStatus === 'PENDING' &&
+          afterReserved === initialReserved + 5,
+        '8. Order creation creates immutable price snapshot, atomically reserves DB stock, and holds digital orders as PENDING_PAYMENT',
+        JSON.stringify({ status: res.status, initialReserved, afterReserved, body: res.body })
       );
 
       // 9. Idempotency test: Repeat identical request with same idempotencyKey
@@ -235,21 +447,23 @@ async function runBuyerTests() {
         '/api/buyer/orders',
         { Authorization: `Bearer ${buyer1Token}` },
         {
-          items: [{ listingId: 'prod-tomatoes-1', quantity: 5 }],
+          items: [{ listingId: tomatoesId, quantity: 5 }],
           deliveryAddress: 'Bole Subcity, Woreda 03, House 412, Addis Ababa',
+          deliveryLatitude: 9.0125,
+          deliveryLongitude: 38.7636,
           paymentMethod: 'TELEBIRR',
           idempotencyKey,
         }
       );
 
       assert(
-        resRepeat.status === 200 &&
-          resRepeat.body.data.id === createdOrderId,
-        '9. Idempotency key prevents duplicate orders and double stock deductions on network retry'
+        resRepeat.status === 200 && resRepeat.body.data.id === createdOrderId,
+        '9. Idempotency key prevents duplicate orders and double stock deductions on network retry',
+        JSON.stringify(resRepeat.body)
       );
     }
 
-    // 10. Order Cancellation Business Rule: Allowed in PREPARING / CONFIRMED
+    // 10. Order Cancellation Business Rule: Allowed in PENDING_PAYMENT / PREPARING / CONFIRMED
     {
       const res = await makeRequest(
         server,
@@ -258,25 +472,29 @@ async function runBuyerTests() {
         { Authorization: `Bearer ${buyer1Token}` },
         { reason: 'Changed mind before delivery pickup.' }
       );
+      const listingAfterCancel = await prisma.productListing.findUniqueOrThrow({ where: { id: tomatoesId } });
       assert(
-        res.status === 200 && res.body.data.status === 'CANCELLED',
-        '10. Permitted order cancellation succeeds prior to courier dispatch'
+        res.status === 200 &&
+          res.body.data.status === 'CANCELLED' &&
+          Number(listingAfterCancel.reservedQuantity || 0) === initialReserved,
+        '10. Permitted order cancellation succeeds prior to courier dispatch and releases reserved stock',
+        JSON.stringify(res.body)
       );
     }
 
     // 11. Order Cancellation Business Rule: REJECTED once IN_TRANSIT
     {
-      // Attempt to cancel ongoing order #order-ongoing-2 which is IN_TRANSIT
       const res = await makeRequest(
         server,
         'POST',
-        '/api/buyer/orders/order-ongoing-2/cancel',
+        `/api/buyer/orders/${inTransitOrderId}/cancel`,
         { Authorization: `Bearer ${buyer1Token}` },
         { reason: 'Cancel while van is on the way.' }
       );
       assert(
         res.status === 400 && res.body.error.message.includes('IN_TRANSIT'),
-        '11. Rejects cancellation once order is in transit, directing to dispute/support'
+        '11. Rejects cancellation once order is in transit, directing to dispute/support',
+        JSON.stringify(res.body)
       );
     }
 
@@ -289,7 +507,7 @@ async function runBuyerTests() {
         { Authorization: `Bearer ${buyer1Token}` },
         {
           label: 'Summer House',
-          streetAddress: 'Old Airport Road, Villa 18',
+          streetAddress: `Old Airport Road ${tag}`,
           city: 'Addis Ababa',
           latitude: 8.995,
           longitude: 38.742,
@@ -307,11 +525,11 @@ async function runBuyerTests() {
         { Authorization: `Bearer ${buyer1Token}` }
       );
 
-      // Deleting default address linked to active in-transit delivery fails
+      // Deleting address linked to active IN_TRANSIT order fails
       const delActiveRes = await makeRequest(
         server,
         'DELETE',
-        '/api/buyer/addresses/addr-default-1',
+        `/api/buyer/addresses/${linkedAddressId}`,
         { Authorization: `Bearer ${buyer1Token}` }
       );
 
@@ -320,7 +538,8 @@ async function runBuyerTests() {
           delRes.status === 200 &&
           delActiveRes.status === 400 &&
           delActiveRes.body.error.message.includes('linked to an active in-transit delivery'),
-        '12. Protects addresses required by active deliveries from accidental deletion'
+        '12. Protects addresses required by active deliveries from accidental deletion',
+        JSON.stringify({ addStatus: addRes.status, delStatus: delRes.status, delActive: delActiveRes.body })
       );
     }
 
@@ -329,20 +548,24 @@ async function runBuyerTests() {
       const toggleRes = await makeRequest(
         server,
         'POST',
-        '/api/buyer/saved-farmers/farmer-abebe-uuid/toggle',
+        `/api/buyer/saved-farmers/${farmer1Id}/toggle`,
         { Authorization: `Bearer ${buyer1Token}` }
       );
 
       const favRes = await makeRequest(
         server,
         'POST',
-        '/api/buyer/favorites/prod-tomatoes-1/toggle',
+        `/api/buyer/favorites/${tomatoesId}/toggle`,
         { Authorization: `Bearer ${buyer1Token}` }
       );
 
       assert(
-        toggleRes.status === 200 && favRes.status === 200,
-        '13. Saved farmers and favorite products toggle persistently without side effects'
+        toggleRes.status === 200 &&
+          toggleRes.body.data?.isSaved === true &&
+          favRes.status === 200 &&
+          favRes.body.data?.isFavorite === true,
+        '13. Saved farmers and favorite products toggle persistently in PostgreSQL',
+        JSON.stringify({ toggleRes: toggleRes.body, favRes: favRes.body })
       );
     }
 
@@ -353,7 +576,7 @@ async function runBuyerTests() {
         server,
         'POST',
         '/api/buyer/orders',
-        { Authorization: `Bearer ${workerToken}` }, // Delivery worker cannot create buyer orders
+        { Authorization: `Bearer ${workerToken}` },
         { items: [] }
       );
 
@@ -364,6 +587,41 @@ async function runBuyerTests() {
     }
   } finally {
     server.close();
+    try {
+      if (testBuyerId) {
+        const orders = await prisma.order.findMany({ where: { buyerId: testBuyerId }, select: { id: true } });
+        orders.forEach((o) => {
+          if (!createdOrderIds.includes(o.id)) createdOrderIds.push(o.id);
+        });
+        await prisma.notification.deleteMany({ where: { userId: testBuyerId } }).catch(() => {});
+        await prisma.savedFarmer.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
+        await prisma.productFavorite.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
+        await prisma.buyerAddress.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
+      }
+      if (createdOrderIds.length > 0) {
+        await prisma.payment.deleteMany({ where: { orderId: { in: createdOrderIds } } }).catch(() => {});
+        await prisma.orderItem.deleteMany({ where: { orderId: { in: createdOrderIds } } }).catch(() => {});
+        await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } }).catch(() => {});
+      }
+      const listingIds = [tomatoesId, potatoesId, beansId].filter(Boolean);
+      if (listingIds.length > 0) {
+        await prisma.productListing.deleteMany({ where: { id: { in: listingIds } } }).catch(() => {});
+      }
+      const profileIds = [farmer1ProfileId, farmer2ProfileId, farmer3ProfileId].filter(Boolean);
+      if (profileIds.length > 0) {
+        await prisma.farmerProfile.deleteMany({ where: { id: { in: profileIds } } }).catch(() => {});
+      }
+      const userIds = [testBuyerId, farmer1Id, farmer2Id, farmer3Id].filter(Boolean);
+      if (userIds.length > 0) {
+        await prisma.user.deleteMany({ where: { id: { in: userIds } } }).catch(() => {});
+      }
+      if (createdTempCategory && catId) {
+        await prisma.category.delete({ where: { id: catId } }).catch(() => {});
+      }
+    } catch (cleanupErr) {
+      console.warn('Cleanup warning:', cleanupErr);
+    }
+    await prisma.$disconnect();
   }
 
   console.log(`\n📋 Test Results: ${passed} passed, ${failed} failed.\n`);

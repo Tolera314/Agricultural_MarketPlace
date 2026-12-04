@@ -7,6 +7,8 @@ import {
   finalizePaymentFailure,
   getPaymentDetails,
   getChapaWebhookUrl,
+  resolvePaymentTarget,
+  assertPaymentActorAccess,
 } from '../services/payment.service.js';
 
 /**
@@ -79,9 +81,17 @@ export async function handleChapaWebhook(req: Request, res: Response, next: Next
       });
     }
 
-    // 4. Verify transaction with Chapa Gateway before final state transition
+    // 4. Verify transaction with Chapa Gateway (including expected order amount/currency) before final state transition
     if (status === 'success' || event === 'charge.success') {
-      const gatewayCheck = await verifyTransactionWithChapaApi(txRef);
+      const target = await resolvePaymentTarget(txRef);
+      if (!target) {
+        return res.status(404).json({
+          success: false,
+          error: { message: `No matching payment or order found for ${txRef}.` },
+        });
+      }
+
+      const gatewayCheck = await verifyTransactionWithChapaApi(txRef, target.expectedAmount, 'ETB');
       if (!gatewayCheck.isVerified) {
         console.warn(`[Chapa Webhook] Gateway check rejected txRef ${txRef}:`, gatewayCheck.error);
         return res.status(400).json({
@@ -122,8 +132,10 @@ export async function handleVerifyChapa(req: Request, res: Response, next: NextF
       return res.status(400).json({ success: false, error: { message: 'Transaction reference is required.' } });
     }
 
-    // 1. Verify with Chapa API server-to-server
-    const verification = await verifyTransactionWithChapaApi(txRef);
+    const accessTarget = await assertPaymentActorAccess(txRef, req.auth?.sub, req.auth?.role);
+
+    // 1. Verify with Chapa API server-to-server (including amount & currency match)
+    const verification = await verifyTransactionWithChapaApi(txRef, accessTarget.expectedAmount, 'ETB');
     if (!verification.isVerified) {
       return res.status(400).json({
         success: false,
@@ -188,6 +200,8 @@ export async function handleSimulatePayment(req: Request, res: Response, next: N
     if (!txRef) {
       return res.status(400).json({ success: false, error: { message: 'txRef is required.' } });
     }
+
+    await assertPaymentActorAccess(txRef, req.auth?.sub, req.auth?.role);
 
     const result = await finalizePaymentSuccess(txRef, { mode: 'simulated_success', timestamp: new Date() });
     return res.json({

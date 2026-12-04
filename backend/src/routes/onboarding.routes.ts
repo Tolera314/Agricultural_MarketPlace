@@ -10,7 +10,6 @@ import {
   serveDocument,
   submitFarmerApplication,
   submitWorkerApplication,
-  submitTransportProviderApplication,
 } from '../controllers/onboarding.controller.js';
 
 const router = Router();
@@ -41,6 +40,5 @@ router.get('/documents/:filename', serveDocument);
 // 5. Verification Application Submissions
 router.post('/submit-farmer', submitFarmerApplication);
 router.post('/submit-worker', submitWorkerApplication);
-router.post('/submit-transport-provider', submitTransportProviderApplication);
 
 export default router;

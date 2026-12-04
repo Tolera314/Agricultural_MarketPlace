@@ -10,6 +10,7 @@ import {
   Send,
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 interface ReviewItem {
   id: string;
@@ -22,7 +23,8 @@ interface ReviewItem {
 }
 
 export default function ReviewsPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [replyInput, setReplyInput] = useState<{ [key: string]: string }>({});
@@ -33,8 +35,9 @@ export default function ReviewsPage(props: any) {
       try {
         setLoading(true);
         const res = await farmerApi.getReviews();
-        if (res.success && Array.isArray(res.reviews)) {
-          setReviews(res.reviews);
+        const reviewsList = Array.isArray(res?.data) ? res.data : res?.reviews;
+        if (Array.isArray(reviewsList)) {
+          setReviews(reviewsList);
         }
       } catch (err) {
         console.error('Failed to load reviews:', err);

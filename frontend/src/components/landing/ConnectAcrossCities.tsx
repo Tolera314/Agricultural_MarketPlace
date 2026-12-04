@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Route,
@@ -16,7 +16,9 @@ import {
   X,
   Sparkles,
   ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
+import { logisticsApi } from '@/lib/logisticsApi';
 
 const intercityRouteMap = '/images/intercity_route_map_hd.png';
 
@@ -32,6 +34,32 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
   onJoinTransport,
 }) => {
   const [isCorridorModalOpen, setIsCorridorModalOpen] = useState(false);
+  const [corridors, setCorridors] = useState<any[]>([]);
+  const [rateCards, setRateCards] = useState<any[]>([]);
+  const [loadingCorridors, setLoadingCorridors] = useState(false);
+  const [corridorError, setCorridorError] = useState<string | null>(null);
+
+  const loadCorridors = useCallback(async () => {
+    setLoadingCorridors(true);
+    setCorridorError(null);
+    try {
+      const res = await logisticsApi.getPublicCorridors();
+      setCorridors(Array.isArray(res?.corridors) ? res.corridors : []);
+      setRateCards(Array.isArray(res?.rateCards) ? res.rateCards : []);
+    } catch (err: any) {
+      setCorridors([]);
+      setRateCards([]);
+      setCorridorError(err?.message || 'Unable to load regional intercity corridors.');
+    } finally {
+      setLoadingCorridors(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isCorridorModalOpen) {
+      loadCorridors();
+    }
+  }, [isCorridorModalOpen, loadCorridors]);
 
   const features = [
     {
@@ -53,57 +81,6 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
       title: 'Secure Escrow Settlement',
       desc: '6-digit OTP delivery release protecting farmers, buyers & carriers',
       icon: CreditCard,
-    },
-  ];
-
-  const tradeCorridors = [
-    {
-      id: 'hawassa-addis',
-      origin: 'Hawassa (Sidama)',
-      destination: 'Addis Ababa',
-      distanceKm: 275,
-      transitTime: '4–6 Hours',
-      produceTypes: 'Avocado, Highland Cabbage, Potato, Fruits',
-      suitableVehicles: 'Medium Duty (5T) / Reefer Truck',
-      coldChainAvailable: true,
-      baseFareETB: 'ETB 650',
-      ratePerKm: 'ETB 32/km',
-    },
-    {
-      id: 'adama-addis',
-      origin: 'Adama (Oromia)',
-      destination: 'Addis Ababa',
-      distanceKm: 99,
-      transitTime: '1.5–2 Hours',
-      produceTypes: 'Tomatoes, Onions, Green Peppers, Pulses',
-      suitableVehicles: 'Light Pickup (1T) & 5T Truck',
-      coldChainAvailable: true,
-      baseFareETB: 'ETB 250',
-      ratePerKm: 'ETB 18/km',
-    },
-    {
-      id: 'bahirdar-addis',
-      origin: 'Bahir Dar (Amhara)',
-      destination: 'Addis Ababa',
-      distanceKm: 480,
-      transitTime: '8–10 Hours',
-      produceTypes: 'White Teff, Oilseeds, Honey, Grains',
-      suitableVehicles: 'Heavy Semi-Trailer (15T–30T)',
-      coldChainAvailable: false,
-      baseFareETB: 'ETB 1,500',
-      ratePerKm: 'ETB 55/km',
-    },
-    {
-      id: 'shashemene-diredawa',
-      origin: 'Shashemene (West Arsi)',
-      destination: 'Dire Dawa',
-      distanceKm: 410,
-      transitTime: '7–9 Hours',
-      produceTypes: 'Potatoes, Red Onions, Garlic, Spices',
-      suitableVehicles: 'Heavy Duty Truck (15T)',
-      coldChainAvailable: true,
-      baseFareETB: 'ETB 1,500',
-      ratePerKm: 'ETB 48/km',
     },
   ];
 
@@ -186,11 +163,11 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
             )}
 
             <Link
-              href="/dashboard/transport"
+              href="/dashboard/worker"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 transition-colors"
             >
               <Truck className="w-3.5 h-3.5" />
-              <span>Carrier Fleet Portal</span>
+              <span>Delivery &amp; Freight Portal</span>
             </Link>
           </div>
         </div>
@@ -235,46 +212,70 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
             </div>
 
             {/* Corridor List */}
-            <div className="space-y-3.5">
-              {tradeCorridors.map((c) => (
-                <div
-                  key={c.id}
-                  className="p-4 rounded-2xl bg-gray-50/70 dark:bg-[#11241B] border border-gray-100 dark:border-white/5 space-y-2.5"
+            {loadingCorridors ? (
+              <div className="py-12 text-center text-xs text-gray-500">
+                Loading active regional corridors and published freight tariffs...
+              </div>
+            ) : corridorError ? (
+              <div className="p-5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-center space-y-2">
+                <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{corridorError}</p>
+                <button
+                  onClick={loadCorridors}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 cursor-pointer"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-sm text-gray-900 dark:text-white">
-                        {c.origin} ➔ {c.destination}
-                      </span>
-                      {c.coldChainAvailable && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300 flex items-center gap-1">
-                          <Snowflake className="w-3 h-3" />
-                          Cold-Chain Active
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  {corridors.length === 0 ? (
+                    <div className="p-6 rounded-2xl bg-gray-50/70 dark:bg-[#11241B] border border-gray-100 dark:border-white/5 text-center text-xs text-gray-500">
+                      No active intercity corridors configured by administrators yet.
+                    </div>
+                  ) : corridors.map((c) => (
+                    <div
+                      key={c.id}
+                      className="p-4 rounded-2xl bg-gray-50/70 dark:bg-[#11241B] border border-gray-100 dark:border-white/5 space-y-2"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-gray-900 dark:text-white">
+                          {c.origin} ➔ {c.destination}
                         </span>
-                      )}
+                        <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                          {c.distanceKm > 0 ? `${c.distanceKm} km · ` : ''}Est. {c.estimatedTransitDays} day{c.estimatedTransitDays !== 1 ? 's' : ''}
+                        </div>
+                      </div>
+                      <div className="text-xs text-gray-600 dark:text-gray-300">
+                        <strong>Main Harvests & Route Notes:</strong> {c.produceTypes}
+                      </div>
                     </div>
-                    <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                      {c.distanceKm} km · Est. {c.transitTime}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-300">
-                    <div>
-                      <strong>Main Harvests:</strong> {c.produceTypes}
-                    </div>
-                    <div>
-                      <strong>Transport Category:</strong> {c.suitableVehicles}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-xs font-mono font-semibold pt-1 border-t border-gray-200/60 dark:border-white/5 text-gray-700 dark:text-gray-300">
-                    <span>Base Fare: {c.baseFareETB}</span>
-                    <span>Distance Rate: {c.ratePerKm}</span>
-                    <span>Multi-stop Surcharge: ETB 200/stop</span>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+
+                {rateCards.length > 0 && (
+                  <div className="space-y-2">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                      Published Fleet Tariff Schedules (Live DB)
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {rateCards.map((rc) => (
+                        <div
+                          key={rc.id}
+                          className="p-3 rounded-xl bg-gray-50 dark:bg-[#11241B] border border-gray-100 dark:border-white/5 text-xs space-y-1"
+                        >
+                          <div className="font-bold text-gray-900 dark:text-white">{rc.name}</div>
+                          <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                            Base: ETB {rc.baseFee} · {rc.ratePerKm}/km · Stop: ETB {rc.multiStopSurcharge}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Pricing Policy Card */}
             <div className="bg-emerald-50/60 dark:bg-emerald-950/20 p-4 rounded-2xl border border-emerald-200/60 dark:border-emerald-800/40 text-xs text-emerald-950 dark:text-emerald-200 space-y-1.5">
@@ -289,10 +290,10 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
 
             <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-white/10">
               <Link
-                href="/dashboard/transport"
+                href="/dashboard/worker"
                 className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
               >
-                <span>Register as Commercial Transport Carrier</span>
+                <span>Register as Truck / Freight Delivery Worker</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
               <button

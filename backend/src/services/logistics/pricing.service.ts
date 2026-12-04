@@ -3,6 +3,7 @@ import { AuditAction } from '@prisma/client';
 import prisma from '../../config/prisma.js';
 import { BusinessRuleError, NotFoundError } from '../../utils/errors.js';
 import { getActiveLogisticsPolicy } from './policy.service.js';
+import { getJwtSecret, sanitizeActorId } from '../../middleware/requireAuth.js';
 import type {
   ITransportPricingStrategy,
   QuotationContext,
@@ -11,7 +12,9 @@ import type {
 } from './types.js';
 
 function getSigningSecret(): string {
-  return process.env.QUOTATION_SIGNING_SECRET || process.env.JWT_SECRET || 'agrimarket_logistics_quotation_v1_secret';
+  const explicit = process.env.QUOTATION_SIGNING_SECRET?.trim();
+  if (explicit && explicit.length >= 16) return explicit;
+  return getJwtSecret();
 }
 
 /** Fallback default tariffs (aligned with initial V1 seed) used only when DB is unreachable in offline unit tests */
@@ -499,19 +502,21 @@ export const rateGovernanceService = {
         },
       });
 
+      const safeAdminId = sanitizeActorId(adminId);
+
       await tx.transportRateVersion.create({
         data: {
           rateId: created.id,
           version: 1,
           snapshot: created as any,
-          changedById: adminId,
+          changedById: safeAdminId,
           changeReason: input.changeReason || 'Initial transport rate creation',
         },
       });
 
       await tx.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: safeAdminId,
           action: AuditAction.CREATE,
           entityType: 'TransportRate',
           entityId: created.id,
@@ -521,7 +526,7 @@ export const rateGovernanceService = {
       });
 
       return created;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   },
 
   async updateRate(adminId: string, rateId: string, input: Partial<UpsertTransportRateInput>) {
@@ -583,19 +588,21 @@ export const rateGovernanceService = {
         },
       });
 
+      const safeAdminId = sanitizeActorId(adminId);
+
       await tx.transportRateVersion.create({
         data: {
           rateId: updated.id,
           version: nextVersion,
           snapshot: updated as any,
-          changedById: adminId,
+          changedById: safeAdminId,
           changeReason: input.changeReason || 'Administrator updated transport rate tariff',
         },
       });
 
       await tx.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: safeAdminId,
           action: AuditAction.PRICE_CHANGE,
           entityType: 'TransportRate',
           entityId: updated.id,
@@ -606,7 +613,7 @@ export const rateGovernanceService = {
       });
 
       return updated;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   },
 
   async listRatesWithVersions(includeInactive = true) {

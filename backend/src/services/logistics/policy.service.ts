@@ -1,5 +1,6 @@
 import { AllocationStrategy, AuditAction } from '@prisma/client';
 import prisma from '../../config/prisma.js';
+import { sanitizeActorId } from '../../middleware/requireAuth.js';
 import { BusinessRuleError } from '../../utils/errors.js';
 
 export interface LogisticsPolicyConfig {
@@ -59,13 +60,27 @@ export function haversineDistanceKm(lat1: number, lng1: number, lat2: number, ln
   return Number((R * c).toFixed(2));
 }
 
+let cachedActivePolicy: { value: LogisticsPolicyConfig; expiresAt: number } | null = null;
+const POLICY_CACHE_TTL_MS = 30 * 1000;
+
+let cachedActiveCities: { value: Array<{ id: string; name: string; latitude: number; longitude: number }>; expiresAt: number } | null = null;
+const CITIES_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function invalidatePolicyAndCitiesCache(): void {
+  cachedActivePolicy = null;
+  cachedActiveCities = null;
+}
+
 export async function getActiveLogisticsPolicy(): Promise<LogisticsPolicyConfig> {
+  if (cachedActivePolicy && Date.now() < cachedActivePolicy.expiresAt) {
+    return { ...cachedActivePolicy.value };
+  }
   try {
     const policy = await prisma.logisticsPolicy.findFirst({
       where: { name: 'DEFAULT', isActive: true },
     });
     if (!policy) return { ...DEFAULT_LOGISTICS_POLICY };
-    return {
+    const resolved: LogisticsPolicyConfig = {
       id: policy.id,
       name: policy.name,
       intercityDistanceThresholdKm: Number(policy.intercityDistanceThresholdKm),
@@ -78,6 +93,8 @@ export async function getActiveLogisticsPolicy(): Promise<LogisticsPolicyConfig>
       defaultAllocationStrategy: policy.defaultAllocationStrategy,
       enableConsolidatedIntercity: policy.enableConsolidatedIntercity,
     };
+    cachedActivePolicy = { value: resolved, expiresAt: Date.now() + POLICY_CACHE_TTL_MS };
+    return { ...resolved };
   } catch {
     // Graceful fallback only in disconnected unit test context
     return { ...DEFAULT_LOGISTICS_POLICY };
@@ -165,7 +182,7 @@ export async function updateLogisticsPolicy(
       ...(input.enableConsolidatedIntercity !== undefined
         ? { enableConsolidatedIntercity: Boolean(input.enableConsolidatedIntercity) }
         : {}),
-      updatedById: adminId,
+      updatedById: sanitizeActorId(adminId),
       isActive: true,
     };
 
@@ -175,7 +192,7 @@ export async function updateLogisticsPolicy(
 
     await tx.auditLog.create({
       data: {
-        actorId: adminId,
+        actorId: sanitizeActorId(adminId),
         action: AuditAction.UPDATE,
         entityType: 'LogisticsPolicy',
         entityId: updated.id,
@@ -185,8 +202,9 @@ export async function updateLogisticsPolicy(
       },
     });
 
+    cachedActivePolicy = null;
     return updated;
-  });
+  }, { maxWait: 15000, timeout: 30000 });
 }
 
 export async function resolveCityByCoordinatesOrName(params: {
@@ -197,10 +215,15 @@ export async function resolveCityByCoordinatesOrName(params: {
   const { cityName, latitude, longitude } = params;
 
   try {
-    const cities = await prisma.city.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, latitude: true, longitude: true },
-    });
+    let cities =
+      cachedActiveCities && Date.now() < cachedActiveCities.expiresAt ? cachedActiveCities.value : null;
+    if (!cities) {
+      cities = await prisma.city.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, latitude: true, longitude: true },
+      });
+      cachedActiveCities = { value: cities, expiresAt: Date.now() + CITIES_CACHE_TTL_MS };
+    }
 
     if (cityName && cityName.trim().length > 0) {
       const normalized = cityName.trim().toLowerCase();

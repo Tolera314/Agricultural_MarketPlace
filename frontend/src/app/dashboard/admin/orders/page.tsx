@@ -14,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
@@ -23,6 +25,9 @@ export default function AdminOrdersPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -45,20 +50,28 @@ export default function AdminOrdersPage() {
   }, [fetchOrders]);
 
   const handleInspect = async (orderId: string) => {
+    setErrorMessage(null);
     try {
       const details = await adminApi.getOrderById(orderId);
       setSelectedOrder(details);
     } catch (err: any) {
-      alert(err?.message || 'Failed to fetch order details.');
+      setErrorMessage(err?.message || 'Failed to fetch order details.');
     }
   };
 
-  const handleCancelOrder = async (orderId: string) => {
-    const reason = prompt('Please enter administrative cancellation reason:', 'Operational exception / customer request');
-    if (!reason) return;
+  const handleCancelOrder = (orderId: string) => {
+    setErrorMessage(null);
+    setCancelOrderId(orderId);
+  };
 
+  const confirmCancelOrder = async (reason: string) => {
+    if (!cancelOrderId) return;
+    const orderId = cancelOrderId;
+    setCancelling(true);
+    setErrorMessage(null);
     try {
       await adminApi.updateOrderStatus(orderId, 'CANCELLED', reason);
+      setCancelOrderId(null);
       setActionMessage('Order marked as CANCELLED with audit record.');
       setTimeout(() => setActionMessage(null), 3000);
       fetchOrders();
@@ -66,7 +79,9 @@ export default function AdminOrdersPage() {
         setSelectedOrder({ ...selectedOrder, status: 'CANCELLED' });
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to cancel order.');
+      setErrorMessage(err?.message || 'Failed to cancel order.');
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -338,6 +353,28 @@ export default function AdminOrdersPage() {
           </div>
         </div>
       )}
+
+      {errorMessage && (
+        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
+        </div>
+      )}
+
+      <UrlSearchParamSync onSync={setSearch} />
+
+      <ActionDialogModal
+        open={Boolean(cancelOrderId)}
+        mode="prompt"
+        danger
+        title="Cancel Order"
+        description="Provide an administrative reason recorded in the order audit trail."
+        defaultValue="Operational exception / customer request"
+        confirmLabel="Confirm Cancellation"
+        loading={cancelling}
+        onConfirm={confirmCancelOrder}
+        onClose={() => setCancelOrderId(null)}
+      />
     </div>
   );
 }

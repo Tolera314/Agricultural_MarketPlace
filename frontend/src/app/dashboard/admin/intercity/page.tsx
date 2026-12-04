@@ -29,14 +29,14 @@ import {
   VEHICLE_CATEGORY_LABELS,
 } from '@/lib/logisticsApi';
 import { adminApi } from '@/lib/adminApi';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 type AdminTab =
   | 'overview'
   | 'approvals'
   | 'shipments'
   | 'consolidation'
-  | 'providers'
-  | 'vehicles'
+  | 'workers'
   | 'rates'
   | 'disputes'
   | 'reports';
@@ -49,9 +49,8 @@ export default function AdminIntercityLogisticsPage() {
   const [shipments, setShipments] = useState<any[]>([]);
   const [shipSearch, setShipSearch] = useState('');
   const [shipStatusFilter, setShipStatusFilter] = useState('ALL');
-  const [providers, setProviders] = useState<any[]>([]);
-  const [providerFilter, setProviderFilter] = useState('ALL');
-  const [vehicles, setVehicles] = useState<any[]>([]);
+  const [adminWorkers, setAdminWorkers] = useState<any[]>([]);
+  const [workerFilter, setWorkerFilter] = useState('ALL');
   const [rates, setRates] = useState<any[]>([]);
   const [policyForm, setPolicyForm] = useState<any>({
     intercityDistanceThresholdKm: 100,
@@ -73,6 +72,13 @@ export default function AdminIntercityLogisticsPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [allocationStrategy, setAllocationStrategy] = useState<'WEIGHT_PROPORTIONAL' | 'VOLUME_PROPORTIONAL' | 'HYBRID'>('WEIGHT_PROPORTIONAL');
   const [consolidationEval, setConsolidationEval] = useState<any | null>(null);
+  const [promptDialog, setPromptDialog] = useState<{
+    title: string;
+    description: string;
+    defaultValue: string;
+    danger?: boolean;
+    onSubmit: (note: string) => Promise<void>;
+  } | null>(null);
 
   // Disputes, incidents, settlements, reports
   const [disputeData, setDisputeData] = useState<{ disputes: any[]; incidents: any[]; settlements: any[] }>({
@@ -109,7 +115,7 @@ export default function AdminIntercityLogisticsPage() {
   });
 
   const [assignModal, setAssignModal] = useState<any | null>(null);
-  const [assignForm, setAssignForm] = useState({ providerId: '', vehicleId: '', driverId: '' });
+  const [assignForm, setAssignForm] = useState({ workerId: '' });
 
   const [rescheduleModal, setRescheduleModal] = useState<any | null>(null);
   const [rescheduleForm, setRescheduleForm] = useState({ scheduledPickupDate: '', estimatedArrivalDate: '', reason: '' });
@@ -129,14 +135,13 @@ export default function AdminIntercityLogisticsPage() {
   const loadAll = useCallback(async () => {
     try {
       setLoading(true);
-      const [ov, appRes, routeRes, shipRes, provRes, vehRes, rateRes, polRes, candRes, dispRes, repRes] =
+      const [ov, appRes, routeRes, shipRes, workersRes, rateRes, polRes, candRes, dispRes, repRes] =
         await Promise.all([
           logisticsApi.getAdminOverview().catch(() => null),
           adminApi.getIntercityApprovals().catch(() => []),
           adminApi.getIntercityRoutes().catch(() => []),
           logisticsApi.getAdminShipments({ status: shipStatusFilter, search: shipSearch }).catch(() => []),
-          logisticsApi.getAdminProviders({ status: providerFilter }).catch(() => []),
-          logisticsApi.getAdminVehicles().catch(() => []),
+          logisticsApi.getAdminWorkers({ status: workerFilter }).catch(() => []),
           logisticsApi.getAdminRates().catch(() => []),
           logisticsApi.getAdminPolicies().catch(() => null),
           logisticsApi.getConsolidationCandidates().catch(() => ({ orders: [], suggestedCorridors: [] })),
@@ -148,8 +153,7 @@ export default function AdminIntercityLogisticsPage() {
       setApprovals(Array.isArray(appRes) ? appRes : []);
       setRoutes(Array.isArray(routeRes) ? routeRes : []);
       setShipments(Array.isArray(shipRes) ? shipRes : []);
-      setProviders(Array.isArray(provRes) ? provRes : []);
-      setVehicles(Array.isArray(vehRes) ? vehRes : []);
+      setAdminWorkers(Array.isArray(workersRes) ? workersRes : []);
       setRates(Array.isArray(rateRes) ? rateRes : []);
       if (polRes) setPolicyForm(polRes);
       if (candRes && Array.isArray(candRes.orders)) setCandidates(candRes);
@@ -160,7 +164,7 @@ export default function AdminIntercityLogisticsPage() {
     } finally {
       setLoading(false);
     }
-  }, [shipStatusFilter, shipSearch, providerFilter]);
+  }, [shipStatusFilter, shipSearch, workerFilter]);
 
   useEffect(() => {
     loadAll();
@@ -180,44 +184,42 @@ export default function AdminIntercityLogisticsPage() {
     }
   };
 
-  const handleDecideApproval = async (approvalId: string, decision: 'APPROVED' | 'REJECTED') => {
-    const notes =
-      window.prompt(`Enter admin review note for ${decision.toLowerCase()} decision:`) ||
-      `Administrator ${decision.toLowerCase()} inter-city request`;
-    try {
-      setBusy(approvalId);
-      await adminApi.decideIntercityApproval(approvalId, decision, notes);
-      notify(`Order approval marked ${decision}.`);
-      await loadAll();
-    } catch (err: any) {
-      notify(err?.message || 'Failed to process order approval.', 'error');
-    } finally {
-      setBusy(null);
-    }
+  const handleDecideApproval = (approvalId: string, decision: 'APPROVED' | 'REJECTED') => {
+    setPromptDialog({
+      title: `${decision === 'APPROVED' ? 'Approve' : 'Reject'} Inter-City Trade Request`,
+      description: `Enter an administrative review note for this ${decision.toLowerCase()} decision.`,
+      defaultValue: `Administrator ${decision.toLowerCase()} inter-city request`,
+      danger: decision === 'REJECTED',
+      onSubmit: async (notes) => {
+        try {
+          setBusy(approvalId);
+          await adminApi.decideIntercityApproval(approvalId, decision, notes);
+          notify(`Order approval marked ${decision}.`);
+          setPromptDialog(null);
+          await loadAll();
+        } catch (err: any) {
+          notify(err?.message || 'Failed to process order approval.', 'error');
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
   };
 
-  const handleVerifyProvider = async (providerId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
-    const note = status !== 'VERIFIED' ? window.prompt(`Reason for marking provider ${status}:`) || '' : 'License & insurance verified';
+  const handleToggleWorkerVerification = async (workerUserId: string, decision: 'APPROVE' | 'REJECT') => {
     try {
-      setBusy(providerId);
-      await logisticsApi.adminVerifyProvider(providerId, status, note);
-      notify(`Transport provider marked ${status}.`);
+      setBusy(workerUserId);
+      await adminApi.verifyWorker(
+        workerUserId,
+        decision === 'APPROVE' ? 'VERIFIED' : 'REJECTED',
+        decision === 'APPROVE'
+          ? 'Approved via Inter-City Logistics Control Center'
+          : 'Rejected from Inter-City Dispatch'
+      );
+      notify(`Delivery worker ${decision === 'APPROVE' ? 'verified for inter-city freight' : 'rejected'}.`);
       await loadAll();
     } catch (err: any) {
       notify(err?.message || 'Verification action failed.', 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleVerifyVehicle = async (vehicleId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
-    try {
-      setBusy(vehicleId);
-      await logisticsApi.adminVerifyVehicle(vehicleId, status);
-      notify(`Vehicle ${status.toLowerCase()}.`);
-      await loadAll();
-    } catch (err: any) {
-      notify(err?.message || 'Vehicle verification failed.', 'error');
     } finally {
       setBusy(null);
     }
@@ -313,13 +315,11 @@ export default function AdminIntercityLogisticsPage() {
 
   const handleManualAssign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignModal) return;
+    if (!assignModal || !assignForm.workerId) return;
     try {
       setBusy(assignModal.id);
       await logisticsApi.adminAssignShipment(assignModal.id, {
-        providerId: assignForm.providerId,
-        vehicleId: assignForm.vehicleId,
-        driverId: assignForm.driverId || undefined,
+        workerId: assignForm.workerId,
       });
       notify(`Shipment #${assignModal.trackingNumber} assigned successfully!`);
       setAssignModal(null);
@@ -395,18 +395,25 @@ export default function AdminIntercityLogisticsPage() {
     }
   };
 
-  const handleResolveIncident = async (incidentId: string) => {
-    const notes = window.prompt('Resolution notes for roadside/transit incident:') || 'Resolved by operations desk';
-    try {
-      setBusy(incidentId);
-      await logisticsApi.resolveIncident(incidentId, { status: 'RESOLVED', resolutionNotes: notes });
-      notify('Incident marked RESOLVED.');
-      await loadAll();
-    } catch (err: any) {
-      notify(err?.message || 'Failed to resolve incident.', 'error');
-    } finally {
-      setBusy(null);
-    }
+  const handleResolveIncident = (incidentId: string) => {
+    setPromptDialog({
+      title: 'Resolve Transit Incident',
+      description: 'Record administrative resolution notes for this roadside/transit exception.',
+      defaultValue: 'Resolved by operations desk',
+      onSubmit: async (notes) => {
+        try {
+          setBusy(incidentId);
+          await logisticsApi.resolveIncident(incidentId, { status: 'RESOLVED', resolutionNotes: notes });
+          notify('Incident marked RESOLVED.');
+          setPromptDialog(null);
+          await loadAll();
+        } catch (err: any) {
+          notify(err?.message || 'Failed to resolve incident.', 'error');
+        } finally {
+          setBusy(null);
+        }
+      },
+    });
   };
 
   const handleSettlePayout = async (settlementId: string) => {
@@ -443,8 +450,7 @@ export default function AdminIntercityLogisticsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const verifiedProvidersList = providers.filter((p) => p.verificationStatus === 'VERIFIED');
-  const selectedAssignProvider = verifiedProvidersList.find((p) => p.id === assignForm.providerId);
+  const verifiedWorkersList = adminWorkers.filter((w) => w.deliveryProfile?.verificationStatus === 'VERIFIED');
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] text-[#1D2B22] dark:text-[#E6F4ED] p-4 sm:p-6 space-y-6 font-sans">
@@ -490,8 +496,7 @@ export default function AdminIntercityLogisticsPage() {
           { id: 'approvals', label: `Order Approvals (${approvals.filter((a) => a.status === 'PENDING').length})` },
           { id: 'shipments', label: `Shipments (${shipments.length})` },
           { id: 'consolidation', label: `Consolidation (${candidates.orders.length})` },
-          { id: 'providers', label: `Providers (${overview?.pendingProviders || 0} Pending)` },
-          { id: 'vehicles', label: `Vehicles (${vehicles.length})` },
+          { id: 'workers', label: `Truck Workers (${overview?.verifiedTruckWorkers ?? verifiedWorkersList.length} Ready · ${overview?.pendingTruckWorkers ?? 0} Pending)` },
           { id: 'rates', label: `Pricing Matrix (${rates.length})` },
           { id: 'disputes', label: `Disputes & Settlements (${(disputeData.disputes?.length || 0) + (disputeData.incidents?.length || 0)})` },
           { id: 'reports', label: 'Reports' },
@@ -517,7 +522,7 @@ export default function AdminIntercityLogisticsPage() {
             {[
               { label: 'Active Shipments', val: overview?.activeShipments ?? 0, icon: Truck },
               { label: 'Delivered Runs', val: overview?.deliveredShipments ?? 0, icon: CheckCircle2 },
-              { label: 'Pending Carrier Reviews', val: overview?.pendingProviders ?? 0, icon: Building2 },
+              { label: 'Pending Truck Verifications', val: overview?.pendingTruckWorkers ?? 0, icon: Building2 },
               { label: 'Open Disputes / Incidents', val: (overview?.openDisputes ?? 0) + (overview?.openIncidents ?? 0), icon: AlertTriangle },
             ].map((k, idx) => (
               <div key={idx} className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl p-5">
@@ -671,10 +676,13 @@ export default function AdminIntercityLogisticsPage() {
                         <div className="text-[11px] text-[#4C725E]">{s.totalCargoWeightKg} kg · {VEHICLE_CATEGORY_LABELS[s.requiredCategory] || s.requiredCategory}</div>
                       </td>
                       <td className="p-4">
-                        {s.provider ? (
+                        {s.worker ? (
                           <div>
-                            <div className="font-bold">{s.provider.companyName}</div>
-                            <div className="text-[11px] font-mono text-[#4C725E]">{s.vehicle?.plateNumber || 'No plate'}</div>
+                            <div className="font-bold">{s.worker.fullName}</div>
+                            <div className="text-[11px] font-mono text-[#4C725E]">
+                              {s.worker.deliveryProfile?.vehiclePlate || s.worker.deliveryProfile?.vehicleType || 'No plate'}
+                              {s.worker.deliveryProfile?.vehicleCapacityKg ? ` · ${s.worker.deliveryProfile.vehicleCapacityKg} kg` : ''}
+                            </div>
                           </div>
                         ) : (
                           <span className="text-amber-600 font-bold">Unassigned</span>
@@ -687,14 +695,12 @@ export default function AdminIntercityLogisticsPage() {
                           onClick={() => {
                             setAssignModal(s);
                             setAssignForm({
-                              providerId: s.assignedProviderId || verifiedProvidersList[0]?.id || '',
-                              vehicleId: s.assignedVehicleId || '',
-                              driverId: s.assignedDriverId || '',
+                              workerId: s.assignedWorkerId || verifiedWorkersList[0]?.id || '',
                             });
                           }}
                           className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer"
                         >
-                          {s.assignedVehicleId ? 'Reassign' : 'Assign Truck'}
+                          {s.assignedWorkerId ? 'Reassign' : 'Assign Truck Worker'}
                         </button>
                         <button
                           onClick={() => {
@@ -847,99 +853,79 @@ export default function AdminIntercityLogisticsPage() {
         </div>
       )}
 
-      {/* 5. TRANSPORT PROVIDERS VERIFICATION */}
-      {activeTab === 'providers' && (
+      {/* 5. TRUCK DELIVERY WORKERS ELIGIBLE FOR INTER-CITY FREIGHT */}
+      {activeTab === 'workers' && (
         <div className="space-y-4">
-          <div className="flex gap-2">
-            {['ALL', 'PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED'].map((st) => (
-              <button
-                key={st}
-                onClick={() => setProviderFilter(st)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
-                  providerFilter === st ? 'bg-[#075C3B] text-white' : 'bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E]'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {providers.map((p) => (
-              <div key={p.id} className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl p-5 space-y-3 text-xs">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <div className="font-black text-sm">{p.companyName}</div>
-                    <div className="text-[#4C725E]">{p.contactPhone} · {p.user?.email || p.contactEmail}</div>
-                  </div>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-                    p.verificationStatus === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {p.verificationStatus}
-                  </span>
-                </div>
-                <div className="text-[#4C725E] dark:text-[#90B8A3] space-y-1">
-                  <div>License: <strong>{p.businessLicenseNo || 'N/A'}</strong> · TIN: <strong>{p.tinNumber || 'N/A'}</strong></div>
-                  <div>Cities: {(p.operatingCities || []).join(', ')}</div>
-                  <div>Fleet: {p.vehicles?.length || 0} trucks · {p.drivers?.length || 0} drivers</div>
-                </div>
-                <div className="flex flex-wrap gap-2 pt-2 border-t border-[#DEECE2] dark:border-[#1A3F2E]">
-                  {p.verificationStatus !== 'VERIFIED' && (
-                    <button onClick={() => handleVerifyProvider(p.id, 'VERIFIED')} disabled={busy === p.id} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
-                      Verify Carrier
-                    </button>
-                  )}
-                  {p.verificationStatus !== 'REJECTED' && (
-                    <button onClick={() => handleVerifyProvider(p.id, 'REJECTED')} disabled={busy === p.id} className="px-3 py-1.5 rounded-xl border border-rose-300 text-rose-600 font-bold cursor-pointer">
-                      Reject
-                    </button>
-                  )}
-                  {p.verificationStatus === 'VERIFIED' && (
-                    <button onClick={() => handleVerifyProvider(p.id, 'SUSPENDED')} disabled={busy === p.id} className="px-3 py-1.5 rounded-xl border border-amber-300 text-amber-700 font-bold cursor-pointer">
-                      Suspend
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 6. COMMERCIAL VEHICLES COMPLIANCE */}
-      {activeTab === 'vehicles' && (
-        <div className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#FAF8F5] dark:bg-[#07130D] text-[10px] uppercase font-bold text-[#4C725E]">
-              <tr>
-                <th className="p-4">Plate Number</th>
-                <th className="p-4">Company</th>
-                <th className="p-4">Category &amp; Spec</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Safety Decision</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#DEECE2] dark:divide-[#1A3F2E]">
-              {vehicles.map((v) => (
-                <tr key={v.id}>
-                  <td className="p-4 font-mono font-black">{v.plateNumber}</td>
-                  <td className="p-4">{v.provider?.companyName}</td>
-                  <td className="p-4">
-                    <div>{VEHICLE_CATEGORY_LABELS[v.category] || v.category}</div>
-                    <div className="text-[11px] text-[#4C725E]">{v.payloadCapacityKg} kg · {v.usableCargoVolumeM3} m³ {v.hasRefrigeration ? '· Refrigerated' : ''}</div>
-                  </td>
-                  <td className="p-4"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">{v.verificationStatus}</span></td>
-                  <td className="p-4 text-right space-x-2">
-                    {v.verificationStatus !== 'VERIFIED' && (
-                      <button onClick={() => handleVerifyVehicle(v.id, 'VERIFIED')} disabled={busy === v.id} className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer">Verify</button>
-                    )}
-                    {v.verificationStatus !== 'REJECTED' && (
-                      <button onClick={() => handleVerifyVehicle(v.id, 'REJECTED')} disabled={busy === v.id} className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">Reject</button>
-                    )}
-                  </td>
-                </tr>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-2">
+              {['ALL', 'PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED'].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setWorkerFilter(st)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
+                    workerFilter === st ? 'bg-[#075C3B] text-white' : 'bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E]'
+                  }`}
+                >
+                  {st}
+                </button>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <Link
+              href="/dashboard/admin/workers"
+              className="px-3.5 py-1.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#0B1E15] text-xs font-bold hover:bg-emerald-50"
+            >
+              Open Delivery Workers KYC Queue &rarr;
+            </Link>
+          </div>
+          {adminWorkers.length === 0 ? (
+            <div className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl p-8 text-center text-xs text-[#4C725E]">
+              No pickup or heavy truck delivery workers matched this filter yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {adminWorkers.map((w) => {
+                const prof = w.deliveryProfile || {};
+                return (
+                  <div key={w.id} className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl p-5 space-y-3 text-xs">
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <div className="font-black text-sm">{w.fullName}</div>
+                        <div className="text-[#4C725E]">{w.phone} {w.email ? `· ${w.email}` : ''}</div>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                        prof.verificationStatus === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {prof.verificationStatus || 'PENDING'}
+                      </span>
+                    </div>
+                    <div className="text-[#4C725E] dark:text-[#90B8A3] space-y-1">
+                      <div>
+                        Vehicle: <strong>{prof.vehicleType?.replace(/_/g, ' ')}</strong> · Plate: <strong className="font-mono">{prof.vehiclePlate || 'Unset'}</strong>
+                      </div>
+                      <div>
+                        Max Capacity: <strong>{prof.vehicleCapacityKg || 0} kg</strong> · Volume: <strong>{prof.usableCargoVolumeM3 || Math.max(1, Number(((prof.vehicleCapacityKg || 0) / 180).toFixed(1)))} m³</strong> ·{' '}
+                        {prof.hasRefrigeration ? <span className="text-cyan-600 font-bold">Cold-Chain Reefer</span> : 'Dry Cargo'}
+                      </div>
+                      <div>Operating Cities: {(prof.operatingCities && prof.operatingCities.length > 0 ? prof.operatingCities : ['Addis Ababa']).join(', ')}</div>
+                      <div>Active Inter-City Runs: <strong>{w.assignedShipments?.length || 0}</strong></div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-2 border-t border-[#DEECE2] dark:border-[#1A3F2E]">
+                      {prof.verificationStatus !== 'VERIFIED' && (
+                        <button onClick={() => handleToggleWorkerVerification(w.id, 'APPROVE')} disabled={busy === w.id} className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold cursor-pointer">
+                          Verify Truck Worker
+                        </button>
+                      )}
+                      {prof.verificationStatus !== 'REJECTED' && (
+                        <button onClick={() => handleToggleWorkerVerification(w.id, 'REJECT')} disabled={busy === w.id} className="px-3 py-1.5 rounded-xl border border-rose-300 text-rose-600 font-bold cursor-pointer">
+                          Reject
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1070,7 +1056,7 @@ export default function AdminIntercityLogisticsPage() {
                 {disputeData.settlements?.map((s) => (
                   <tr key={s.id}>
                     <td className="p-2.5 font-mono font-bold">#{s.shipment?.trackingNumber}</td>
-                    <td className="p-2.5">{s.provider?.companyName || 'Unassigned'}</td>
+                    <td className="p-2.5">{s.worker?.fullName || 'Unassigned'}</td>
                     <td className="p-2.5">ETB {Number(s.netFarmerPayout).toLocaleString()}</td>
                     <td className="p-2.5">ETB {Number(s.netCarrierPayout).toLocaleString()}</td>
                     <td className="p-2.5">ETB {Number(s.platformCommission).toLocaleString()}</td>
@@ -1159,31 +1145,33 @@ export default function AdminIntercityLogisticsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
             <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm">Assign Carrier to #{assignModal.trackingNumber}</h3>
+              <h3 className="font-bold text-sm">Assign Verified Truck Worker to #{assignModal.trackingNumber}</h3>
               <button onClick={() => setAssignModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            <p className="text-[11px] text-[#4C725E]">
+              Required load: <strong>{assignModal.totalCargoWeightKg} kg</strong> · <strong>{assignModal.totalCargoVolumeM3} m³</strong>
+              {assignModal.requiresColdChain ? ' · Cold-Chain Refrigeration Required' : ''}
+            </p>
             <form onSubmit={handleManualAssign} className="space-y-3 text-xs">
-              <select required value={assignForm.providerId} onChange={(e) => setAssignForm({ providerId: e.target.value, vehicleId: '', driverId: '' })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]">
-                <option value="">Select verified transport company...</option>
-                {verifiedProvidersList.map((p) => <option key={p.id} value={p.id}>{p.companyName}</option>)}
-              </select>
-              <select required value={assignForm.vehicleId} onChange={(e) => setAssignForm({ ...assignForm, vehicleId: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]">
-                <option value="">Select verified vehicle...</option>
-                {(selectedAssignProvider?.vehicles || [])
-                  .filter((v: any) => v.verificationStatus === 'VERIFIED')
-                  .map((v: any) => (
-                    <option key={v.id} value={v.id}>
-                      {v.plateNumber} ({v.payloadCapacityKg} kg)
+              <select
+                required
+                value={assignForm.workerId}
+                onChange={(e) => setAssignForm({ workerId: e.target.value })}
+                className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]"
+              >
+                <option value="">Select verified pickup/heavy truck worker...</option>
+                {verifiedWorkersList.map((w) => {
+                  const prof = w.deliveryProfile || {};
+                  return (
+                    <option key={w.id} value={w.id}>
+                      {w.fullName} — {prof.vehicleType} ({prof.vehiclePlate || 'No plate'}, {prof.vehicleCapacityKg || 0} kg{prof.hasRefrigeration ? ', Cold-Chain' : ''})
                     </option>
-                  ))}
+                  );
+                })}
               </select>
-              <select value={assignForm.driverId} onChange={(e) => setAssignForm({ ...assignForm, driverId: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]">
-                <option value="">Select driver (optional)...</option>
-                {(selectedAssignProvider?.drivers || []).map((d: any) => (
-                  <option key={d.id} value={d.id}>{d.fullName}</option>
-                ))}
-              </select>
-              <button type="submit" disabled={busy === assignModal.id} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">Confirm Manual Dispatch Assignment</button>
+              <button type="submit" disabled={busy === assignModal.id} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">
+                Confirm Manual Dispatch Assignment
+              </button>
             </form>
           </div>
         </div>
@@ -1229,6 +1217,19 @@ export default function AdminIntercityLogisticsPage() {
           </div>
         </div>
       )}
+
+      <ActionDialogModal
+        open={Boolean(promptDialog)}
+        mode="prompt"
+        danger={promptDialog?.danger}
+        title={promptDialog?.title || ''}
+        description={promptDialog?.description}
+        defaultValue={promptDialog?.defaultValue || ''}
+        confirmLabel="Submit"
+        loading={Boolean(busy)}
+        onConfirm={(val) => (promptDialog ? promptDialog.onSubmit(val) : undefined)}
+        onClose={() => setPromptDialog(null)}
+      />
     </div>
   );
 }

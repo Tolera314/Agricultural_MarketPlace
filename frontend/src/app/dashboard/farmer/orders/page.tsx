@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 interface FarmerOrder {
   id: string;
@@ -40,110 +41,53 @@ interface FarmerOrder {
   image: string;
 }
 
-const INITIAL_ORDERS: FarmerOrder[] = [
-  {
-    id: 'ord-101',
-    orderNumber: '#AG-8821',
-    product: 'Organic Tomatoes',
-    buyer: 'Addis Ababa Fresh Market',
-    buyerPhone: '+251 911 234 567',
-    deliveryLocation: 'Bole, Addis Ababa',
-    quantity: '30 kg',
-    totalPrice: 'ETB 1,200',
-    status: 'PREPARING',
-    date: 'Today, 09:30 AM',
-    image: '/images/prod_tomatoes.jpg',
-  },
-  {
-    id: 'ord-102',
-    orderNumber: '#AG-8819',
-    product: 'Red Onions',
-    buyer: 'Lideta Food Hub',
-    buyerPhone: '+251 922 456 789',
-    deliveryLocation: 'Lideta, Addis Ababa',
-    quantity: '50 kg',
-    totalPrice: 'ETB 1,250',
-    status: 'READY_FOR_PICKUP',
-    date: 'Today, 08:15 AM',
-    image: '/images/cat_vegetables.jpg',
-  },
-  {
-    id: 'ord-103',
-    orderNumber: '#AG-8812',
-    product: 'Arabica Sidama Coffee',
-    buyer: 'Abyssinia Roasters',
-    buyerPhone: '+251 933 789 012',
-    deliveryLocation: 'Kazanchis, Addis Ababa',
-    quantity: '15 kg',
-    totalPrice: 'ETB 4,200',
-    status: 'IN_TRANSIT',
-    date: 'Yesterday',
-    image: '/images/prod_coffee.jpg',
-  },
-  {
-    id: 'ord-104',
-    orderNumber: '#AG-8805',
-    product: 'Navel Sweet Oranges',
-    buyer: 'Hawassa Fruit Mart',
-    buyerPhone: '+251 944 112 233',
-    deliveryLocation: 'Hawassa Central',
-    quantity: '60 kg',
-    totalPrice: 'ETB 1,320',
-    status: 'DELIVERED',
-    date: 'Oct 24, 2026',
-    image: '/images/prod_orange.jpg',
-  },
-  {
-    id: 'ord-105',
-    orderNumber: '#AG-8798',
-    product: 'Yellow Maize',
-    buyer: 'Sebeta Mills',
-    buyerPhone: '+251 915 678 901',
-    deliveryLocation: 'Sebeta Industrial',
-    quantity: '100 kg',
-    totalPrice: 'ETB 1,200',
-    status: 'PENDING',
-    date: 'Oct 23, 2026',
-    image: '/images/prod_maize.jpg',
-  },
-];
-
-export default function (props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
-  const [orders, setOrders] = useState<FarmerOrder[]>(INITIAL_ORDERS);
+export default function FarmerOrdersPage(props: any) {
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
+  const [orders, setOrders] = useState<FarmerOrder[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<FarmerOrder | null>(null);
 
-  useEffect(() => {
-    async function loadOrders() {
-      try {
-        const res = await farmerApi.getOrders();
-        if (res && res.data && Array.isArray(res.data)) {
-          const mapped = res.data.map((o: any) => ({
-            id: o.id,
-            orderNumber: o.orderNumber,
-            product: o.productName,
-            buyer: o.buyerName,
-            buyerPhone: o.buyerPhone || '+251 911 000 000',
-            deliveryLocation: o.deliveryAddress,
-            quantity: `${o.quantity} ${o.unit}`,
-            totalPrice: `ETB ${Number(o.totalPrice).toLocaleString()}`,
-            status: o.status,
-            tradeType: o.tradeType || 'LOCAL',
-            originCity: o.originCity,
-            destinationCity: o.destinationCity,
-            shipmentTrackingNumber: o.shipmentTrackingNumber,
-            shipmentStatus: o.shipmentStatus,
-            date: new Date(o.createdAt).toLocaleDateString(),
-            image: '/images/prod_tomatoes.jpg',
-          }));
-          setOrders(mapped);
-        }
-      } catch (err) {
-        console.warn('Failed to load live farmer orders, using initial view:', err);
+  const loadOrders = async () => {
+    setLoadingOrders(true);
+    setOrdersError(null);
+    try {
+      const res = await farmerApi.getOrders();
+      if (res && res.data && Array.isArray(res.data)) {
+        const mapped = res.data.map((o: any) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          product: o.productName,
+          buyer: o.buyerName,
+          buyerPhone: o.buyerPhone || 'Not provided',
+          deliveryLocation: o.deliveryAddress,
+          quantity: `${o.quantity} ${o.unit}`,
+          totalPrice: `ETB ${Number(o.totalPrice).toLocaleString()}`,
+          status: o.status,
+          tradeType: o.tradeType || 'LOCAL',
+          originCity: o.originCity,
+          destinationCity: o.destinationCity,
+          shipmentTrackingNumber: o.shipmentTrackingNumber,
+          shipmentStatus: o.shipmentStatus,
+          date: new Date(o.createdAt).toLocaleDateString(),
+          image: '/images/prod_tomatoes.jpg',
+        }));
+        setOrders(mapped);
+      } else {
+        setOrders([]);
       }
+    } catch (err: any) {
+      setOrders([]);
+      setOrdersError(err?.message || 'Unable to load customer orders from database.');
+    } finally {
+      setLoadingOrders(false);
     }
+  };
+
+  useEffect(() => {
     loadOrders();
   }, []);
 
@@ -242,6 +186,14 @@ export default function (props: any) {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        {ordersError && (
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+            <span className="font-semibold">{ordersError}</span>
+            <button onClick={loadOrders} className="underline font-bold cursor-pointer shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
         {/* Filter bar */}
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 p-4 flex flex-col sm:flex-row gap-3 items-center justify-between shadow-xs">
           <div className="relative w-full sm:w-72">

@@ -16,9 +16,11 @@ import {
 } from 'lucide-react';
 import { messageApi, ConversationSummary, ChatMessageItem } from '@/lib/messageApi';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 export default function FarmerMessagesPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);

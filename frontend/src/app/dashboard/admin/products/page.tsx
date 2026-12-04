@@ -15,6 +15,8 @@ import {
   Scale,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<any[]>([]);
@@ -22,7 +24,9 @@ export default function AdminProductsPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [statusDialog, setStatusDialog] = useState<{ productId: string; nextStatus: string } | null>(null);
 
   const fetchProducts = useCallback(async () => {
     setLoading(true);
@@ -43,24 +47,26 @@ export default function AdminProductsPage() {
     fetchProducts();
   }, [fetchProducts]);
 
-  const handleStatusToggle = async (productId: string, currentStatus: string) => {
-    const nextStatus = currentStatus === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
-    const reason = prompt(
-      `Please provide an administrative reason to change status to ${nextStatus}:`,
-      'Routine administrative moderation'
-    );
-    if (!reason) return;
+  const handleStatusToggle = (productId: string, currentStatus: string) => {
+    setErrorMessage(null);
+    setStatusDialog({ productId, nextStatus: currentStatus === 'ACTIVE' ? 'PAUSED' : 'ACTIVE' });
+  };
 
+  const confirmStatusToggle = async (reason: string) => {
+    if (!statusDialog) return;
+    const { productId, nextStatus } = statusDialog;
     setUpdatingId(productId);
+    setErrorMessage(null);
     try {
       await adminApi.updateProductStatus(productId, nextStatus, reason);
       setProducts((prev) =>
         prev.map((p) => (p.id === productId ? { ...p, status: nextStatus } : p))
       );
+      setStatusDialog(null);
       setActionMessage(`Product status successfully updated to ${nextStatus}.`);
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to update product status.');
+      setErrorMessage(err?.message || 'Failed to update product status.');
     } finally {
       setUpdatingId(null);
     }
@@ -248,6 +254,28 @@ export default function AdminProductsPage() {
           </table>
         </div>
       </div>
+
+      {errorMessage && (
+        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
+        </div>
+      )}
+
+      <UrlSearchParamSync onSync={setSearch} />
+
+      <ActionDialogModal
+        open={Boolean(statusDialog)}
+        mode="prompt"
+        danger={statusDialog?.nextStatus === 'PAUSED'}
+        title={`Change Product Status to ${statusDialog?.nextStatus || ''}`}
+        description="Provide an administrative moderation note recorded in the audit log."
+        defaultValue="Routine administrative moderation"
+        confirmLabel="Update Listing Status"
+        loading={Boolean(updatingId)}
+        onConfirm={confirmStatusToggle}
+        onClose={() => setStatusDialog(null)}
+      />
     </div>
   );
 }

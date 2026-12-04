@@ -16,48 +16,64 @@ import { getCachedUserProfile } from '@/lib/auth';
 import { onboardingApi } from '@/lib/onboardingApi';
 import { farmerApi } from '@/lib/farmerApi';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 export default function ProfilePage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const { user } = useAuth();
   const cachedUser = getCachedUserProfile();
 
   const [saving, setSaving] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState(user?.fullName || cachedUser?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || cachedUser?.phone || '');
   const [email, setEmail] = useState(user?.email || cachedUser?.email || '');
-  const [farmName, setFarmName] = useState('My Family Farm');
-  const [region, setRegion] = useState('Oromia');
-  const [woreda, setWoreda] = useState('Central District');
-  const [bio, setBio] = useState('Specializing in organically produced seasonal crops and vegetables.');
-  const [specialtiesText, setSpecialtiesText] = useState('Tomatoes, Red Onions, Sidama Coffee, Maize');
+  const [farmName, setFarmName] = useState('');
+  const [region, setRegion] = useState('');
+  const [woreda, setWoreda] = useState('');
+  const [bio, setBio] = useState('');
+  const [specialtiesText, setSpecialtiesText] = useState('');
+  const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED' | null>(null);
+
+  const loadProfile = async () => {
+    setLoadingProfile(true);
+    setLoadError(null);
+    try {
+      const res = await onboardingApi.getStatus();
+      const docs = (res.farmerProfile?.verificationDocuments as any) || {};
+      if (res.fullName) setFullName(res.fullName);
+      if (res.phone) setPhone(res.phone);
+      if (res.email) setEmail(res.email);
+      const prof: any = res.farmerProfile || {};
+      setFarmName(prof.farmName || '');
+      setBio(prof.farmDescription || '');
+      setRegion(prof.region || docs.region || '');
+      setWoreda(prof.woreda || docs.woreda || '');
+      if (prof.verificationStatus) {
+        setVerificationStatus(prof.verificationStatus);
+      }
+      const specs = Array.isArray(prof.specialties) && prof.specialties.length > 0 ? prof.specialties : docs.specialties;
+      if (Array.isArray(specs) && specs.length > 0) {
+        setSpecialtiesText(specs.join(', '));
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load farm profile from database.');
+      if (user || cachedUser) {
+        setFullName(user?.fullName || cachedUser?.fullName || '');
+        setPhone(user?.phone || cachedUser?.phone || '');
+        setEmail(user?.email || cachedUser?.email || '');
+      }
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
 
   useEffect(() => {
-    async function loadProfile() {
-      try {
-        const res = await onboardingApi.getStatus();
-        const docs = (res.farmerProfile?.verificationDocuments as any) || {};
-        if (res.fullName) setFullName(res.fullName);
-        if (res.phone) setPhone(res.phone);
-        if (res.email) setEmail(res.email);
-        if (res.farmerProfile?.farmName) setFarmName(res.farmerProfile.farmName);
-        if (res.farmerProfile?.farmDescription) setBio(res.farmerProfile.farmDescription);
-        if (docs.region) setRegion(docs.region);
-        if (docs.woreda) setWoreda(docs.woreda);
-        if (Array.isArray(docs.specialties) && docs.specialties.length > 0) {
-          setSpecialtiesText(docs.specialties.join(', '));
-        }
-      } catch (err) {
-        if (user || cachedUser) {
-          setFullName(user?.fullName || cachedUser?.fullName || 'Farmer');
-          setPhone(user?.phone || cachedUser?.phone || '');
-          setEmail(user?.email || cachedUser?.email || '');
-        }
-      }
-    }
     loadProfile();
   }, [user]);
 
@@ -138,6 +154,14 @@ export default function ProfilePage(props: any) {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 max-w-4xl">
+        {loadError && (
+          <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-xl text-xs font-semibold flex items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <button onClick={loadProfile} className="underline font-bold cursor-pointer">
+              Retry
+            </button>
+          </div>
+        )}
         {saveError && (
           <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold">
             {saveError}
@@ -167,20 +191,36 @@ export default function ProfilePage(props: any) {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-xl font-black text-gray-800 dark:text-white flex items-center gap-2">
-                  {fullName || 'Producer'}
-                  <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                  {loadingProfile ? 'Loading...' : fullName || 'Producer'}
+                  {verificationStatus === 'VERIFIED' && (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                  )}
                 </h2>
-                <p className="text-xs text-gray-500">{farmName} · Registered Producer</p>
+                <p className="text-xs text-gray-500">{farmName || 'Farm profile'} · Registered Producer</p>
               </div>
-              <span className="self-start px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                Verified Seller
+              <span
+                className={`self-start px-3 py-1 rounded-full text-xs font-extrabold ${
+                  verificationStatus === 'VERIFIED'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                    : verificationStatus === 'REJECTED'
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                }`}
+              >
+                {verificationStatus === 'VERIFIED'
+                  ? 'Verified Seller'
+                  : verificationStatus === 'REJECTED'
+                  ? 'Correction Needed'
+                  : verificationStatus === 'SUSPENDED'
+                  ? 'Suspended'
+                  : 'Pending Verification'}
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-gray-600 dark:text-gray-300 pt-2 border-t border-gray-100 dark:border-white/5">
               <div className="flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-emerald-600" />
-                <span>{region ? `${region}, ${woreda}` : 'Location pending'}</span>
+                <span>{region ? `${region}${woreda ? `, ${woreda}` : ''}` : 'Location pending'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <Phone className="w-4 h-4 text-emerald-600" />

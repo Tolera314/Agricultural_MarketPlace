@@ -3,9 +3,11 @@
 import React, { Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import FarmerDashboardContent from '@/components/farmer/FarmerDashboardContent';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 export default function FarmerDashboardPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const router = useRouter();
 
   const handleNavigate = (page: string) => {
@@ -20,7 +22,7 @@ export default function FarmerDashboardPage(props: any) {
     <Suspense fallback={null}>
       <FarmerDashboardContent
         activePage="dashboard"
-        onOpenSidebar={onOpenSidebar || (() => {})}
+        onOpenSidebar={onOpenSidebar}
         onNavigate={handleNavigate}
       />
     </Suspense>

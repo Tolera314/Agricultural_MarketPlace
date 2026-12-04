@@ -1,7 +1,6 @@
 'use client';
 
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
 export interface ChatSender {
@@ -57,21 +56,9 @@ export interface ConversationDetail {
 }
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getAccessToken();
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...((options.headers as Record<string, string>) ?? {}),
-  };
-
   let res: Response;
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      credentials: 'include',
-      headers,
-    });
+    res = await authFetch(path, options);
   } catch (netErr: any) {
     throw new ApiClientError({
       code: 'NETWORK_ERROR',

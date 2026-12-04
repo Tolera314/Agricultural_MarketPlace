@@ -38,70 +38,16 @@ interface DisplayFarmer {
   avatarUrl: string;
 }
 
-const FALLBACK_FARMERS: DisplayFarmer[] = [
-  {
-    id: 'farmer-abebe-uuid',
-    name: 'Abebe Tadesse',
-    farmName: 'Abebe Tadesse Farm',
-    locationName: 'Addis Ababa',
-    distanceKm: 1.2,
-    distanceDisplay: '1.2 km',
-    rating: 4.8,
-    reviewsCount: 124,
-    productsSummary: 'Organic Tomatoes, Red Onions, French Green Beans',
-    priceRangeDisplay: 'ETB 60 - 80 /kg',
-    avatarUrl: '/images/avatar_abebe_hd.jpg',
-  },
-  {
-    id: 'farmer-mekannen-uuid',
-    name: 'Mekannen Girma',
-    farmName: 'Girma Family Farms',
-    locationName: 'Addis Ababa',
-    distanceKm: 3.4,
-    distanceDisplay: '3.4 km',
-    rating: 4.6,
-    reviewsCount: 98,
-    productsSummary: 'Highland Yellow Potatoes, White Maize Grain',
-    priceRangeDisplay: 'ETB 38 - 45 /kg',
-    avatarUrl: '/images/avatar_mekonnen_hd.jpg',
-  },
-  {
-    id: 'farmer-heran-uuid',
-    name: 'Selamawit Bekele',
-    farmName: 'Selamawit Bekele Greenhouse',
-    locationName: 'Addis Ababa',
-    distanceKm: 5.1,
-    distanceDisplay: '5.1 km',
-    rating: 4.9,
-    reviewsCount: 152,
-    productsSummary: 'Crisp Hydroponic Romaine Lettuce, Baby Spinach',
-    priceRangeDisplay: 'ETB 40 - 55 /head',
-    avatarUrl: '/images/avatar_selamawit_hd.jpg',
-  },
-  {
-    id: 'farmer-awash-uuid',
-    name: 'Awash Valley Coop',
-    farmName: 'Awash Valley Farmers Union',
-    locationName: 'Awash / Oromia',
-    distanceKm: 14.8,
-    distanceDisplay: '14.8 km',
-    rating: 5.0,
-    reviewsCount: 185,
-    productsSummary: 'Single-Origin Yirgacheffe Coffee, Sun-Dried Pulses',
-    priceRangeDisplay: 'ETB 110 - 340 /kg',
-    avatarUrl: '/images/avatar_abebe_hd.jpg',
-  },
-];
-
 export default function FarmersDirectoryPage() {
   const router = useRouter();
   const { isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
 
   const { user, isAuthenticated } = useAuth();
   const [currentLocation] = useState(SUPPORTED_LOCATIONS[0]);
-  const [farmers, setFarmers] = useState<DisplayFarmer[]>(FALLBACK_FARMERS);
+  const [farmers, setFarmers] = useState<DisplayFarmer[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Authentication required modal for guests initiating chats
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -117,40 +63,39 @@ export default function FarmersDirectoryPage() {
     router.push(`/dashboard/buyer?tab=messages&farmerId=${farmer.id}`);
   };
 
-  useEffect(() => {
-    let isMounted = true;
-    async function loadFarmers() {
-      setIsLoading(true);
-      try {
-        const res = await buyerApi.getNearbyFarmers();
-        if (isMounted && res?.data && Array.isArray(res.data) && res.data.length > 0) {
-          const mapped: DisplayFarmer[] = res.data.map((f: any) => ({
-            id: f.id,
-            name: f.name || 'Local Farmer',
-            farmName: f.farmName || f.name || 'Family Farm',
-            locationName: f.locationName || 'Addis Ababa',
-            distanceKm: f.distanceKm ?? 2.5,
-            distanceDisplay: f.distanceDisplay || `${f.distanceKm ?? 2.5} km`,
-            rating: f.rating || 4.8,
-            reviewsCount: f.reviewsCount || 50,
-            productsSummary: f.productsSummary || (Array.isArray(f.productsList) ? f.productsList.join(', ') : 'Fresh seasonal crops'),
-            priceRangeDisplay: f.priceRangeDisplay || 'Farm Gate Pricing',
-            avatarUrl: f.avatarUrl || '/images/avatar_abebe_hd.jpg',
-          }));
-          setFarmers(mapped);
-        }
-      } catch (err) {
-        console.warn('Backend farmers fetch offline, using local data:', err);
-        if (isMounted) setFarmers(FALLBACK_FARMERS);
-      } finally {
-        if (isMounted) setIsLoading(false);
+  const loadFarmers = async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await buyerApi.getNearbyFarmers();
+      if (res?.data && Array.isArray(res.data)) {
+        const mapped: DisplayFarmer[] = res.data.map((f: any) => ({
+          id: f.id,
+          name: f.name || 'Local Farmer',
+          farmName: f.farmName || f.name || 'Family Farm',
+          locationName: f.locationName || 'Ethiopia',
+          distanceKm: f.distanceKm ?? 0,
+          distanceDisplay: f.distanceDisplay || `${f.distanceKm ?? 0} km`,
+          rating: typeof f.rating === 'number' ? f.rating : 0,
+          reviewsCount: f.reviewsCount ?? 0,
+          productsSummary: f.productsSummary || (Array.isArray(f.productsList) ? f.productsList.join(', ') : 'No active listings'),
+          priceRangeDisplay: f.priceRangeDisplay || 'Price unavailable',
+          avatarUrl: f.avatarUrl || '/images/avatar_abebe_hd.jpg',
+        }));
+        setFarmers(mapped);
+      } else {
+        setFarmers([]);
       }
+    } catch (err: any) {
+      setFarmers([]);
+      setError(err?.message || 'Unable to load verified farmers directory from database.');
+    } finally {
+      setIsLoading(false);
     }
+  };
 
+  useEffect(() => {
     loadFarmers();
-    return () => {
-      isMounted = false;
-    };
   }, []);
 
   const filteredFarmers = farmers.filter((f) => {
@@ -224,6 +169,33 @@ export default function FarmersDirectoryPage() {
         </div>
 
         {/* Farmers Grid */}
+        {isLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div key={idx} className="h-52 rounded-2xl bg-slate-100 dark:bg-[#11221C] animate-pulse border border-[#E2EAE5] dark:border-[#1E3A2F]" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="text-center py-14 bg-white dark:bg-[#11221C] rounded-2xl border border-rose-200 dark:border-rose-800/50 space-y-3">
+            <h3 className="font-bold text-rose-700 dark:text-rose-300 text-base">Unable to load verified farmers</h3>
+            <p className="text-xs text-[#638275] dark:text-[#7A9C8D] max-w-sm mx-auto">{error}</p>
+            <button
+              onClick={loadFarmers}
+              className="px-4 py-2 rounded-xl bg-[#2E7D32] hover:bg-[#1B5E20] text-white text-xs font-bold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : filteredFarmers.length === 0 ? (
+          <div className="text-center py-14 bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] space-y-2">
+            <h3 className="font-bold text-[#11382B] dark:text-[#EDF7F1] text-base">No verified farmers found</h3>
+            <p className="text-xs text-[#638275] dark:text-[#7A9C8D] max-w-sm mx-auto">
+              {searchQuery.trim()
+                ? 'Try clearing or adjusting your search query.'
+                : 'No verified farmers are currently registered within your service area.'}
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {filteredFarmers.map((farmer) => (
             <div
@@ -304,6 +276,7 @@ export default function FarmersDirectoryPage() {
             </div>
           ))}
         </div>
+        )}
       </main>
 
       {/* 2. Global Footer */}

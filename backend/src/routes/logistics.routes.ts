@@ -7,6 +7,7 @@ const router = Router();
 
 // ─── Public / Evaluative Logistics Capabilities ─────────────────────────────
 router.get('/policies/public', logisticsController.getPublicPolicy);
+router.get('/corridors/public', logisticsController.getPublicCorridors);
 router.post('/fulfillment/evaluate', logisticsController.evaluateFulfillment);
 router.post('/quotations/calculate', logisticsController.calculateQuotation);
 router.get('/quotations/:orderId', requireAuth, logisticsController.getOrderQuotation);
@@ -15,89 +16,48 @@ router.get('/quotations/:orderId', requireAuth, logisticsController.getOrderQuot
 router.post(
   '/upload',
   requireAuth,
+  requireRole('BUYER', 'FARMER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   handleSingleUpload('file', uploadMemoryDocument),
   logisticsController.uploadLogisticsMedia
 );
 
-// ─── Transport Provider, Fleet & Driver Management ──────────────────────────
-router.get('/providers/profile', requireAuth, logisticsController.getProviderProfile);
-router.put('/providers/profile', requireAuth, logisticsController.updateProviderProfile);
-router.post('/providers/register', requireAuth, logisticsController.registerProvider);
-
+// ─── Delivery Worker Inter-City Freight Shipments & Settlements ─────────────
 router.get(
-  '/providers/vehicles',
+  '/worker/earnings',
   requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.getVehicles
-);
-router.post(
-  '/providers/vehicles',
-  requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.addVehicle
-);
-router.patch(
-  '/providers/vehicles/:vehicleId',
-  requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.updateVehicle
-);
-
-router.get(
-  '/providers/drivers',
-  requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.getDrivers
-);
-router.post(
-  '/providers/drivers',
-  requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.addDriver
-);
-router.patch(
-  '/providers/drivers/:driverId',
-  requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.updateDriver
-);
-
-router.get(
-  '/providers/earnings',
-  requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.getProviderEarnings
+  requireRole('DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  logisticsController.getWorkerEarnings
 );
 router.get(
-  '/providers/shipments',
+  '/worker/shipments',
   requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
-  logisticsController.getProviderShipments
+  requireRole('DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  logisticsController.getWorkerShipments
 );
 
 // ─── Shipment Lifecycle, Pickups, Milestones & Incidents ───────────────────
 router.get(
   '/shipments/available',
   requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   logisticsController.getAvailableShipments
 );
 router.post(
   '/shipments/:id/accept',
   requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   logisticsController.acceptShipment
 );
 router.post(
   '/shipments/:id/reject',
   requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   logisticsController.rejectShipment
 );
 router.post(
   '/shipments/:id/milestone',
   requireAuth,
-  requireRole('TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   logisticsController.updateMilestone
 );
 router.post(
@@ -115,7 +75,7 @@ router.get(
 router.post(
   '/shipments/:id/pickups/:pickupId/confirm',
   requireAuth,
-  requireRole('FARMER', 'TRANSPORT_PROVIDER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('FARMER', 'DELIVERY_WORKER', 'ADMIN', 'SUPERADMIN'),
   logisticsController.confirmPickup
 );
 router.get(
@@ -167,11 +127,7 @@ router.get('/admin/consolidation/candidates', requireAuth, requireRole('ADMIN', 
 router.post('/admin/consolidate/evaluate', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.adminEvaluateConsolidation);
 router.post('/admin/consolidate', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.adminConsolidate);
 
-router.get('/admin/providers', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.getAdminProviders);
-router.patch('/admin/providers/:id/verify', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.adminVerifyProvider);
-
-router.get('/admin/vehicles', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.getAdminVehicles);
-router.patch('/admin/vehicles/:id/verify', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.adminVerifyVehicle);
+router.get('/admin/workers', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.getAdminWorkers);
 
 router.get('/admin/rates', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.getAdminRates);
 router.post('/admin/rates', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), logisticsController.saveAdminRate);

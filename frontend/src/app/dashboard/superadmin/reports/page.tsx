@@ -107,9 +107,22 @@ export default function SuperadminReportsPage() {
         </div>
       )}
 
-      {loading || !data ? (
+      {loading ? (
         <div className="py-20 text-center text-gray-400 text-sm">
           Aggregating financial and trade datasets...
+        </div>
+      ) : error || !data ? (
+        <div className="py-12 px-6 bg-white dark:bg-[#0A2218] border border-red-200 dark:border-red-900/40 rounded-2xl text-center space-y-3">
+          <p className="text-sm font-bold text-red-700 dark:text-red-300">
+            {error || 'Unable to load platform analytics report.'}
+          </p>
+          <button
+            onClick={loadReports}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
         </div>
       ) : (
         <>

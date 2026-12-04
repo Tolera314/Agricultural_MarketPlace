@@ -3,32 +3,15 @@
  * Handles role selection, draft persistence, document upload, and farmer/worker verification submissions.
  */
 
-import { getAccessToken, setAccessToken, setCurrentUser, getCurrentUser } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch, setAccessToken, setCurrentUser, getCurrentUser } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
-
-const API_BASE = API_BASE_URL;
-
-function getAuthHeaders(isFormData = false): HeadersInit {
-  const headers: Record<string, string> = {};
-  if (!isFormData) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const token = getAccessToken();
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  return headers;
-}
 
 export interface OnboardingStatusData {
   userId: string;
   fullName: string;
   phone: string;
   email?: string | null;
-  role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | 'ADMIN' | 'SUPERADMIN';
+  role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'ADMIN' | 'SUPERADMIN';
   isVerified: boolean;
   isActive: boolean;
   onboardingStatus: 'PENDING_ROLE' | 'IN_PROGRESS' | 'PENDING_VERIFICATION' | 'COMPLETED' | 'REJECTED';
@@ -50,6 +33,9 @@ export interface OnboardingStatusData {
     vehicleType: string;
     vehiclePlate?: string | null;
     vehicleCapacityKg?: number | null;
+    usableCargoVolumeM3?: number | null;
+    hasRefrigeration?: boolean;
+    operatingCities?: string[];
     availability: string;
     verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
     verificationNote?: string | null;
@@ -62,13 +48,6 @@ export interface OnboardingStatusData {
     id: string;
     preferredDeliveryAddress?: string | null;
   } | null;
-  transportProviderProfile?: {
-    id: string;
-    companyName: string;
-    verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
-    verificationNote?: string | null;
-    operatingCities: string[];
-  } | null;
 }
 
 export const onboardingApi = {
@@ -78,9 +57,8 @@ export const onboardingApi = {
   async getStatus(): Promise<OnboardingStatusData> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/status`, {
+      res = await authFetch('/api/onboarding/status', {
         method: 'GET',
-        headers: getAuthHeaders(),
       });
     } catch (netErr: any) {
       throw new ApiClientError({
@@ -104,7 +82,7 @@ export const onboardingApi = {
   /**
    * Submit role selection
    */
-  async selectRole(role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER'): Promise<{
+  async selectRole(role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER'): Promise<{
     token: string;
     user: {
       id: string;
@@ -118,9 +96,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/select-role`, {
+      res = await authFetch('/api/onboarding/select-role', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify({ role }),
       });
     } catch (netErr: any) {
@@ -154,9 +131,8 @@ export const onboardingApi = {
   async saveDraft(draft: any): Promise<{ savedAt: string }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/draft`, {
+      res = await authFetch('/api/onboarding/draft', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify({ draft }),
       });
     } catch (netErr: any) {
@@ -184,9 +160,8 @@ export const onboardingApi = {
   async getDraft(): Promise<any> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/draft`, {
+      res = await authFetch('/api/onboarding/draft', {
         method: 'GET',
-        headers: getAuthHeaders(),
       });
     } catch (netErr: any) {
       throw new ApiClientError({
@@ -222,9 +197,8 @@ export const onboardingApi = {
 
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/upload`, {
+      res = await authFetch('/api/onboarding/upload', {
         method: 'POST',
-        headers: getAuthHeaders(true),
         body: formData,
       });
     } catch (netErr: any) {
@@ -256,9 +230,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/submit-farmer`, {
+      res = await authFetch('/api/onboarding/submit-farmer', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
     } catch (netErr: any) {
@@ -309,9 +282,8 @@ export const onboardingApi = {
   }> {
     let res: Response;
     try {
-      res = await fetch(`${API_BASE}/api/onboarding/submit-worker`, {
+      res = await authFetch('/api/onboarding/submit-worker', {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify(data),
       });
     } catch (netErr: any) {
@@ -349,46 +321,6 @@ export const onboardingApi = {
       }
     }
 
-    return payload;
-  },
-
-  /**
-   * Submit Commercial Transport Provider application
-   */
-  async submitTransportProviderApplication(data: any): Promise<{
-    profileId: string;
-    verificationStatus: string;
-  }> {
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE}/api/onboarding/submit-transport-provider`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(data),
-      });
-    } catch (netErr: any) {
-      throw new ApiClientError({
-        code: 'NETWORK_ERROR',
-        message: getHumanReadableErrorMessage(netErr),
-        status: 0,
-      });
-    }
-
-    const parsed = await safeParseApiResponse<any>(res);
-    if (!parsed.ok) {
-      throw new ApiClientError(parsed.error || {
-        message: 'Unable to submit your transport provider application. Please check your entries.',
-        status: res.status,
-      });
-    }
-
-    const payload = parsed.data?.data !== undefined ? parsed.data.data : parsed.data;
-    if (payload?.token || payload?.accessToken) {
-      setAccessToken(payload.token || payload.accessToken);
-    }
-    if (payload?.user) {
-      setCurrentUser(payload.user);
-    }
     return payload;
   },
 };

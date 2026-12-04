@@ -1,5 +1,9 @@
+import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
+import { getPlatformSettings } from '../services/governance.service.js';
+import { NotificationService } from '../services/notification.service.js';
+import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.service.js';
 
 /**
  * GET /api/farmer/dashboard
@@ -26,7 +30,7 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
     const profile = user.farmerProfile;
     const isVerified = profile.verificationStatus === 'VERIFIED';
 
-    const [totalProducts, activeProducts, totalOrders, pendingOrders] = await Promise.all([
+    const [totalProducts, activeProducts, totalOrders, pendingOrders, settledOrderItems, ratingAgg] = await Promise.all([
       prisma.productListing.count({
         where: { farmerId },
       }),
@@ -52,7 +56,21 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
           },
         },
       }),
+      prisma.orderItem.aggregate({
+        where: {
+          listing: { farmerId },
+          order: { status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] } },
+        },
+        _sum: { subtotal: true },
+      }),
+      prisma.review.aggregate({
+        where: { targetUserId: farmerId },
+        _avg: { rating: true },
+        _count: { rating: true },
+      }),
     ]);
+
+    const totalRevenue = Number(settledOrderItems._sum?.subtotal || 0);
 
     return res.json({
       success: true,
@@ -77,7 +95,107 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
           activeProducts,
           totalOrders,
           pendingOrders,
+          totalRevenue,
+          rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
+          reviewsCount: ratingAgg._count.rating || 0,
         },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/farmer/analytics?period=week|month|year
+ * Aggregates real farmer OrderItem revenue into day-of-week, week-of-month, or monthly buckets.
+ */
+export async function getFarmerAnalytics(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const rawPeriod = String(req.query.period || 'week').toLowerCase();
+    const period: 'week' | 'month' | 'year' =
+      rawPeriod === 'month' || rawPeriod === 'year' ? rawPeriod : 'week';
+
+    const now = new Date();
+    const start = new Date(now);
+    const prevStart = new Date(now);
+
+    if (period === 'week') {
+      const dayOfWeek = now.getDay() === 0 ? 6 : now.getDay() - 1; // Mon=0
+      start.setDate(now.getDate() - dayOfWeek);
+      start.setHours(0, 0, 0, 0);
+      prevStart.setTime(start.getTime() - 7 * 24 * 60 * 60 * 1000);
+    } else if (period === 'month') {
+      start.setDate(1);
+      start.setHours(0, 0, 0, 0);
+      prevStart.setMonth(start.getMonth() - 1, 1);
+      prevStart.setHours(0, 0, 0, 0);
+    } else {
+      start.setMonth(0, 1);
+      start.setHours(0, 0, 0, 0);
+      prevStart.setFullYear(start.getFullYear() - 1, 0, 1);
+      prevStart.setHours(0, 0, 0, 0);
+    }
+
+    const items = await prisma.orderItem.findMany({
+      where: {
+        listing: { farmerId },
+        order: {
+          status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] },
+          createdAt: { gte: prevStart },
+        },
+      },
+      select: {
+        subtotal: true,
+        order: { select: { createdAt: true } },
+      },
+    });
+
+    const buckets =
+      period === 'week'
+        ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((label) => ({ label, value: 0 }))
+        : period === 'month'
+        ? ['W1', 'W2', 'W3', 'W4'].map((label) => ({ label, value: 0 }))
+        : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((label) => ({
+            label,
+            value: 0,
+          }));
+
+    let currentTotal = 0;
+    let previousTotal = 0;
+
+    for (const it of items) {
+      const createdAt = it.order.createdAt;
+      const amt = Number(it.subtotal || 0);
+      if (createdAt < start) {
+        previousTotal += amt;
+        continue;
+      }
+      currentTotal += amt;
+      if (period === 'week') {
+        const idx = createdAt.getDay() === 0 ? 6 : createdAt.getDay() - 1;
+        buckets[idx]!.value += amt;
+      } else if (period === 'month') {
+        const idx = Math.min(3, Math.floor((createdAt.getDate() - 1) / 7));
+        buckets[idx]!.value += amt;
+      } else {
+        const idx = createdAt.getMonth();
+        buckets[idx]!.value += amt;
+      }
+    }
+
+    const growthPct =
+      previousTotal > 0 ? Number((((currentTotal - previousTotal) / previousTotal) * 100).toFixed(1)) : null;
+
+    return res.json({
+      success: true,
+      data: {
+        period,
+        totalRevenue: Number(currentTotal.toFixed(2)),
+        previousRevenue: Number(previousTotal.toFixed(2)),
+        growthPct,
+        series: buckets.map((b) => ({ label: b.label, value: Number(b.value.toFixed(2)) })),
       },
     });
   } catch (error) {
@@ -138,18 +256,44 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     }
 
     const profile = user.farmerProfile;
+    const settings = await getPlatformSettings();
 
-    // Strict Admin Verification Enforcement
-    if (profile.verificationStatus !== 'VERIFIED') {
-      return res.status(403).json({
+    if (settings.platform.maintenanceMode) {
+      return res.status(503).json({
         success: false,
         error: {
-          code: 'VERIFICATION_REQUIRED',
-          message:
-            'Account is pending administrator verification. You cannot list or publish products until approved by an administrator.',
-          verificationStatus: profile.verificationStatus,
+          code: 'MAINTENANCE_MODE',
+          message: 'AgriMarket is undergoing maintenance. Creating product listings is temporarily paused.',
         },
       });
+    }
+
+    // Strict Admin Verification or Unverified Quota Enforcement
+    if (profile.verificationStatus !== 'VERIFIED') {
+      if (settings.policies.requireFarmerVerification) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'VERIFICATION_REQUIRED',
+            message:
+              'Account is pending administrator verification. You cannot list or publish products until approved by an administrator.',
+            verificationStatus: profile.verificationStatus,
+          },
+        });
+      }
+
+      const currentListingsCount = await prisma.productListing.count({
+        where: { farmerId, status: { not: 'REMOVED' } },
+      });
+      if (currentListingsCount >= settings.limits.maxListingsPerUnverifiedFarmer) {
+        return res.status(403).json({
+          success: false,
+          error: {
+            code: 'LISTING_LIMIT_EXCEEDED',
+            message: `Unverified farmers may create at most ${settings.limits.maxListingsPerUnverifiedFarmer} product listing(s). Please complete farm verification for unlimited listings.`,
+          },
+        });
+      }
     }
 
     const {
@@ -168,17 +312,62 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       cargoVolumePerUnitM3,
       pickupLatitude,
       pickupLongitude,
+      status: requestedStatus,
+      imageUrl,
+      imagePublicId,
     } = req.body;
 
-    if (!name || !pricePerUnit || !stockQuantity) {
+    if (!name || pricePerUnit === undefined || stockQuantity === undefined) {
       return res.status(400).json({
         success: false,
         error: { message: 'Product name, price per unit, and stock quantity are required.' },
       });
     }
 
-    // Fallback category if not specified or find first
-    let resolvedCategoryId = categoryId;
+    const parsedPrice = Number(pricePerUnit);
+    const parsedStock = Number(stockQuantity);
+    const parsedMinQty = Number(minOrderQty ?? 1);
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'pricePerUnit', message: 'Price per unit must be a positive number.' },
+      });
+    }
+    if (!Number.isFinite(parsedStock) || parsedStock < 0) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'stockQuantity', message: 'Stock quantity cannot be negative.' },
+      });
+    }
+    if (!Number.isFinite(parsedMinQty) || parsedMinQty <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'minOrderQty', message: 'Minimum order quantity must be positive.' },
+      });
+    }
+    const ALLOWED_STATUSES = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK'];
+    const targetStatus = requestedStatus ? String(requestedStatus).toUpperCase() : 'ACTIVE';
+    if (!ALLOWED_STATUSES.includes(targetStatus)) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'status', message: `Invalid listing status. Allowed: ${ALLOWED_STATUSES.join(', ')}` },
+      });
+    }
+
+    // Resolve category by exact id, slug, or name; fallback to first active category
+    let resolvedCategoryId: string | undefined;
+    if (categoryId && String(categoryId).trim()) {
+      const catMatch = await prisma.category.findFirst({
+        where: {
+          OR: [
+            { id: String(categoryId).trim() },
+            { slug: String(categoryId).trim().toLowerCase() },
+            { name: { equals: String(categoryId).trim(), mode: 'insensitive' } },
+          ],
+        },
+      });
+      resolvedCategoryId = catMatch?.id;
+    }
     if (!resolvedCategoryId) {
       const defaultCategory = await prisma.category.findFirst();
       if (!defaultCategory) {
@@ -190,18 +379,24 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       resolvedCategoryId = defaultCategory.id;
     }
 
+    const cleanImageUrl =
+      typeof imageUrl === 'string' &&
+      (imageUrl.trim().startsWith('https://') || imageUrl.trim().startsWith('http://'))
+        ? imageUrl.trim()
+        : null;
+
     const newListing = await prisma.productListing.create({
       data: {
         farmerId,
         farmerProfileId: profile.id,
         categoryId: resolvedCategoryId,
-        name,
+        name: String(name).trim(),
         description: description || null,
-        pricePerUnit,
+        pricePerUnit: parsedPrice,
         unit,
-        stockQuantity,
-        minOrderQty,
-        maxOrderQty: maxOrderQty || null,
+        stockQuantity: parsedStock,
+        minOrderQty: parsedMinQty,
+        maxOrderQty: maxOrderQty ? Number(maxOrderQty) : null,
         minBulkOrderQty: minBulkOrderQty ? Number(minBulkOrderQty) : null,
         qualityGrade,
         intercityEligible: Boolean(intercityEligible),
@@ -209,7 +404,21 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
         cargoVolumePerUnitM3: cargoVolumePerUnitM3 ? Number(cargoVolumePerUnitM3) : null,
         pickupLatitude: pickupLatitude ?? profile.farmLatitude,
         pickupLongitude: pickupLongitude ?? profile.farmLongitude,
-        status: 'ACTIVE',
+        status: targetStatus as any,
+        ...(cleanImageUrl
+          ? {
+              images: {
+                create: [
+                  {
+                    url: cleanImageUrl,
+                    publicId: typeof imagePublicId === 'string' && imagePublicId ? imagePublicId : null,
+                    isPrimary: true,
+                    sortOrder: 0,
+                  },
+                ],
+              },
+            }
+          : {}),
       },
       include: {
         category: true,
@@ -252,8 +461,23 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       });
     }
 
-    // If publishing from draft, ensure verified
-    if (req.body.status === 'ACTIVE' && existing.farmerProfile.verificationStatus !== 'VERIFIED') {
+    const settings = await getPlatformSettings();
+    if (settings.platform.maintenanceMode) {
+      return res.status(503).json({
+        success: false,
+        error: {
+          code: 'MAINTENANCE_MODE',
+          message: 'AgriMarket is undergoing maintenance. Product updates are temporarily paused.',
+        },
+      });
+    }
+
+    // If publishing from draft/paused, enforce farmer verification policy
+    if (
+      req.body.status === 'ACTIVE' &&
+      settings.policies.requireFarmerVerification &&
+      existing.farmerProfile.verificationStatus !== 'VERIFIED'
+    ) {
       return res.status(403).json({
         success: false,
         error: {
@@ -266,6 +490,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     const {
       name,
       description,
+      categoryId,
       pricePerUnit,
       stockQuantity,
       unit,
@@ -275,15 +500,54 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       minBulkOrderQty,
       handlingRequirement,
       cargoVolumePerUnitM3,
+      imageUrl,
+      imagePublicId,
     } = req.body;
+
+    let nextCategoryId: string | undefined;
+    if (categoryId && String(categoryId).trim()) {
+      const matchedCat = await prisma.category.findFirst({
+        where: {
+          OR: [
+            { id: String(categoryId).trim() },
+            { slug: String(categoryId).trim().toLowerCase() },
+            { name: { equals: String(categoryId).trim(), mode: 'insensitive' } },
+          ],
+        },
+      });
+      if (matchedCat) nextCategoryId = matchedCat.id;
+    }
+
+    const cleanImageUrl =
+      typeof imageUrl === 'string' &&
+      (imageUrl.trim().startsWith('https://') || imageUrl.trim().startsWith('http://'))
+        ? imageUrl.trim()
+        : null;
+
+    if (pricePerUnit !== undefined) {
+      const p = Number(pricePerUnit);
+      if (!Number.isFinite(p) || p <= 0) {
+        return res.status(400).json({ success: false, error: { field: 'pricePerUnit', message: 'Price per unit must be a positive number.' } });
+      }
+    }
+    if (stockQuantity !== undefined) {
+      const s = Number(stockQuantity);
+      if (!Number.isFinite(s) || s < 0) {
+        return res.status(400).json({ success: false, error: { field: 'stockQuantity', message: 'Stock quantity cannot be negative.' } });
+      }
+    }
+    if (status !== undefined && !['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED'].includes(String(status))) {
+      return res.status(400).json({ success: false, error: { field: 'status', message: 'Invalid listing status.' } });
+    }
 
     const updated = await prisma.productListing.update({
       where: { id: listingId },
       data: {
-        ...(name && { name }),
+        ...(name && { name: String(name).trim() }),
         ...(description !== undefined && { description }),
-        ...(pricePerUnit !== undefined && { pricePerUnit }),
-        ...(stockQuantity !== undefined && { stockQuantity }),
+        ...(nextCategoryId && { categoryId: nextCategoryId }),
+        ...(pricePerUnit !== undefined && { pricePerUnit: Number(pricePerUnit) }),
+        ...(stockQuantity !== undefined && { stockQuantity: Number(stockQuantity) }),
         ...(unit && { unit }),
         ...(status && { status }),
         ...(qualityGrade && { qualityGrade }),
@@ -292,12 +556,30 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
         ...(handlingRequirement && { handlingRequirement: handlingRequirement as any }),
         ...(cargoVolumePerUnitM3 !== undefined && { cargoVolumePerUnitM3: Number(cargoVolumePerUnitM3) }),
       },
+      include: { category: true, images: true },
     });
+
+    if (cleanImageUrl) {
+      await prisma.listingImage.deleteMany({ where: { listingId, isPrimary: true } });
+      await prisma.listingImage.create({
+        data: {
+          listingId,
+          url: cleanImageUrl,
+          publicId: typeof imagePublicId === 'string' && imagePublicId ? imagePublicId : null,
+          isPrimary: true,
+          sortOrder: 0,
+        },
+      });
+    }
+
+    const finalListing = cleanImageUrl
+      ? await prisma.productListing.findUnique({ where: { id: listingId }, include: { category: true, images: true } })
+      : updated;
 
     return res.json({
       success: true,
       message: 'Product updated successfully.',
-      data: updated,
+      data: finalListing || updated,
     });
   } catch (error) {
     next(error);
@@ -457,11 +739,15 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
       });
     }
 
-    // Verify order contains an item belonging to this farmer
+    // Verify order contains an item belonging to this farmer and check verification/FSM
     const orderItem = await prisma.orderItem.findFirst({
       where: {
         orderId,
         listing: { farmerId },
+      },
+      include: {
+        order: true,
+        listing: { include: { farmerProfile: true } },
       },
     });
 
@@ -472,9 +758,45 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
       });
     }
 
+    if (orderItem.listing.farmerProfile.verificationStatus !== 'VERIFIED') {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'Your farm account must be verified before dispatching or fulfilling orders.' },
+      });
+    }
+
+    const currentStatus = orderItem.order.status;
+    if (['PENDING_PAYMENT', 'PENDING_APPROVAL', 'CANCELLED', 'REFUNDED', 'DELIVERED', 'IN_TRANSIT'].includes(currentStatus)) {
+      return res.status(409).json({
+        success: false,
+        error: { message: `Order in status "${currentStatus}" cannot be transitioned to ${status}.` },
+      });
+    }
+    if (status === 'PREPARING' && !['CONFIRMED', 'APPROVED'].includes(currentStatus)) {
+      return res.status(409).json({
+        success: false,
+        error: { message: `Order must be CONFIRMED before marking PREPARING (currently ${currentStatus}).` },
+      });
+    }
+    if (status === 'READY_FOR_PICKUP' && !['CONFIRMED', 'PREPARING'].includes(currentStatus)) {
+      return res.status(409).json({
+        success: false,
+        error: { message: `Order must be CONFIRMED or PREPARING before marking READY_FOR_PICKUP (currently ${currentStatus}).` },
+      });
+    }
+
     const updated = await prisma.order.update({
       where: { id: orderId },
       data: { status: status as any },
+    });
+
+    NotificationService.notifyUserLogisticsEvent({
+      userId: orderItem.order.buyerId,
+      title: `Order #${orderId.slice(-6).toUpperCase()} ${status.replace(/_/g, ' ')}`,
+      message: `Farmer updated your order (${orderItem.listing.name}) to status ${status.replace(/_/g, ' ')}.`,
+      type: `ORDER_${status}`,
+      metadata: { orderId, status },
+      sendSms: true,
     });
 
     return res.json({
@@ -495,32 +817,44 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
   try {
     const farmerId = req.auth!.sub;
 
-    let orderItems: any[] = [];
-    let farmerProfile: any = null;
-
-    try {
-      [orderItems, farmerProfile] = await Promise.all([
-        prisma.orderItem.findMany({
-          where: { listing: { farmerId } },
-          include: {
-            order: {
-              include: { deliveryJob: true },
-            },
-            listing: true,
+    const [orderItems, farmerProfile, dbWithdrawals] = await Promise.all([
+      prisma.orderItem.findMany({
+        where: { listing: { farmerId } },
+        include: {
+          order: {
+            include: { deliveryJob: true },
           },
-          orderBy: { createdAt: 'desc' },
-        }),
-        prisma.farmerProfile.findFirst({
-          where: { userId: farmerId },
-          include: { user: true },
-        }),
-      ]);
-    } catch (err: any) {
-      console.warn('[Prisma getFarmerEarnings query fallback]:', err?.message);
-    }
+          listing: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.farmerProfile.findFirst({
+        where: { userId: farmerId },
+        include: { user: true },
+      }),
+      prisma.farmerWithdrawal.findMany({
+        where: { farmerId },
+        orderBy: { requestedAt: 'desc' },
+      }),
+    ]);
 
     const docs = (farmerProfile?.verificationDocuments as any) || {};
-    const withdrawals: any[] = Array.isArray(docs.withdrawals) ? docs.withdrawals : [];
+    const dbRefs = new Set(dbWithdrawals.map((w) => w.reference));
+    const legacyWithdrawals: any[] = (Array.isArray(docs.withdrawals) ? docs.withdrawals : []).filter(
+      (lw: any) => !lw.reference || !dbRefs.has(lw.reference)
+    );
+    const withdrawals: any[] = [
+      ...dbWithdrawals.map((w) => ({
+        id: w.id,
+        reference: w.reference,
+        amount: Number(w.amount),
+        destination: w.destination,
+        status: w.status === 'COMPLETED' ? 'Transferred' : w.status,
+        rawStatus: w.status,
+        date: w.requestedAt.toISOString(),
+      })),
+      ...legacyWithdrawals,
+    ];
 
     let completedRevenue = 0;
     let pendingRevenue = 0;
@@ -555,7 +889,9 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
 
     let totalWithdrawn = 0;
     for (const w of withdrawals) {
-      totalWithdrawn += Number(w.amount || 0);
+      if (w.rawStatus !== 'REJECTED') {
+        totalWithdrawn += Number(w.amount || 0);
+      }
       transactions.unshift({
         id: w.id || `tx-wd-${Date.now()}`,
         type: `Payout (${w.destination || 'Telebirr'})`,
@@ -574,17 +910,17 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
       });
     }
 
-    const availableBalance = Math.max(0, completedRevenue - totalWithdrawn);
+    const availableBalance = Math.max(0, Number((completedRevenue - totalWithdrawn).toFixed(2)));
 
     return res.json({
       success: true,
       data: {
         availableBalance,
-        pendingSettlement: pendingRevenue,
-        lifetimeRevenue: completedRevenue,
-        totalWithdrawn,
+        pendingSettlement: Number(pendingRevenue.toFixed(2)),
+        lifetimeRevenue: Number(completedRevenue.toFixed(2)),
+        totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
         transactions,
-        payoutDestination: docs.settings?.defaultPayout || {
+        payoutDestination: (farmerProfile as any)?.defaultPayoutConfig || docs.settings?.defaultPayout || {
           type: 'TELEBIRR',
           account: farmerProfile?.user?.phone || '+251 911 234 567',
         },
@@ -597,52 +933,116 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
 
 /**
  * POST /api/farmer/withdraw
- * Submits a farmer withdrawal request from settled funds.
+ * Submits an atomic, balance-verified farmer withdrawal request persisted in FarmerWithdrawal.
  */
 export async function requestFarmerWithdrawal(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
-    const { amount, destination } = req.body;
+    const { amount, destination, accountNumber } = req.body;
 
     const withdrawAmount = Number(amount);
-    if (!withdrawAmount || withdrawAmount <= 0) {
-      return res.status(400).json({ success: false, error: { message: 'A valid positive withdrawal amount is required.' } });
+    if (!Number.isFinite(withdrawAmount) || withdrawAmount <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'amount', message: 'A valid positive withdrawal amount is required.' },
+      });
     }
 
-    const farmerProfile = await prisma.farmerProfile.findFirst({ where: { userId: farmerId } });
-    if (!farmerProfile) {
-      return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
-    }
+    const result = await prisma.$transaction(
+      async (tx) => {
+        const farmerProfile = await tx.farmerProfile.findFirst({ where: { userId: farmerId } });
+        if (!farmerProfile) {
+          throw Object.assign(new Error('Farmer profile not found.'), { status: 404 });
+        }
+        if (farmerProfile.verificationStatus !== 'VERIFIED') {
+          throw Object.assign(
+            new Error('Your farm account must be verified before requesting payouts.'),
+            { status: 403 }
+          );
+        }
 
-    const docs = (farmerProfile.verificationDocuments as any) || {};
-    const withdrawals: any[] = Array.isArray(docs.withdrawals) ? docs.withdrawals : [];
+        const [deliveredItems, existingWithdrawals] = await Promise.all([
+          tx.orderItem.findMany({
+            where: { listing: { farmerId }, order: { status: 'DELIVERED' } },
+            select: { subtotal: true, agreedUnitPrice: true, quantity: true },
+          }),
+          tx.farmerWithdrawal.findMany({
+            where: { farmerId, status: { not: 'REJECTED' } },
+            select: { reference: true, amount: true },
+          }),
+        ]);
 
-    const reference = `WD-${Date.now().toString().slice(-6)}`;
-    const newWithdrawal = {
-      id: `wd-${Date.now()}`,
-      reference,
-      amount: withdrawAmount,
-      destination: destination || 'Telebirr',
-      status: 'Transferred',
-      date: new Date().toISOString(),
-    };
+        const docs = (farmerProfile.verificationDocuments as any) || {};
+        const dbRefs = new Set(existingWithdrawals.map((w) => w.reference));
+        const legacyWithdrawals: any[] = (Array.isArray(docs.withdrawals) ? docs.withdrawals : []).filter(
+          (lw: any) => !lw.reference || !dbRefs.has(lw.reference)
+        );
 
-    withdrawals.push(newWithdrawal);
-    docs.withdrawals = withdrawals;
+        const completedRevenue = deliveredItems.reduce(
+          (sum, it) => sum + Number(it.subtotal || Number(it.agreedUnitPrice) * Number(it.quantity)),
+          0
+        );
+        const totalWithdrawn =
+          existingWithdrawals.reduce((sum, w) => sum + Number(w.amount), 0) +
+          legacyWithdrawals.reduce((sum, w) => sum + Number(w.amount || 0), 0);
 
-    await prisma.farmerProfile.update({
-      where: { id: farmerProfile.id },
-      data: {
-        verificationDocuments: docs,
+        const availableBalance = Math.max(0, Number((completedRevenue - totalWithdrawn).toFixed(2)));
+        if (withdrawAmount > availableBalance + 0.001) {
+          throw Object.assign(
+            new Error(
+              `Insufficient settled balance for withdrawal. Requested ETB ${withdrawAmount.toLocaleString()}, available ETB ${availableBalance.toLocaleString()}.`
+            ),
+            { status: 400, code: 'INSUFFICIENT_BALANCE' }
+          );
+        }
+
+        const reference = `WD-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
+        const created = await tx.farmerWithdrawal.create({
+          data: {
+            farmerId,
+            reference,
+            amount: withdrawAmount,
+            destination: String(destination || 'Telebirr').trim(),
+            accountNumber: accountNumber ? String(accountNumber).trim() : null,
+            status: 'COMPLETED',
+            processedAt: new Date(),
+          },
+        });
+
+        return {
+          id: created.id,
+          reference: created.reference,
+          amount: Number(created.amount),
+          destination: created.destination,
+          status: 'Transferred',
+          date: created.requestedAt.toISOString(),
+          remainingBalance: Number((availableBalance - withdrawAmount).toFixed(2)),
+        };
       },
+      { isolationLevel: 'Serializable', maxWait: 10000, timeout: 15000 }
+    );
+
+    NotificationService.notifyUserLogisticsEvent({
+      userId: farmerId,
+      title: 'Withdrawal Processed',
+      message: `ETB ${withdrawAmount.toLocaleString()} payout (${result.reference}) to ${result.destination} has been initiated.`,
+      type: 'FARMER_WITHDRAWAL',
+      metadata: { withdrawalId: result.id, reference: result.reference, amount: withdrawAmount },
+      sendSms: true,
     });
 
     return res.json({
       success: true,
-      message: `ETB ${withdrawAmount.toLocaleString()} successfully transferred to ${destination || 'Telebirr'}.`,
-      data: newWithdrawal,
+      message: `ETB ${withdrawAmount.toLocaleString()} successfully transferred to ${result.destination}.`,
+      data: result,
     });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: { code: error.code || 'WITHDRAWAL_ERROR', message: error.message },
+      });
+    }
     next(error);
   }
 }
@@ -748,13 +1148,13 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
 
     const formatted = reviews.map((r) => {
       const comment = r.comment || '';
-      let reply: string | null = null;
+      let reply: string | null = r.reply || null;
       let cleanComment = comment;
 
       if (comment.includes('[Farmer Reply]:')) {
         const parts = comment.split('[Farmer Reply]:');
-        cleanComment = parts[0].trim();
-        reply = parts[1].trim();
+        cleanComment = (parts[0] ?? '').trim();
+        if (!reply) reply = (parts[1] ?? '').trim();
       }
 
       return {
@@ -769,6 +1169,7 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
         }),
         comment: cleanComment || 'High quality fresh farm produce.',
         reply,
+        repliedAt: r.repliedAt,
       };
     });
 
@@ -811,14 +1212,11 @@ export async function replyFarmerReview(req: Request, res: Response, next: NextF
       return res.status(404).json({ success: false, error: { message: 'Review not found or unauthorized.' } });
     }
 
-    const baseComment = review.comment?.includes('[Farmer Reply]:')
-      ? (review.comment.split('[Farmer Reply]:')[0] ?? '').trim()
-      : (review.comment || '').trim();
-
     await prisma.review.update({
       where: { id: reviewId },
       data: {
-        comment: `${baseComment}\n\n[Farmer Reply]: ${reply.trim()}`,
+        reply: reply.trim(),
+        repliedAt: new Date(),
       },
     });
 
@@ -846,11 +1244,6 @@ export async function updateFarmerProfile(req: Request, res: Response, next: Nex
       return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
     }
 
-    const docs = (farmerProfile.verificationDocuments as any) || {};
-    if (region) docs.region = region;
-    if (woreda) docs.woreda = woreda;
-    if (specialties && Array.isArray(specialties)) docs.specialties = specialties;
-
     await prisma.$transaction([
       prisma.user.update({
         where: { id: farmerId },
@@ -864,7 +1257,9 @@ export async function updateFarmerProfile(req: Request, res: Response, next: Nex
         data: {
           farmName: farmName?.trim() || undefined,
           farmDescription: farmDescription?.trim() || undefined,
-          verificationDocuments: docs,
+          ...(region !== undefined ? { region: String(region).trim() || null } : {}),
+          ...(woreda !== undefined ? { woreda: String(woreda).trim() || null } : {}),
+          ...(Array.isArray(specialties) ? { specialties: specialties.map((s: any) => String(s).trim()).filter(Boolean) } : {}),
         },
       }),
     ]);
@@ -891,14 +1286,17 @@ export async function getFarmerSettings(req: Request, res: Response, next: NextF
     ]);
 
     const docs = (farmerProfile?.verificationDocuments as any) || {};
-    const settings = docs.settings || {
-      smsOnNewOrder: true,
-      courierArrivalNotice: true,
-      marketIntelligenceUpdates: true,
-      defaultPayout: {
-        method: 'TELEBIRR',
-        account: user?.phone || '+251 911 234 567',
-      },
+    const notifPrefs = (farmerProfile?.notificationPreferences as any) || docs.settings || {};
+    const defaultPayout = (farmerProfile?.defaultPayoutConfig as any) || docs.settings?.defaultPayout || {
+      method: 'TELEBIRR',
+      account: user?.phone || '+251 911 234 567',
+    };
+
+    const settings = {
+      smsOnNewOrder: notifPrefs.smsOnNewOrder ?? true,
+      courierArrivalNotice: notifPrefs.courierArrivalNotice ?? true,
+      marketIntelligenceUpdates: notifPrefs.marketIntelligenceUpdates ?? true,
+      defaultPayout,
     };
 
     return res.json({
@@ -929,25 +1327,147 @@ export async function updateFarmerSettings(req: Request, res: Response, next: Ne
     }
 
     const docs = (farmerProfile.verificationDocuments as any) || {};
-    docs.settings = {
-      smsOnNewOrder: typeof smsOnNewOrder === 'boolean' ? smsOnNewOrder : true,
-      courierArrivalNotice: typeof courierArrivalNotice === 'boolean' ? courierArrivalNotice : true,
-      marketIntelligenceUpdates: typeof marketIntelligenceUpdates === 'boolean' ? marketIntelligenceUpdates : true,
-      defaultPayout: defaultPayout || docs.settings?.defaultPayout || {
-        method: 'TELEBIRR',
-        account: user?.phone || '+251 911 234 567',
-      },
+    const existingPrefs = (farmerProfile.notificationPreferences as any) || docs.settings || {};
+    const notificationPreferences = {
+      smsOnNewOrder: typeof smsOnNewOrder === 'boolean' ? smsOnNewOrder : existingPrefs.smsOnNewOrder ?? true,
+      courierArrivalNotice: typeof courierArrivalNotice === 'boolean' ? courierArrivalNotice : existingPrefs.courierArrivalNotice ?? true,
+      marketIntelligenceUpdates: typeof marketIntelligenceUpdates === 'boolean' ? marketIntelligenceUpdates : existingPrefs.marketIntelligenceUpdates ?? true,
     };
+    const nextDefaultPayout =
+      defaultPayout ||
+      (farmerProfile.defaultPayoutConfig as any) ||
+      docs.settings?.defaultPayout || {
+        method: 'TELEBIRR',
+        account: user?.phone || '',
+      };
 
     await prisma.farmerProfile.update({
       where: { id: farmerProfile.id },
-      data: { verificationDocuments: docs },
+      data: {
+        notificationPreferences,
+        defaultPayoutConfig: nextDefaultPayout,
+      },
     });
 
     return res.json({
       success: true,
       message: 'Preferences saved successfully.',
-      data: docs.settings,
+      data: { ...notificationPreferences, defaultPayout: nextDefaultPayout },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/farmer/upload-image
+ * Uploads a verified farmer product image to Cloudinary.
+ */
+export async function uploadProductImage(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'file', message: 'Please select an image file to upload.' },
+      });
+    }
+
+    validateFileBuffer(req.file.buffer, req.file.originalname, req.file.mimetype, {
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp'],
+      maxSizeBytes: 5 * 1024 * 1024,
+      fieldName: 'file',
+    });
+
+    const uploaded = await uploadToCloudinary(req.file.buffer, {
+      folder: 'agrimarket/products',
+      resourceType: 'image',
+      tags: ['product_listing', `farmer_${farmerId}`],
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Product image uploaded successfully.',
+      data: {
+        secureUrl: uploaded.secureUrl,
+        publicId: uploaded.publicId,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/farmer/notifications
+ */
+export async function getFarmerNotifications(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const notifications = await prisma.notification.findMany({
+      where: { userId: farmerId },
+      orderBy: { createdAt: 'desc' },
+      take: 25,
+    });
+    return res.json({ success: true, data: notifications });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * PATCH /api/farmer/notifications/:id/read
+ */
+export async function markFarmerNotificationRead(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const notifId = String(req.params.id || '');
+    const existing = await prisma.notification.findUnique({ where: { id: notifId } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: { message: 'Notification not found.' } });
+    }
+    if (existing.userId !== farmerId) {
+      return res.status(403).json({ success: false, error: { message: 'Access denied.' } });
+    }
+    const updated = await prisma.notification.update({
+      where: { id: notifId },
+      data: { readAt: existing.readAt || new Date(), status: 'READ' },
+    });
+    return res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/farmer/support
+ */
+export async function submitFarmerSupportTicket(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const { subject, message, category, orderId } = req.body;
+    if (!subject || !message || !String(subject).trim() || !String(message).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Subject and message are required.' },
+      });
+    }
+    const ticket = await prisma.supportTicket.create({
+      data: {
+        buyerId: farmerId,
+        orderId: orderId ? String(orderId) : null,
+        subject: String(subject).trim(),
+        message: String(message).trim(),
+        category: String(category || 'FARMER_SUPPORT').trim(),
+        status: 'OPEN',
+      },
+    });
+    return res.status(201).json({
+      success: true,
+      message: 'Support ticket submitted successfully.',
+      data: ticket,
     });
   } catch (error) {
     next(error);

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { AlertTriangle, X, Loader2, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, X, Loader2, CheckCircle2, ShieldAlert, Upload } from 'lucide-react';
 import { workerApi } from '@/lib/workerApi';
 
 interface ReportIncidentModalProps {
@@ -33,10 +33,27 @@ export function ReportIncidentModal({
   const [reasonCode, setReasonCode] = useState(REASON_CODES[0].code);
   const [description, setDescription] = useState('');
   const [terminateJob, setTerminateJob] = useState(false);
+  const [evidenceUrl, setEvidenceUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open || !jobId) return null;
+
+  const handlePhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingPhoto(true);
+    setError(null);
+    try {
+      const res = await workerApi.uploadProof(file);
+      const url = res?.data?.url || (res as any)?.url || '';
+      if (url) setEvidenceUrl(url);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to upload evidence photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,7 +69,11 @@ export function ReportIncidentModal({
         reasonCode,
         description: description.trim(),
         terminateJob,
+        ...(evidenceUrl ? { evidenceUrl } : {}),
       });
+      setDescription('');
+      setEvidenceUrl('');
+      setTerminateJob(false);
       onIncidentReported();
       onClose();
     } catch (err: any) {
@@ -124,6 +145,27 @@ export function ReportIncidentModal({
               placeholder="Describe exactly what occurred, who was contacted, and actions taken..."
               className="w-full p-3 rounded-xl bg-[#F0F5F2] dark:bg-[#12281E] border border-[#D5E6DC] dark:border-[#1E4130] text-xs text-[#0B3322] dark:text-[#EEFAF3] placeholder-slate-400 focus:outline-none focus:border-rose-500"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] mb-1.5">
+              Photo Evidence (Optional)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="file"
+                accept="image/*"
+                disabled={uploadingPhoto || loading}
+                onChange={e => handlePhotoUpload(e.target.files?.[0])}
+                className="w-full text-[11px] text-[#517663] dark:text-[#88B8A0] file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#075C3B] file:text-white file:font-bold cursor-pointer"
+              />
+              {uploadingPhoto && <Loader2 className="w-4 h-4 animate-spin text-[#075C3B] shrink-0" />}
+            </div>
+            {evidenceUrl && (
+              <p className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                <Upload className="w-3.5 h-3.5" /> Evidence photo uploaded &amp; attached
+              </p>
+            )}
           </div>
 
           <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F8FAF9] dark:bg-[#12281E] border border-[#E8F0EB] dark:border-[#1E4130] cursor-pointer">

@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
 import { useAuth } from '@/context/AuthContext';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 export default function SettingsPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);

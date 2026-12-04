@@ -1,5 +1,6 @@
 import prisma from '../../config/prisma.js';
 import { getActiveLogisticsPolicy, haversineDistanceKm } from './policy.service.js';
+import { getPlatformSettings } from '../governance.service.js';
 import type {
   FulfillmentEvaluationParams,
   FulfillmentDecision,
@@ -110,7 +111,10 @@ export async function evaluateFulfillmentEligibility(
     totalOrderValue = 0,
   } = params;
 
-  const policy = await getActiveLogisticsPolicy();
+  const [policy, settings] = await Promise.all([
+    getActiveLogisticsPolicy(),
+    getPlatformSettings(),
+  ]);
   const straightLineKm = haversineKm(originLat, originLng, destinationLat, destinationLng);
   const roadDistanceKm = getEstimatedRoadDistance(originCity, destinationCity, straightLineKm);
 
@@ -237,7 +241,15 @@ export async function evaluateFulfillmentEligibility(
   if (totalWeightKg >= policy.adminApprovalWeightThresholdKg) {
     requiresAdminApproval = true;
   }
-  if (totalOrderValue > 0 && totalOrderValue >= policy.adminApprovalOrderValueThreshold) {
+  const effectiveApprovalValueThreshold = Math.min(
+    policy.adminApprovalOrderValueThreshold || Number.POSITIVE_INFINITY,
+    settings.limits.adminApprovalThreshold || Number.POSITIVE_INFINITY
+  );
+  if (
+    totalOrderValue > 0 &&
+    effectiveApprovalValueThreshold < Number.POSITIVE_INFINITY &&
+    totalOrderValue >= effectiveApprovalValueThreshold
+  ) {
     requiresAdminApproval = true;
   }
 

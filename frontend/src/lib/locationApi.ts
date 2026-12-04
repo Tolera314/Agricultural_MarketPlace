@@ -1,36 +1,12 @@
 'use client';
 
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
-const API = API_BASE_URL;
-
-function getToken(): string | null {
-  return getAccessToken();
-}
-
-const DEV_BYPASS_HEADER = 'x-dev-admin-bypass';
-const DEV_BYPASS_SECRET = 'agrimarket_dev_2026';
-
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
-
-  const authHeaders: Record<string, string> = token
-    ? { Authorization: `Bearer ${token}` }
-    : { [DEV_BYPASS_HEADER]: DEV_BYPASS_SECRET };
-
   let res: Response;
   try {
-    res = await fetch(`${API}${path}`, {
-      ...options,
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-        ...(options.headers ?? {}),
-      },
-    });
+    res = await authFetch(path, options);
   } catch (netErr: any) {
     throw new ApiClientError({
       code: 'NETWORK_ERROR',

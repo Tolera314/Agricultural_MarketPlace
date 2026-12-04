@@ -14,11 +14,13 @@ class MemoryRateLimiter {
   private readonly maxRequests: number;
   private readonly windowMs: number;
   private readonly message: string;
+  private readonly maxKeys: number;
 
-  constructor(options: { maxRequests: number; windowMs: number; message: string }) {
+  constructor(options: { maxRequests: number; windowMs: number; message: string; maxKeys?: number }) {
     this.maxRequests = options.maxRequests;
     this.windowMs = options.windowMs;
     this.message = options.message;
+    this.maxKeys = options.maxKeys || 10000;
 
     // Periodically clean up expired entries every 5 minutes
     setInterval(() => this.cleanup(), 5 * 60 * 1000).unref();
@@ -42,6 +44,13 @@ class MemoryRateLimiter {
       let record = this.records.get(key);
 
       if (!record || now > record.resetAt) {
+        if (!record && this.records.size >= this.maxKeys) {
+          this.cleanup();
+          if (this.records.size >= this.maxKeys) {
+            const oldestKey = this.records.keys().next().value;
+            if (oldestKey) this.records.delete(oldestKey);
+          }
+        }
         record = {
           count: 1,
           resetAt: now + this.windowMs,
@@ -74,7 +83,7 @@ class MemoryRateLimiter {
   }
 }
 
-// 1. General Auth Rate Limiter: max 15 requests per 15 minutes per IP
+// 1. General Auth Rate Limiter: max 20 requests per 15 minutes per IP
 export const authRateLimiter = new MemoryRateLimiter({
   maxRequests: 20,
   windowMs: 15 * 60 * 1000,
@@ -94,3 +103,17 @@ export const otpVerificationLimiter = new MemoryRateLimiter({
   windowMs: 15 * 60 * 1000,
   message: 'Too many verification code attempts. Please wait 15 minutes before trying again.',
 }).middleware((req) => String(req.body?.identifier || '').trim().toLowerCase());
+
+// 4. Financial & Payment Action Rate Limiter: max 40 requests per 15 minutes per IP
+export const paymentRateLimiter = new MemoryRateLimiter({
+  maxRequests: 40,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many financial or payment requests. Please wait briefly before retrying.',
+}).middleware((req) => req.path);
+
+// 5. General API Write/Admin Governance Rate Limiter: max 250 requests per 5 minutes per IP
+export const apiRateLimiter = new MemoryRateLimiter({
+  maxRequests: 250,
+  windowMs: 5 * 60 * 1000,
+  message: 'Request rate limit exceeded. Please slow down briefly.',
+}).middleware();
