@@ -1028,126 +1028,65 @@ async function seed() {
   }
   console.log(`   ✅ ${defaultTransportRates.length} V1 Transport Rate policies verified.`);
 
-  // Seed verified Commercial Transport Provider + Fleet + Driver
-  let tpUser = await prisma.user.findFirst({
-    where: { OR: [{ email: 'transport@agrimarket.et' }, { phone: '+251911778899' }] },
+  // Seed verified Heavy Truck Delivery Worker (eligible for both local heavy & inter-city bulk corridors)
+  let truckWorker = await prisma.user.findFirst({
+    where: { OR: [{ email: 'truck.worker@agrimarket.et' }, { phone: '+251911889900' }] },
   });
-  if (!tpUser) {
-    tpUser = await prisma.user.create({
+  if (!truckWorker) {
+    truckWorker = await prisma.user.create({
       data: {
-        fullName: 'Dawit Bekele (Abay Freight)',
-        phone: '+251911778899',
-        email: 'transport@agrimarket.et',
+        fullName: 'Tadesse Alemu (Abay Heavy Truck)',
+        phone: '+251911889900',
+        email: 'truck.worker@agrimarket.et',
         passwordHash: userPasswordHash,
-        role: 'TRANSPORT_PROVIDER',
+        role: 'DELIVERY_WORKER',
         isActive: true,
         isVerified: true,
         onboardingStatus: 'COMPLETED',
       },
     });
   } else {
-    tpUser = await prisma.user.update({
-      where: { id: tpUser.id },
-      data: { role: 'TRANSPORT_PROVIDER', isVerified: true, isActive: true, onboardingStatus: 'COMPLETED' },
+    truckWorker = await prisma.user.update({
+      where: { id: truckWorker.id },
+      data: { role: 'DELIVERY_WORKER', isVerified: true, isActive: true, onboardingStatus: 'COMPLETED' },
     });
   }
 
-  const tpProfile = await prisma.transportProviderProfile.upsert({
-    where: { userId: tpUser.id },
+  await prisma.deliveryWorkerProfile.upsert({
+    where: { userId: truckWorker.id },
     update: {
-      companyName: 'Abay Rift Commercial Freight PLC',
-      businessLicenseNo: 'ET-MOTL-TRN-2026-084',
-      tinNumber: '0048291045',
-      contactPhone: '+251911778899',
-      contactEmail: 'dispatch@abayfreight.et',
-      operatingCities: ['Addis Ababa', 'Adama', 'Hawassa', 'Jimma', 'Bahir Dar', 'Mekelle', 'Dire Dawa'],
-      verificationStatus: 'VERIFIED',
-      verificationNote: 'Commercial transport operator license & heavy fleet insurance verified.',
-      isActive: true,
-    },
-    create: {
-      userId: tpUser.id,
-      companyName: 'Abay Rift Commercial Freight PLC',
-      businessLicenseNo: 'ET-MOTL-TRN-2026-084',
-      tinNumber: '0048291045',
-      contactPhone: '+251911778899',
-      contactEmail: 'dispatch@abayfreight.et',
-      operatingCities: ['Addis Ababa', 'Adama', 'Hawassa', 'Jimma', 'Bahir Dar', 'Mekelle', 'Dire Dawa'],
-      verificationStatus: 'VERIFIED',
-      verificationNote: 'Commercial transport operator license & heavy fleet insurance verified.',
-      isActive: true,
-    },
-  });
-
-  const seededVehicles = [
-    {
-      plateNumber: 'ET-3-84920-AA',
-      category: 'MEDIUM_TRUCK_ISUZU_5T' as const,
-      payloadCapacityKg: 5000,
-      usableCargoVolumeM3: 24,
-      hasRefrigeration: false,
-      makeModel: 'Isuzu FSR 650 Heavy Box',
-      yearOfManufacture: 2022,
-      status: 'AVAILABLE',
-      verificationStatus: 'VERIFIED' as const,
-      currentLatitude: 9.0108,
-      currentLongitude: 38.7613,
-    },
-    {
-      plateNumber: 'ET-3-91045-OR',
-      category: 'REEFER_TRUCK_COLD_CHAIN' as const,
-      payloadCapacityKg: 10000,
+      vehicleType: 'TRUCK',
+      vehiclePlate: 'ET-3-91045-OR',
+      vehicleCapacityKg: 10000,
       usableCargoVolumeM3: 40,
       hasRefrigeration: true,
-      makeModel: 'Iveco Eurocargo Reefer',
-      yearOfManufacture: 2023,
-      status: 'AVAILABLE',
-      verificationStatus: 'VERIFIED' as const,
-      currentLatitude: 8.5414,
-      currentLongitude: 39.2689,
+      operatingCities: ['Addis Ababa', 'Adama', 'Hawassa', 'Jimma', 'Bahir Dar', 'Mekelle', 'Dire Dawa'],
+      availability: 'ONLINE',
+      verificationStatus: 'VERIFIED',
+      verificationNote: 'Heavy refrigerated commercial truck license & cargo compliance verified.',
+      lastLatitude: 9.0108,
+      lastLongitude: 38.7613,
+      lastLocationAt: new Date(),
+      locationConsentGranted: true,
     },
-    {
-      plateNumber: 'ET-3-77312-AM',
-      category: 'HEAVY_TRUCK_15T' as const,
-      payloadCapacityKg: 15000,
-      usableCargoVolumeM3: 55,
-      hasRefrigeration: false,
-      makeModel: 'SinoTruk HOWO 15T Grain Carrier',
-      yearOfManufacture: 2021,
-      status: 'AVAILABLE',
-      verificationStatus: 'VERIFIED' as const,
-      currentLatitude: 11.5936,
-      currentLongitude: 37.3908,
+    create: {
+      userId: truckWorker.id,
+      vehicleType: 'TRUCK',
+      vehiclePlate: 'ET-3-91045-OR',
+      vehicleCapacityKg: 10000,
+      usableCargoVolumeM3: 40,
+      hasRefrigeration: true,
+      operatingCities: ['Addis Ababa', 'Adama', 'Hawassa', 'Jimma', 'Bahir Dar', 'Mekelle', 'Dire Dawa'],
+      availability: 'ONLINE',
+      verificationStatus: 'VERIFIED',
+      verificationNote: 'Heavy refrigerated commercial truck license & cargo compliance verified.',
+      lastLatitude: 9.0108,
+      lastLongitude: 38.7613,
+      lastLocationAt: new Date(),
+      locationConsentGranted: true,
     },
-  ];
-
-  let primaryVehicleId: string | null = null;
-  for (const v of seededVehicles) {
-    const vehicle = await prisma.transportVehicle.upsert({
-      where: { plateNumber: v.plateNumber },
-      update: { ...v, providerId: tpProfile.id },
-      create: { ...v, providerId: tpProfile.id },
-    });
-    if (!primaryVehicleId) primaryVehicleId = vehicle.id;
-  }
-
-  const existingDriver = await prisma.transportDriver.findFirst({
-    where: { providerId: tpProfile.id, licenseNumber: 'DL-ET-5582910' },
   });
-  if (!existingDriver) {
-    await prisma.transportDriver.create({
-      data: {
-        providerId: tpProfile.id,
-        fullName: 'Tadesse Alemu',
-        phone: '+251911556677',
-        licenseNumber: 'DL-ET-5582910',
-        licenseCategory: 'HEAVY_COMMERCIAL_5',
-        vehicleId: primaryVehicleId,
-        isActive: true,
-      },
-    });
-  }
-  console.log('   ✅ Verified Transport Provider (Abay Rift Commercial Freight PLC) & Fleet initialized.');
+  console.log('   ✅ Verified Inter-City Reefer Truck Delivery Worker initialized.');
 
   // ============================================================================
   // 10. REALISTIC HISTORICAL ORDERS & ANALYTICS DATA
@@ -1249,7 +1188,7 @@ async function seed() {
   console.log(`   • SuperAdmin : +251911223344 / admin@agrimarket.et  (Pass: ${ADMIN_PASSWORD})`);
   console.log(`   • Farmer     : +251911445566 / abebe.farm@agrimarket.et (Pass: ${USER_PASSWORD})`);
   console.log(`   • Courier    : +251911667788 / haile.delivery@agrimarket.et (Pass: ${USER_PASSWORD})`);
-  console.log(`   • Freight    : +251911778899 / transport@agrimarket.et (Pass: ${USER_PASSWORD})`);
+  console.log(`   • Truck Work : +251911889900 / truck.worker@agrimarket.et (Pass: ${USER_PASSWORD})`);
   console.log(`   • Buyer      : +251922334455 / kidist.buyer@gmail.com (Pass: ${USER_PASSWORD})`);
   console.log('   =======================================================\n');
 }

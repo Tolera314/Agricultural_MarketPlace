@@ -30,7 +30,7 @@ function SelectRoleContent() {
     : null;
 
   const [loading, setLoading] = useState(true);
-  const [submittingRole, setSubmittingRole] = useState<'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | 'BUYER' | null>(null);
+  const [submittingRole, setSubmittingRole] = useState<'FARMER' | 'DELIVERY_WORKER' | 'BUYER' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showBuyerSuccessModal, setShowBuyerSuccessModal] = useState(false);
 
@@ -43,8 +43,8 @@ function SelectRoleContent() {
         if (status.onboardingStatus === 'COMPLETED') {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
-          else if (status.role === 'ADMIN' || status.role === 'SUPERADMIN') router.replace('/dashboard/admin');
+          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
+          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
           else router.replace('/dashboard/buyer');
           return;
         }
@@ -53,7 +53,6 @@ function SelectRoleContent() {
         if (status.onboardingStatus === 'PENDING_VERIFICATION') {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
           return;
         }
 
@@ -61,7 +60,6 @@ function SelectRoleContent() {
         if (status.onboardingStatus === 'IN_PROGRESS') {
           if (status.role === 'FARMER') router.replace('/onboarding/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/onboarding/worker');
-          else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/onboarding/transport');
           return;
         }
 
@@ -75,7 +73,7 @@ function SelectRoleContent() {
     checkStatus();
   }, [router]);
 
-  const handleSelectRole = async (role: 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | 'BUYER') => {
+  const handleSelectRole = async (role: 'FARMER' | 'DELIVERY_WORKER' | 'BUYER') => {
     setSubmittingRole(role);
     setErrorMessage(null);
 
@@ -92,8 +90,6 @@ function SelectRoleContent() {
       router.push('/onboarding/farmer');
     } else if (role === 'DELIVERY_WORKER') {
       router.push('/onboarding/worker');
-    } else if (role === 'TRANSPORT_PROVIDER') {
-      router.push('/onboarding/transport');
     }
   };
 
@@ -201,7 +197,7 @@ function SelectRoleContent() {
         {/* ------------------------------------------------------------ */}
         {/* 3 ROLE CARDS (Clean Vector Icons, No Images, Fits Viewport)   */}
         {/* ------------------------------------------------------------ */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           
           {/* CARD 1: Farmer */}
           <div className="bg-white dark:bg-[#0A1A12] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-sm hover:shadow-xl hover:border-emerald-400 dark:hover:border-emerald-600 transition-all duration-200 flex flex-col justify-between text-center group">
@@ -256,7 +252,7 @@ function SelectRoleContent() {
                   Delivery Worker
                 </h2>
                 <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                  Accept farm dispatch jobs, earn per trip, and track live delivery routes.
+                  Deliver locally or haul inter-city bulk freight with a pickup/truck based on your verified max kg &amp; vehicle specs.
                 </p>
               </div>
             </div>
@@ -283,46 +279,7 @@ function SelectRoleContent() {
             </div>
           </div>
 
-          {/* CARD 3: Commercial Transport Provider */}
-          <div className="bg-white dark:bg-[#0A1A12] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-sm hover:shadow-xl hover:border-emerald-400 dark:hover:border-emerald-600 transition-all duration-200 flex flex-col justify-between text-center group">
-            <div className="space-y-3 flex flex-col items-center">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform shadow-xs">
-                <Truck className="w-7 h-7 sm:w-8 sm:h-8" />
-              </div>
-
-              <div className="space-y-1">
-                <h2 className="text-lg sm:text-xl font-bold text-[#0D3823] dark:text-[#EEFAF3]">
-                  Transport Fleet
-                </h2>
-                <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                  Operate bulk agricultural trucks &amp; cold-chain freight across inter-city corridors.
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-4 sm:pt-5">
-              <button
-                type="button"
-                onClick={() => handleSelectRole('TRANSPORT_PROVIDER')}
-                disabled={submittingRole !== null}
-                className="w-full py-2.5 sm:py-3 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md active:scale-[0.99] disabled:opacity-70 transition-all cursor-pointer"
-              >
-                {submittingRole === 'TRANSPORT_PROVIDER' ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Opening Form...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Register Fleet</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* CARD 4: Customer / Buyer */}
+          {/* CARD 3: Customer / Buyer */}
           <div className="bg-white dark:bg-[#0A1A12] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-sm hover:shadow-xl hover:border-emerald-400 dark:hover:border-emerald-600 transition-all duration-200 flex flex-col justify-between text-center group">
             <div className="space-y-3 flex flex-col items-center">
               {/* Clean Icon Badge */}

@@ -126,38 +126,38 @@ export default function AdminDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <StatCard
           label="Total Farmers"
-          value={data?.metrics?.totalFarmers ?? (loading ? '...' : 248)}
-          trend={data?.metrics?.totalFarmersTrend ?? '+12%'}
+          value={loading ? '...' : data ? data.metrics.totalFarmers : '—'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalFarmersTrend ?? 'Unavailable'}
           icon={Users}
         />
         <StatCard
           label="Total Buyers"
           value={
-            data?.metrics?.totalBuyers
-              ? data.metrics.totalBuyers.toLocaleString()
-              : loading
+            loading
               ? '...'
-              : '1,560'
+              : data
+              ? data.metrics.totalBuyers.toLocaleString()
+              : '—'
           }
-          trend={data?.metrics?.totalBuyersTrend ?? '+8%'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalBuyersTrend ?? 'Unavailable'}
           icon={ShoppingBag}
         />
         <StatCard
           label="Total Orders"
           value={
-            data?.metrics?.totalOrders
-              ? data.metrics.totalOrders.toLocaleString()
-              : loading
+            loading
               ? '...'
-              : '3,842'
+              : data
+              ? data.metrics.totalOrders.toLocaleString()
+              : '—'
           }
-          trend={data?.metrics?.totalOrdersTrend ?? '+15%'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalOrdersTrend ?? 'Unavailable'}
           icon={Package}
         />
         <StatCard
           label="Total Revenue"
-          value={data?.metrics?.totalRevenueFormatted ?? (loading ? '...' : 'ETB 245,680')}
-          trend={data?.metrics?.totalRevenueTrend ?? '+18%'}
+          value={loading ? '...' : data?.metrics?.totalRevenueFormatted ?? '—'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalRevenueTrend ?? 'Unavailable'}
           icon={Banknote}
         />
       </div>

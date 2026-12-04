@@ -22,9 +22,9 @@ export async function getDashboardOverview(req: Request, res: Response, next: Ne
 
 export async function getProducts(req: Request, res: Response, next: NextFunction) {
   try {
-    const { categoryId, status, search, stock } = req.query as any;
-    const products = await AdminService.getProducts({ categoryId, status, search, stock });
-    return res.json({ success: true, data: products });
+    const { categoryId, status, search, stock, page, limit } = req.query as any;
+    const result = await AdminService.getProducts({ categoryId, status, search, stock, page, limit });
+    return res.json({ success: true, data: result.items, meta: result.meta });
   } catch (err) {
     next(err);
   }
@@ -49,9 +49,9 @@ export async function updateProductStatus(req: Request, res: Response, next: Nex
 
 export async function getFarmers(req: Request, res: Response, next: NextFunction) {
   try {
-    const { status, search } = req.query as any;
-    const farmers = await AdminService.getFarmers({ status, search });
-    return res.json({ success: true, data: farmers });
+    const { status, search, page, limit } = req.query as any;
+    const result = await AdminService.getFarmers({ status, search, page, limit });
+    return res.json({ success: true, data: result.items, meta: result.meta });
   } catch (err) {
     next(err);
   }
@@ -76,9 +76,9 @@ export async function verifyFarmer(req: Request, res: Response, next: NextFuncti
 
 export async function getBuyers(req: Request, res: Response, next: NextFunction) {
   try {
-    const { search } = req.query as any;
-    const buyers = await AdminService.getBuyers({ search });
-    return res.json({ success: true, data: buyers });
+    const { search, page, limit } = req.query as any;
+    const result = await AdminService.getBuyers({ search, page, limit });
+    return res.json({ success: true, data: result.items, meta: result.meta });
   } catch (err) {
     next(err);
   }
@@ -103,9 +103,9 @@ export async function updateBuyerStatus(req: Request, res: Response, next: NextF
 
 export async function getWorkers(req: Request, res: Response, next: NextFunction) {
   try {
-    const { status, availability, search } = req.query as any;
-    const workers = await AdminService.getWorkers({ status, availability, search });
-    return res.json({ success: true, data: workers });
+    const { status, availability, search, page, limit } = req.query as any;
+    const result = await AdminService.getWorkers({ status, availability, search, page, limit });
+    return res.json({ success: true, data: result.items, meta: result.meta });
   } catch (err) {
     next(err);
   }
@@ -130,9 +130,9 @@ export async function verifyWorker(req: Request, res: Response, next: NextFuncti
 
 export async function getOrders(req: Request, res: Response, next: NextFunction) {
   try {
-    const { tradeType, status, search } = req.query as any;
-    const orders = await AdminService.getOrders({ tradeType, status, search });
-    return res.json({ success: true, data: orders });
+    const { tradeType, status, search, page, limit } = req.query as any;
+    const result = await AdminService.getOrders({ tradeType, status, search, page, limit });
+    return res.json({ success: true, data: result.items, meta: result.meta });
   } catch (err) {
     next(err);
   }
@@ -216,6 +216,28 @@ export async function getTransactions(req: Request, res: Response, next: NextFun
   try {
     const data = await AdminService.getTransactions();
     return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function decideCashReconciliation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const { decision, notes } = req.body;
+    if (!['APPROVED', 'REJECTED'].includes(decision)) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'decision', message: 'decision must be APPROVED or REJECTED.' },
+      });
+    }
+    const adminId = req.auth!.sub;
+    const data = await AdminService.decideCashReconciliation(id, decision, notes || '', adminId);
+    return res.json({
+      success: true,
+      message: `COD reconciliation ${decision.toLowerCase()} successfully.`,
+      data,
+    });
   } catch (err) {
     next(err);
   }

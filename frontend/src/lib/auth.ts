@@ -1,6 +1,6 @@
 'use client';
 
-export type UserRole = 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | 'ADMIN' | 'SUPERADMIN';
+export type UserRole = 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'ADMIN' | 'SUPERADMIN';
 
 export interface AuthUser {
   id: string;
@@ -256,7 +256,9 @@ export async function authFetch(path: string, options: RequestInit = {}): Promis
   let token = getAccessToken();
 
   const headers = new Headers(options.headers || {});
-  headers.set('Content-Type', 'application/json');
+  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }

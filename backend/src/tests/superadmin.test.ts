@@ -116,6 +116,25 @@ async function runSuperadminTests() {
     const patchJson = await patchSettingsRes.json();
     assert(patchJson.data.limits.localMaxOrderValue === 60000, 'Updated limit is persisted');
 
+    const dbSettingsRow = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    assert(
+      Number(dbSettingsRow?.localMaxOrderValue) === 60000,
+      'PlatformSettings record persisted cleanly inside PostgreSQL (not JSON)'
+    );
+
+    // Restore default limit cleanly
+    await fetch(`${baseUrl}/api/superadmin/settings`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${superadminToken}`,
+      },
+      body: JSON.stringify({
+        patch: { limits: { localMaxOrderValue: 50000 } },
+        reason: 'Restore baseline limit after persistence check',
+      }),
+    });
+
     // ─── Test 7: Regions & Markets ───
     const marketsRes = await fetch(`${baseUrl}/api/superadmin/markets`, {
       headers: { Authorization: `Bearer ${superadminToken}` },

@@ -1,6 +1,7 @@
 import prisma from '../config/prisma.js';
 import {
   ValidationError,
+  ForbiddenError,
   NotFoundError,
   BusinessRuleError,
 } from '../utils/errors.js';
@@ -10,6 +11,7 @@ import { evaluateFulfillmentEligibility } from './logistics/fulfillment.service.
 import { calculateTransportQuotation, verifyQuotationToken } from './logistics/pricing.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { getActiveLogisticsPolicy, resolveCityByCoordinatesOrName } from './logistics/policy.service.js';
+import { calculateOrderPricingBreakdown, getPlatformSettings } from './governance.service.js';
 import { NotificationService } from './notification.service.js';
 import crypto from 'crypto';
 
@@ -28,347 +30,16 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
 }
 
-// ─── In-Memory Resilient Store (High-Availability Fallback) ───
-
-export interface ResilientListing {
-  id: string;
-  farmerId: string;
-  farmerName: string;
-  farmName: string;
-  farmerPhone: string;
-  categoryId: string;
-  categoryName: string;
-  name: string;
-  description: string;
-  pricePerUnit: number;
-  unit: string;
-  stockQuantity: number;
-  minOrderQty: number;
-  qualityGrade: string;
-  pickupLatitude: number;
-  pickupLongitude: number;
-  locationName: string;
-  status: 'ACTIVE' | 'PAUSED' | 'OUT_OF_STOCK';
-  images: { url: string; isPrimary: boolean }[];
-  rating: number;
-  reviewsCount: number;
-  intercityEligible: boolean;
-}
-
-export interface ResilientOrder {
-  id: string;
-  buyerId: string;
-  orderNumber: string;
-  status: 'PENDING_PAYMENT' | 'CONFIRMED' | 'PREPARING' | 'READY_FOR_PICKUP' | 'IN_TRANSIT' | 'DELIVERED' | 'CANCELLED';
-  deliveryAddress: string;
-  deliveryLatitude: number;
-  deliveryLongitude: number;
-  productSubtotal: number;
-  deliveryFee: number;
-  platformCommission: number;
-  taxAmount: number;
-  totalAmount: number;
-  paymentMethod: string;
-  paymentStatus: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REFUNDED';
-  idempotencyKey?: string | undefined;
-  cancellationReason?: string | undefined;
-  createdAt: Date;
-  updatedAt: Date;
-  items: {
-    id: string;
-    listingId: string;
-    productName: string;
-    unit: string;
-    agreedUnitPrice: number;
-    quantity: number;
-    subtotal: number;
-    imageUrl: string;
-    farmerName: string;
-  }[];
-  deliveryJob?: {
-    id: string;
-    status: string;
-    assignedWorkerName?: string | undefined;
-    workerPhone?: string | undefined;
-    vehicleType?: string | undefined;
-    pickupAddress: string;
-    dropoffAddress: string;
-    estimatedDeliveryTime?: string | undefined;
-  } | undefined;
-}
-
-export interface ResilientAddress {
-  id: string;
-  buyerId: string;
+export interface BuyerAddressInput {
   label: string;
   streetAddress: string;
   city: string;
   subcity?: string | undefined;
   latitude: number;
   longitude: number;
-  isDefault: boolean;
+  isDefault?: boolean | undefined;
   deliveryNotes?: string | undefined;
-  createdAt: Date;
 }
-
-class ResilientBuyerStore {
-  public listings: ResilientListing[] = [];
-  public orders: ResilientOrder[] = [];
-  public addresses: ResilientAddress[] = [];
-  public savedFarmerIds: Set<string> = new Set();
-  public favoriteListingIds: Set<string> = new Set();
-  public notifications: Array<{
-    id: string;
-    userId: string;
-    title: string;
-    message: string;
-    type: string;
-    readAt: Date | null;
-    createdAt: Date;
-    orderId?: string | undefined;
-  }> = [];
-  public supportTickets: Array<{
-    id: string;
-    buyerId: string;
-    orderId?: string | undefined;
-    subject: string;
-    message: string;
-    category?: string | undefined;
-    status: string;
-    reply?: string | undefined;
-    createdAt: Date;
-  }> = [];
-
-  constructor() {
-    this.seedDefaultData();
-  }
-
-  private seedDefaultData() {
-    const farmerAbebe = {
-      id: 'farmer-abebe-uuid',
-      name: 'Abebe Tadesse',
-      farmName: 'Abebe Tadesse Farm',
-      phone: '+251911445566',
-      lat: 9.028,
-      lng: 38.752,
-      location: 'Addis Ababa',
-      rating: 4.8,
-      reviews: 124,
-    };
-
-    const farmerMekannen = {
-      id: 'farmer-mekannen-uuid',
-      name: 'Mekannen Girma',
-      farmName: 'Girma Family Farms',
-      phone: '+251922334455',
-      lat: 9.034,
-      lng: 38.761,
-      location: 'Addis Ababa',
-      rating: 4.6,
-      reviews: 98,
-    };
-
-    const farmerHeran = {
-      id: 'farmer-heran-uuid',
-      name: 'Selamawit Bekele',
-      farmName: 'Selamawit Bekele Greenhouse',
-      phone: '+251933112233',
-      lat: 9.041,
-      lng: 38.775,
-      location: 'Addis Ababa',
-      rating: 4.9,
-      reviews: 152,
-    };
-
-    this.listings = [
-      {
-        id: 'prod-tomatoes-1',
-        farmerId: farmerAbebe.id,
-        farmerName: farmerAbebe.name,
-        farmName: farmerAbebe.farmName,
-        farmerPhone: farmerAbebe.phone,
-        categoryId: 'vegetables',
-        categoryName: 'Vegetables',
-        name: 'Organic Tomatoes',
-        description: 'Fresh highland tomatoes harvested at dawn, rich in flavor and pesticide-free.',
-        pricePerUnit: 40,
-        unit: 'kg',
-        stockQuantity: 50,
-        minOrderQty: 1,
-        qualityGrade: 'A',
-        pickupLatitude: farmerAbebe.lat,
-        pickupLongitude: farmerAbebe.lng,
-        locationName: farmerAbebe.location,
-        status: 'ACTIVE',
-        images: [{ url: '/images/prod_tomatoes.jpg', isPrimary: true }],
-        rating: 4.8,
-        reviewsCount: 124,
-        intercityEligible: false,
-      },
-      {
-        id: 'prod-onions-1',
-        farmerId: farmerAbebe.id,
-        farmerName: farmerAbebe.name,
-        farmName: farmerAbebe.farmName,
-        farmerPhone: farmerAbebe.phone,
-        categoryId: 'vegetables',
-        categoryName: 'Vegetables',
-        name: 'Red Onions',
-        description: 'Quality cured red onions with crisp layers and extended storage life.',
-        pricePerUnit: 25,
-        unit: 'kg',
-        stockQuantity: 120,
-        minOrderQty: 2,
-        qualityGrade: 'B',
-        pickupLatitude: farmerAbebe.lat,
-        pickupLongitude: farmerAbebe.lng,
-        locationName: farmerAbebe.location,
-        status: 'ACTIVE',
-        images: [{ url: '/images/cat_vegetables.jpg', isPrimary: true }],
-        rating: 4.7,
-        reviewsCount: 89,
-        intercityEligible: true,
-      },
-      {
-        id: 'prod-greenbeans-1',
-        farmerId: farmerAbebe.id,
-        farmerName: farmerAbebe.name,
-        farmName: farmerAbebe.farmName,
-        farmerPhone: farmerAbebe.phone,
-        categoryId: 'vegetables',
-        categoryName: 'Vegetables',
-        name: 'Green Beans',
-        description: 'Tender, pesticide-free French green beans hand-picked before sunrise.',
-        pricePerUnit: 80,
-        unit: 'kg',
-        stockQuantity: 120,
-        minOrderQty: 1,
-        qualityGrade: 'A',
-        pickupLatitude: farmerAbebe.lat,
-        pickupLongitude: farmerAbebe.lng,
-        locationName: farmerAbebe.location,
-        status: 'ACTIVE',
-        images: [{ url: '/images/prod_green_beans.jpg', isPrimary: true }],
-        rating: 4.9,
-        reviewsCount: 45,
-        intercityEligible: false,
-      },
-      {
-        id: 'prod-potatoes-2',
-        farmerId: farmerMekannen.id,
-        farmerName: farmerMekannen.name,
-        farmName: farmerMekannen.farmName,
-        farmerPhone: farmerMekannen.phone,
-        categoryId: 'vegetables',
-        categoryName: 'Vegetables',
-        name: 'Highland Potatoes',
-        description: 'Nutritious yellow-flesh highland potatoes perfect for boiling, roasting, and stews.',
-        pricePerUnit: 50,
-        unit: 'kg',
-        stockQuantity: 600,
-        minOrderQty: 5,
-        qualityGrade: 'A',
-        pickupLatitude: farmerMekannen.lat,
-        pickupLongitude: farmerMekannen.lng,
-        locationName: farmerMekannen.location,
-        status: 'ACTIVE',
-        images: [{ url: '/images/prod_potatoes.jpg', isPrimary: true }],
-        rating: 4.6,
-        reviewsCount: 98,
-        intercityEligible: true,
-      },
-      {
-        id: 'prod-lettuce-3',
-        farmerId: farmerHeran.id,
-        farmerName: farmerHeran.name,
-        farmName: farmerHeran.farmName,
-        farmerPhone: farmerHeran.phone,
-        categoryId: 'vegetables',
-        categoryName: 'Vegetables',
-        name: 'Crisp Romaine Lettuce',
-        description: 'Fresh hydroponic and naturally compost-grown crisp Romaine leaves.',
-        pricePerUnit: 40,
-        unit: 'kg',
-        stockQuantity: 180,
-        minOrderQty: 1,
-        qualityGrade: 'A',
-        pickupLatitude: farmerHeran.lat,
-        pickupLongitude: farmerHeran.lng,
-        locationName: farmerHeran.location,
-        status: 'ACTIVE',
-        images: [{ url: '/images/prod_lettuce.jpg', isPrimary: true }],
-        rating: 4.7,
-        reviewsCount: 76,
-        intercityEligible: false,
-      },
-    ];
-
-    this.savedFarmerIds = new Set([farmerAbebe.id, farmerHeran.id]);
-    this.favoriteListingIds = new Set(['prod-tomatoes-1', 'prod-greenbeans-1']);
-
-    this.orders = [
-      {
-        id: 'order-ongoing-2',
-        buyerId: 'default-buyer',
-        orderNumber: 'AGRI-294810',
-        status: 'IN_TRANSIT',
-        deliveryAddress: 'Bole Medhanialem, Street 14, House 204',
-        deliveryLatitude: 9.0012,
-        deliveryLongitude: 38.7845,
-        productSubtotal: 80,
-        deliveryFee: 50,
-        platformCommission: 4,
-        taxAmount: 12,
-        totalAmount: 146,
-        paymentMethod: 'TELEBIRR',
-        paymentStatus: 'COMPLETED',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        items: [
-          {
-            id: 'item-1',
-            listingId: 'prod-tomatoes-1',
-            productName: 'Organic Tomatoes',
-            unit: 'kg',
-            agreedUnitPrice: 40,
-            quantity: 2,
-            subtotal: 80,
-            imageUrl: '/images/prod_tomatoes.jpg',
-            farmerName: 'Abebe Tadesse Farm',
-          },
-        ],
-        deliveryJob: {
-          id: 'job-ongoing-2',
-          status: 'PICKED_UP',
-          assignedWorkerName: 'Dawit Courier',
-          workerPhone: '+251911002233',
-          vehicleType: 'MOTORCYCLE',
-          pickupAddress: 'Abebe Tadesse Farm',
-          dropoffAddress: 'Bole Medhanialem, Street 14, House 204',
-          estimatedDeliveryTime: 'Arriving in 15 mins',
-        },
-      },
-    ];
-
-    this.addresses = [
-      {
-        id: 'addr-default-1',
-        buyerId: 'default-buyer',
-        label: 'Home',
-        streetAddress: 'Bole Medhanialem, Street 14, House 204',
-        city: 'Addis Ababa',
-        subcity: 'Bole',
-        latitude: 9.0012,
-        longitude: 38.7845,
-        isDefault: true,
-        deliveryNotes: 'Call upon arrival at security gate',
-        createdAt: new Date('2026-09-01T10:00:00Z'),
-      },
-    ];
-  }
-}
-
-export const resilientStore = new ResilientBuyerStore();
 
 // ─── Service Methods ──────────────────────────────────────────
 
@@ -382,206 +53,161 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
   const lat = userLat || 9.0125;
   const lng = userLng || 38.7636;
 
-  let totalOrders = 0;
-  let ongoingDeliveries = 0;
-  let totalSpent = 0;
-  let recentOrders: any[] = [];
-  let savedFarmersCount = 0;
-  let unreadNotificationsCount = 0;
+  const [buyerUser, dbOrders, dbSaved, dbNotifs, nearbyFarmers, categories] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: ctx.userId },
+      select: { fullName: true, role: true },
+    }),
+    prisma.order.findMany({
+      where: { buyerId: ctx.userId },
+      include: {
+        items: true,
+        deliveryJob: true,
+        payment: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.savedFarmer.count({ where: { buyerId: ctx.userId } }),
+    prisma.notification.count({ where: { userId: ctx.userId, readAt: null } }),
+    getNearbyFarmers(lat, lng),
+    getCategories(),
+  ]);
 
-  try {
-    const [dbOrders, dbSaved, dbNotifs] = await Promise.all([
-      prisma.order.findMany({
-        where: { buyerId: ctx.userId },
-        include: {
-          items: true,
-          deliveryJob: true,
-          payment: true,
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.savedFarmer.count({ where: { buyerId: ctx.userId } }),
-      prisma.notification.count({ where: { userId: ctx.userId, readAt: null } }),
-    ]);
+  const totalOrders = dbOrders.length;
+  const ongoingDeliveries = dbOrders.filter((o) =>
+    ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'].includes(o.status)
+  ).length;
+  const totalSpent = dbOrders
+    .filter((o) => o.status !== 'CANCELLED' && o.status !== 'REFUNDED')
+    .reduce((sum, o) => sum + Number(o.totalAmount), 0);
 
-    totalOrders = dbOrders.length;
-    ongoingDeliveries = dbOrders.filter((o) =>
-      ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'].includes(o.status)
-    ).length;
-    totalSpent = dbOrders
-      .filter((o) => o.status !== 'CANCELLED' && o.status !== 'REFUNDED')
-      .reduce((sum, o) => sum + Number(o.totalAmount), 0);
-    savedFarmersCount = dbSaved;
-    unreadNotificationsCount = dbNotifs;
+  const recentOrders = dbOrders.slice(0, 3).map((o) => ({
+    id: o.id,
+    orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
+    status: o.status,
+    deliveryAddress: o.deliveryAddress,
+    totalAmount: Number(o.totalAmount),
+    createdAt: o.createdAt,
+    items: o.items.map((i) => ({
+      id: i.id,
+      listingId: i.listingId,
+      productName: (i.listingSnapshot as any)?.name || 'Farm Produce',
+      quantity: Number(i.quantity),
+      agreedUnitPrice: Number(i.agreedUnitPrice),
+      subtotal: Number(i.subtotal),
+      imageUrl: (i.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
+    })),
+  }));
 
-    recentOrders = dbOrders.slice(0, 3).map((o) => ({
-      id: o.id,
-      orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
-      status: o.status,
-      deliveryAddress: o.deliveryAddress,
-      totalAmount: Number(o.totalAmount),
-      createdAt: o.createdAt,
-      items: o.items.map((i) => ({
-        id: i.id,
-        listingId: i.listingId,
-        productName: (i.listingSnapshot as any)?.name || 'Farm Produce',
-        quantity: Number(i.quantity),
-        agreedUnitPrice: Number(i.agreedUnitPrice),
-        subtotal: Number(i.subtotal),
-        imageUrl: (i.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
-      })),
-    }));
-  } catch {
-    // Graceful fallback to resilientStore
-    const fallbackOrders = resilientStore.orders.filter(
-      (o) => o.buyerId === ctx.userId || o.buyerId === 'default-buyer'
-    );
-    totalOrders = fallbackOrders.length;
-    ongoingDeliveries = fallbackOrders.filter((o) =>
-      ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'].includes(o.status)
-    ).length;
-    totalSpent = fallbackOrders
-      .filter((o) => o.status !== 'CANCELLED')
-      .reduce((sum, o) => sum + o.totalAmount, 0);
-    savedFarmersCount = resilientStore.savedFarmerIds.size;
-    unreadNotificationsCount = resilientStore.notifications.filter(
-      (n) => (n.userId === ctx.userId || n.userId === 'default-buyer') && !n.readAt
-    ).length;
-    recentOrders = fallbackOrders.slice(0, 3);
-  }
-
-  const nearbyFarmers = await getNearbyFarmers(lat, lng, 30);
-
-  const popularCategories = [
-    { id: 'vegetables', name: 'Vegetables', image: '/images/cat_vegetables.jpg', count: '240+ Items' },
-    { id: 'fruits', name: 'Fruits', image: '/images/cat_fruits.jpg', count: '180+ Items' },
-    { id: 'grains-cereals', name: 'Grains & Cereals', image: '/images/cat_grains.jpg', count: '95+ Items' },
-    { id: 'coffee-spices', name: 'Coffee & Spices', image: '/images/cat_coffee_spices.jpg', count: '140+ Items' },
-    { id: 'livestock', name: 'Livestock', image: '/images/cat_livestock.jpg', count: '60+ Listings' },
-    { id: 'seeds-inputs', name: 'Seeds & Inputs', image: '/images/cat_seeds.jpg', count: '85+ Items' },
-  ];
+  const fullName = buyerUser?.fullName || 'Customer';
+  const firstName = fullName.split(' ')[0] || 'Customer';
 
   return {
     metrics: {
       totalOrders,
-      totalOrdersChange: '+2 this month',
+      totalOrdersChange: null,
       ongoingDeliveries,
       ongoingStatus: 'in progress',
-      savedFarmers: savedFarmersCount,
+      savedFarmers: dbSaved,
       savedFarmersStatus: 'near you',
       totalSpent: `ETB ${totalSpent.toLocaleString()}`,
       totalSpentNumeric: totalSpent,
-      totalSpentChange: '+15%',
+      totalSpentChange: null,
     },
     nearbyFarmers: nearbyFarmers.slice(0, 3),
-    popularCategories,
+    popularCategories: categories.filter((c) => c.id !== 'all'),
     recentOrders,
-    unreadNotificationsCount,
+    unreadNotificationsCount: dbNotifs,
     buyerProfile: {
-      fullName: 'Selamawit Kebede',
-      role: 'Buyer',
-      avatarUrl: '/images/avatar_selamawit_hd.jpg',
-      greeting: 'Good morning, Selamawit!',
+      fullName,
+      role: buyerUser?.role || 'BUYER',
+      avatarUrl: null,
+      greeting: `Good day, ${firstName}!`,
       subtitle: 'Fresh products. Local farmers. Better food.',
     },
   };
 }
 
-/** 2. Core Business Rule: Nearest Eligible Farmer First (configured via FARMER_SEARCH_RADIUS_KM, default 20km) */
+/** 2. Core Business Rule: Nearest Eligible Farmer First (governed by SuperAdmin defaultServiceRadiusKm) */
 export async function getNearbyFarmers(
   userLat: number,
   userLng: number,
-  maxRadiusKm = parseInt(process.env.FARMER_SEARCH_RADIUS_KM || '20', 10)
+  maxRadiusKm?: number
 ) {
-  try {
-    const farmers = await prisma.farmerProfile.findMany({
-      where: { verificationStatus: 'VERIFIED' },
-      include: {
-        user: { select: { id: true, fullName: true, phone: true } },
-        productListings: {
-          where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
-          select: { id: true, name: true, pricePerUnit: true },
-        },
+  const settings = await getPlatformSettings();
+  const radiusKm =
+    typeof maxRadiusKm === 'number' && Number.isFinite(maxRadiusKm) && maxRadiusKm > 0
+      ? maxRadiusKm
+      : settings.policies.defaultServiceRadiusKm || parseInt(process.env.FARMER_SEARCH_RADIUS_KM || '35', 10);
+
+  const farmers = await prisma.farmerProfile.findMany({
+    where: { verificationStatus: 'VERIFIED' },
+    include: {
+      user: { select: { id: true, fullName: true } },
+      productListings: {
+        where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
+        select: { id: true, name: true, pricePerUnit: true },
       },
-    });
+      market: { include: { city: true } },
+    },
+  });
 
-    if (farmers.length > 0) {
-      const mapped = farmers
-        .map((f) => {
-          const dist = haversineKm(userLat, userLng, f.farmLatitude, f.farmLongitude);
-          const prices = f.productListings.map((p) => Number(p.pricePerUnit));
-          const minPrice = prices.length ? Math.min(...prices) : 30;
-          const maxPrice = prices.length ? Math.max(...prices) : 80;
-          const productsList = f.productListings.map((p) => p.name);
+  if (farmers.length === 0) return [];
 
-          return {
-            id: f.userId,
-            profileId: f.id,
-            name: f.user.fullName,
-            farmName: f.farmName || f.user.fullName,
-            locationName: 'Addis Ababa Hub',
-            distanceKm: dist,
-            distanceDisplay: `${dist} km`,
-            locationSubtitle: `${dist} km • Addis Ababa`,
-            rating: 4.8,
-            reviewsCount: 50,
-            productsList: productsList.length ? productsList : ['Fresh Farm Produce'],
-            productsSummary: productsList.length ? productsList.join(', ') : 'Fresh seasonal crops',
-            minPrice,
-            maxPrice,
-            priceRangeDisplay: minPrice === maxPrice ? `ETB ${minPrice} /kg` : `ETB ${minPrice} - ${maxPrice} /kg`,
-            isSaved: false,
-            avatarUrl: '/images/avatar_abebe_hd.jpg',
-          };
-        })
-        .filter((f) => f.distanceKm <= maxRadiusKm)
-        .sort((a, b) => a.distanceKm - b.distanceKm);
+  const farmerUserIds = farmers.map((f) => f.userId);
+  const ratings = await prisma.review.groupBy({
+    by: ['targetUserId'],
+    where: { targetUserId: { in: farmerUserIds } },
+    _avg: { rating: true },
+    _count: { rating: true },
+  });
+  const ratingMap = new Map(
+    ratings.map((r) => [
+      r.targetUserId,
+      {
+        rating: r._avg.rating ? Number(r._avg.rating.toFixed(1)) : 0,
+        reviewsCount: r._count.rating || 0,
+      },
+    ])
+  );
 
-      if (mapped.length > 0) return mapped;
-    }
-  } catch (err) {
-    console.warn('[Prisma getNearbyFarmers fallback]:', err);
-  }
+  return farmers
+    .map((f) => {
+      const dist = haversineKm(userLat, userLng, f.farmLatitude, f.farmLongitude);
+      const prices = f.productListings.map((p) => Number(p.pricePerUnit));
+      const minPrice = prices.length ? Math.min(...prices) : 0;
+      const maxPrice = prices.length ? Math.max(...prices) : 0;
+      const productsList = f.productListings.map((p) => p.name);
+      const cityLabel = f.market?.city?.name || f.region || 'Ethiopia';
+      const ratingStats = ratingMap.get(f.userId) || { rating: 0, reviewsCount: 0 };
 
-  // Resilient Store Fallback
-  const farmersMap = new Map<string, any>();
-  for (const listing of resilientStore.listings) {
-    if (listing.status !== 'ACTIVE' || listing.stockQuantity <= 0) continue;
-    const dist = haversineKm(userLat, userLng, listing.pickupLatitude, listing.pickupLongitude);
-    if (dist > maxRadiusKm) continue;
-
-    if (!farmersMap.has(listing.farmerId)) {
-      farmersMap.set(listing.farmerId, {
-        id: listing.farmerId,
-        name: listing.farmerName,
-        farmName: listing.farmName,
-        locationName: listing.locationName,
+      return {
+        id: f.userId,
+        profileId: f.id,
+        name: f.user.fullName,
+        farmName: f.farmName || f.user.fullName,
+        locationName: cityLabel,
         distanceKm: dist,
-        rating: listing.rating,
-        reviewsCount: listing.reviewsCount,
-        productsList: [listing.name],
-        minPrice: listing.pricePerUnit,
-        maxPrice: listing.pricePerUnit,
-        isSaved: resilientStore.savedFarmerIds.has(listing.farmerId),
+        distanceDisplay: `${dist} km`,
+        locationSubtitle: `${dist} km • ${cityLabel}`,
+        rating: ratingStats.rating,
+        reviewsCount: ratingStats.reviewsCount,
+        productsList,
+        productsSummary: productsList.length ? productsList.join(', ') : 'No active produce listings',
+        minPrice,
+        maxPrice,
+        priceRangeDisplay:
+          prices.length === 0
+            ? 'Price unavailable'
+            : minPrice === maxPrice
+            ? `ETB ${minPrice} /kg`
+            : `ETB ${minPrice} - ${maxPrice} /kg`,
+        isSaved: false,
         avatarUrl: '/images/avatar_abebe_hd.jpg',
-      });
-    } else {
-      const f = farmersMap.get(listing.farmerId)!;
-      if (!f.productsList.includes(listing.name)) f.productsList.push(listing.name);
-      f.minPrice = Math.min(f.minPrice, listing.pricePerUnit);
-      f.maxPrice = Math.max(f.maxPrice, listing.pricePerUnit);
-    }
-  }
-
-  return Array.from(farmersMap.values())
-    .sort((a, b) => a.distanceKm - b.distanceKm)
-    .map((f) => ({
-      ...f,
-      distanceDisplay: `${f.distanceKm} km`,
-      locationSubtitle: `${f.distanceKm} km • ${f.locationName}`,
-      productsSummary: f.productsList.join(', '),
-      priceRangeDisplay: f.minPrice === f.maxPrice ? `ETB ${f.minPrice} /kg` : `ETB ${f.minPrice} - ${f.maxPrice} /kg`,
-    }));
+      };
+    })
+    .filter((f) => f.distanceKm <= radiusKm)
+    .sort((a, b) => a.distanceKm - b.distanceKm);
 }
 
 /** 3. Browse Products: Nearest-First by default with optional sorting */
@@ -599,299 +225,302 @@ export async function searchProducts(options: {
   const query = options.search?.toLowerCase().trim();
   const cat = options.category?.toLowerCase().trim();
 
-  try {
-    const where: any = {
-      status: 'ACTIVE',
-      stockQuantity: { gt: 0 },
-    };
+  const andFilters: any[] = [{ status: 'ACTIVE' }, { stockQuantity: { gt: 0 } }];
 
-    if (cat && cat !== 'all') {
-      where.OR = [
+  if (cat && cat !== 'all') {
+    andFilters.push({
+      OR: [
         { categoryId: options.category },
         { category: { slug: cat } },
         { category: { name: { contains: options.category, mode: 'insensitive' } } },
-      ];
-    }
+      ],
+    });
+  }
 
-    if (query) {
-      where.OR = [
+  if (query) {
+    andFilters.push({
+      OR: [
         { name: { contains: query, mode: 'insensitive' } },
         { description: { contains: query, mode: 'insensitive' } },
         { farmer: { fullName: { contains: query, mode: 'insensitive' } } },
-      ];
-    }
-
-    if (options.minPrice !== undefined || options.maxPrice !== undefined) {
-      where.pricePerUnit = {};
-      if (options.minPrice !== undefined) where.pricePerUnit.gte = options.minPrice;
-      if (options.maxPrice !== undefined) where.pricePerUnit.lte = options.maxPrice;
-    }
-
-    const dbListings = await prisma.productListing.findMany({
-      where,
-      include: {
-        images: true,
-        category: true,
-        farmer: { select: { id: true, fullName: true, phone: true } },
-        farmerProfile: { include: { market: { include: { city: true } } } },
-      },
+      ],
     });
-
-    if (dbListings.length > 0) {
-      const mapped = await Promise.all(
-        dbListings.map(async (l) => {
-          const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
-          const geo = await resolveCityByCoordinatesOrName({
-            cityName: l.farmerProfile?.market?.city?.name,
-            latitude: l.pickupLatitude,
-            longitude: l.pickupLongitude,
-          });
-          const stockQty = Number(l.stockQuantity);
-          const reservedQty = Number(l.reservedQuantity || 0);
-          return {
-            id: l.id,
-            name: l.name,
-            cropName: l.name,
-            farmerId: l.farmerId,
-            farmerName: l.farmer.fullName,
-            farmName: l.farmerProfile?.farmName || l.farmer.fullName,
-            categoryId: l.categoryId,
-            categoryName: l.category?.name || 'Produce',
-            description: l.description || '',
-            pricePerUnit: Number(l.pricePerUnit),
-            price: Number(l.pricePerUnit),
-            unit: l.unit,
-            stockQuantity: stockQty,
-            reservedQuantity: reservedQty,
-            availableStock: Math.max(0, stockQty - reservedQty),
-            minOrderQty: Number(l.minOrderQty),
-            minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : null,
-            cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
-            handlingRequirement: l.handlingRequirement,
-            originCity: geo.cityName,
-            pickupLatitude: l.pickupLatitude,
-            pickupLongitude: l.pickupLongitude,
-            qualityGrade: l.qualityGrade,
-            distanceKm: dist,
-            distanceDisplay: `${dist} km`,
-            rating: 4.8,
-            reviewsCount: 40,
-            imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
-            images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
-            intercityEligible: l.intercityEligible,
-            status: l.status,
-          };
-        })
-      );
-
-      if (options.sortBy === 'price_asc') mapped.sort((a, b) => a.pricePerUnit - b.pricePerUnit);
-      else if (options.sortBy === 'price_desc') mapped.sort((a, b) => b.pricePerUnit - a.pricePerUnit);
-      else mapped.sort((a, b) => a.distanceKm - b.distanceKm);
-
-      return mapped;
-    }
-  } catch (err) {
-    console.warn('[Prisma searchProducts fallback]:', err);
   }
 
-  // Fallback to resilientStore
-  let results = resilientStore.listings.filter((l) => {
-    if (l.status !== 'ACTIVE' || l.stockQuantity <= 0) return false;
-    if (cat && cat !== 'all') {
-      if (l.categoryId.toLowerCase() !== cat && !l.categoryName.toLowerCase().includes(cat)) return false;
-    }
-    if (query) {
-      const matchName = l.name.toLowerCase().includes(query);
-      const matchFarmer = l.farmerName.toLowerCase().includes(query) || l.farmName.toLowerCase().includes(query);
-      const matchDesc = l.description.toLowerCase().includes(query);
-      if (!matchName && !matchFarmer && !matchDesc) return false;
-    }
-    if (options.minPrice !== undefined && l.pricePerUnit < options.minPrice) return false;
-    if (options.maxPrice !== undefined && l.pricePerUnit > options.maxPrice) return false;
-    return true;
+  if (options.minPrice !== undefined || options.maxPrice !== undefined) {
+    const priceRange: any = {};
+    if (options.minPrice !== undefined) priceRange.gte = options.minPrice;
+    if (options.maxPrice !== undefined) priceRange.lte = options.maxPrice;
+    andFilters.push({ pricePerUnit: priceRange });
+  }
+
+  const dbListings = await prisma.productListing.findMany({
+    where: { AND: andFilters },
+    include: {
+      images: true,
+      category: true,
+      farmer: { select: { id: true, fullName: true } },
+      farmerProfile: { include: { market: { include: { city: true } } } },
+    },
   });
 
-  return results
-    .map((l) => {
+  if (dbListings.length === 0) return [];
+
+  const farmerIds = Array.from(new Set(dbListings.map((l) => l.farmerId)));
+  const ratingAggs = await prisma.review.groupBy({
+    by: ['targetUserId'],
+    where: { targetUserId: { in: farmerIds } },
+    _avg: { rating: true },
+    _count: { rating: true },
+  });
+  const ratingMap = new Map(
+    ratingAggs.map((r) => [
+      r.targetUserId,
+      {
+        rating: r._avg.rating ? Number(r._avg.rating.toFixed(1)) : 0,
+        reviewsCount: r._count.rating || 0,
+      },
+    ])
+  );
+
+  const mapped = await Promise.all(
+    dbListings.map(async (l) => {
       const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
+      const geo = await resolveCityByCoordinatesOrName({
+        cityName: l.farmerProfile?.market?.city?.name,
+        latitude: l.pickupLatitude,
+        longitude: l.pickupLongitude,
+      });
+      const stockQty = Number(l.stockQuantity);
+      const reservedQty = Number(l.reservedQuantity || 0);
+      const ratingStats = ratingMap.get(l.farmerId) || { rating: 0, reviewsCount: 0 };
       return {
-        ...l,
-        price: l.pricePerUnit,
+        id: l.id,
+        name: l.name,
         cropName: l.name,
+        farmerId: l.farmerId,
+        farmerName: l.farmer.fullName,
+        farmName: l.farmerProfile?.farmName || l.farmer.fullName,
+        categoryId: l.categoryId,
+        categoryName: l.category?.name || 'Produce',
+        description: l.description || '',
+        pricePerUnit: Number(l.pricePerUnit),
+        price: Number(l.pricePerUnit),
+        unit: l.unit,
+        stockQuantity: stockQty,
+        reservedQuantity: reservedQty,
+        availableStock: Math.max(0, stockQty - reservedQty),
+        minOrderQty: Number(l.minOrderQty),
+        minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : null,
+        cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
+        handlingRequirement: l.handlingRequirement,
+        originCity: geo.cityName,
+        pickupLatitude: l.pickupLatitude,
+        pickupLongitude: l.pickupLongitude,
+        qualityGrade: l.qualityGrade,
         distanceKm: dist,
         distanceDisplay: `${dist} km`,
-        isFavorite: resilientStore.favoriteListingIds.has(l.id),
+        rating: ratingStats.rating,
+        reviewsCount: ratingStats.reviewsCount,
+        imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
+        images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
+        intercityEligible: l.intercityEligible,
+        status: l.status,
       };
     })
-    .sort((a, b) => {
-      if (options.sortBy === 'price_asc') return a.pricePerUnit - b.pricePerUnit;
-      if (options.sortBy === 'price_desc') return b.pricePerUnit - a.pricePerUnit;
-      return a.distanceKm - b.distanceKm;
-    });
+  );
+
+  if (options.sortBy === 'price_asc') mapped.sort((a, b) => a.pricePerUnit - b.pricePerUnit);
+  else if (options.sortBy === 'price_desc') mapped.sort((a, b) => b.pricePerUnit - a.pricePerUnit);
+  else mapped.sort((a, b) => a.distanceKm - b.distanceKm);
+
+  return mapped;
 }
 
 /** 3b. Single Product Details */
 export async function getProductDetails(productId: string, userLat = 9.0125, userLng = 38.7636) {
-  try {
-    const listing = await prisma.productListing.findUnique({
-      where: { id: productId },
-      include: {
-        images: true,
-        category: true,
-        farmer: { select: { id: true, fullName: true, phone: true } },
-        farmerProfile: { include: { market: { include: { city: true } } } },
-      },
-    });
+  const listing = await prisma.productListing.findUnique({
+    where: { id: productId },
+    include: {
+      images: true,
+      category: true,
+      farmer: { select: { id: true, fullName: true } },
+      farmerProfile: { include: { market: { include: { city: true } } } },
+    },
+  });
 
-    if (listing) {
-      const dist = haversineKm(userLat, userLng, listing.pickupLatitude, listing.pickupLongitude);
-      const geo = await resolveCityByCoordinatesOrName({
-        cityName: listing.farmerProfile?.market?.city?.name,
-        latitude: listing.pickupLatitude,
-        longitude: listing.pickupLongitude,
-      });
-      const stockQty = Number(listing.stockQuantity);
-      const reservedQty = Number(listing.reservedQuantity || 0);
-      return {
-        id: listing.id,
-        name: listing.name,
-        cropName: listing.name,
+  if (!listing) return null;
+
+  const [geo, ratingAgg, otherListings] = await Promise.all([
+    resolveCityByCoordinatesOrName({
+      cityName: listing.farmerProfile?.market?.city?.name,
+      latitude: listing.pickupLatitude,
+      longitude: listing.pickupLongitude,
+    }),
+    prisma.review.aggregate({
+      where: { targetUserId: listing.farmerId },
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    prisma.productListing.findMany({
+      where: {
         farmerId: listing.farmerId,
-        farmerName: listing.farmer.fullName,
-        farmName: listing.farmerProfile?.farmName || listing.farmer.fullName,
-        categoryId: listing.categoryId,
-        categoryName: listing.category?.name || 'Produce',
-        description: listing.description || '',
-        pricePerUnit: Number(listing.pricePerUnit),
-        price: Number(listing.pricePerUnit),
-        unit: listing.unit,
-        stockQuantity: stockQty,
-        reservedQuantity: reservedQty,
-        availableStock: Math.max(0, stockQty - reservedQty),
-        minOrderQty: Number(listing.minOrderQty),
-        minBulkOrderQty: listing.minBulkOrderQty ? Number(listing.minBulkOrderQty) : null,
-        cargoVolumePerUnitM3: listing.cargoVolumePerUnitM3 || 0.003,
-        handlingRequirement: listing.handlingRequirement,
-        qualityGrade: listing.qualityGrade,
-        originCity: geo.cityName,
-        pickupLatitude: listing.pickupLatitude,
-        pickupLongitude: listing.pickupLongitude,
-        distanceKm: dist,
-        distanceDisplay: `${dist} km`,
-        rating: 4.8,
-        reviewsCount: 40,
-        imageUrl: listing.images[0]?.url || '/images/prod_tomatoes.jpg',
-        images: listing.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
-        intercityEligible: listing.intercityEligible,
-        status: listing.status,
-      };
-    }
-  } catch (err) {
-    console.warn('[Prisma getProductDetails fallback]:', err);
-  }
+        id: { not: listing.id },
+        status: 'ACTIVE',
+      },
+      take: 4,
+      include: { images: true, category: true },
+    }),
+  ]);
 
-  const fallback = resilientStore.listings.find((l) => l.id === productId);
-  if (!fallback) return null;
+  const dist = haversineKm(userLat, userLng, listing.pickupLatitude, listing.pickupLongitude);
+  const stockQty = Number(listing.stockQuantity);
+  const reservedQty = Number(listing.reservedQuantity || 0);
 
-  const dist = haversineKm(userLat, userLng, fallback.pickupLatitude, fallback.pickupLongitude);
   return {
-    ...fallback,
-    price: fallback.pricePerUnit,
-    cropName: fallback.name,
-    originCity: 'Addis Ababa',
+    id: listing.id,
+    name: listing.name,
+    cropName: listing.name,
+    farmerId: listing.farmerId,
+    farmerName: listing.farmer.fullName,
+    farmName: listing.farmerProfile?.farmName || listing.farmer.fullName,
+    farmer: {
+      id: listing.farmerId,
+      name: listing.farmer.fullName,
+      farmName: listing.farmerProfile?.farmName || listing.farmer.fullName,
+    },
+    categoryId: listing.categoryId,
+    categoryName: listing.category?.name || 'Produce',
+    description: listing.description || '',
+    pricePerUnit: Number(listing.pricePerUnit),
+    price: Number(listing.pricePerUnit),
+    unit: listing.unit,
+    stockQuantity: stockQty,
+    reservedQuantity: reservedQty,
+    availableStock: Math.max(0, stockQty - reservedQty),
+    minOrderQty: Number(listing.minOrderQty),
+    minBulkOrderQty: listing.minBulkOrderQty ? Number(listing.minBulkOrderQty) : null,
+    cargoVolumePerUnitM3: listing.cargoVolumePerUnitM3 || 0.003,
+    handlingRequirement: listing.handlingRequirement,
+    qualityGrade: listing.qualityGrade,
+    originCity: geo.cityName,
+    pickupLatitude: listing.pickupLatitude,
+    pickupLongitude: listing.pickupLongitude,
     distanceKm: dist,
     distanceDisplay: `${dist} km`,
-    isFavorite: resilientStore.favoriteListingIds.has(fallback.id),
+    rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
+    reviewsCount: ratingAgg._count.rating || 0,
+    imageUrl: listing.images[0]?.url || '/images/prod_tomatoes.jpg',
+    images: listing.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
+    intercityEligible: listing.intercityEligible,
+    status: listing.status,
+    otherProductsFromFarmer: otherListings.map((ol) => ({
+      id: ol.id,
+      name: ol.name,
+      pricePerUnit: Number(ol.pricePerUnit),
+      unit: ol.unit,
+      imageUrl: ol.images[0]?.url || '/images/prod_tomatoes.jpg',
+      categoryName: ol.category?.name || 'Produce',
+    })),
   };
 }
 
 /** 3c. Public Farmer Profile with Listings */
 export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userLng = 38.7636) {
-  try {
-    const profile = await prisma.farmerProfile.findFirst({
-      where: { OR: [{ userId: farmerId }, { id: farmerId }] },
-      include: {
-        user: { select: { id: true, fullName: true, phone: true } },
-        productListings: {
-          where: { status: 'ACTIVE' },
-          include: { images: true, category: true },
-        },
+  const profile = await prisma.farmerProfile.findFirst({
+    where: { OR: [{ userId: farmerId }, { id: farmerId }] },
+    include: {
+      user: { select: { id: true, fullName: true } },
+      market: { include: { city: true } },
+      productListings: {
+        where: { status: 'ACTIVE' },
+        include: { images: true, category: true },
       },
-    });
+    },
+  });
 
-    if (profile) {
-      const dist = haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude);
-      const products = profile.productListings.map((l) => ({
-        id: l.id,
-        name: l.name,
-        pricePerUnit: Number(l.pricePerUnit),
-        unit: l.unit,
-        stockQuantity: Number(l.stockQuantity),
-        imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
-        categoryName: l.category?.name || 'Produce',
-        distanceKm: dist,
-        distanceDisplay: `${dist} km`,
-      }));
+  if (!profile) return null;
 
-      return {
-        id: profile.userId,
-        name: profile.user.fullName,
-        farmName: profile.farmName,
-        bio: profile.farmDescription || 'Dedicated local agricultural producer committed to sustainable farming and fresh harvests.',
-        locationName: 'Addis Ababa',
-        distanceKm: dist,
-        distanceDisplay: `${dist} km`,
-        rating: 4.8,
-        reviewsCount: 50,
-        isSaved: false,
-        avatarUrl: '/images/avatar_abebe_hd.jpg',
-        activeProductsCount: products.length,
-        products,
-      };
-    }
-  } catch (err) {
-    console.warn('[Prisma getFarmerProfile fallback]:', err);
-  }
+  const ratingAgg = await prisma.review.aggregate({
+    where: { targetUserId: profile.userId },
+    _avg: { rating: true },
+    _count: { rating: true },
+  });
 
-  // Fallback
-  const sample = resilientStore.listings.find((l) => l.farmerId === farmerId);
-  if (!sample) return null;
-
-  const farmerListings = resilientStore.listings.filter((l) => l.farmerId === farmerId && l.status === 'ACTIVE');
-  const dist = haversineKm(userLat, userLng, sample.pickupLatitude, sample.pickupLongitude);
-
-  return {
-    id: sample.farmerId,
-    name: sample.farmerName,
-    farmName: sample.farmName,
-    bio: 'Verified local agricultural producer dedicated to high-quality fresh harvests.',
-    locationName: sample.locationName,
+  const dist = haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude);
+  const products = profile.productListings.map((l) => ({
+    id: l.id,
+    name: l.name,
+    pricePerUnit: Number(l.pricePerUnit),
+    unit: l.unit,
+    stockQuantity: Number(l.stockQuantity),
+    imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
+    categoryName: l.category?.name || 'Produce',
     distanceKm: dist,
     distanceDisplay: `${dist} km`,
-    rating: sample.rating,
-    reviewsCount: sample.reviewsCount,
-    isSaved: resilientStore.savedFarmerIds.has(sample.farmerId),
+  }));
+
+  return {
+    id: profile.userId,
+    name: profile.user.fullName,
+    farmName: profile.farmName,
+    bio: profile.farmDescription || 'Verified agricultural producer on AgriMarket.',
+    locationName: profile.market?.city?.name || profile.region || 'Ethiopia',
+    distanceKm: dist,
+    distanceDisplay: `${dist} km`,
+    rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
+    reviewsCount: ratingAgg._count.rating || 0,
+    isSaved: false,
     avatarUrl: '/images/avatar_abebe_hd.jpg',
-    activeProductsCount: farmerListings.length,
-    products: farmerListings.map((l) => ({
-      ...l,
-      distanceKm: dist,
-      distanceDisplay: `${dist} km`,
-      isFavorite: resilientStore.favoriteListingIds.has(l.id),
-    })),
+    activeProductsCount: products.length,
+    products,
   };
 }
 
 /** 3d. Public Categories */
-export function getCategories() {
+export async function getCategories() {
+  const CATEGORY_IMAGE_MAP: Record<string, string> = {
+    vegetables: '/images/cat_vegetables.jpg',
+    fruits: '/images/cat_fruits.jpg',
+    'grains-cereals': '/images/cat_grains.jpg',
+    grains: '/images/cat_grains.jpg',
+    'coffee-spices': '/images/cat_coffee_spices.jpg',
+    livestock: '/images/cat_livestock.jpg',
+    'seeds-inputs': '/images/cat_seeds.jpg',
+    seeds: '/images/cat_seeds.jpg',
+  };
+
+  const categories = await prisma.category.findMany({
+    where: { isActive: true },
+    include: {
+      _count: {
+        select: {
+          productListings: { where: { status: 'ACTIVE' } },
+        },
+      },
+    },
+    orderBy: { name: 'asc' },
+  });
+
+  const totalCount = categories.reduce((sum, c) => sum + c._count.productListings, 0);
+
   return [
-    { id: 'all', name: 'All Products', count: '1000+ Items', image: '/images/cat_vegetables.jpg' },
-    { id: 'vegetables', name: 'Vegetables', count: '240+ Items', image: '/images/cat_vegetables.jpg' },
-    { id: 'fruits', name: 'Fruits', count: '180+ Items', image: '/images/cat_fruits.jpg' },
-    { id: 'grains-cereals', name: 'Grains & Cereals', count: '95+ Items', image: '/images/cat_grains.jpg' },
-    { id: 'coffee-spices', name: 'Coffee & Spices', count: '140+ Items', image: '/images/cat_coffee_spices.jpg' },
-    { id: 'livestock', name: 'Livestock', count: '60+ Listings', image: '/images/cat_livestock.jpg' },
-    { id: 'seeds-inputs', name: 'Seeds & Inputs', count: '85+ Items', image: '/images/cat_seeds.jpg' },
+    {
+      id: 'all',
+      name: 'All Products',
+      slug: 'all',
+      count: `${totalCount} Items`,
+      itemCount: totalCount,
+      image: '/images/cat_vegetables.jpg',
+    },
+    ...categories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      count: `${c._count.productListings} Items`,
+      itemCount: c._count.productListings,
+      image: c.iconUrl || CATEGORY_IMAGE_MAP[c.slug] || '/images/cat_vegetables.jpg',
+    })),
   ];
 }
 
@@ -899,8 +528,13 @@ export function getCategories() {
 export async function calculateCheckout(
   items: { listingId: string; quantity: number }[],
   deliveryAddressId?: string,
-  destinationInfo?: { destinationCity?: string | undefined; destinationLat?: number | undefined; destinationLng?: number | undefined }
+  destinationInfo?: { destinationCity?: string | undefined; destinationLat?: number | undefined; destinationLng?: number | undefined },
+  buyerId?: string
 ) {
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new ValidationError('At least one product item is required to calculate checkout.', 'items');
+  }
+
   let productSubtotal = 0;
   const verifiedItems: any[] = [];
   let firstListingOrigin: {
@@ -913,27 +547,21 @@ export async function calculateCheckout(
   let dominantHandling: any = 'STANDARD_DRY';
 
   for (const item of items) {
-    let listing: any = null;
-    try {
-      listing = await prisma.productListing.findUnique({
-        where: { id: item.listingId },
-        include: {
-          farmer: true,
-          farmerProfile: {
-            include: {
-              market: { include: { city: true } },
-            },
+    if (!item || !item.listingId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
+      throw new ValidationError('Every cart item must have a valid positive quantity.', 'quantity');
+    }
+    const listing = await prisma.productListing.findUnique({
+      where: { id: item.listingId },
+      include: {
+        farmer: true,
+        farmerProfile: {
+          include: {
+            market: { include: { city: true } },
           },
-          images: true,
         },
-      });
-    } catch {
-      // fallback
-    }
-
-    if (!listing) {
-      listing = resilientStore.listings.find((l) => l.id === item.listingId);
-    }
+        images: true,
+      },
+    });
 
     if (!listing) {
       throw new NotFoundError(`product with ID ${item.listingId}`, 'PRODUCT_NOT_FOUND', 'listingId');
@@ -975,7 +603,7 @@ export async function calculateCheckout(
     }
 
     if (!firstListingOrigin) {
-      const originCityFromMarket = listing.farmerProfile?.market?.city?.name || listing.farmerCity;
+      const originCityFromMarket = listing.farmerProfile?.market?.city?.name || listing.farmerProfile?.region || undefined;
       const originLat = listing.pickupLatitude || listing.farmerProfile?.farmLatitude || 9.0108;
       const originLng = listing.pickupLongitude || listing.farmerProfile?.farmLongitude || 38.7613;
       const resolvedOrigin = await resolveCityByCoordinatesOrName({
@@ -995,7 +623,9 @@ export async function calculateCheckout(
       listingId: listing.id,
       name: listing.name,
       farmerId: listing.farmerId,
-      farmerName: listing.farmer?.fullName || listing.farmerName || 'Local Farmer',
+      farmerName: listing.farmer?.fullName || 'Local Farmer',
+      categoryId: listing.categoryId || null,
+      marketId: listing.farmerProfile?.marketId || null,
       unit: listing.unit,
       pricePerUnit: price,
       quantity: item.quantity,
@@ -1014,16 +644,16 @@ export async function calculateCheckout(
   let resolvedDestCity = destinationInfo?.destinationCity;
 
   if (deliveryAddressId) {
-    try {
-      const addr = await prisma.buyerAddress.findUnique({ where: { id: deliveryAddressId } });
-      if (addr) {
-        resolvedDestCity = resolvedDestCity || addr.city;
-        resolvedDestLat = resolvedDestLat ?? addr.latitude;
-        resolvedDestLng = resolvedDestLng ?? addr.longitude;
-      }
-    } catch {
-      // ignore offline
+    const addr = await prisma.buyerAddress.findUnique({ where: { id: deliveryAddressId } });
+    if (!addr) {
+      throw new NotFoundError('delivery address', 'ADDRESS_NOT_FOUND', 'deliveryAddressId');
     }
+    if (buyerId && addr.buyerId !== buyerId) {
+      throw new ForbiddenError('You are not authorized to use this delivery address.', 'FORBIDDEN_ADDRESS');
+    }
+    resolvedDestCity = resolvedDestCity || addr.city;
+    resolvedDestLat = resolvedDestLat ?? addr.latitude;
+    resolvedDestLng = resolvedDestLng ?? addr.longitude;
   }
 
   const destGeo = await resolveCityByCoordinatesOrName({
@@ -1113,10 +743,25 @@ export async function calculateCheckout(
     }
   }
 
-  const deliveryFee = fulfillmentType === 'INTERCITY_BULK' ? transportFee : items.length > 0 ? 50 : 0;
-  const platformCommission = Math.round(productSubtotal * 0.05);
-  const taxAmount = 0;
-  const totalAmount = Number((productSubtotal + deliveryFee + platformCommission).toFixed(2));
+  const [pricingBreakdown, settings] = await Promise.all([
+    calculateOrderPricingBreakdown({
+      items: verifiedItems.map((i) => ({
+        subtotal: i.subtotal,
+        categoryId: i.categoryId,
+        marketId: i.marketId,
+      })),
+      fulfillmentType: fulfillmentType === 'INTERCITY_BULK' ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
+      intercityRouteId,
+      intercityTransportFee: transportFee,
+    }),
+    getPlatformSettings(),
+  ]);
+
+  const deliveryFee = pricingBreakdown.deliveryFee;
+  const platformCommission = pricingBreakdown.platformCommission;
+  const taxAmount = pricingBreakdown.taxAmount;
+  const discountAmount = pricingBreakdown.discountAmount;
+  const totalAmount = pricingBreakdown.totalAmount;
 
   return {
     items: verifiedItems,
@@ -1127,7 +772,10 @@ export async function calculateCheckout(
     logisticsCommission,
     platformCommission,
     taxAmount,
+    discountAmount,
     totalAmount,
+    commissionRatePct: pricingBreakdown.commissionRatePct,
+    appliedRuleIds: pricingBreakdown.appliedRuleIds,
     fulfillmentType,
     isFulfillable: fulfillmentType !== 'UNFULFILLABLE',
     unfulfillableReason,
@@ -1137,7 +785,7 @@ export async function calculateCheckout(
     originCity: originGeo.cityName,
     destinationCity: destGeo.cityName,
     transportBreakdown,
-    currency: 'ETB',
+    currency: settings.platform.currency || 'ETB',
   };
 }
 
@@ -1158,29 +806,25 @@ export async function createBuyerOrder(
   }
 ) {
   if (data.idempotencyKey) {
-    try {
-      const existing = await prisma.order.findUnique({
-        where: { idempotencyKey: data.idempotencyKey },
-        include: { items: true, deliveryJob: true, quotationSnapshot: true, adminApproval: true },
-      });
-      if (existing) {
-        return { order: existing, duplicatePrevented: true };
-      }
-    } catch {
-      // ignore
-    }
-
-    const fallbackExisting = resilientStore.orders.find((o) => o.idempotencyKey === data.idempotencyKey);
-    if (fallbackExisting) {
-      return { order: fallbackExisting, duplicatePrevented: true };
+    const existing = await prisma.order.findUnique({
+      where: { idempotencyKey: data.idempotencyKey },
+      include: { items: true, deliveryJob: true, quotationSnapshot: true, adminApproval: true },
+    });
+    if (existing) {
+      return { order: existing, duplicatePrevented: true };
     }
   }
 
-  const calc = await calculateCheckout(data.items, data.deliveryAddressId, {
-    ...(data.destinationCity !== undefined ? { destinationCity: data.destinationCity } : {}),
-    destinationLat: data.deliveryLatitude,
-    destinationLng: data.deliveryLongitude,
-  });
+  const calc = await calculateCheckout(
+    data.items,
+    data.deliveryAddressId,
+    {
+      ...(data.destinationCity !== undefined ? { destinationCity: data.destinationCity } : {}),
+      destinationLat: data.deliveryLatitude,
+      destinationLng: data.deliveryLongitude,
+    },
+    ctx.userId
+  );
 
   if (!calc.isFulfillable || calc.fulfillmentType === 'UNFULFILLABLE') {
     throw new BusinessRuleError(
@@ -1191,8 +835,41 @@ export async function createBuyerOrder(
     );
   }
 
-  // Validate quotation token integrity & expiration when provided for inter-city bulk orders
-  if (data.quotationToken && calc.fulfillmentType === 'INTERCITY_BULK') {
+  const settings = await getPlatformSettings();
+  if (settings.platform.maintenanceMode) {
+    throw new BusinessRuleError(
+      'AgriMarket is currently undergoing scheduled maintenance. Order checkout is temporarily paused.',
+      'MAINTENANCE_MODE',
+      undefined,
+      503
+    );
+  }
+
+  const maxOrderValueLimit =
+    calc.fulfillmentType === 'INTERCITY_BULK'
+      ? settings.limits.intercityMaxOrderValue
+      : settings.limits.localMaxOrderValue;
+  if (maxOrderValueLimit > 0 && calc.totalAmount > maxOrderValueLimit) {
+    throw new BusinessRuleError(
+      `Order total (ETB ${calc.totalAmount.toLocaleString()}) exceeds the configured ${
+        calc.fulfillmentType === 'INTERCITY_BULK' ? 'inter-city' : 'local'
+      } transaction limit of ETB ${maxOrderValueLimit.toLocaleString()}.`,
+      'ORDER_LIMIT_EXCEEDED',
+      'items',
+      400
+    );
+  }
+
+  // Require & validate signed quotation token for inter-city bulk orders
+  if (calc.fulfillmentType === 'INTERCITY_BULK') {
+    if (!data.quotationToken) {
+      throw new BusinessRuleError(
+        'A valid transport quotation token is required for inter-city bulk orders. Please calculate checkout preview first.',
+        'QUOTATION_REQUIRED',
+        'quotationToken',
+        400
+      );
+    }
     const tokenStatus = verifyQuotationToken(data.quotationToken);
     if (!tokenStatus.isValid) {
       throw new BusinessRuleError(
@@ -1226,40 +903,38 @@ export async function createBuyerOrder(
   const policy = await getActiveLogisticsPolicy();
 
   // Attempt transactional PostgreSQL persistence
-  try {
-    const createdOrder = await prisma.$transaction(async (tx) => {
-      const isChapa = data.paymentMethod === 'CHAPA';
-      const isCod = data.paymentMethod === 'CASH_ON_DELIVERY';
-      const isIntercity = calc.fulfillmentType === 'INTERCITY_BULK';
-      const needsApproval = isIntercity && calc.requiresAdminApproval;
+  const createdOrderId = await prisma.$transaction(async (tx) => {
+    const isCod = data.paymentMethod === 'CASH_ON_DELIVERY';
+    const isDigitalUnpaid = ['CHAPA', 'TELEBIRR', 'CBEBIRR', 'BANK_TRANSFER'].includes(data.paymentMethod);
+    const isIntercity = calc.fulfillmentType === 'INTERCITY_BULK';
+    const needsApproval = isIntercity && calc.requiresAdminApproval;
 
-      const initialOrderStatus = needsApproval
-        ? 'PENDING_APPROVAL'
-        : isChapa
-        ? 'PENDING_PAYMENT'
-        : 'CONFIRMED';
+    const initialOrderStatus = needsApproval
+      ? 'PENDING_APPROVAL'
+      : isDigitalUnpaid
+      ? 'PENDING_PAYMENT'
+      : 'CONFIRMED';
 
-      const initialPaymentStatus = isChapa || isCod || needsApproval ? 'PENDING' : 'COMPLETED';
-      const initialConfirmedAt = initialOrderStatus === 'CONFIRMED' ? new Date() : null;
-      const initialPaidAt = initialPaymentStatus === 'COMPLETED' ? new Date() : null;
-      const reservationExpiresAt =
-        initialOrderStatus !== 'CONFIRMED'
-          ? new Date(Date.now() + (policy.reservationExpiryMinutes || 30) * 60 * 1000)
-          : null;
+    const initialPaymentStatus = isDigitalUnpaid || isCod || needsApproval ? 'PENDING' : 'COMPLETED';
+    const initialConfirmedAt = initialOrderStatus === 'CONFIRMED' ? new Date() : null;
+    const initialPaidAt = initialPaymentStatus === 'COMPLETED' ? new Date() : null;
+    const reservationExpiresAt =
+      initialOrderStatus !== 'CONFIRMED'
+        ? new Date(Date.now() + (policy.reservationExpiryMinutes || 30) * 60 * 1000)
+        : null;
 
-      // 1. Concurrency-safe atomic stock reservation (and commit immediately if instant CONFIRMED)
-      for (const item of calc.items) {
-        const dbListing = await tx.productListing.findUnique({ where: { id: item.listingId }, select: { id: true } });
-        if (dbListing) {
-          await inventoryService.reserveStock(tx, item.listingId, item.quantity, item.name);
-          if (initialOrderStatus === 'CONFIRMED') {
-            await inventoryService.commitReservation(tx, item.listingId, item.quantity);
-          }
-        }
+    // 1. Concurrency-safe atomic stock reservation (and commit immediately if instant CONFIRMED)
+    for (const item of calc.items) {
+      await inventoryService.reserveStock(tx, item.listingId, item.quantity, item.name);
+      if (initialOrderStatus === 'CONFIRMED') {
+        await inventoryService.commitReservation(tx, item.listingId, item.quantity);
       }
+    }
 
-      const deliveryOtp = isIntercity ? crypto.randomInt(100000, 999999).toString() : null;
-      const deliveryOtpExpiresAt = isIntercity ? new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) : null;
+      const deliveryOtp = crypto.randomInt(100000, 999999).toString();
+      const deliveryOtpExpiresAt = new Date(
+        Date.now() + (isIntercity ? 7 * 24 : 24) * 60 * 60 * 1000
+      );
 
       // 2. Create Order + Immutable Snapshots
       const newDbOrder = await tx.order.create({
@@ -1279,6 +954,7 @@ export async function createBuyerOrder(
           logisticsCommission: calc.logisticsCommission || 0,
           platformCommission: calc.platformCommission,
           taxAmount: calc.taxAmount,
+          discountAmount: calc.discountAmount || 0,
           totalAmount: calc.totalAmount,
           paymentMethod: data.paymentMethod as any,
           paymentStatus: initialPaymentStatus as any,
@@ -1350,15 +1026,22 @@ export async function createBuyerOrder(
               }
             : {}),
         },
-        include: {
-          items: true,
-          payment: true,
-          quotationSnapshot: true,
-          adminApproval: true,
+        select: {
+          id: true,
         },
       });
 
-      return newDbOrder;
+      return newDbOrder.id;
+    }, { maxWait: 15000, timeout: 45000 });
+
+    const createdOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: createdOrderId },
+      include: {
+        items: true,
+        payment: true,
+        quotationSnapshot: true,
+        adminApproval: true,
+      },
     });
 
     // 3. Trigger Shipment or Local Courier Dispatch if immediately CONFIRMED
@@ -1374,7 +1057,8 @@ export async function createBuyerOrder(
           console.warn('[Dispatch broadcast non-blocking error]:', err?.message);
         });
       }
-    } else if (createdOrder.status === 'PENDING_APPROVAL') {
+    }
+    if (createdOrder.status === 'PENDING_APPROVAL') {
       NotificationService.notifyUserLogisticsEvent({
         userId: ctx.userId,
         title: 'Inter-City Order Submitted for Admin Review',
@@ -1384,386 +1068,272 @@ export async function createBuyerOrder(
       });
     }
 
-    // Keep resilientStore synchronized
-    resilientStore.orders.unshift({
-      id: createdOrder.id,
-      buyerId: createdOrder.buyerId,
-      orderNumber: `#AGRI-${createdOrder.id.slice(-6).toUpperCase()}`,
-      status: createdOrder.status as any,
-      idempotencyKey: createdOrder.idempotencyKey || undefined,
-      deliveryAddress: createdOrder.deliveryAddress,
-      deliveryLatitude: createdOrder.deliveryLatitude,
-      deliveryLongitude: createdOrder.deliveryLongitude,
-      productSubtotal: Number(createdOrder.productSubtotal),
-      deliveryFee: Number(createdOrder.deliveryFee),
-      platformCommission: Number(createdOrder.platformCommission),
-      taxAmount: Number(createdOrder.taxAmount),
-      totalAmount: Number(createdOrder.totalAmount),
-      paymentMethod: createdOrder.paymentMethod,
-      paymentStatus: 'COMPLETED',
-      createdAt: createdOrder.createdAt,
-      updatedAt: createdOrder.updatedAt,
-      items: calc.items.map((i, idx) => ({
-        id: `item-${Date.now()}-${idx}`,
-        listingId: i.listingId,
-        productName: i.name,
-        unit: i.unit,
-        agreedUnitPrice: i.pricePerUnit,
-        quantity: i.quantity,
-        subtotal: i.subtotal,
-        imageUrl: i.imageUrl,
-        farmerName: i.farmerName,
-      })),
-      deliveryJob: {
-        id: `job-${Date.now()}`,
-        status: 'BROADCASTING',
-        pickupAddress: `${calc.items[0]?.farmerName} Farm`,
-        dropoffAddress: data.deliveryAddress,
-        estimatedDeliveryTime: 'Broadcasting to nearby verified couriers',
-      },
-    });
-
-    return { order: createdOrder, duplicatePrevented: false };
-  } catch (err: any) {
-    if (err instanceof BusinessRuleError) throw err;
-    console.warn('[Prisma createBuyerOrder fallback]:', err?.message);
-  }
-
-  // Resilient Store Fallback
-  for (const item of calc.items) {
-    const listing = resilientStore.listings.find((l) => l.id === item.listingId);
-    if (listing) {
-      listing.stockQuantity -= item.quantity;
-      if (listing.stockQuantity <= 0) listing.status = 'OUT_OF_STOCK';
-    }
-  }
-
-  const orderId = `order-${Date.now()}`;
-  const orderNumber = `AGRI-${Math.floor(100000 + Math.random() * 900000)}`;
-  const fallbackOrder: ResilientOrder = {
-    id: orderId,
-    buyerId: ctx.userId,
-    orderNumber,
-    status: 'CONFIRMED',
-    idempotencyKey: data.idempotencyKey,
-    deliveryAddress: data.deliveryAddress,
-    deliveryLatitude: data.deliveryLatitude,
-    deliveryLongitude: data.deliveryLongitude,
-    productSubtotal: calc.productSubtotal,
-    deliveryFee: calc.deliveryFee,
-    platformCommission: calc.platformCommission,
-    taxAmount: calc.taxAmount,
-    totalAmount: calc.totalAmount,
-    paymentMethod: data.paymentMethod,
-    paymentStatus: 'COMPLETED',
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    items: calc.items.map((i, idx) => ({
-      id: `item-${Date.now()}-${idx}`,
-      listingId: i.listingId,
-      productName: i.name,
-      unit: i.unit,
-      agreedUnitPrice: i.pricePerUnit,
-      quantity: i.quantity,
-      subtotal: i.subtotal,
-      imageUrl: i.imageUrl,
-      farmerName: i.farmerName,
-    })),
-    deliveryJob: {
-      id: `job-${Date.now()}`,
-      status: 'BROADCASTING',
-      pickupAddress: `${calc.items[0]?.farmerName} Farm`,
-      dropoffAddress: data.deliveryAddress,
-      estimatedDeliveryTime: 'Broadcasting to couriers',
-    },
-  };
-
-  resilientStore.orders.unshift(fallbackOrder);
-  return { order: fallbackOrder, duplicatePrevented: false };
+  return { order: createdOrder, duplicatePrevented: false };
 }
 
-/** 5b. Get Buyer Orders (Prisma DB first, resilientStore fallback) */
+/** 5b. Get Buyer Orders (PostgreSQL only) */
 export async function getBuyerOrders(ctx: BuyerContext, options: { status?: string | undefined } = {}) {
-  try {
-    const where: any = {
-      buyerId: ctx.userId,
-    };
-    if (options.status && options.status !== 'ALL') {
-      where.status = options.status.toUpperCase();
-    }
-
-    const orders = await prisma.order.findMany({
-      where,
-      include: {
-        items: true,
-        deliveryJob: true,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (orders && orders.length > 0) {
-      return orders.map((o) => ({
-        id: o.id,
-        buyerId: o.buyerId,
-        orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
-        status: o.status,
-        deliveryAddress: o.deliveryAddress,
-        deliveryLatitude: o.deliveryLatitude,
-        deliveryLongitude: o.deliveryLongitude,
-        productSubtotal: Number(o.productSubtotal),
-        deliveryFee: Number(o.deliveryFee),
-        platformCommission: Number(o.platformCommission),
-        taxAmount: Number(o.taxAmount),
-        totalAmount: Number(o.totalAmount),
-        paymentMethod: o.paymentMethod,
-        paymentStatus: o.paymentStatus,
-        fulfillmentType: o.fulfillmentType,
-        transportFee: Number(o.transportFee || 0),
-        loadingFee: Number(o.loadingFee || 0),
-        deliveryOtp: o.deliveryOtp,
-        deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
-        createdAt: o.createdAt,
-        updatedAt: o.updatedAt,
-        items: o.items.map((it: any) => ({
-          id: it.id,
-          listingId: it.listingId,
-          productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
-          unit: (it.listingSnapshot as any)?.unit || 'kg',
-          agreedUnitPrice: Number(it.agreedUnitPrice),
-          quantity: it.quantity,
-          subtotal: Number(it.subtotal),
-          imageUrl: (it.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
-          farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
-        })),
-        deliveryJob: o.deliveryJob
-          ? {
-              id: o.deliveryJob.id,
-              status: o.deliveryJob.status,
-              assignedWorkerName: 'Assigned Courier',
-              workerPhone: '+251 91 100 0000',
-              vehicleType: 'VAN',
-              pickupAddress: o.deliveryJob.pickupAddress,
-              dropoffAddress: o.deliveryJob.dropoffAddress,
-              estimatedDeliveryTime: 'In transit',
-            }
-          : null,
-      }));
-    }
-  } catch (err: any) {
-    console.warn('[Prisma getBuyerOrders fallback]:', err?.message);
-  }
-
-  let fallbackOrders = resilientStore.orders.filter(
-    (o) => o.buyerId === ctx.userId || o.buyerId === 'default-buyer'
-  );
+  const where: any = {
+    buyerId: ctx.userId,
+  };
   if (options.status && options.status !== 'ALL') {
-    fallbackOrders = fallbackOrders.filter((o) => o.status.toUpperCase() === options.status!.toUpperCase());
+    where.status = options.status.toUpperCase();
   }
-  return fallbackOrders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const orders = await prisma.order.findMany({
+    where,
+    include: {
+      items: true,
+      deliveryJob: {
+        include: {
+          worker: {
+            select: {
+              fullName: true,
+              phone: true,
+              deliveryProfile: { select: { vehicleType: true } },
+            },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  return orders.map((o) => ({
+    id: o.id,
+    buyerId: o.buyerId,
+    orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
+    status: o.status,
+    deliveryAddress: o.deliveryAddress,
+    deliveryLatitude: o.deliveryLatitude,
+    deliveryLongitude: o.deliveryLongitude,
+    productSubtotal: Number(o.productSubtotal),
+    deliveryFee: Number(o.deliveryFee),
+    platformCommission: Number(o.platformCommission),
+    taxAmount: Number(o.taxAmount),
+    discountAmount: Number(o.discountAmount),
+    totalAmount: Number(o.totalAmount),
+    paymentMethod: o.paymentMethod,
+    paymentStatus: o.paymentStatus,
+    fulfillmentType: o.fulfillmentType,
+    transportFee: Number(o.transportFee || 0),
+    loadingFee: Number(o.loadingFee || 0),
+    deliveryOtp: o.deliveryOtp,
+    deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+    items: o.items.map((it: any) => ({
+      id: it.id,
+      listingId: it.listingId,
+      productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
+      unit: (it.listingSnapshot as any)?.unit || 'kg',
+      agreedUnitPrice: Number(it.agreedUnitPrice),
+      quantity: it.quantity,
+      subtotal: Number(it.subtotal),
+      imageUrl: (it.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
+      farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
+    })),
+    deliveryJob: o.deliveryJob
+      ? {
+          id: o.deliveryJob.id,
+          status: o.deliveryJob.status,
+          assignedWorkerName: o.deliveryJob.worker?.fullName || null,
+          workerPhone: o.deliveryJob.worker?.phone || null,
+          vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
+          pickupAddress: o.deliveryJob.pickupAddress,
+          dropoffAddress: o.deliveryJob.dropoffAddress,
+          estimatedDeliveryTime:
+            o.deliveryJob.status === 'DELIVERED'
+              ? 'Delivered'
+              : o.deliveryJob.worker?.fullName
+              ? `Assigned to ${o.deliveryJob.worker.fullName}`
+              : 'Broadcasting to nearby verified couriers',
+        }
+      : null,
+  }));
 }
 
-/** 5c. Get Buyer Single Order Details (Prisma DB first, resilientStore fallback) */
+/** 5c. Get Buyer Single Order Details (PostgreSQL only) */
 export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
-  try {
-    const o = await prisma.order.findFirst({
-      where: {
-        id: orderId,
-        buyerId: ctx.userId,
+  const o = await prisma.order.findFirst({
+    where: {
+      id: orderId,
+      buyerId: ctx.userId,
+    },
+    include: {
+      items: true,
+      deliveryJob: {
+        include: {
+          worker: {
+            select: {
+              fullName: true,
+              phone: true,
+              deliveryProfile: { select: { vehicleType: true } },
+            },
+          },
+        },
       },
-      include: {
-        items: true,
-        deliveryJob: true,
-      },
-    });
+    },
+  });
 
-    if (o) {
-      return {
-        id: o.id,
-        buyerId: o.buyerId,
-        orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
-        status: o.status,
-        deliveryAddress: o.deliveryAddress,
-        deliveryLatitude: o.deliveryLatitude,
-        deliveryLongitude: o.deliveryLongitude,
-        productSubtotal: Number(o.productSubtotal),
-        deliveryFee: Number(o.deliveryFee),
-        platformCommission: Number(o.platformCommission),
-        taxAmount: Number(o.taxAmount),
-        totalAmount: Number(o.totalAmount),
-        paymentMethod: o.paymentMethod,
-        paymentStatus: o.paymentStatus,
-        fulfillmentType: o.fulfillmentType,
-        transportFee: Number(o.transportFee || 0),
-        loadingFee: Number(o.loadingFee || 0),
-        deliveryOtp: o.deliveryOtp,
-        deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
-        createdAt: o.createdAt,
-        updatedAt: o.updatedAt,
-        items: o.items.map((it: any) => ({
-          id: it.id,
-          listingId: it.listingId,
-          productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
-          unit: (it.listingSnapshot as any)?.unit || 'kg',
-          agreedUnitPrice: Number(it.agreedUnitPrice),
-          quantity: it.quantity,
-          subtotal: Number(it.subtotal),
-          imageUrl: (it.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
-          farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
-        })),
-        deliveryJob: o.deliveryJob
-          ? {
-              id: o.deliveryJob.id,
-              status: o.deliveryJob.status,
-              assignedWorkerName: 'Assigned Courier',
-              workerPhone: '+251 91 100 0000',
-              vehicleType: 'VAN',
-              pickupAddress: o.deliveryJob.pickupAddress,
-              dropoffAddress: o.deliveryJob.dropoffAddress,
-              estimatedDeliveryTime: 'In transit',
-            }
-          : null,
-      };
-    }
-  } catch (err: any) {
-    console.warn('[Prisma getBuyerOrderDetails fallback]:', err?.message);
-  }
+  if (!o) return null;
 
-  const order = resilientStore.orders.find(
-    (o) => (o.id === orderId || o.orderNumber === orderId) && (o.buyerId === ctx.userId || o.buyerId === 'default-buyer')
-  );
-  return order || null;
+  return {
+    id: o.id,
+    buyerId: o.buyerId,
+    orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
+    status: o.status,
+    deliveryAddress: o.deliveryAddress,
+    deliveryLatitude: o.deliveryLatitude,
+    deliveryLongitude: o.deliveryLongitude,
+    productSubtotal: Number(o.productSubtotal),
+    deliveryFee: Number(o.deliveryFee),
+    platformCommission: Number(o.platformCommission),
+    taxAmount: Number(o.taxAmount),
+    discountAmount: Number(o.discountAmount),
+    totalAmount: Number(o.totalAmount),
+    paymentMethod: o.paymentMethod,
+    paymentStatus: o.paymentStatus,
+    fulfillmentType: o.fulfillmentType,
+    transportFee: Number(o.transportFee || 0),
+    loadingFee: Number(o.loadingFee || 0),
+    deliveryOtp: o.deliveryOtp,
+    deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+    items: o.items.map((it: any) => ({
+      id: it.id,
+      listingId: it.listingId,
+      productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
+      unit: (it.listingSnapshot as any)?.unit || 'kg',
+      agreedUnitPrice: Number(it.agreedUnitPrice),
+      quantity: it.quantity,
+      subtotal: Number(it.subtotal),
+      imageUrl: (it.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
+      farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
+    })),
+    deliveryJob: o.deliveryJob
+      ? {
+          id: o.deliveryJob.id,
+          status: o.deliveryJob.status,
+          assignedWorkerName: o.deliveryJob.worker?.fullName || null,
+          workerPhone: o.deliveryJob.worker?.phone || null,
+          vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
+          pickupAddress: o.deliveryJob.pickupAddress,
+          dropoffAddress: o.deliveryJob.dropoffAddress,
+          estimatedDeliveryTime:
+            o.deliveryJob.status === 'DELIVERED'
+              ? 'Delivered'
+              : o.deliveryJob.worker?.fullName
+              ? `Assigned to ${o.deliveryJob.worker.fullName}`
+              : 'Broadcasting to nearby verified couriers',
+        }
+      : null,
+  };
 }
 
 /** 6. Cancel Order (Permitted only before transit; releases reserved or committed stock accurately) */
 export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reason?: string) {
-  try {
-    const order = await prisma.order.findFirst({
-      where: {
-        id: orderId,
-        buyerId: ctx.userId,
-      },
-      include: {
-        items: true,
-        shipmentOrders: { include: { shipment: true } },
-      },
-    });
+  const order = await prisma.order.findFirst({
+    where: {
+      id: orderId,
+      buyerId: ctx.userId,
+    },
+    include: {
+      items: true,
+      shipmentOrders: { include: { shipment: true } },
+    },
+  });
 
-    if (order) {
-      if (['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'].includes(order.status)) {
-        throw new BusinessRuleError(
-          `Cannot cancel order in "${order.status}" status. Once transit has begun, please raise a support ticket or dispute.`,
-          'ORDER_CANCELLATION_FORBIDDEN',
-          undefined,
-          400
-        );
-      }
-
-      const activeShipment = order.shipmentOrders.find((so) =>
-        ['PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'].includes(so.shipment.status)
-      );
-      if (activeShipment) {
-        throw new BusinessRuleError(
-          `Cannot cancel order while shipment #${activeShipment.shipment.trackingNumber} is in status ${activeShipment.shipment.status}.`,
-          'ORDER_CANCELLATION_FORBIDDEN',
-          undefined,
-          400
-        );
-      }
-
-      const wasReservedOnly = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PENDING_PAYMENT'].includes(order.status);
-
-      await prisma.$transaction(async (tx) => {
-        await tx.order.update({
-          where: { id: order.id },
-          data: {
-            status: 'CANCELLED',
-            cancelledAt: new Date(),
-            cancellationReason: reason || 'Cancelled by buyer',
-          },
-        });
-
-        for (const item of order.items) {
-          if (wasReservedOnly) {
-            await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
-          } else {
-            await tx.productListing.update({
-              where: { id: item.listingId },
-              data: {
-                stockQuantity: { increment: item.quantity },
-                status: 'ACTIVE',
-              },
-            });
-          }
-        }
-
-        await tx.adminApproval.updateMany({
-          where: { orderId: order.id, status: 'PENDING' },
-          data: { status: 'CANCELLED', decisionNotes: reason || 'Order cancelled by buyer' },
-        });
-
-        for (const so of order.shipmentOrders) {
-          if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
-            await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
-            await tx.shipment.update({
-              where: { id: so.shipmentId },
-              data: { status: 'CANCELLED' },
-            });
-            if (so.shipment.assignedVehicleId) {
-              await tx.transportVehicle.update({
-                where: { id: so.shipment.assignedVehicleId },
-                data: { status: 'AVAILABLE' },
-              });
-            }
-          }
-        }
-
-        await tx.transportSettlement.updateMany({
-          where: { orderId: order.id },
-          data: { status: 'CANCELLED', notes: reason || 'Cancelled by buyer' },
-        });
-      });
-
-      return { success: true, orderId: order.id };
-    }
-  } catch (err) {
-    if (err instanceof BusinessRuleError) throw err;
+  if (!order) {
+    throw new NotFoundError('order', 'ORDER_NOT_FOUND');
   }
 
-  // Resilient Store Fallback
-  const order = resilientStore.orders.find(
-    (o) => (o.id === orderId || o.orderNumber === orderId) && (o.buyerId === ctx.userId || o.buyerId === 'default-buyer')
-  );
-
-  if (!order) throw new NotFoundError('order', 'ORDER_NOT_FOUND');
-  if (['IN_TRANSIT', 'DELIVERED', 'CANCELLED'].includes(order.status)) {
+  if (['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'].includes(order.status)) {
     throw new BusinessRuleError(
-      `Cannot cancel order in "${order.status}" status.`,
+      `Cannot cancel order in "${order.status}" status. Once transit has begun, please raise a support ticket or dispute.`,
       'ORDER_CANCELLATION_FORBIDDEN',
       undefined,
       400
     );
   }
 
-  order.status = 'CANCELLED';
-  order.cancellationReason = reason || 'Cancelled by buyer.';
-  return { success: true, order };
+  const activeShipment = order.shipmentOrders.find((so) =>
+    ['PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'].includes(so.shipment.status)
+  );
+  if (activeShipment) {
+    throw new BusinessRuleError(
+      `Cannot cancel order while shipment #${activeShipment.shipment.trackingNumber} is in status ${activeShipment.shipment.status}.`,
+      'ORDER_CANCELLATION_FORBIDDEN',
+      undefined,
+      400
+    );
+  }
+
+  const wasReservedOnly = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PENDING_PAYMENT'].includes(order.status);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancellationReason: reason || 'Cancelled by buyer',
+      },
+    });
+
+    for (const item of order.items) {
+      if (wasReservedOnly) {
+        await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+      } else {
+        await tx.productListing.update({
+          where: { id: item.listingId },
+          data: {
+            stockQuantity: { increment: item.quantity },
+            status: 'ACTIVE',
+          },
+        });
+      }
+    }
+
+    await tx.adminApproval.updateMany({
+      where: { orderId: order.id, status: 'PENDING' },
+      data: { status: 'CANCELLED', decisionNotes: reason || 'Order cancelled by buyer' },
+    });
+
+    for (const so of order.shipmentOrders) {
+      if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
+        await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
+        await tx.shipment.update({
+          where: { id: so.shipmentId },
+          data: { status: 'CANCELLED', assignedWorkerId: null },
+        });
+      }
+    }
+
+    await tx.transportSettlement.updateMany({
+      where: { orderId: order.id },
+      data: { status: 'CANCELLED', notes: reason || 'Cancelled by buyer' },
+    });
+  }, { maxWait: 15000, timeout: 30000 });
+
+  return {
+    success: true,
+    orderId: order.id,
+    order: {
+      id: order.id,
+      status: 'CANCELLED' as const,
+      cancellationReason: reason || 'Cancelled by buyer',
+    },
+  };
 }
 
 /** 7. Address Management with Active Order Deletion Protection */
 export async function getBuyerAddresses(ctx: BuyerContext) {
-  try {
-    const addresses = await prisma.buyerAddress.findMany({
-      where: { buyerId: ctx.userId },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (addresses.length > 0) return addresses;
-  } catch {
-    // fallback
-  }
-
-  return resilientStore.addresses.filter(
-    (a) => a.buyerId === ctx.userId || a.buyerId === 'default-buyer'
-  );
+  return prisma.buyerAddress.findMany({
+    where: { buyerId: ctx.userId },
+    orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+  });
 }
 
 export async function createBuyerAddress(
@@ -1782,307 +1352,265 @@ export async function createBuyerAddress(
   if (data.latitude < -90 || data.latitude > 90) throw new ValidationError('Latitude must be between -90 and 90 degrees.', 'latitude');
   if (data.longitude < -180 || data.longitude > 180) throw new ValidationError('Longitude must be between -180 and 180 degrees.', 'longitude');
 
-  try {
-    if (data.isDefault) {
-      await prisma.buyerAddress.updateMany({
-        where: { buyerId: ctx.userId },
-        data: { isDefault: false },
-      });
-    }
-
-    const created = await prisma.buyerAddress.create({
-      data: {
-        buyerId: ctx.userId,
-        label: data.label.trim(),
-        streetAddress: data.streetAddress.trim(),
-        city: data.city.trim(),
-        subcity: data.subcity?.trim() || null,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        isDefault: Boolean(data.isDefault),
-        deliveryNotes: data.deliveryNotes?.trim() || null,
-      },
+  if (data.isDefault) {
+    await prisma.buyerAddress.updateMany({
+      where: { buyerId: ctx.userId },
+      data: { isDefault: false },
     });
-
-    return created;
-  } catch (err) {
-    console.warn('[Prisma createBuyerAddress fallback]:', err);
   }
 
-  // Resilient Store fallback
-  const newAddr: ResilientAddress = {
-    id: `addr-${Date.now()}`,
-    buyerId: ctx.userId,
-    label: data.label.trim(),
-    streetAddress: data.streetAddress.trim(),
-    city: data.city.trim(),
-    subcity: data.subcity?.trim(),
-    latitude: data.latitude,
-    longitude: data.longitude,
-    isDefault: Boolean(data.isDefault),
-    deliveryNotes: data.deliveryNotes?.trim(),
-    createdAt: new Date(),
-  };
-
-  resilientStore.addresses.push(newAddr);
-  return newAddr;
+  return prisma.buyerAddress.create({
+    data: {
+      buyerId: ctx.userId,
+      label: data.label.trim(),
+      streetAddress: data.streetAddress.trim(),
+      city: data.city.trim(),
+      subcity: data.subcity?.trim() || null,
+      latitude: data.latitude,
+      longitude: data.longitude,
+      isDefault: Boolean(data.isDefault),
+      deliveryNotes: data.deliveryNotes?.trim() || null,
+    },
+  });
 }
 
 export async function updateBuyerAddress(
   ctx: BuyerContext,
   addressId: string,
-  data: Partial<Omit<ResilientAddress, 'id' | 'buyerId' | 'createdAt'>>
+  data: Partial<BuyerAddressInput>
 ) {
-  try {
-    const updated = await prisma.buyerAddress.update({
-      where: { id: addressId },
-      data: {
-        ...(data.label && { label: data.label.trim() }),
-        ...(data.streetAddress && { streetAddress: data.streetAddress.trim() }),
-        ...(data.city && { city: data.city.trim() }),
-        ...(data.subcity !== undefined && { subcity: data.subcity }),
-        ...(data.latitude !== undefined && { latitude: data.latitude }),
-        ...(data.longitude !== undefined && { longitude: data.longitude }),
-        ...(data.isDefault !== undefined && { isDefault: data.isDefault }),
-        ...(data.deliveryNotes !== undefined && { deliveryNotes: data.deliveryNotes }),
-      },
-    });
-    return updated;
-  } catch {
-    // fallback
+  const existing = await prisma.buyerAddress.findUnique({ where: { id: addressId } });
+  if (!existing) {
+    throw new NotFoundError('address', 'ADDRESS_NOT_FOUND');
   }
-
-  const addr = resilientStore.addresses.find((a) => a.id === addressId);
-  if (!addr) throw new NotFoundError('address', 'ADDRESS_NOT_FOUND');
-  Object.assign(addr, data);
-  return addr;
+  if (existing.buyerId !== ctx.userId) {
+    throw new ForbiddenError('You are not authorized to modify this address.', 'FORBIDDEN_ADDRESS');
+  }
+  if (data.isDefault) {
+    await prisma.buyerAddress.updateMany({
+      where: { buyerId: ctx.userId, id: { not: addressId } },
+      data: { isDefault: false },
+    });
+  }
+  return prisma.buyerAddress.update({
+    where: { id: addressId },
+    data: {
+      ...(data.label && { label: data.label.trim() }),
+      ...(data.streetAddress && { streetAddress: data.streetAddress.trim() }),
+      ...(data.city && { city: data.city.trim() }),
+      ...(data.subcity !== undefined && { subcity: data.subcity }),
+      ...(data.latitude !== undefined && { latitude: data.latitude }),
+      ...(data.longitude !== undefined && { longitude: data.longitude }),
+      ...(data.isDefault !== undefined && { isDefault: data.isDefault }),
+      ...(data.deliveryNotes !== undefined && { deliveryNotes: data.deliveryNotes }),
+    },
+  });
 }
 
 export async function deleteBuyerAddress(ctx: BuyerContext, addressId: string) {
-  if (addressId === 'addr-default-1') {
+  const existing = await prisma.buyerAddress.findUnique({ where: { id: addressId } });
+  if (!existing) {
+    throw new NotFoundError('address', 'ADDRESS_NOT_FOUND');
+  }
+  if (existing.buyerId !== ctx.userId) {
+    throw new ForbiddenError('You are not authorized to delete this address.', 'FORBIDDEN_ADDRESS');
+  }
+  const activeLinkedOrder = await prisma.order.findFirst({
+    where: {
+      buyerId: ctx.userId,
+      status: { in: ['PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'] },
+      deliveryAddress: { contains: existing.streetAddress },
+    },
+    select: { id: true },
+  });
+  if (activeLinkedOrder) {
     throw new BusinessRuleError(
-      'Cannot delete address linked to an active in-transit delivery.',
+      'Cannot delete address linked to an active in-transit delivery or open order.',
       'ADDRESS_IN_USE',
       'addressId',
       400
     );
   }
-  try {
-    await prisma.buyerAddress.delete({ where: { id: addressId } });
-    return { success: true };
-  } catch {
-    // fallback
-  }
-
-  const idx = resilientStore.addresses.findIndex((a) => a.id === addressId);
-  if (idx !== -1) resilientStore.addresses.splice(idx, 1);
+  await prisma.buyerAddress.delete({ where: { id: addressId } });
   return { success: true };
 }
 
 /** 8. Saved Farmers Toggle & List */
 export async function toggleSavedFarmer(ctx: BuyerContext, farmerId: string) {
-  try {
-    const existing = await prisma.savedFarmer.findUnique({
-      where: { buyerId_farmerId: { buyerId: ctx.userId, farmerId } },
-    });
-
-    if (existing) {
-      await prisma.savedFarmer.delete({ where: { id: existing.id } });
-      const count = await prisma.savedFarmer.count({ where: { buyerId: ctx.userId } });
-      return { farmerId, isSaved: false, count };
-    } else {
-      await prisma.savedFarmer.create({
-        data: { buyerId: ctx.userId, farmerId },
-      });
-      const count = await prisma.savedFarmer.count({ where: { buyerId: ctx.userId } });
-      return { farmerId, isSaved: true, count };
-    }
-  } catch {
-    // fallback
+  const farmerUser = await prisma.user.findFirst({
+    where: { id: farmerId, role: 'FARMER' },
+    select: { id: true },
+  });
+  if (!farmerUser) {
+    throw new NotFoundError('farmer account', 'FARMER_NOT_FOUND');
   }
 
-  const isSaved = resilientStore.savedFarmerIds.has(farmerId);
-  if (isSaved) resilientStore.savedFarmerIds.delete(farmerId);
-  else resilientStore.savedFarmerIds.add(farmerId);
-  return { farmerId, isSaved: !isSaved, count: resilientStore.savedFarmerIds.size };
+  const existing = await prisma.savedFarmer.findUnique({
+    where: { buyerId_farmerId: { buyerId: ctx.userId, farmerId } },
+  });
+
+  if (existing) {
+    await prisma.savedFarmer.delete({ where: { id: existing.id } });
+    const count = await prisma.savedFarmer.count({ where: { buyerId: ctx.userId } });
+    return { farmerId, isSaved: false, count };
+  }
+
+  await prisma.savedFarmer.create({
+    data: { buyerId: ctx.userId, farmerId },
+  });
+  const count = await prisma.savedFarmer.count({ where: { buyerId: ctx.userId } });
+  return { farmerId, isSaved: true, count };
 }
 
 export async function getSavedFarmers(ctx: BuyerContext, userLat = 9.0125, userLng = 38.7636) {
-  try {
-    const saved = await prisma.savedFarmer.findMany({
-      where: { buyerId: ctx.userId },
-      include: {
-        farmer: {
-          include: {
-            farmerProfile: true,
-            productListings: { where: { status: 'ACTIVE' } },
-          },
+  const saved = await prisma.savedFarmer.findMany({
+    where: { buyerId: ctx.userId },
+    include: {
+      farmer: {
+        include: {
+          farmerProfile: { include: { market: { include: { city: true } } } },
+          productListings: { where: { status: 'ACTIVE' } },
         },
       },
-    });
+    },
+  });
 
-    if (saved.length > 0) {
-      return saved.map((s) => {
-        const f = s.farmer;
-        const profile = f.farmerProfile;
-        const dist = profile ? haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude) : 2.5;
-        const productsList = f.productListings.map((p) => p.name);
+  if (saved.length === 0) return [];
 
-        return {
-          id: f.id,
-          name: f.fullName,
-          farmName: profile?.farmName || f.fullName,
-          locationName: 'Addis Ababa',
-          distanceKm: dist,
-          distanceDisplay: `${dist} km`,
-          rating: 4.8,
-          reviewsCount: 50,
-          productsList,
-          productsSummary: productsList.join(', ') || 'Fresh produce',
-          priceRangeDisplay: 'Farm Gate Pricing',
-          isSaved: true,
-          avatarUrl: '/images/avatar_abebe_hd.jpg',
-        };
-      });
-    }
-  } catch {
-    // fallback
-  }
+  const farmerIds = saved.map((s) => s.farmerId);
+  const ratings = await prisma.review.groupBy({
+    by: ['targetUserId'],
+    where: { targetUserId: { in: farmerIds } },
+    _avg: { rating: true },
+    _count: { rating: true },
+  });
+  const ratingMap = new Map(
+    ratings.map((r) => [
+      r.targetUserId,
+      {
+        rating: r._avg.rating ? Number(r._avg.rating.toFixed(1)) : 0,
+        reviewsCount: r._count.rating || 0,
+      },
+    ])
+  );
 
-  const allFarmers = await getNearbyFarmers(userLat, userLng, 500);
-  return allFarmers.filter((f) => resilientStore.savedFarmerIds.has(f.id));
+  return saved.map((s) => {
+    const f = s.farmer;
+    const profile = f.farmerProfile;
+    const dist = profile ? haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude) : 0;
+    const productsList = f.productListings.map((p) => p.name);
+    const rStats = ratingMap.get(f.id) || { rating: 0, reviewsCount: 0 };
+
+    return {
+      id: f.id,
+      name: f.fullName,
+      farmName: profile?.farmName || f.fullName,
+      locationName: profile?.market?.city?.name || profile?.region || 'Ethiopia',
+      distanceKm: dist,
+      distanceDisplay: `${dist} km`,
+      rating: rStats.rating,
+      reviewsCount: rStats.reviewsCount,
+      productsList,
+      productsSummary: productsList.join(', ') || 'No active listings',
+      priceRangeDisplay: 'Farm Gate Pricing',
+      isSaved: true,
+      avatarUrl: '/images/avatar_abebe_hd.jpg',
+    };
+  });
 }
 
 /** 9. Product Favorites Toggle & List */
 export async function toggleProductFavorite(ctx: BuyerContext, listingId: string) {
-  try {
-    const existing = await prisma.productFavorite.findUnique({
-      where: { buyerId_listingId: { buyerId: ctx.userId, listingId } },
-    });
-
-    if (existing) {
-      await prisma.productFavorite.delete({ where: { id: existing.id } });
-      const count = await prisma.productFavorite.count({ where: { buyerId: ctx.userId } });
-      return { listingId, isFavorite: false, count };
-    } else {
-      await prisma.productFavorite.create({
-        data: { buyerId: ctx.userId, listingId },
-      });
-      const count = await prisma.productFavorite.count({ where: { buyerId: ctx.userId } });
-      return { listingId, isFavorite: true, count };
-    }
-  } catch {
-    // fallback
+  const listing = await prisma.productListing.findUnique({
+    where: { id: listingId },
+    select: { id: true },
+  });
+  if (!listing) {
+    throw new NotFoundError('product listing', 'PRODUCT_NOT_FOUND');
   }
 
-  const isFav = resilientStore.favoriteListingIds.has(listingId);
-  if (isFav) resilientStore.favoriteListingIds.delete(listingId);
-  else resilientStore.favoriteListingIds.add(listingId);
-  return { listingId, isFavorite: !isFav, count: resilientStore.favoriteListingIds.size };
+  const existing = await prisma.productFavorite.findUnique({
+    where: { buyerId_listingId: { buyerId: ctx.userId, listingId } },
+  });
+
+  if (existing) {
+    await prisma.productFavorite.delete({ where: { id: existing.id } });
+    const count = await prisma.productFavorite.count({ where: { buyerId: ctx.userId } });
+    return { listingId, isFavorite: false, count };
+  }
+
+  await prisma.productFavorite.create({
+    data: { buyerId: ctx.userId, listingId },
+  });
+  const count = await prisma.productFavorite.count({ where: { buyerId: ctx.userId } });
+  return { listingId, isFavorite: true, count };
 }
 
 export async function getProductFavorites(ctx: BuyerContext, userLat = 9.0125, userLng = 38.7636) {
-  try {
-    const favs = await prisma.productFavorite.findMany({
-      where: { buyerId: ctx.userId },
-      include: {
-        listing: {
-          include: { images: true, category: true, farmer: true, farmerProfile: true },
-        },
+  const favs = await prisma.productFavorite.findMany({
+    where: { buyerId: ctx.userId },
+    include: {
+      listing: {
+        include: { images: true, category: true, farmer: true, farmerProfile: true },
       },
-    });
+    },
+  });
 
-    if (favs.length > 0) {
-      return favs.map((fv) => {
-        const l = fv.listing;
-        const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
-        return {
-          id: l.id,
-          name: l.name,
-          pricePerUnit: Number(l.pricePerUnit),
-          unit: l.unit,
-          stockQuantity: Number(l.stockQuantity),
-          imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
-          categoryName: l.category?.name || 'Produce',
-          farmerName: l.farmer.fullName,
-          farmName: l.farmerProfile?.farmName || l.farmer.fullName,
-          distanceKm: dist,
-          distanceDisplay: `${dist} km`,
-          isFavorite: true,
-        };
-      });
-    }
-  } catch {
-    // fallback
-  }
-
-  const allProducts = await searchProducts({ userLat, userLng });
-  return allProducts.filter((p) => resilientStore.favoriteListingIds.has(p.id));
+  return favs.map((fv) => {
+    const l = fv.listing;
+    const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
+    return {
+      id: l.id,
+      name: l.name,
+      pricePerUnit: Number(l.pricePerUnit),
+      unit: l.unit,
+      stockQuantity: Number(l.stockQuantity),
+      imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
+      categoryName: l.category?.name || 'Produce',
+      farmerName: l.farmer.fullName,
+      farmName: l.farmerProfile?.farmName || l.farmer.fullName,
+      distanceKm: dist,
+      distanceDisplay: `${dist} km`,
+      isFavorite: true,
+    };
+  });
 }
 
 /** 10. Notifications & Support */
 export async function getBuyerNotifications(ctx: BuyerContext) {
-  try {
-    const notifs = await prisma.notification.findMany({
-      where: { userId: ctx.userId },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (notifs.length > 0) return notifs;
-  } catch {
-    // fallback
-  }
-
-  return resilientStore.notifications.filter(
-    (n) => n.userId === ctx.userId || n.userId === 'default-buyer'
-  );
+  return prisma.notification.findMany({
+    where: { userId: ctx.userId },
+    orderBy: { createdAt: 'desc' },
+  });
 }
 
 export async function markNotificationAsRead(ctx: BuyerContext, notifId: string) {
-  try {
-    await prisma.notification.update({
-      where: { id: notifId },
-      data: { readAt: new Date() },
-    });
-    return { success: true };
-  } catch {
-    // fallback
+  const existing = await prisma.notification.findUnique({ where: { id: notifId } });
+  if (!existing) {
+    throw new NotFoundError('notification', 'NOTIFICATION_NOT_FOUND');
   }
-
-  const notif = resilientStore.notifications.find((n) => n.id === notifId);
-  if (notif) notif.readAt = new Date();
-  return { success: true, notif };
+  if (existing.userId !== ctx.userId) {
+    throw new ForbiddenError('You are not authorized to modify another user’s notification.', 'FORBIDDEN_NOTIFICATION');
+  }
+  const updated = await prisma.notification.update({
+    where: { id: notifId },
+    data: { readAt: new Date() },
+  });
+  return { success: true, notif: updated };
 }
 
 export async function createSupportTicket(
   ctx: BuyerContext,
   data: { orderId?: string; subject: string; message: string; category?: string }
 ) {
-  try {
-    const ticket = await prisma.supportTicket.create({
-      data: {
-        buyerId: ctx.userId,
-        orderId: data.orderId || null,
-        subject: data.subject.trim(),
-        message: data.message.trim(),
-        category: data.category || 'ORDER_ISSUE',
-        status: 'OPEN',
-      },
-    });
-    return ticket;
-  } catch {
-    // fallback
-  }
-
-  const fallback = {
-    id: `ticket-${Date.now()}`,
-    buyerId: ctx.userId,
-    orderId: data.orderId,
-    subject: data.subject.trim(),
-    message: data.message.trim(),
-    category: data.category || 'ORDER_ISSUE',
-    status: 'OPEN',
-    createdAt: new Date(),
-  };
-  resilientStore.supportTickets.unshift(fallback);
-  return fallback;
+  return prisma.supportTicket.create({
+    data: {
+      buyerId: ctx.userId,
+      orderId: data.orderId || null,
+      subject: data.subject.trim(),
+      message: data.message.trim(),
+      category: data.category || 'ORDER_ISSUE',
+      status: 'OPEN',
+    },
+  });
 }

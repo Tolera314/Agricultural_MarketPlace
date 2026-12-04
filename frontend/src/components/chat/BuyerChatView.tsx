@@ -37,6 +37,7 @@ export function BuyerChatView({
   const [sending, setSending] = useState(false);
   const [inputText, setInputText] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
+  const [sendError, setSendError] = useState<string | null>(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -72,10 +73,11 @@ export function BuyerChatView({
         if (initialFarmerId) {
           // Find or create conversation with this farmer
           const res = await messageApi.startOrGetConversation(initialFarmerId);
-          if (isMounted && res?.data?.id) {
-            setSelectedConversationId(res.data.id);
+          const conv = (res as any)?.data?.id ? (res as any).data : res;
+          if (isMounted && conv?.id) {
+            setSelectedConversationId(conv.id);
             setMobileShowThread(true);
-            await loadConversations(res.data.id);
+            await loadConversations(conv.id);
             if (onClearInitialFarmer) onClearInitialFarmer();
             return;
           }
@@ -142,6 +144,7 @@ export function BuyerChatView({
     const textToSend = inputText.trim();
     setInputText('');
     setSending(true);
+    setSendError(null);
 
     // Optimistic message append
     const tempMessage: ChatMessageItem = {
@@ -162,7 +165,7 @@ export function BuyerChatView({
       // Refresh conversation summary
       loadConversations(selectedConversationId);
     } catch (err: any) {
-      alert(err?.message || 'Failed to send message. Please try again.');
+      setSendError(err?.message || 'Failed to send message. Please try again.');
       // Revert temp message
       setMessages((prev) => prev.filter((m) => m.id !== tempMessage.id));
       setInputText(textToSend);
@@ -183,6 +186,12 @@ export function BuyerChatView({
 
   return (
     <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] shadow-xs overflow-hidden flex flex-col h-[650px] max-h-[80vh]">
+      {sendError && (
+        <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+          <span>{sendError}</span>
+          <button type="button" onClick={() => setSendError(null)} className="underline cursor-pointer">Dismiss</button>
+        </div>
+      )}
       {/* Container Header */}
       <div className="px-5 py-3.5 border-b border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between bg-gradient-to-r from-emerald-500/5 via-transparent to-transparent">
         <div className="flex items-center gap-2.5">

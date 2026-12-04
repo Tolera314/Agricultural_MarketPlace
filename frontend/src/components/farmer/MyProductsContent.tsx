@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { onboardingApi } from '@/lib/onboardingApi';
 import { farmerApi } from '@/lib/farmerApi';
+import { buyerApi } from '@/lib/buyerApi';
 import { useAuth } from '@/context/AuthContext';
 
 // ─────────────────────────────────────────────
@@ -24,29 +25,20 @@ interface Product {
   id: string;
   name: string;
   category: Category;
+  categoryId?: string;
   price: number;
   unit: Unit;
   stock: number;
   grade: string;
   status: Status;
   image: string;
+  imagePublicId?: string;
   description: string;
 }
 
 // ─────────────────────────────────────────────
-// Mock data
+// Catalog constants
 // ─────────────────────────────────────────────
-const INITIAL_PRODUCTS: Product[] = [
-  { id: '1', name: 'Organic Tomatoes',  category: 'Vegetables',      price: 40,  unit: 'kg',   stock: 50,  grade: 'Grade A', status: 'Active',       image: '/images/prod_tomatoes.jpg',  description: 'Fresh organic tomatoes grown without pesticides.' },
-  { id: '2', name: 'Red Onions',        category: 'Vegetables',      price: 25,  unit: 'kg',   stock: 120, grade: 'Grade B', status: 'Active',       image: '/images/cat_vegetables.jpg', description: 'Quality red onions, great for cooking.' },
-  { id: '3', name: 'Yellow Maize',      category: 'Grains',          price: 12,  unit: 'kg',   stock: 0,   grade: 'Grade A', status: 'Out of Stock', image: '/images/prod_maize.jpg',     description: 'Dried yellow maize, good for grinding.' },
-  { id: '4', name: 'Green Beans',       category: 'Vegetables',      price: 35,  unit: 'kg',   stock: 20,  grade: 'Grade A', status: 'Draft',        image: '/images/prod_lettuce.jpg',   description: 'Tender green beans freshly harvested.' },
-  { id: '5', name: 'Arabica Coffee',    category: 'Coffee & Spices', price: 280, unit: 'kg',   stock: 15,  grade: 'Grade A', status: 'Active',       image: '/images/prod_coffee.jpg',    description: 'Premium Arabica coffee beans from Sidama.' },
-  { id: '6', name: 'Navel Oranges',     category: 'Fruits',          price: 22,  unit: 'kg',   stock: 60,  grade: 'Grade A', status: 'Active',       image: '/images/prod_orange.jpg',    description: 'Sweet navel oranges, freshly picked.' },
-  { id: '7', name: 'Potatoes',          category: 'Vegetables',      price: 18,  unit: 'kg',   stock: 80,  grade: 'Grade B', status: 'Active',       image: '/images/prod_maize.jpg',     description: 'Fresh white potatoes from highland farms.' },
-  { id: '8', name: 'Lettuce',           category: 'Vegetables',      price: 15,  unit: 'kg',   stock: 0,   grade: 'Grade A', status: 'Out of Stock', image: '/images/prod_lettuce.jpg',   description: 'Crisp lettuce leaves, ideal for salads.' },
-];
-
 const CATEGORIES: Category[] = ['Vegetables', 'Fruits', 'Grains', 'Coffee & Spices', 'Livestock', 'Seeds'];
 const UNITS: Unit[]           = ['kg', 'quintal', 'piece', 'liter'];
 const GRADES                  = ['Grade A', 'Grade B', 'Grade C'];
@@ -106,10 +98,11 @@ function DeleteModal({ names, onConfirm, onCancel }: {
 // ─────────────────────────────────────────────
 // Add / Edit Slide-over Modal
 // ─────────────────────────────────────────────
-function ProductModal({ initial, isVerified = true, onSave, onClose }: {
+function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave, onClose }: {
   initial?: Product;
   isVerified?: boolean;
-  onSave: (data: Omit<Product, 'id'> & { id?: string }, draft: boolean) => void;
+  categoryOptions?: Array<{ id: string; name: string }>;
+  onSave: (data: Omit<Product, 'id'> & { id?: string }, draft: boolean) => Promise<void> | void;
   onClose: () => void;
 }) {
   const [form, setForm] = useState(
@@ -117,32 +110,63 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
       ? { name: initial.name, category: initial.category, description: initial.description,
           price: String(initial.price), unit: initial.unit, stock: String(initial.stock),
           grade: initial.grade, status: initial.status, image: initial.image,
+          imagePublicId: initial.imagePublicId || '',
           intercityEligible: Boolean((initial as any).intercityEligible ?? true),
           minBulkOrderQty: String((initial as any).minBulkOrderQty || '100'),
           cargoVolumePerUnitM3: String((initial as any).cargoVolumePerUnitM3 || '0.003'),
           handlingRequirement: (initial as any).handlingRequirement || 'VENTILATED_CRATE' }
-      : { ...EMPTY_FORM }
+      : { ...EMPTY_FORM, imagePublicId: '' }
   );
   const [dragOver, setDragOver] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const set = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
-  const handleFile = (file: File) => set('image', URL.createObjectURL(file));
+  const handleFile = async (file: File) => {
+    setUploadingImage(true);
+    setModalError(null);
+    try {
+      const uploaded = await farmerApi.uploadImage(file);
+      setForm(p => ({
+        ...p,
+        image: uploaded.secureUrl,
+        imagePublicId: uploaded.publicId || '',
+      }));
+    } catch (err: any) {
+      setModalError(err?.message || 'Failed to upload product image. Please try JPEG/PNG/WebP under 5MB.');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
-  const handleSubmit = (draft: boolean) => {
-    if (!form.name.trim() || !form.price) return;
-    if (!draft && !isVerified) {
-      alert('Product publishing is locked until your farm account is verified by an administrator.');
+  const handleSubmit = async (draft: boolean) => {
+    setModalError(null);
+    if (!form.name.trim() || !form.price) {
+      setModalError('Product name and unit price are required.');
       return;
     }
-    onSave({
+    if (!draft && !isVerified) {
+      setModalError('Product publishing is locked until your farm account is verified by an administrator.');
+      return;
+    }
+    const matchedCategory = categoryOptions.find(
+      (c) => c.name.toLowerCase() === String(form.category).toLowerCase() || c.id === form.category
+    );
+    await onSave({
       ...(initial ? { id: initial.id } : {}),
-      name: form.name.trim(), category: form.category as Category,
-      description: form.description, price: Number(form.price),
-      unit: form.unit as Unit, stock: Number(form.stock),
-      grade: form.grade, status: draft ? 'Draft' : 'Active',
+      name: form.name.trim(),
+      category: form.category as Category,
+      ...(matchedCategory ? { categoryId: matchedCategory.id } : {}),
+      description: form.description,
+      price: Number(form.price),
+      unit: form.unit as Unit,
+      stock: Number(form.stock || 0),
+      grade: form.grade,
+      status: draft ? 'Draft' : 'Active',
       image: form.image || '/images/prod_tomatoes.jpg',
+      ...(form.imagePublicId ? { imagePublicId: form.imagePublicId } : {}),
       intercityEligible: Boolean(form.intercityEligible),
       minBulkOrderQty: form.minBulkOrderQty ? Number(form.minBulkOrderQty) : undefined,
       cargoVolumePerUnitM3: form.cargoVolumePerUnitM3 ? Number(form.cargoVolumePerUnitM3) : undefined,
@@ -171,20 +195,30 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
 
         {/* Form body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+          {modalError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+              {modalError}
+            </div>
+          )}
           {/* Image upload */}
           <div>
             <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1.5">Product Image</label>
             <div
               onDragOver={e => { e.preventDefault(); setDragOver(true); }}
               onDragLeave={() => setDragOver(false)}
-              onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); }}
-              onClick={() => fileRef.current?.click()}
+              onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files[0]) void handleFile(e.dataTransfer.files[0]); }}
+              onClick={() => !uploadingImage && fileRef.current?.click()}
               className={`relative rounded-xl border-2 border-dashed cursor-pointer flex items-center justify-center overflow-hidden transition-colors ${
                 dragOver ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-900/20' : 'border-gray-200 dark:border-white/10 hover:border-emerald-300'
               }`}
               style={{ height: 110 }}
             >
-              {form.image ? (
+              {uploadingImage ? (
+                <div className="flex flex-col items-center gap-1.5 text-emerald-600">
+                  <Sparkles className="w-5 h-5 animate-spin" />
+                  <span className="text-xs font-semibold">Uploading to secure cloud storage...</span>
+                </div>
+              ) : form.image ? (
                 <>
                   <Image src={form.image} alt="preview" fill className="object-cover" />
                   <div className="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
@@ -197,7 +231,7 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
                   <span className="text-xs font-medium">Drag & drop or click to upload</span>
                 </div>
               )}
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && handleFile(e.target.files[0])} />
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && void handleFile(e.target.files[0])} />
             </div>
           </div>
 
@@ -215,7 +249,9 @@ function ProductModal({ initial, isVerified = true, onSave, onClose }: {
               <div className="relative">
                 <select value={form.category} onChange={e => set('category', e.target.value)}
                   className="w-full appearance-none px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0D2118] text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 cursor-pointer">
-                  {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+                  {(categoryOptions.length > 0 ? categoryOptions.map(c => c.name) : CATEGORIES).map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
                 </select>
                 <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
               </div>
@@ -463,53 +499,76 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
   const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED'>('PENDING');
   const [verificationNotice, setVerificationNotice] = useState(false);
 
-  useEffect(() => {
-    async function loadFarmerData() {
-      try {
-        const res = await onboardingApi.getStatus();
-        const status = res.farmerProfile?.verificationStatus || (res.role === 'FARMER' ? 'PENDING' : 'VERIFIED');
-        setVerificationStatus(status as any);
-      } catch {
-        if (user?.role === 'FARMER' && user?.onboardingStatus === 'PENDING_VERIFICATION') {
-          setVerificationStatus('PENDING');
-        } else if (user?.isVerified) {
-          setVerificationStatus('VERIFIED');
-        }
-      }
-
-      try {
-        const prodRes = await farmerApi.getMyProducts();
-        if (prodRes && prodRes.data && Array.isArray(prodRes.data) && prodRes.data.length > 0) {
-          const mapped: Product[] = prodRes.data.map((l: any) => ({
-            id: l.id,
-            name: l.name,
-            category: (l.category?.name || 'Vegetables') as Category,
-            price: Number(l.pricePerUnit),
-            unit: (l.unit || 'kg') as Unit,
-            stock: Number(l.stockQuantity),
-            reservedQuantity: Number(l.reservedQuantity || 0),
-            availableStock: Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0)),
-            intercityEligible: Boolean(l.intercityEligible),
-            minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : undefined,
-            cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
-            handlingRequirement: l.handlingRequirement || 'STANDARD_DRY',
-            grade: l.qualityGrade === 'A' ? 'Grade A' : l.qualityGrade === 'B' ? 'Grade B' : l.qualityGrade === 'C' ? 'Grade C' : 'Grade A',
-            status: l.status === 'ACTIVE' ? 'Active' : l.status === 'OUT_OF_STOCK' ? 'Out of Stock' : 'Draft',
-            image: l.images?.[0]?.url || '/images/prod_tomatoes.jpg',
-            description: l.description || '',
-          }));
-          setProducts(mapped);
-        }
-      } catch (err) {
-        console.warn('Failed to load live farmer products, using initial fallback:', err);
+  const loadFarmerData = React.useCallback(async () => {
+    setLoadingProducts(true);
+    setLoadError(null);
+    try {
+      const res = await onboardingApi.getStatus();
+      const status = res.farmerProfile?.verificationStatus || (res.role === 'FARMER' ? 'PENDING' : 'VERIFIED');
+      setVerificationStatus(status as any);
+    } catch {
+      if (user?.role === 'FARMER' && user?.onboardingStatus === 'PENDING_VERIFICATION') {
+        setVerificationStatus('PENDING');
+      } else if (user?.isVerified) {
+        setVerificationStatus('VERIFIED');
       }
     }
-    loadFarmerData();
+
+    try {
+      const [prodRes, catRes] = await Promise.all([
+        farmerApi.getMyProducts(),
+        buyerApi.getCategories().catch(() => null),
+      ]);
+      if (catRes?.data && Array.isArray(catRes.data)) {
+        setCategoryOptions(
+          catRes.data
+            .filter((c: any) => c.id !== 'all')
+            .map((c: any) => ({ id: c.id, name: c.name }))
+        );
+      }
+      if (prodRes && prodRes.data && Array.isArray(prodRes.data) && prodRes.data.length > 0) {
+        const mapped: Product[] = prodRes.data.map((l: any) => ({
+          id: l.id,
+          name: l.name,
+          category: (l.category?.name || 'Vegetables') as Category,
+          categoryId: l.categoryId,
+          price: Number(l.pricePerUnit),
+          unit: (l.unit || 'kg') as Unit,
+          stock: Number(l.stockQuantity),
+          reservedQuantity: Number(l.reservedQuantity || 0),
+          availableStock: Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0)),
+          intercityEligible: Boolean(l.intercityEligible),
+          minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : undefined,
+          cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
+          handlingRequirement: l.handlingRequirement || 'STANDARD_DRY',
+          grade: l.qualityGrade === 'A' ? 'Grade A' : l.qualityGrade === 'B' ? 'Grade B' : l.qualityGrade === 'C' ? 'Grade C' : 'Grade A',
+          status: l.status === 'ACTIVE' ? 'Active' : l.status === 'OUT_OF_STOCK' ? 'Out of Stock' : 'Draft',
+          image: l.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+          imagePublicId: l.images?.[0]?.publicId || undefined,
+          description: l.description || '',
+        }));
+        setProducts(mapped);
+      } else {
+        setProducts([]);
+      }
+    } catch (err: any) {
+      setProducts([]);
+      setLoadError(err?.message || 'Unable to load farm products from database.');
+    } finally {
+      setLoadingProducts(false);
+    }
   }, [user]);
+
+  useEffect(() => {
+    loadFarmerData();
+  }, [loadFarmerData]);
 
   const isVerified = verificationStatus === 'VERIFIED';
 
-  const [products, setProducts]       = useState<Product[]>(INITIAL_PRODUCTS);
+  const [products, setProducts]       = useState<Product[]>([]);
+  const [categoryOptions, setCategoryOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
+  const [loadError, setLoadError]     = useState<string | null>(null);
   const [search, setSearch]           = useState('');
   const [catFilter, setCatFilter]     = useState('All');
   const [statusFilter, setStatus]     = useState('All');
@@ -532,7 +591,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
     if (sortBy === 'price-asc')   return a.price - b.price;
     if (sortBy === 'price-desc')  return b.price - a.price;
     if (sortBy === 'stock-desc')  return b.stock - a.stock;
-    return Number(b.id) - Number(a.id);
+    return 0;
   });
 
   // ── Selection ──────────────────────────────
@@ -556,45 +615,48 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
       return;
     }
     if (data.id && !data.id.startsWith('local-')) {
-      setProducts(prev => prev.map(p => p.id === data.id ? { ...p, ...data, id: p.id } : p));
       try {
         await farmerApi.updateProduct(data.id, {
           name: data.name,
           description: data.description,
+          ...(data.categoryId ? { categoryId: data.categoryId } : { categoryId: data.category }),
           pricePerUnit: data.price,
           stockQuantity: data.stock,
           unit: data.unit,
-          status: draft ? 'DRAFT' : 'ACTIVE',
+          status: draft ? 'PAUSED' : 'ACTIVE',
           qualityGrade: data.grade.includes('A') ? 'A' : data.grade.includes('B') ? 'B' : 'C',
           intercityEligible: (data as any).intercityEligible,
+          ...(data.image && data.image.startsWith('http') ? { imageUrl: data.image } : {}),
+          ...(data.imagePublicId ? { imagePublicId: data.imagePublicId } : {}),
           ...((data as any).minBulkOrderQty ? { minBulkOrderQty: (data as any).minBulkOrderQty } : {}),
           ...((data as any).cargoVolumePerUnitM3 ? { cargoVolumePerUnitM3: (data as any).cargoVolumePerUnitM3 } : {}),
           ...((data as any).handlingRequirement ? { handlingRequirement: (data as any).handlingRequirement } : {}),
         } as any);
-      } catch (err) {
-        console.warn('Product update error:', err);
+        await loadFarmerData();
+      } catch (err: any) {
+        setLoadError(err?.message || 'Failed to save product updates.');
       }
     } else {
-      const tempId = `local-${Date.now()}`;
-      setProducts(prev => [{ ...data, id: tempId }, ...prev]);
       try {
-        const created = await farmerApi.createProduct({
+        await farmerApi.createProduct({
           name: data.name,
           description: data.description,
+          categoryId: data.categoryId || data.category,
           pricePerUnit: data.price,
           stockQuantity: data.stock,
           unit: data.unit,
+          status: draft ? 'PAUSED' : 'ACTIVE',
           qualityGrade: data.grade.includes('A') ? 'A' : data.grade.includes('B') ? 'B' : 'C',
           intercityEligible: Boolean((data as any).intercityEligible),
+          ...(data.image && data.image.startsWith('http') ? { imageUrl: data.image } : {}),
+          ...(data.imagePublicId ? { imagePublicId: data.imagePublicId } : {}),
           ...((data as any).minBulkOrderQty ? { minBulkOrderQty: (data as any).minBulkOrderQty } : {}),
           ...((data as any).cargoVolumePerUnitM3 ? { cargoVolumePerUnitM3: (data as any).cargoVolumePerUnitM3 } : {}),
           ...((data as any).handlingRequirement ? { handlingRequirement: (data as any).handlingRequirement } : {}),
         } as any);
-        if (created?.data?.id) {
-          setProducts(prev => prev.map(p => p.id === tempId ? { ...p, id: created.data.id } : p));
-        }
+        await loadFarmerData();
       } catch (err: any) {
-        console.warn('Product create error:', err);
+        setLoadError(err?.message || 'Failed to publish product listing.');
       }
     }
     setModal(null);
@@ -623,7 +685,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
     ));
     if (!id.startsWith('local-') && !['1', '2', '3', '4', '5', '6', '7', '8'].includes(id)) {
       try {
-        await farmerApi.updateProduct(id, { status: newStatus === 'Active' ? 'ACTIVE' : 'DRAFT' });
+        await farmerApi.updateProduct(id, { status: newStatus === 'Active' ? 'ACTIVE' : 'PAUSED' });
       } catch (err) {
         console.warn('Failed to update product status on backend:', err);
       }
@@ -699,6 +761,19 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
       {/* ── Scrollable Body ─────────────────────── */}
       <div className="flex-1 overflow-y-auto bg-[#F4F6F5] dark:bg-[#0B1512]">
         <div className="max-w-screen-xl mx-auto px-4 sm:px-6 py-5 space-y-4">
+
+          {loadError && (
+            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+              <span className="font-semibold">{loadError}</span>
+              <button onClick={loadFarmerData} className="underline font-bold cursor-pointer shrink-0">
+                Retry
+              </button>
+            </div>
+          )}
+
+          {loadingProducts && products.length === 0 && (
+            <div className="py-12 text-center text-xs text-gray-500">Loading your farm products...</div>
+          )}
 
           {/* Unverified Farmer Alert Banner */}
           {!isVerified && (
@@ -945,6 +1020,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
         <ProductModal
           initial={modal !== 'add' ? (modal as Product) : undefined}
           isVerified={isVerified}
+          categoryOptions={categoryOptions}
           onSave={saveProduct}
           onClose={() => setModal(null)}
         />

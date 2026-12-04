@@ -15,13 +15,25 @@ import {
   getUserById,
   type RegisterInput,
 } from "../services/auth.service.js";
+import { requireAuth as _unusedRequireAuth, getJwtSecret } from "../middleware/requireAuth.js";
 import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
 import { replaceCloudinaryAsset, deleteFromCloudinary, validateFileBuffer } from "../services/cloudinary.service.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const JWT_SECRET = process.env.JWT_SECRET || "changeme_dev_secret";
 export const REFRESH_COOKIE_NAME = "agrimarket_refresh";
+
+function clearAuthCookies(res: Response) {
+  const isProduction = process.env.NODE_ENV === "production";
+  const baseClearOpts = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: (isProduction ? "none" : "lax") as "none" | "lax",
+    path: "/",
+  };
+  res.clearCookie(REFRESH_COOKIE_NAME, baseClearOpts);
+  res.clearCookie("accessToken", baseClearOpts);
+}
 
 /**
  * Production-ready secure cookie options for rotating refresh token
@@ -122,9 +134,12 @@ export async function handleRegister(req: Request, res: Response, next: NextFunc
     const meta = extractRequestMeta(req);
     const result = await registerUser(payload, meta);
 
-    // Set secure HttpOnly refresh token cookie
+    // Set secure HttpOnly refresh token and access token cookies
     if (result.refreshToken) {
       res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
     }
 
     return res.status(201).json({
@@ -271,8 +286,8 @@ export async function handleRefreshToken(req: Request, res: Response, next: Next
       },
     });
   } catch (error: any) {
-    // If refresh fails, clear the invalid cookie
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
+    // If refresh fails, clear invalid session cookies
+    clearAuthCookies(res);
 
     if (error.status) {
       return res.status(error.status).json({
@@ -296,16 +311,14 @@ export async function handleLogout(req: Request, res: Response, next: NextFuncti
       await revokeRefreshToken(rawRefreshToken);
     }
 
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
-    res.clearCookie("accessToken", { path: "/" });
+    clearAuthCookies(res);
 
     return res.status(200).json({
       success: true,
       message: "Logged out successfully.",
     });
   } catch (error: any) {
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
-    res.clearCookie("accessToken", { path: "/" });
+    clearAuthCookies(res);
     return next(error);
   }
 }
@@ -325,7 +338,7 @@ export async function handleLogoutAll(req: Request, res: Response, next: NextFun
     }
 
     await revokeAllUserSessions(userId);
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
+    clearAuthCookies(res);
 
     return res.status(200).json({
       success: true,
@@ -362,6 +375,9 @@ export async function handleVerifyOTP(req: Request, res: Response, next: NextFun
 
     if (result.refreshToken) {
       res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
     }
 
     return res.status(200).json({
@@ -505,8 +521,8 @@ export async function handleResetPassword(req: Request, res: Response, next: Nex
 
     const result = await resetPasswordWithCode(identifier.trim(), code.trim(), newPassword);
 
-    // Clear refresh cookie since all sessions are revoked on password change
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
+    // Clear session cookies since all sessions are revoked on password change
+    clearAuthCookies(res);
 
     return res.status(200).json({
       success: true,
@@ -563,6 +579,15 @@ export async function handleGetMe(req: Request, res: Response, next: NextFunctio
  */
 export async function handleDemoWorkerAuth(req: Request, res: Response, next: NextFunction) {
   try {
+    if (process.env.NODE_ENV === "production" || process.env.ENABLE_DEMO_AUTH !== "true") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "DEMO_AUTH_DISABLED",
+          message: "Demo worker authentication is disabled in this environment.",
+        },
+      });
+    }
     const demoPhone = "+251911234567";
     let worker = await prisma.user.findUnique({
       where: { phone: demoPhone },
@@ -620,8 +645,8 @@ export async function handleDemoWorkerAuth(req: Request, res: Response, next: Ne
 
     const token = jwt.sign(
       { sub: worker.id, role: worker.role, tokenVersion: worker.tokenVersion },
-      JWT_SECRET,
-      { expiresIn: "7d" }
+      getJwtSecret(),
+      { expiresIn: "15m" }
     );
 
     return res.json({
@@ -671,6 +696,9 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
     // Set secure HttpOnly cookies for refresh token and access token
     if (result.refreshToken) {
       res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
     }
     if (result.accessToken) {
       res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
@@ -745,6 +773,9 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
 
     if (result.refreshToken) {
       res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
     }
 
     return res.status(200).json({

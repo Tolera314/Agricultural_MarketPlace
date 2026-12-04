@@ -12,6 +12,7 @@ import {
   Building,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 export default function AdminSettingsPage() {
   const [data, setData] = useState<{ pricingRules: any[]; platform: any }>({
@@ -20,7 +21,9 @@ export default function AdminSettingsPage() {
   });
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [ruleDialog, setRuleDialog] = useState<{ ruleId: string; currentValue: number; isActive: boolean } | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -38,16 +41,22 @@ export default function AdminSettingsPage() {
     fetchData();
   }, [fetchData]);
 
-  const handleUpdateRule = async (ruleId: string, currentValue: number, isActive: boolean) => {
-    const rawVal = prompt('Enter new pricing rule rate / amount:', currentValue.toString());
-    if (rawVal === null) return;
+  const handleUpdateRule = (ruleId: string, currentValue: number, isActive: boolean) => {
+    setErrorMessage(null);
+    setRuleDialog({ ruleId, currentValue, isActive });
+  };
+
+  const confirmUpdateRule = async (rawVal: string) => {
+    if (!ruleDialog) return;
+    const { ruleId, isActive } = ruleDialog;
     const num = parseFloat(rawVal);
-    if (isNaN(num)) {
-      alert('Please enter a valid numeric rate.');
+    if (isNaN(num) || num < 0) {
+      setErrorMessage('Please enter a valid non-negative numeric rate.');
       return;
     }
 
     setUpdatingId(ruleId);
+    setErrorMessage(null);
     try {
       await adminApi.updatePricingRule(ruleId, num, isActive);
       setData((prev) => ({
@@ -56,10 +65,11 @@ export default function AdminSettingsPage() {
           r.id === ruleId ? { ...r, value: num } : r
         ),
       }));
+      setRuleDialog(null);
       setActionMessage('Platform fee pricing policy successfully updated.');
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to update rule.');
+      setErrorMessage(err?.message || 'Failed to update rule.');
     } finally {
       setUpdatingId(null);
     }
@@ -91,6 +101,13 @@ export default function AdminSettingsPage() {
         <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-emerald-800 dark:text-emerald-300 rounded-xl flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           <span>{actionMessage}</span>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 rounded-xl flex items-center justify-between gap-2">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
         </div>
       )}
 
@@ -170,6 +187,19 @@ export default function AdminSettingsPage() {
           </div>
         </div>
       </div>
+
+      <ActionDialogModal
+        open={Boolean(ruleDialog)}
+        mode="prompt"
+        title="Update Pricing Rule Rate"
+        description="Enter the numeric percentage rate or fixed ETB fee amount for this pricing rule."
+        defaultValue={ruleDialog ? String(ruleDialog.currentValue) : ''}
+        placeholder="Enter numeric rate..."
+        confirmLabel="Save Rate"
+        loading={Boolean(updatingId)}
+        onConfirm={confirmUpdateRule}
+        onClose={() => setRuleDialog(null)}
+      />
     </div>
   );
 }

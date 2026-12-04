@@ -1,11 +1,26 @@
 import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import prisma from '../config/prisma.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (!secret || secret === 'changeme_dev_secret' || secret.length < 16) {
+      throw new Error('JWT_SECRET must be securely configured in production.');
+    }
+    return secret;
+  }
+  return secret || 'changeme_dev_secret';
+}
 
-// Dev bypass: strictly disabled in production
+// Dev bypass: strictly disabled in production and requires explicit env opt-in
 const DEV_BYPASS_HEADER = 'x-dev-admin-bypass';
 const DEV_BYPASS_SECRET = process.env.DEV_BYPASS_SECRET || 'agrimarket_dev_2026';
+
+export function sanitizeActorId(actorId?: string | null): string | null {
+  if (!actorId || actorId.startsWith('dev-')) return null;
+  return actorId;
+}
 
 export interface AuthPayload {
   sub: string;   // user ID
@@ -23,13 +38,14 @@ declare global {
 }
 
 /**
- * Verifies JWT from Authorization Bearer header or secure cookie
- * and attaches verified auth payload to req.auth
+ * Verifies JWT from Authorization Bearer header or secure cookie,
+ * verifies tokenVersion & active status against the database,
+ * and attaches verified auth payload to req.auth.
  */
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
-  // Dev bypass only allowed in non-production
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  // Dev bypass only allowed in non-production AND explicit opt-in
   const isProduction = process.env.NODE_ENV === 'production';
-  const allowDevBypass = !isProduction;
+  const allowDevBypass = !isProduction && process.env.ENABLE_DEV_ADMIN_BYPASS === 'true';
 
   if (allowDevBypass) {
     const bypassHeader = req.headers[DEV_BYPASS_HEADER];
@@ -51,8 +67,15 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     token = (req as any).cookies.accessToken || (req as any).cookies.token || null;
   }
 
-  // 3. Fallback to query parameter token (e.g., media/document links opened in new browser tabs)
-  if (!token && req.query?.token && typeof req.query.token === 'string') {
+  // 3. Fallback to query parameter token strictly for GET document download endpoints
+  if (
+    !token &&
+    req.method === 'GET' &&
+    typeof req.originalUrl === 'string' &&
+    req.originalUrl.includes('/documents/') &&
+    req.query?.token &&
+    typeof req.query.token === 'string'
+  ) {
     token = req.query.token;
   }
 
@@ -67,10 +90,9 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     });
   }
 
+  let payload: AuthPayload;
   try {
-    const payload = jwt.verify(token, JWT_SECRET) as AuthPayload;
-    req.auth = payload;
-    return next();
+    payload = jwt.verify(token, getJwtSecret()) as AuthPayload;
   } catch (err: any) {
     const isExpired = err?.name === 'TokenExpiredError';
     return res.status(401).json({
@@ -83,6 +105,49 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
       },
     });
   }
+
+  // Enforce session revocation & active status when backed by a DB user row
+  if (payload?.sub) {
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { isActive: true, tokenVersion: true, role: true },
+      });
+
+      if (dbUser) {
+        if (!dbUser.isActive) {
+          return res.status(401).json({
+            success: false,
+            error: {
+              code: 'ACCOUNT_DEACTIVATED',
+              message: 'Your account has been deactivated. Please contact support.',
+              status: 401,
+            },
+          });
+        }
+        if (typeof payload.tokenVersion === 'number' && dbUser.tokenVersion !== payload.tokenVersion) {
+          return res.status(401).json({
+            success: false,
+            error: {
+              code: 'TOKEN_REVOKED',
+              message: 'Your session has been revoked. Please sign in again.',
+              status: 401,
+            },
+          });
+        }
+        payload = {
+          sub: payload.sub,
+          role: dbUser.role,
+          tokenVersion: dbUser.tokenVersion,
+        };
+      }
+    } catch (dbErr) {
+      return next(dbErr);
+    }
+  }
+
+  req.auth = payload;
+  return next();
 }
 
 function formatRoleName(role: string): string {

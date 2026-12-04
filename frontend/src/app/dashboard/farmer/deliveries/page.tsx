@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 interface DeliveryItem {
   id: string;
@@ -39,7 +40,8 @@ interface DeliveryItem {
 }
 
 export default function DeliveriesPage(props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const [activeTab, setActiveTab] = useState<'local' | 'freight'>('local');
   const [deliveries, setDeliveries] = useState<DeliveryItem[]>([]);
   const [freightPickups, setFreightPickups] = useState<any[]>([]);
@@ -72,8 +74,11 @@ export default function DeliveriesPage(props: any) {
         logisticsApi.getFarmerOrders().catch(() => []),
       ]);
 
-      if (localRes?.success && Array.isArray(localRes.deliveries)) {
-        setDeliveries(localRes.deliveries);
+      const localList = Array.isArray((localRes as any)?.data)
+        ? (localRes as any).data
+        : (localRes as any)?.deliveries;
+      if (Array.isArray(localList)) {
+        setDeliveries(localList);
       }
       const list = Array.isArray(freightRes) ? freightRes : (freightRes as any)?.data;
       if (Array.isArray(list)) {
@@ -365,7 +370,7 @@ export default function DeliveriesPage(props: any) {
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                             Stop #{pickup.pickupSequence} in Corridor
                           </span>
-                          {pickup.shipment?.vehicle?.hasRefrigeration && (
+                          {pickup.shipment?.worker?.deliveryProfile?.hasRefrigeration && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
                               ❄️ Cold-Chain Truck
                             </span>
@@ -399,19 +404,19 @@ export default function DeliveriesPage(props: any) {
                       <div>
                         <span className="font-bold text-gray-500 block">Truck Plate & Model:</span>
                         <span className="font-mono font-bold text-gray-900 dark:text-white">
-                          {pickup.shipment?.vehicle?.plateNumber || 'Awaiting Carrier'} ({pickup.shipment?.vehicle?.category?.replace(/_/g, ' ') || pickup.shipment?.requiredCategory?.replace(/_/g, ' ') || 'Commercial Truck'})
+                          {pickup.shipment?.worker?.deliveryProfile?.vehiclePlate || 'Awaiting Carrier'} ({pickup.shipment?.worker?.deliveryProfile?.vehicleType?.replace(/_/g, ' ') || pickup.shipment?.requiredCategory?.replace(/_/g, ' ') || 'Truck Worker'})
                         </span>
                       </div>
                       <div>
-                        <span className="font-bold text-gray-500 block">Designated Driver:</span>
+                        <span className="font-bold text-gray-500 block">Assigned Delivery Worker:</span>
                         <div className="flex items-center gap-1.5 text-gray-900 dark:text-white font-semibold">
-                          <span>{pickup.shipment?.driver?.fullName || pickup.shipment?.provider?.companyName || 'Assigned Carrier Driver'}</span>
-                          {pickup.shipment?.driver?.phone && (
+                          <span>{pickup.shipment?.worker?.fullName || 'Assigned Truck Worker'}</span>
+                          {pickup.shipment?.worker?.phone && (
                             <a
-                              href={`tel:${pickup.shipment.driver.phone}`}
+                              href={`tel:${pickup.shipment.worker.phone}`}
                               className="text-emerald-600 font-bold hover:underline"
                             >
-                              ({pickup.shipment.driver.phone})
+                              ({pickup.shipment.worker.phone})
                             </a>
                           )}
                         </div>

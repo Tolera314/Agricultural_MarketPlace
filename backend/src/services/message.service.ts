@@ -200,38 +200,45 @@ export class MessageService {
       },
     });
 
-    // Compute unread counts and map clean partner view
-    const formatted = await Promise.all(
-      rawConversations.map(async (c) => {
-        const isBuyer = c.buyerId === userId;
-        const partner = isBuyer ? c.farmer : c.buyer;
-        const partnerFarmName = isBuyer ? c.farmer.farmerProfile?.farmName || c.farmer.fullName : undefined;
+    if (rawConversations.length === 0) return [];
 
-        const unreadCount = await prisma.chatMessage.count({
-          where: {
-            conversationId: c.id,
-            senderId: { not: userId },
-            isRead: false,
-          },
-        });
+    // Single batch query for unread counts instead of N+1 count queries
+    const convIds = rawConversations.map((c) => c.id);
+    const unreadGroups = await prisma.chatMessage.groupBy({
+      by: ['conversationId'],
+      where: {
+        conversationId: { in: convIds },
+        senderId: { not: userId },
+        isRead: false,
+      },
+      _count: { _all: true },
+    });
+    const unreadMap = new Map<string, number>();
+    for (const grp of unreadGroups) {
+      unreadMap.set(grp.conversationId, grp._count._all);
+    }
 
-        return {
-          id: c.id,
-          buyerId: c.buyerId,
-          farmerId: c.farmerId,
-          partnerId: partner.id,
-          partnerName: partner.fullName,
-          partnerRole: partner.role,
-          partnerPhone: partner.phone,
-          partnerAvatarUrl: partner.userProfile?.avatarUrl || null,
-          partnerFarmName,
-          partnerVerificationStatus: isBuyer ? c.farmer.farmerProfile?.verificationStatus : undefined,
-          lastMessageText: c.lastMessageText || (c.messages[0]?.content ?? null),
-          lastMessageAt: c.lastMessageAt || c.messages[0]?.createdAt || c.createdAt,
-          unreadCount,
-        };
-      })
-    );
+    const formatted = rawConversations.map((c) => {
+      const isBuyer = c.buyerId === userId;
+      const partner = isBuyer ? c.farmer : c.buyer;
+      const partnerFarmName = isBuyer ? c.farmer.farmerProfile?.farmName || c.farmer.fullName : undefined;
+
+      return {
+        id: c.id,
+        buyerId: c.buyerId,
+        farmerId: c.farmerId,
+        partnerId: partner.id,
+        partnerName: partner.fullName,
+        partnerRole: partner.role,
+        partnerPhone: partner.phone,
+        partnerAvatarUrl: partner.userProfile?.avatarUrl || null,
+        partnerFarmName,
+        partnerVerificationStatus: isBuyer ? c.farmer.farmerProfile?.verificationStatus : undefined,
+        lastMessageText: c.lastMessageText || (c.messages[0]?.content ?? null),
+        lastMessageAt: c.lastMessageAt || c.messages[0]?.createdAt || c.createdAt,
+        unreadCount: unreadMap.get(c.id) || 0,
+      };
+    });
 
     return formatted;
   }
@@ -407,6 +414,19 @@ export class MessageService {
    * Marks unread messages in a conversation as read
    */
   static async markAsRead(conversationId: string, userId: string) {
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, buyerId: true, farmerId: true },
+    });
+
+    if (!conversation) {
+      throw new NotFoundError('conversation', 'CONVERSATION_NOT_FOUND');
+    }
+
+    if (conversation.buyerId !== userId && conversation.farmerId !== userId) {
+      throw new ForbiddenError('You are not a participant of this conversation.');
+    }
+
     const updated = await prisma.chatMessage.updateMany({
       where: {
         conversationId,

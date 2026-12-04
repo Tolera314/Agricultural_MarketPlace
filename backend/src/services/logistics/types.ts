@@ -19,12 +19,6 @@ export type CargoHandlingRequirement =
   | 'FRAGILE_PERISHABLE'
   | 'BULK_GRAIN_SACK';
 
-export type CarrierVerificationStatus =
-  | 'PENDING'
-  | 'VERIFIED'
-  | 'REJECTED'
-  | 'SUSPENDED';
-
 export type ShipmentStatus =
   | 'REQUESTED'
   | 'QUOTATION_PENDING'

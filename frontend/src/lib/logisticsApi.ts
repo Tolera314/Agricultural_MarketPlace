@@ -1,8 +1,5 @@
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
-
-const API = API_BASE_URL;
 
 export const VEHICLE_CATEGORIES = [
   { value: 'LIGHT_PICKUP_1T', label: 'Light Pickup (Up to 1,000 kg)', maxKg: 1000 },
@@ -38,20 +35,9 @@ export const ETHIOPIAN_CITIES = [
 ];
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getAccessToken();
-  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
-
   let res: Response;
   try {
-    res = await fetch(`${API}${path}`, {
-      ...options,
-      credentials: 'include',
-      headers: {
-        ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(options.headers ?? {}),
-      },
-    });
+    res = await authFetch(path, options);
   } catch (netErr: any) {
     throw new ApiClientError({
       code: 'NETWORK_ERROR',
@@ -68,10 +54,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     });
   }
 
-  // Unwrap backend `{ success, data, meta? }` envelopes cleanly while keeping meta when present
-  const body: any = parsed.data;
-  if (body && typeof body === 'object' && 'data' in body && body.data !== undefined && !('meta' in body)) {
-    return body.data as T;
+  if (parsed.meta !== undefined) {
+    return { data: parsed.data, meta: parsed.meta } as unknown as T;
   }
   return parsed.data as T;
 }
@@ -79,6 +63,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 export const logisticsApi = {
   // ─── Policy & Media Upload ──────────────────────────────────
   getPublicPolicy: () => apiFetch<any>('/api/logistics/policies/public'),
+  getPublicCorridors: () => apiFetch<{ corridors: any[]; rateCards: any[] }>('/api/logistics/corridors/public'),
 
   uploadMedia: async (file: File, category = 'evidence'): Promise<{ secureUrl: string; publicId: string }> => {
     const fd = new FormData();
@@ -131,78 +116,17 @@ export const logisticsApi = {
   getOrderQuotation: (orderId: string, recalculate = false) =>
     apiFetch<any>(`/api/logistics/quotations/${orderId}${recalculate ? '?recalculate=true' : ''}`),
 
-  // ─── Transport Provider, Fleet & Driver Operations ──────────
-  getProviderProfile: () => apiFetch<any>('/api/logistics/providers/profile'),
-  updateProviderProfile: (data: any) =>
-    apiFetch<any>('/api/logistics/providers/profile', {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    }),
-  registerProvider: (data: {
-    companyName: string;
-    businessLicenseNo?: string;
-    tinNumber?: string;
-    contactPhone: string;
-    contactEmail?: string;
-    operatingCities: string[];
-    verificationDocuments?: any;
-  }) =>
-    apiFetch<any>('/api/logistics/providers/register', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-
-  getVehicles: () => apiFetch<any[]>('/api/logistics/providers/vehicles'),
-  addVehicle: (data: {
-    plateNumber: string;
-    category: string;
-    payloadCapacityKg: number;
-    usableCargoVolumeM3: number;
-    hasRefrigeration?: boolean;
-    makeModel?: string;
-    yearOfManufacture?: number;
-    registrationDocUrl?: string;
-    inspectionExpiryDate?: string;
-  }) =>
-    apiFetch<any>('/api/logistics/providers/vehicles', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  updateVehicle: (vehicleId: string, data: any) =>
-    apiFetch<any>(`/api/logistics/providers/vehicles/${vehicleId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    }),
-
-  getDrivers: () => apiFetch<any[]>('/api/logistics/providers/drivers'),
-  addDriver: (data: {
-    fullName: string;
-    phone: string;
-    licenseNumber: string;
-    licenseCategory: string;
-    licenseDocUrl?: string;
-    vehicleId?: string;
-  }) =>
-    apiFetch<any>('/api/logistics/providers/drivers', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
-  updateDriver: (driverId: string, data: any) =>
-    apiFetch<any>(`/api/logistics/providers/drivers/${driverId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    }),
-
-  getProviderEarnings: () => apiFetch<any>('/api/logistics/providers/earnings'),
-  getProviderShipments: (status?: string) =>
-    apiFetch<any[]>(`/api/logistics/providers/shipments${status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : ''}`),
+  // ─── Delivery Worker Inter-City Freight Operations ──────────
+  getWorkerEarnings: () => apiFetch<any>('/api/logistics/worker/earnings'),
+  getWorkerShipments: (status?: string) =>
+    apiFetch<any[]>(`/api/logistics/worker/shipments${status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : ''}`),
 
   // ─── Shipment Lifecycle & Freight ───────────────────────────
   getAvailableShipments: () => apiFetch<any>('/api/logistics/shipments/available'),
-  acceptShipment: (shipmentId: string, vehicleId: string, driverId?: string) =>
+  acceptShipment: (shipmentId: string) =>
     apiFetch<any>(`/api/logistics/shipments/${shipmentId}/accept`, {
       method: 'POST',
-      body: JSON.stringify({ vehicleId, driverId }),
+      body: JSON.stringify({}),
     }),
   rejectShipment: (shipmentId: string, reason: string) =>
     apiFetch<any>(`/api/logistics/shipments/${shipmentId}/reject`, {
@@ -294,7 +218,7 @@ export const logisticsApi = {
     const qs = q.toString();
     return apiFetch<any[]>(`/api/logistics/admin/shipments${qs ? `?${qs}` : ''}`);
   },
-  adminAssignShipment: (shipmentId: string, payload: { providerId: string; vehicleId: string; driverId?: string }) =>
+  adminAssignShipment: (shipmentId: string, payload: { workerId: string }) =>
     apiFetch<any>(`/api/logistics/admin/shipments/${shipmentId}/assign`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -326,31 +250,13 @@ export const logisticsApi = {
       body: JSON.stringify({ orderIds, strategy }),
     }),
 
-  getAdminProviders: (filters?: { status?: string; search?: string }) => {
+  getAdminWorkers: (filters?: { status?: string; search?: string }) => {
     const q = new URLSearchParams();
     if (filters?.status && filters.status !== 'ALL') q.set('status', filters.status);
     if (filters?.search?.trim()) q.set('search', filters.search.trim());
     const qs = q.toString();
-    return apiFetch<any[]>(`/api/logistics/admin/providers${qs ? `?${qs}` : ''}`);
+    return apiFetch<any[]>(`/api/logistics/admin/workers${qs ? `?${qs}` : ''}`);
   },
-  adminVerifyProvider: (providerId: string, status: string, note?: string) =>
-    apiFetch<any>(`/api/logistics/admin/providers/${providerId}/verify`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status, note }),
-    }),
-
-  getAdminVehicles: (filters?: { status?: string; category?: string }) => {
-    const q = new URLSearchParams();
-    if (filters?.status && filters.status !== 'ALL') q.set('status', filters.status);
-    if (filters?.category && filters.category !== 'ALL') q.set('category', filters.category);
-    const qs = q.toString();
-    return apiFetch<any[]>(`/api/logistics/admin/vehicles${qs ? `?${qs}` : ''}`);
-  },
-  adminVerifyVehicle: (vehicleId: string, status: string, note?: string) =>
-    apiFetch<any>(`/api/logistics/admin/vehicles/${vehicleId}/verify`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status, note }),
-    }),
 
   getAdminRates: () => apiFetch<any[]>('/api/logistics/admin/rates'),
   saveAdminRate: (data: any) =>

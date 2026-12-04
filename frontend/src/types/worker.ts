@@ -12,6 +12,10 @@ export interface WorkerProfile {
   vehicleType: VehicleType;
   vehiclePlate: string | null;
   vehicleCapacityKg: number | null;
+  usableCargoVolumeM3?: number | null;
+  hasRefrigeration?: boolean;
+  operatingCities?: string[];
+  intercityEligible?: boolean;
   availability: WorkerAvailability;
   lastLatitude: number | null;
   lastLongitude: number | null;
@@ -22,6 +26,8 @@ export interface WorkerProfile {
 
 export interface DashboardMetrics {
   availableOrders: number;
+  activeIntercityShipments?: number;
+  availableIntercityShipments?: number;
   todayDeliveries: number;
   completedToday: number;
   todayEarnings: number;

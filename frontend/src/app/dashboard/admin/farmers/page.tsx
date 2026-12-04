@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
 import { API_BASE_URL } from '@/lib/apiConfig';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminFarmersPage() {
   const [farmers, setFarmers] = useState<any[]>([]);
@@ -24,7 +26,9 @@ export default function AdminFarmersPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [verifyDialog, setVerifyDialog] = useState<{ farmerProfileId: string; status: string } | null>(null);
 
   // Inspection modal state
   const [inspectFarmer, setInspectFarmer] = useState<any | null>(null);
@@ -50,34 +54,30 @@ export default function AdminFarmersPage() {
   }, [fetchFarmers]);
 
   const handleVerify = async (farmerProfileId: string, status: string, customNote?: string) => {
-    const note =
-      customNote !== undefined
-        ? customNote
-        : prompt(
-            `Please provide verification notes or justification for setting status to ${status}:`,
-            status === 'VERIFIED'
-              ? 'Verified agricultural license and national identification.'
-              : 'Documents incomplete or invalid.'
-          );
-    if (note === null) return;
+    setErrorMessage(null);
+    if (customNote === undefined) {
+      setVerifyDialog({ farmerProfileId, status });
+      return;
+    }
 
     setUpdatingId(farmerProfileId);
     try {
-      await adminApi.verifyFarmer(farmerProfileId, status, note);
+      await adminApi.verifyFarmer(farmerProfileId, status, customNote);
       setFarmers((prev) =>
         prev.map((f) =>
           f.id === farmerProfileId
-            ? { ...f, verificationStatus: status, verificationNote: note }
+            ? { ...f, verificationStatus: status, verificationNote: customNote }
             : f
         )
       );
       if (inspectFarmer && inspectFarmer.id === farmerProfileId) {
-        setInspectFarmer({ ...inspectFarmer, verificationStatus: status, verificationNote: note });
+        setInspectFarmer({ ...inspectFarmer, verificationStatus: status, verificationNote: customNote });
       }
+      setVerifyDialog(null);
       setActionMessage(`Farmer verification successfully updated to ${status}.`);
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to update farmer verification.');
+      setErrorMessage(err?.message || 'Failed to update farmer verification.');
     } finally {
       setUpdatingId(null);
     }
@@ -414,6 +414,34 @@ export default function AdminFarmersPage() {
           </div>
         </div>
       )}
+
+      {errorMessage && (
+        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+          <span>{errorMessage}</span>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
+        </div>
+      )}
+
+      <UrlSearchParamSync onSync={setSearch} />
+
+      <ActionDialogModal
+        open={Boolean(verifyDialog)}
+        mode="prompt"
+        danger={verifyDialog ? verifyDialog.status !== 'VERIFIED' : false}
+        title={`Set Farmer Status to ${verifyDialog?.status || ''}`}
+        description="Provide verification notes or justification for this farmer review decision."
+        defaultValue={
+          verifyDialog?.status === 'VERIFIED'
+            ? 'Verified agricultural license and national identification.'
+            : 'Documents incomplete or invalid.'
+        }
+        confirmLabel="Submit Decision"
+        loading={Boolean(updatingId)}
+        onConfirm={(note) =>
+          verifyDialog ? handleVerify(verifyDialog.farmerProfileId, verifyDialog.status, note) : undefined
+        }
+        onClose={() => setVerifyDialog(null)}
+      />
     </div>
   );
 }

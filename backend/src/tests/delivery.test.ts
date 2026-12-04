@@ -76,6 +76,16 @@ async function runDeliveryTests() {
   }
 
   try {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+        break;
+      } catch (warmErr) {
+        if (attempt === 3) throw warmErr;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+
     // 0. Setup: Ensure test workers exist in database
     const worker1Phone = '+251911999001';
     const worker2Phone = '+251911999002';
@@ -161,6 +171,19 @@ async function runDeliveryTests() {
     const worker1Token = makeToken(worker1.id, 'DELIVERY_WORKER');
     const worker2Token = makeToken(worker2.id, 'DELIVERY_WORKER');
     const buyerToken = makeToken('some-buyer-id', 'BUYER');
+
+    // Reset accumulated prior test jobs & COD reconciliations for deterministic runs under SuperAdmin COD limits
+    await prisma.cashReconciliation.updateMany({
+      where: { workerId: { in: [worker1.id, worker2.id] }, status: { in: ['PENDING', 'SUBMITTED'] } },
+      data: { status: 'APPROVED', reviewedAt: new Date() },
+    });
+    await prisma.deliveryJob.updateMany({
+      where: {
+        assignedWorker: { in: [worker1.id, worker2.id] },
+        status: { in: ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'] },
+      },
+      data: { status: 'CANCELLED' },
+    });
 
     // ─── Test 1: Unauthenticated request rejected with 401 ───────
     const res1 = await makeRequest(server, 'GET', '/api/worker/dashboard');

@@ -16,9 +16,15 @@ import logisticsRouter from './routes/logistics.routes.js';
 import { handleChapaWebhook } from './controllers/payment.controller.js';
 
 import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
 import { errorHandler } from './middleware/errorHandler.js';
+import { apiRateLimiter, paymentRateLimiter } from './middleware/rateLimiter.js';
+import { getJwtSecret } from './middleware/requireAuth.js';
+import { getPlatformSettings } from './services/governance.service.js';
+import { ForbiddenError } from './utils/errors.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Security and CORS middleware: Dynamically resolve allowed origins from FRONTEND_URL and environment
 const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');
@@ -45,15 +51,6 @@ app.use(
         return callback(null, true);
       }
 
-      // Always allow hosted Vercel and Render deployments of AgriMarket
-      if (
-        normalizedOrigin.endsWith('.vercel.app') ||
-        normalizedOrigin.includes('agricultural-market') ||
-        normalizedOrigin.endsWith('.onrender.com')
-      ) {
-        return callback(null, true);
-      }
-
       // Allow localhost/127.0.0.1 in non-production or test environments
       if (isDevelopment || process.env.NODE_ENV === 'test') {
         if (
@@ -64,7 +61,7 @@ app.use(
         }
       }
 
-      // In production, allow same root domain / subdomains if matching configured frontend
+      // Allow exact matching domain / subdomains of configured FRONTEND_URL
       if (configuredFrontend && configuredFrontend.startsWith('https://')) {
         try {
           const configuredHost = new URL(configuredFrontend).hostname;
@@ -77,7 +74,7 @@ app.use(
         }
       }
 
-      return callback(new Error(`CORS error: Origin ${origin} is not allowed by CORS policy.`), false);
+      return callback(new ForbiddenError('Origin is not allowed by CORS policy.', 'CORS_FORBIDDEN'), false);
     },
     credentials: true,
   })
@@ -144,18 +141,65 @@ app.get('/health', (req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// API Routes
+// SuperAdmin Maintenance Mode Enforcement (blocks operational endpoints except auth/admin/superadmin/webhooks)
+app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const p = req.path || '';
+    if (
+      p.startsWith('/auth') ||
+      p.startsWith('/admin') ||
+      p.startsWith('/superadmin') ||
+      p.startsWith('/payment/chapa/webhook') ||
+      p.startsWith('/v1/')
+    ) {
+      return next();
+    }
+
+    const settings = await getPlatformSettings();
+    if (!settings.platform.maintenanceMode) {
+      return next();
+    }
+
+    // Allow authenticated SUPERADMIN/ADMIN operators during maintenance
+    const header = req.headers.authorization;
+    const bearer = header?.startsWith('Bearer ') ? header.slice(7).trim() : null;
+    const cookieToken = (req as any).cookies?.accessToken || (req as any).cookies?.token || null;
+    const token = bearer || cookieToken;
+    if (token) {
+      try {
+        const decoded = jwt.verify(token, getJwtSecret()) as { role?: string };
+        if (decoded?.role === 'SUPERADMIN' || decoded?.role === 'ADMIN') {
+          return next();
+        }
+      } catch {
+        // invalid/expired token treated as non-admin
+      }
+    }
+
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: 'MAINTENANCE_MODE',
+        message: `${settings.platform.name} is temporarily paused for scheduled maintenance. Please check back shortly.`,
+      },
+    });
+  } catch {
+    return next();
+  }
+});
+
+// API Routes (with API and payment rate limiters)
 app.use('/api/auth', authRouter);
-app.use('/api/worker', workerRouter);
-app.use('/api/location', locationRouter);
-app.use('/api/admin', adminRouter);
-app.use('/api/superadmin', superadminRouter);
-app.use('/api/buyer', buyerRouter);
-app.use('/api/farmer', farmerRouter);
-app.use('/api/onboarding', onboardingRouter);
-app.use('/api/messages', messageRouter);
-app.use('/api/payment', paymentRouter);
-app.use('/api/logistics', logisticsRouter);
+app.use('/api/worker', apiRateLimiter, workerRouter);
+app.use('/api/location', apiRateLimiter, locationRouter);
+app.use('/api/admin', apiRateLimiter, adminRouter);
+app.use('/api/superadmin', apiRateLimiter, superadminRouter);
+app.use('/api/buyer', apiRateLimiter, buyerRouter);
+app.use('/api/farmer', apiRateLimiter, farmerRouter);
+app.use('/api/onboarding', apiRateLimiter, onboardingRouter);
+app.use('/api/messages', apiRateLimiter, messageRouter);
+app.use('/api/payment', paymentRateLimiter, paymentRouter);
+app.use('/api/logistics', apiRateLimiter, logisticsRouter);
 
 // Public Chapa Webhook Direct Aliases (supports both legacy and custom webhook configurations)
 app.post('/api/v1/subscriptions/webhook', handleChapaWebhook);

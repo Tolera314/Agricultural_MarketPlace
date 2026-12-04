@@ -24,7 +24,7 @@ import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
-import { SUPPORTED_LOCATIONS, POPULAR_CATEGORIES } from '@/data/marketplaceData';
+import { SUPPORTED_LOCATIONS } from '@/data/marketplaceData';
 import { Product } from '@/types';
 
 interface DisplayListing {
@@ -48,224 +48,91 @@ interface DisplayListing {
   intercityEligible?: boolean;
 }
 
-const FALLBACK_LISTINGS: DisplayListing[] = [
-  {
-    id: 'prod-tomatoes-1',
-    name: 'Vine-Ripened Organic Tomatoes',
-    farmerId: 'farmer-abebe-uuid',
-    farmerName: 'Abebe Tadesse',
-    farmName: 'Abebe Tadesse Farm',
-    categoryId: 'vegetables',
-    categoryName: 'Vegetables',
-    description: 'Fresh highland tomatoes harvested at dawn, rich in flavor and pesticide-free.',
-    pricePerUnit: 60,
-    unit: 'kg',
-    stockQuantity: 250,
-    qualityGrade: 'A',
-    distanceKm: 1.2,
-    distanceDisplay: '1.2 km',
-    rating: 4.8,
-    reviewsCount: 124,
-    imageUrl: '/images/prod_tomatoes.jpg',
-    intercityEligible: true,
-  },
-  {
-    id: 'prod-potatoes-2',
-    name: 'Highland Yellow Potatoes',
-    farmerId: 'farmer-mekannen-uuid',
-    farmerName: 'Mekannen Girma',
-    farmName: 'Girma Family Farms',
-    categoryId: 'vegetables',
-    categoryName: 'Vegetables',
-    description: 'Cultivated in volcanic red soils, perfect for stewing and home cooking.',
-    pricePerUnit: 45,
-    unit: 'kg',
-    stockQuantity: 500,
-    qualityGrade: 'A',
-    distanceKm: 3.4,
-    distanceDisplay: '3.4 km',
-    rating: 4.6,
-    reviewsCount: 98,
-    imageUrl: '/images/prod_potatoes.jpg',
-    intercityEligible: true,
-  },
-  {
-    id: 'prod-lettuce-3',
-    name: 'Crisp Hydroponic Romaine Lettuce',
-    farmerId: 'farmer-heran-uuid',
-    farmerName: 'Selamawit Bekele',
-    farmName: 'Selamawit Bekele Greenhouse',
-    categoryId: 'vegetables',
-    categoryName: 'Vegetables',
-    description: 'Fresh crisp romaine lettuce heads grown cleanly in hydroponic greenhouses.',
-    pricePerUnit: 40,
-    unit: 'head',
-    stockQuantity: 180,
-    qualityGrade: 'A',
-    distanceKm: 5.1,
-    distanceDisplay: '5.1 km',
-    rating: 4.9,
-    reviewsCount: 152,
-    imageUrl: '/images/prod_lettuce.jpg',
-    intercityEligible: false,
-  },
-  {
-    id: 'prod-coffee-5',
-    name: 'Single-Origin Yirgacheffe Washed Coffee',
-    farmerId: 'farmer-awash-uuid',
-    farmerName: 'Awash Valley Coop',
-    farmName: 'Awash Valley Farmers Union',
-    categoryId: 'coffee-spices',
-    categoryName: 'Coffee & Spices',
-    description: 'Grade 1 specialty floral arabica green beans directly from cooperative farmers.',
-    pricePerUnit: 340,
-    unit: 'kg',
-    stockQuantity: 200,
-    qualityGrade: 'A',
-    distanceKm: 14.8,
-    distanceDisplay: '14.8 km',
-    rating: 5.0,
-    reviewsCount: 185,
-    imageUrl: '/images/prod_coffee.jpg',
-    intercityEligible: true,
-  },
-  {
-    id: 'prod-maize-6',
-    name: 'White Maize Grain',
-    farmerId: 'farmer-mekannen-uuid',
-    farmerName: 'Mekannen Girma',
-    farmName: 'Girma Family Farms',
-    categoryId: 'grains-cereals',
-    categoryName: 'Grains & Cereals',
-    description: 'Dry sorted white maize grain for milling and household preparation.',
-    pricePerUnit: 38,
-    unit: 'kg',
-    stockQuantity: 1200,
-    qualityGrade: 'B',
-    distanceKm: 3.4,
-    distanceDisplay: '3.4 km',
-    rating: 4.5,
-    reviewsCount: 64,
-    imageUrl: '/images/prod_maize.jpg',
-    intercityEligible: true,
-  },
-  {
-    id: 'prod-greenbeans-1',
-    name: 'Tender French Green Beans',
-    farmerId: 'farmer-abebe-uuid',
-    farmerName: 'Abebe Tadesse',
-    farmName: 'Abebe Tadesse Farm',
-    categoryId: 'vegetables',
-    categoryName: 'Vegetables',
-    description: 'Tender, pesticide-free French green beans hand-picked before sunrise.',
-    pricePerUnit: 80,
-    unit: 'kg',
-    stockQuantity: 120,
-    qualityGrade: 'A',
-    distanceKm: 1.2,
-    distanceDisplay: '1.2 km',
-    rating: 4.9,
-    reviewsCount: 45,
-    imageUrl: '/images/prod_green_beans.jpg',
-    intercityEligible: false,
-  },
-];
-
 export default function ProductsCatalogPage() {
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
   const { addToCart, isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
 
   const [currentLocation] = useState(SUPPORTED_LOCATIONS[0]);
-  const [products, setProducts] = useState<DisplayListing[]>(FALLBACK_LISTINGS);
+  const [products, setProducts] = useState<DisplayListing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'distance' | 'price_asc' | 'price_desc' | 'rating'>('distance');
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([
+    { id: 'all', name: 'All Harvests' },
+  ]);
 
   // Authentication Required Modal for Guest Purchases
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authRedirectUrl, setAuthRedirectUrl] = useState<string>('/products');
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
 
-  // Fetch products from backend with fallback
   useEffect(() => {
-    let isMounted = true;
-    async function loadProducts() {
-      setIsLoading(true);
-      try {
-        const res = await buyerApi.searchProducts({
-          search: searchQuery || undefined,
-          category: selectedCategory !== 'all' ? selectedCategory : undefined,
-          sortBy,
-        });
+    buyerApi
+      .getCategories()
+      .then((res) => {
+        if (res?.data && Array.isArray(res.data)) {
+          setCategories(res.data.map((c: any) => ({ id: c.id, name: c.name })));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
-        if (isMounted && res?.data && Array.isArray(res.data)) {
-          const mapped: DisplayListing[] = res.data.map((item: any) => ({
-            id: item.id,
-            name: item.name || item.cropName || 'Farm Harvest',
-            farmerId: item.farmerId,
-            farmerName: item.farmerName || 'Local Farmer',
-            farmName: item.farmName || item.farmerName || 'Family Farm',
-            categoryId: item.categoryId || 'vegetables',
-            categoryName: item.categoryName || 'Vegetables',
-            description: item.description || '',
-            pricePerUnit: item.pricePerUnit || item.price || 50,
-            unit: item.unit || 'kg',
-            stockQuantity: item.availableStock ?? item.stockQuantity ?? 100,
-            qualityGrade: item.qualityGrade || 'A',
-            distanceKm: item.distanceKm ?? 2.5,
-            distanceDisplay: item.originCity
-              ? `${item.originCity} (${item.distanceDisplay || `${item.distanceKm ?? 2.5} km`})`
-              : item.distanceDisplay || `${item.distanceKm ?? 2.5} km`,
-            rating: item.rating || 4.8,
-            reviewsCount: item.reviewsCount || 40,
-            imageUrl:
-              item.imageUrl ||
-              (item.images && item.images[0]?.url) ||
-              '/images/prod_tomatoes.jpg',
-            intercityEligible: !!item.intercityEligible,
-            originCity: item.originCity,
-          }));
-          setProducts(mapped);
-        }
-      } catch (err) {
-        console.warn('Backend product search offline, using local marketplace data:', err);
-        // Local client-side filter of fallback data
-        let filtered = [...FALLBACK_LISTINGS];
-        if (selectedCategory !== 'all') {
-          filtered = filtered.filter((p) => p.categoryId === selectedCategory);
-        }
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase().trim();
-          filtered = filtered.filter(
-            (p) =>
-              p.name.toLowerCase().includes(q) ||
-              p.farmerName.toLowerCase().includes(q) ||
-              p.description.toLowerCase().includes(q)
-          );
-        }
-        if (sortBy === 'distance') filtered.sort((a, b) => a.distanceKm - b.distanceKm);
-        else if (sortBy === 'price_asc') filtered.sort((a, b) => a.pricePerUnit - b.pricePerUnit);
-        else if (sortBy === 'price_desc') filtered.sort((a, b) => b.pricePerUnit - a.pricePerUnit);
-        else if (sortBy === 'rating') filtered.sort((a, b) => b.rating - a.rating);
+  const loadProducts = React.useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await buyerApi.searchProducts({
+        search: searchQuery || undefined,
+        category: selectedCategory !== 'all' ? selectedCategory : undefined,
+        sortBy,
+      });
 
-        if (isMounted) {
-          setProducts(filtered);
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+      if (res?.data && Array.isArray(res.data)) {
+        const mapped: DisplayListing[] = res.data.map((item: any) => ({
+          id: item.id,
+          name: item.name || item.cropName || 'Farm Harvest',
+          farmerId: item.farmerId,
+          farmerName: item.farmerName || 'Local Farmer',
+          farmName: item.farmName || item.farmerName || 'Family Farm',
+          categoryId: item.categoryId || 'vegetables',
+          categoryName: item.categoryName || 'Produce',
+          description: item.description || '',
+          pricePerUnit: item.pricePerUnit || item.price || 0,
+          unit: item.unit || 'kg',
+          stockQuantity: item.availableStock ?? item.stockQuantity ?? 0,
+          qualityGrade: item.qualityGrade || 'A',
+          distanceKm: item.distanceKm ?? 0,
+          distanceDisplay: item.originCity
+            ? `${item.originCity} (${item.distanceDisplay || `${item.distanceKm ?? 0} km`})`
+            : item.distanceDisplay || `${item.distanceKm ?? 0} km`,
+          rating: typeof item.rating === 'number' ? item.rating : 0,
+          reviewsCount: item.reviewsCount ?? 0,
+          imageUrl:
+            item.imageUrl ||
+            (item.images && item.images[0]?.url) ||
+            '/images/prod_tomatoes.jpg',
+          intercityEligible: !!item.intercityEligible,
+          originCity: item.originCity,
+        }));
+        setProducts(mapped);
+      } else {
+        setProducts([]);
       }
+    } catch (err: any) {
+      setProducts([]);
+      setError(err?.message || 'Unable to load farm products from marketplace server.');
+    } finally {
+      setIsLoading(false);
     }
-
-    loadProducts();
-    return () => {
-      isMounted = false;
-    };
   }, [searchQuery, selectedCategory, sortBy]);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
 
   // Convert DisplayListing to Product type for Cart
   const toProduct = (item: DisplayListing): Product => ({
@@ -326,18 +193,6 @@ export default function ProductsCatalogPage() {
     addToCart(prod, 1);
     setIsCartDrawerOpen(true);
   };
-
-  const categories = useMemo(
-    () => [
-      { id: 'all', name: 'All Harvests' },
-      { id: 'vegetables', name: 'Vegetables' },
-      { id: 'fruits', name: 'Fruits' },
-      { id: 'grains-cereals', name: 'Grains & Cereals' },
-      { id: 'coffee-spices', name: 'Coffee & Spices' },
-      { id: 'seeds-inputs', name: 'Seeds & Inputs' },
-    ],
-    []
-  );
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#E8F7EE] flex flex-col font-sans transition-colors duration-200">
@@ -456,7 +311,29 @@ export default function ProductsCatalogPage() {
         </div>
 
         {/* Products Grid */}
-        {products.length === 0 ? (
+        {isLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="h-80 rounded-2xl bg-slate-100 dark:bg-[#11221C] animate-pulse border border-[#E2EAE5] dark:border-[#1E3A2F]" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="text-center py-16 bg-white dark:bg-[#11221C] rounded-2xl border border-rose-200 dark:border-rose-800/50 space-y-3">
+            <h3 className="font-bold text-rose-700 dark:text-rose-300 text-base">
+              Unable to load marketplace products
+            </h3>
+            <p className="text-xs text-[#638275] dark:text-[#7A9C8D] max-w-sm mx-auto">
+              {error}
+            </p>
+            <button
+              onClick={loadProducts}
+              className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 bg-[#2E7D32] text-white text-xs font-semibold rounded-xl hover:bg-[#1B5E20] transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
+        ) : products.length === 0 ? (
           <div className="text-center py-16 bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-[#E8F5E9] dark:bg-[#163327] text-[#2E7D32] dark:text-[#34D399] flex items-center justify-center mx-auto">
               <Search className="w-6 h-6" />
