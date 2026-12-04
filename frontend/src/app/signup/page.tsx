@@ -232,11 +232,11 @@ function SignupFormContent() {
       }
 
       // If already verified or no verification required
+      if (payload?.user) {
+        setCurrentUser(payload.user, { rememberMe: true, silent: true });
+      }
       if (payload?.accessToken || payload?.token) {
-        setAccessToken(payload.accessToken || payload.token);
-        if (payload.user) {
-          setCurrentUser(payload.user);
-        }
+        setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
       }
 
       setSuccessData(payload);
@@ -340,11 +340,11 @@ function SignupFormContent() {
       const payload = data?.data !== undefined ? data.data : data;
 
       // Store in memory
-      if (payload?.accessToken || payload?.token) {
-        setAccessToken(payload.accessToken || payload.token);
-      }
       if (payload?.user) {
-        setCurrentUser(payload.user);
+        setCurrentUser(payload.user, { rememberMe: true, silent: true });
+      }
+      if (payload?.accessToken || payload?.token) {
+        setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
       }
 
       setVerifiedSuccess(true);

@@ -28,7 +28,7 @@ function makeRequest(
   path: string,
   headers: Record<string, string> = {},
   body?: any
-): Promise<{ status: number; body: any }> {
+): Promise<{ status: number; body: any; setCookies: string[] }> {
   return new Promise((resolve, reject) => {
     const address = server.address() as { port: number };
     const payload = body ? JSON.stringify(body) : undefined;
@@ -55,7 +55,9 @@ function makeRequest(
           } catch {
             parsed = data;
           }
-          resolve({ status: res.statusCode || 500, body: parsed });
+          const rawSetCookies = res.headers['set-cookie'];
+          const setCookies = Array.isArray(rawSetCookies) ? rawSetCookies : rawSetCookies ? [rawSetCookies] : [];
+          resolve({ status: res.statusCode || 500, body: parsed, setCookies });
         });
       }
     );
@@ -251,6 +253,85 @@ async function runRouteProtectionTests() {
     assert(sanitizeRedirect('/\\evil.com') === '/dashboard', 'Rejects backslash evasion /\\evil.com -> defaults to /dashboard');
     assert(sanitizeRedirect('https://attacker.com/malicious') === '/dashboard', 'Rejects absolute external URL -> defaults to /dashboard');
     assert(sanitizeRedirect('javascript:alert(1)') === '/dashboard', 'Rejects javascript: scheme -> defaults to /dashboard');
+
+    // =========================================================================
+    // 8. ONBOARDING JWT LIFETIME, COOKIE POLICY & TOKEN VERSION REVOCATION
+    // =========================================================================
+    console.log('\n--- 8. Session Cookies, Onboarding JWT Lifetime & Revocation ---');
+
+    const bcrypt = (await import('bcryptjs')).default;
+    const secPhone = `+251922${Math.floor(100000 + Math.random() * 900000)}`;
+    const secPassHash = await bcrypt.hash('TestSecPass2026!', 10);
+    const secUser = await prisma.user.create({
+      data: {
+        fullName: 'Session Security Tester',
+        phone: secPhone,
+        email: `sec.${Date.now()}@agrimarket.et`,
+        passwordHash: secPassHash,
+        role: 'BUYER',
+        isActive: true,
+        isVerified: true,
+        onboardingStatus: 'PENDING_ROLE',
+        tokenVersion: 1,
+      },
+    });
+
+    try {
+      // Standard login (rememberMe = false) sets session-only refresh cookie + 15m accessToken cookie
+      const stdLoginRes = await makeRequest(server, 'POST', '/api/auth/login', {}, {
+        identifier: secPhone,
+        password: 'TestSecPass2026!',
+        rememberMe: false,
+      });
+      assert(stdLoginRes.status === 200, 'Login succeeds for security test user');
+      const stdRefreshCookie = stdLoginRes.setCookies.find((c) => c.startsWith('agrimarket_refresh='));
+      const stdAccessCookie = stdLoginRes.setCookies.find((c) => c.startsWith('accessToken='));
+      assert(Boolean(stdRefreshCookie) && !stdRefreshCookie!.includes('Expires=') && !stdRefreshCookie!.includes('Max-Age='), 'rememberMe=false issues browser session refresh cookie (no Max-Age/Expires)');
+      assert(Boolean(stdAccessCookie) && stdAccessCookie!.includes('Max-Age=900'), 'accessToken cookie has 15m Max-Age=900');
+
+      // Persistent login (rememberMe = true) sets Expires on refresh cookie
+      const remLoginRes = await makeRequest(server, 'POST', '/api/auth/login', {}, {
+        identifier: secPhone,
+        password: 'TestSecPass2026!',
+        rememberMe: true,
+      });
+      const remRefreshCookie = remLoginRes.setCookies.find((c) => c.startsWith('agrimarket_refresh='));
+      assert(Boolean(remRefreshCookie) && (remRefreshCookie!.includes('Expires=') || remRefreshCookie!.includes('Max-Age=')), 'rememberMe=true issues persistent refresh cookie');
+
+      const loginToken = remLoginRes.body?.data?.accessToken;
+      // Select role issues short-lived (15m) JWT with tokenVersion & syncs accessToken cookie
+      const roleRes = await makeRequest(server, 'POST', '/api/onboarding/select-role', {
+        Authorization: `Bearer ${loginToken}`,
+      }, { role: 'FARMER' });
+      assert(roleRes.status === 200, 'select-role succeeds with authenticated token');
+      const onboardingJwt = roleRes.body?.data?.accessToken || roleRes.body?.data?.token;
+      const decodedOnb = jwt.decode(onboardingJwt) as { role: string; tokenVersion: number; exp: number; iat: number };
+      assert(decodedOnb?.role === 'FARMER', 'select-role JWT carries updated FARMER role');
+      assert(decodedOnb?.tokenVersion === 1, 'select-role JWT includes tokenVersion claim');
+      assert(decodedOnb?.exp - decodedOnb?.iat === 900, 'select-role JWT expires in 15m (not 7d)');
+      const onbCookie = roleRes.setCookies.find((c) => c.startsWith('accessToken='));
+      assert(Boolean(onbCookie), 'select-role syncs HttpOnly accessToken cookie');
+
+      // Global logout-all increments tokenVersion and immediately invalidates BOTH login & onboarding JWTs + versionless tokens
+      const logoutAllRes = await makeRequest(server, 'POST', '/api/auth/logout-all', {
+        Authorization: `Bearer ${onboardingJwt}`,
+      });
+      assert(logoutAllRes.status === 200, 'logout-all succeeds with 200');
+
+      const revokedOnbCheck = await makeRequest(server, 'GET', '/api/onboarding/status', {
+        Authorization: `Bearer ${onboardingJwt}`,
+      });
+      assert(revokedOnbCheck.status === 401 && revokedOnbCheck.body?.error?.code === 'TOKEN_REVOKED', 'Rejects onboarding JWT after logout-all (TOKEN_REVOKED)');
+
+      const versionlessToken = makeToken(secUser.id, 'FARMER', '1h');
+      const revokedLegacyCheck = await makeRequest(server, 'GET', '/api/onboarding/status', {
+        Authorization: `Bearer ${versionlessToken}`,
+      });
+      assert(revokedLegacyCheck.status === 401 && revokedLegacyCheck.body?.error?.code === 'TOKEN_REVOKED', 'Rejects versionless token once tokenVersion > 1');
+    } finally {
+      await prisma.refreshToken.deleteMany({ where: { userId: secUser.id } });
+      await prisma.user.delete({ where: { id: secUser.id } });
+    }
 
     console.log(`\n📋 Route Protection & RBAC Results: ${passed} passed, ${failed} failed.\n`);
     if (failed > 0) process.exit(1);

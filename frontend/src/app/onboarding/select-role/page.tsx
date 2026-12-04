@@ -80,7 +80,9 @@ function SelectRoleContent() {
     try {
       await onboardingApi.selectRole(role);
     } catch (err: any) {
-      console.warn('selectRole warning (continuing with navigation):', err?.message);
+      setErrorMessage(err?.message || 'Unable to assign your selected role. Please sign in again and retry.');
+      setSubmittingRole(null);
+      return;
     }
 
     if (role === 'BUYER') {

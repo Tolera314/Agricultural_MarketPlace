@@ -11,6 +11,7 @@
  * 8. Password Reset with Atomic Invalidation, Session Revocation & Token Version Increment
  */
 
+import jwt from 'jsonwebtoken';
 import prisma from '../config/prisma.js';
 import {
   validatePasswordStrength,
@@ -106,18 +107,26 @@ async function runAuthTests() {
     data: { isVerified: true },
   });
 
-  // =========================================================================
-  // 4. Dual Sign In (Phone & Email)
-  // =========================================================================
-  console.log('\n--- 4. Dual Sign In (Phone & Email) ---');
-  // Login with Phone
-  const phoneLogin = await loginUser(testPhone, initialPassword, { ipAddress: '127.0.0.1' });
+  // Dual Login via Phone & Email + Remember Me session duration policy
+  console.log('\n--- 4. Dual Sign In & Remember Me Session Lifetime ---');
+  // Login with Phone (rememberMe = false -> 24h non-persistent session)
+  const phoneLogin = await loginUser(testPhone, initialPassword, { ipAddress: '127.0.0.1' }, false);
   assert(phoneLogin.user.id === dbUser!.id, 'Authenticates successfully via phone number');
   assert(Boolean(phoneLogin.accessToken), 'Issues access token for phone login');
+  assert(phoneLogin.isPersistent === false, 'Standard login marks session as non-persistent (session cookie)');
+  const stdHours = (phoneLogin.expiresAt.getTime() - Date.now()) / (1000 * 60 * 60);
+  assert(stdHours > 23 && stdHours <= 24.1, `Standard session refresh expires in ~24h (got ${stdHours.toFixed(1)}h)`);
 
-  // Login with Email
-  const emailLogin = await loginUser(testEmail.toUpperCase(), initialPassword, { ipAddress: '127.0.0.1' });
+  const decodedJwt = jwt.decode(phoneLogin.accessToken) as { sub: string; role: string; tokenVersion: number; exp: number; iat: number };
+  assert(decodedJwt?.tokenVersion === 1, 'Access JWT includes authoritative tokenVersion claim');
+  assert(decodedJwt?.exp - decodedJwt?.iat === 900, 'Access JWT expires in strictly 15 minutes (900s)');
+
+  // Login with Email (rememberMe = true -> 30d persistent session)
+  const emailLogin = await loginUser(testEmail.toUpperCase(), initialPassword, { ipAddress: '127.0.0.1' }, true);
   assert(emailLogin.user.id === dbUser!.id, 'Authenticates successfully via case-insensitive email');
+  assert(emailLogin.isPersistent === true, 'Remember-Me login marks session as persistent');
+  const remDays = (emailLogin.expiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
+  assert(remDays >= 29 && remDays <= 30.1, `Remember-Me refresh expires in ~30 days (got ${remDays.toFixed(1)}d)`);
 
   // Bad password rejection
   let badPassRejected = false;
@@ -134,10 +143,15 @@ async function runAuthTests() {
   console.log('\n--- 5. Refresh Token Family Rotation & Reuse Detection ---');
   const session1 = phoneLogin.refreshToken;
 
-  // Rotate Session 1 -> Session 2
+  // Rotate Session 1 (non-persistent) -> Session 2 preserves isPersistent=false
   const session2 = await rotateRefreshToken(session1, { ipAddress: '127.0.0.1' });
   assert(Boolean(session2.accessToken), 'Rotates refresh token and issues new access token');
   assert(session2.refreshToken !== session1, 'Rotated token is cryptographically distinct from parent');
+  assert(session2.isPersistent === false, 'Rotated standard session preserves non-persistent policy');
+
+  // Rotate Remember-Me session -> preserves isPersistent=true
+  const persistentSession2 = await rotateRefreshToken(emailLogin.refreshToken, { ipAddress: '127.0.0.1' });
+  assert(persistentSession2.isPersistent === true, 'Rotated Remember-Me session preserves persistent policy');
 
   // REUSE DETECTION: Presenting the already-consumed session1 MUST trigger theft detection!
   let reuseDetected = false;

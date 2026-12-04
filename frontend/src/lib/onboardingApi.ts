@@ -117,9 +117,11 @@ export const onboardingApi = {
     }
 
     const data = parsed.data;
+    if (data?.user) {
+      setCurrentUser(data.user, { silent: true });
+    }
     if (data?.token || data?.accessToken) {
-      setAccessToken(data.accessToken || data.token);
-      setCurrentUser(data.user);
+      setAccessToken(data.accessToken || data.token, 15 * 60);
     }
 
     return data;
@@ -252,21 +254,24 @@ export const onboardingApi = {
 
     const payload = parsed.data?.data !== undefined ? parsed.data.data : parsed.data;
 
-    if (payload?.token || payload?.accessToken) {
-      setAccessToken(payload.token || payload.accessToken);
-    }
-
     if (payload?.user) {
-      setCurrentUser(payload.user);
+      setCurrentUser(payload.user, { silent: true });
     } else {
       const current = getCurrentUser();
       if (current) {
-        setCurrentUser({
-          ...current,
-          role: 'FARMER',
-          onboardingStatus: 'PENDING_VERIFICATION',
-        });
+        setCurrentUser(
+          {
+            ...current,
+            role: 'FARMER',
+            onboardingStatus: 'PENDING_VERIFICATION',
+          },
+          { silent: true }
+        );
       }
+    }
+
+    if (payload?.token || payload?.accessToken) {
+      setAccessToken(payload.token || payload.accessToken, 15 * 60);
     }
 
     return payload;
@@ -304,21 +309,24 @@ export const onboardingApi = {
 
     const payload = parsed.data?.data !== undefined ? parsed.data.data : parsed.data;
 
-    if (payload?.token || payload?.accessToken) {
-      setAccessToken(payload.token || payload.accessToken);
-    }
-
     if (payload?.user) {
-      setCurrentUser(payload.user);
+      setCurrentUser(payload.user, { silent: true });
     } else {
       const current = getCurrentUser();
       if (current) {
-        setCurrentUser({
-          ...current,
-          role: 'DELIVERY_WORKER',
-          onboardingStatus: 'PENDING_VERIFICATION',
-        });
+        setCurrentUser(
+          {
+            ...current,
+            role: 'DELIVERY_WORKER',
+            onboardingStatus: 'PENDING_VERIFICATION',
+          },
+          { silent: true }
+        );
       }
+    }
+
+    if (payload?.token || payload?.accessToken) {
+      setAccessToken(payload.token || payload.accessToken, 15 * 60);
     }
 
     return payload;

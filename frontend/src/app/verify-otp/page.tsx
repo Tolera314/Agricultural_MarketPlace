@@ -15,7 +15,7 @@ import {
   Sprout,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
-import { setAccessToken, setCurrentUser } from '@/lib/auth';
+import { setAccessToken, setCurrentUser, getDashboardRouteForUser } from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
 
 function VerifyOtpContent() {
@@ -128,23 +128,23 @@ function VerifyOtpContent() {
 
       const payload = data.data !== undefined ? data.data : data;
 
-      if (payload?.accessToken || payload?.token) {
-        setAccessToken(payload.accessToken || payload.token);
-      }
       if (payload?.user) {
-        setCurrentUser(payload.user);
+        setCurrentUser(payload.user, { rememberMe: true, silent: true });
+      }
+      if (payload?.accessToken || payload?.token) {
+        setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
       }
 
       setVerifiedSuccess(true);
       setIsVerifying(false);
 
       setTimeout(() => {
-        if (payload?.user?.onboardingStatus === 'PENDING_ROLE') {
-          router.push('/onboarding/select-role');
+        if (payload?.user) {
+          router.replace(getDashboardRouteForUser(payload.user));
         } else {
-          router.push('/dashboard');
+          router.replace('/onboarding/select-role');
         }
-      }, 1200);
+      }, 600);
     } catch (err) {
       setIsVerifying(false);
       setOtpError('Network error while verifying. Please check your connection.');

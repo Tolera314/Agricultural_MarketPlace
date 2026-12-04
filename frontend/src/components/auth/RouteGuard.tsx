@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { UserRole } from '@/lib/auth';
+import { UserRole, getDashboardRouteForUser, clearClientSessionState, sanitizeRedirectPath } from '@/lib/auth';
 import { ShieldAlert, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
@@ -29,10 +29,9 @@ export function RouteGuard({
 
     // 1. Unauthenticated users cannot access protected routes
     if (!isAuthenticated || !user) {
-      const safeRedirect = pathname.startsWith('/') && !pathname.startsWith('//')
-        ? pathname
-        : '/dashboard';
-      router.replace(`/login?redirect=${encodeURIComponent(safeRedirect)}`);
+      clearClientSessionState();
+      const safeRedirect = sanitizeRedirectPath(pathname) || '/dashboard';
+      router.replace(`/login?redirect=${encodeURIComponent(safeRedirect)}&session=expired`);
       return;
     }
 
@@ -49,12 +48,8 @@ export function RouteGuard({
       );
       // Auto-redirect to their appropriate role dashboard after short delay
       const timer = setTimeout(() => {
-        if (user.role === 'FARMER') router.replace('/dashboard/farmer');
-        else if (user.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-        else if (user.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
-        else if (user.role === 'ADMIN') router.replace('/dashboard/admin');
-        else router.replace('/dashboard/buyer');
-      }, 3500);
+        router.replace(getDashboardRouteForUser(user));
+      }, 2500);
       return () => clearTimeout(timer);
     }
 
@@ -81,15 +76,7 @@ export function RouteGuard({
 
   // Denied Role Banner (if unauthorized role attempts direct URL access)
   if (deniedRoleMessage) {
-    const userRoleLower = user.role.toLowerCase();
-    const destinationDashboard =
-      user.role === 'SUPERADMIN'
-        ? '/dashboard/superadmin'
-        : user.role === 'ADMIN'
-        ? '/dashboard/admin'
-        : user.role === 'DELIVERY_WORKER'
-        ? '/dashboard/worker'
-        : `/dashboard/${userRoleLower}`;
+    const destinationDashboard = getDashboardRouteForUser(user);
 
     return (
       <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] flex flex-col items-center justify-center p-6 text-center">
