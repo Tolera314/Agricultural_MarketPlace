@@ -71,15 +71,14 @@ export function middleware(request: NextRequest) {
   }
 
   // 4. Reverse Protection: Redirect authenticated users away from login/signup to their dashboard
+  // Skip when returning from a failed/expired session (?session=expired or ?redirect=...) to avoid bounce loops.
   const isAuthPage = pathname === '/login' || pathname === '/signup';
   if (isAuthPage && isAuthenticated) {
-    // If a safe redirect was provided in the query string, honor it; otherwise send to /dashboard
+    const sessionExpired = request.nextUrl.searchParams.get('session') === 'expired';
     const requestedRedirect = request.nextUrl.searchParams.get('redirect');
-    const target = requestedRedirect && requestedRedirect.startsWith('/') && !requestedRedirect.startsWith('//')
-      ? requestedRedirect
-      : '/dashboard';
-
-    return NextResponse.redirect(new URL(target, request.url));
+    if (!sessionExpired && !requestedRedirect) {
+      return NextResponse.redirect(new URL('/dashboard', request.url));
+    }
   }
 
   // 5. Append standard security headers

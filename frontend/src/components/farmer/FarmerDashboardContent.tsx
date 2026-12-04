@@ -564,10 +564,11 @@ export default function FarmerDashboardContent({
     verificationNote?: string;
   } | null>(() => {
     const initialName = user?.fullName || cachedUser?.fullName || 'Farmer';
+    const initialVerified = Boolean(user?.isVerified || cachedUser?.isVerified);
     return {
       fullName: initialName,
       farmName: '',
-      verificationStatus: 'PENDING',
+      verificationStatus: initialVerified ? 'VERIFIED' : 'PENDING',
     };
   });
 
@@ -620,11 +621,12 @@ export default function FarmerDashboardContent({
       const locParts = [fp?.farmLocation, fp?.region, fp?.woreda].filter(Boolean);
       if (locParts.length > 0) setFarmLocationLabel(locParts.join(', '));
     } catch {
-      setFarmerAccount({
-        fullName: user?.fullName || cachedUser?.fullName || 'Farmer',
-        farmName: '',
-        verificationStatus: 'PENDING',
-      });
+      const isAlreadyVerified = Boolean(user?.isVerified || cachedUser?.isVerified);
+      setFarmerAccount((prev) => ({
+        fullName: user?.fullName || cachedUser?.fullName || prev?.fullName || 'Farmer',
+        farmName: prev?.farmName || '',
+        verificationStatus: prev?.verificationStatus === 'VERIFIED' || isAlreadyVerified ? 'VERIFIED' : 'PENDING',
+      }));
     }
 
     try {
@@ -639,6 +641,12 @@ export default function FarmerDashboardContent({
       }
       if (dashRes?.data?.profile) {
         const p = dashRes.data.profile as any;
+        setFarmerAccount((prev) => ({
+          fullName: dashRes.data?.farmer?.fullName || prev?.fullName || 'Farmer',
+          farmName: p.farmName || prev?.farmName || '',
+          verificationStatus: p.verificationStatus || prev?.verificationStatus || 'VERIFIED',
+          verificationNote: p.verificationNote || prev?.verificationNote,
+        }));
         const loc = [p.farmLocation, p.region, p.woreda].filter(Boolean).join(', ');
         if (loc) setFarmLocationLabel(loc);
       }

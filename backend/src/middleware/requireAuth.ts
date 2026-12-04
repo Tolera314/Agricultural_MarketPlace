@@ -125,7 +125,11 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
             },
           });
         }
-        if (typeof payload.tokenVersion === 'number' && dbUser.tokenVersion !== payload.tokenVersion) {
+        if (
+          typeof payload.tokenVersion === 'number'
+            ? dbUser.tokenVersion !== payload.tokenVersion
+            : dbUser.tokenVersion > 1
+        ) {
           return res.status(401).json({
             success: false,
             error: {

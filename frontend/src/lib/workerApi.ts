@@ -1,20 +1,12 @@
 'use client';
 
-import { authFetch, getAccessToken, setAccessToken, setCurrentUser } from './auth';
+import { authFetch, setAccessToken, setCurrentUser } from './auth';
 import { API_BASE_URL } from './apiConfig';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
 const API = API_BASE_URL;
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  if (!getAccessToken()) {
-    throw new ApiClientError({
-      code: 'AUTH_REQUIRED',
-      message: 'Please sign in with a Delivery Courier account to view your deliveries.',
-      status: 401,
-    });
-  }
-
   let res: Response;
   try {
     res = await authFetch(path, options);

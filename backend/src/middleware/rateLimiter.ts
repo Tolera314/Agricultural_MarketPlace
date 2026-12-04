@@ -83,11 +83,18 @@ class MemoryRateLimiter {
   }
 }
 
-// 1. General Auth Rate Limiter: max 20 requests per 15 minutes per IP
+// 1. General Auth Rate Limiter: max 20 requests per 15 minutes per IP (login/register/oauth brute-force protection)
 export const authRateLimiter = new MemoryRateLimiter({
   maxRequests: 20,
   windowMs: 15 * 60 * 1000,
   message: 'Too many authentication attempts. Please try again in 15 minutes.',
+}).middleware();
+
+// 1b. Session Refresh Rate Limiter: generous per-IP allowance so page loads/multi-tab refreshes never block logins
+export const refreshRateLimiter = new MemoryRateLimiter({
+  maxRequests: 120,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many session refresh requests. Please pause briefly and try again.',
 }).middleware();
 
 // 2. Sensitive Password Recovery Limiter: max 5 requests per 15 minutes per identifier/IP

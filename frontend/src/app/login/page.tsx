@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -20,18 +20,19 @@ import {
   User,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
-import { loginWithCredentials } from '@/lib/auth';
+import { loginWithCredentials, getDashboardRouteForUser, sanitizeRedirectPath } from '@/lib/auth';
+import { useAuth } from '@/context/AuthContext';
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user: activeUser, isAuthenticated, isLoading: authLoading } = useAuth();
   const rawRedirect = searchParams.get('redirect');
+  const sessionParam = searchParams.get('session');
 
   // Validate internal destination (reject external or protocol-relative URLs)
-  const safeRedirect = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
-    ? rawRedirect
-    : null;
+  const safeRedirect = sanitizeRedirectPath(rawRedirect);
 
   const [formData, setFormData] = useState({
     identifier: '',
@@ -43,7 +44,16 @@ function LoginFormContent() {
   const [isLoading, setIsLoading] = useState(false);
   const [successData, setSuccessData] = useState<{
     user: { fullName: string; phone: string; role: string };
+    destination: string;
   } | null>(null);
+
+  // If user is already verified as authenticated on the client, forward directly to their dashboard
+  useEffect(() => {
+    if (authLoading || successData || sessionParam === 'expired') return;
+    if (isAuthenticated && activeUser) {
+      router.replace(getDashboardRouteForUser(activeUser, safeRedirect));
+    }
+  }, [authLoading, isAuthenticated, activeUser, successData, sessionParam, safeRedirect, router]);
 
   const [errors, setErrors] = useState<{
     identifier?: string;
@@ -112,49 +122,13 @@ function LoginFormContent() {
       return;
     }
 
-    setSuccessData({ user: result.user });
+    const destination = getDashboardRouteForUser(result.user, safeRedirect);
+    setSuccessData({ user: result.user, destination });
     setIsLoading(false);
 
     setTimeout(() => {
-      const user = result.user;
-      const userRole = user?.role;
-      const onboardingStatus = user?.onboardingStatus;
-
-      if (onboardingStatus === 'PENDING_ROLE') {
-        const nextUrl = safeRedirect
-          ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
-          : '/dashboard';
-        router.push(nextUrl);
-      } else if (onboardingStatus === 'IN_PROGRESS') {
-        if (userRole === 'FARMER') router.push('/onboarding/farmer');
-        else if (userRole === 'DELIVERY_WORKER') router.push('/onboarding/worker');
-        else {
-          const nextUrl = safeRedirect
-            ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
-            : '/onboarding/select-role';
-          router.push(nextUrl);
-        }
-      } else if (onboardingStatus === 'PENDING_VERIFICATION') {
-        if (userRole === 'FARMER') router.push('/dashboard/farmer');
-        else if (userRole === 'DELIVERY_WORKER') router.push('/dashboard/worker');
-        else router.push('/dashboard/buyer');
-      } else if (userRole === 'DELIVERY_WORKER') {
-        router.push('/dashboard/worker');
-      } else if (userRole === 'SUPERADMIN') {
-        router.push('/dashboard/superadmin');
-      } else if (userRole === 'ADMIN') {
-        router.push('/dashboard/admin');
-      } else if (userRole === 'FARMER') {
-        router.push('/dashboard/farmer');
-      } else {
-        // Buyer or default user: return to intended purchase action or buyer dashboard
-        if (safeRedirect) {
-          router.push(safeRedirect);
-        } else {
-          router.push('/dashboard/buyer');
-        }
-      }
-    }, 1200);
+      router.replace(destination);
+    }, 350);
   };
 
 
@@ -331,9 +305,9 @@ function LoginFormContent() {
                       <p className="font-semibold text-sm text-[#093522] dark:text-[#EEFAF3]">{successData.user.fullName}</p>
                       <p>{successData.user.phone}</p>
                     </div>
-                    <p className="text-xs text-gray-500 animate-pulse">Redirecting to marketplace...</p>
-                    <Link href="/" className="inline-flex items-center justify-center gap-2 w-full py-3 px-6 rounded-xl bg-[#075C3B] text-white font-bold hover:bg-[#05462D] transition-colors">
-                      Go to Marketplace <ArrowRight className="w-4 h-4" />
+                    <p className="text-xs text-gray-500 animate-pulse">Redirecting to your dashboard...</p>
+                    <Link href={successData.destination} className="inline-flex items-center justify-center gap-2 w-full py-3 px-6 rounded-xl bg-[#075C3B] text-white font-bold hover:bg-[#05462D] transition-colors">
+                      Continue to Dashboard <ArrowRight className="w-4 h-4" />
                     </Link>
                   </div>
                 ) : (
@@ -352,6 +326,13 @@ function LoginFormContent() {
                         Enter your phone number or email and password to continue.
                       </p>
                     </div>
+
+                    {sessionParam === 'expired' && !errors.general && (
+                      <div className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>Your previous session has ended or expired. Please sign in to continue.</span>
+                      </div>
+                    )}
 
                     {errors.general && (
                       <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
