@@ -24,14 +24,157 @@ import { API_BASE_URL } from './apiConfig';
 
 const API_URL = API_BASE_URL;
 const USER_CACHE_KEY = 'agrimarket_user_profile';
+const REMEMBER_PREF_KEY = 'agrimarket_remember';
 
 // IN-MEMORY SECURITY: Tokens are NEVER saved in localStorage or sessionStorage
 let memoryAccessToken: string | null = null;
 let memoryUser: AuthUser | null = null;
+let authInitialized = false;
 let refreshPromise: Promise<string | null> | null = null;
+let restorePromise: Promise<AuthUser | null> | null = null;
 let silentRefreshTimer: any = null;
 
 const stateListeners = new Set<(state: AuthState) => void>();
+
+export function isAuthInitializing(): boolean {
+  return !authInitialized;
+}
+
+function parseJwtExpiryMs(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || typeof atob !== 'function') return null;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
+    return typeof payload?.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function getRememberPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(REMEMBER_PREF_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeClientSessionCookie(active: boolean, rememberMe?: boolean) {
+  if (typeof document === 'undefined') return;
+  const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  if (!active) {
+    document.cookie = `agrimarket_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax; ${isSecure ? 'Secure;' : ''}`;
+    return;
+  }
+
+  let persistent = getRememberPreference();
+  if (rememberMe !== undefined) {
+    persistent = Boolean(rememberMe);
+    try {
+      localStorage.setItem(REMEMBER_PREF_KEY, persistent ? '1' : '0');
+    } catch {
+      // ignore storage failure
+    }
+  }
+  const maxAgeDirective = persistent ? ' max-age=2592000;' : '';
+  document.cookie = `agrimarket_session=1; path=/;${maxAgeDirective} SameSite=Lax; ${isSecure ? 'Secure;' : ''}`;
+}
+
+export function clearClientSessionState() {
+  memoryAccessToken = null;
+  memoryUser = null;
+  authInitialized = true;
+  if (silentRefreshTimer) {
+    clearTimeout(silentRefreshTimer);
+    silentRefreshTimer = null;
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(USER_CACHE_KEY);
+      localStorage.removeItem(REMEMBER_PREF_KEY);
+      localStorage.removeItem('agrimarket_token');
+      localStorage.removeItem('agrimarket_user');
+    } catch {
+      // ignore storage failure
+    }
+    writeClientSessionCookie(false);
+  }
+  notifyListeners(false);
+}
+
+/**
+ * Validates internal relative redirect paths to prevent open redirects and auth bounce paths.
+ */
+export function sanitizeRedirectPath(rawRedirect?: string | null): string | null {
+  if (!rawRedirect || typeof rawRedirect !== 'string') return null;
+  const trimmed = rawRedirect.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\') || trimmed.includes('://')) {
+    return null;
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('/login') ||
+    lower.startsWith('/signup') ||
+    lower.startsWith('/verify-otp') ||
+    lower.startsWith('/auth/')
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
+export function getRoleDashboardHome(role?: string | null): string {
+  if (role === 'SUPERADMIN') return '/dashboard/superadmin';
+  if (role === 'ADMIN') return '/dashboard/admin';
+  if (role === 'FARMER') return '/dashboard/farmer';
+  if (role === 'DELIVERY_WORKER') return '/dashboard/worker';
+  return '/dashboard/buyer';
+}
+
+export function isRedirectCompatibleWithRole(path: string, role?: string | null): boolean {
+  if (path === '/dashboard' || path.startsWith('/dashboard?')) return false;
+  if (path.startsWith('/dashboard/superadmin')) return role === 'SUPERADMIN';
+  if (path.startsWith('/dashboard/admin')) return role === 'ADMIN' || role === 'SUPERADMIN';
+  if (path.startsWith('/dashboard/farmer')) return role === 'FARMER' || role === 'ADMIN' || role === 'SUPERADMIN';
+  if (path.startsWith('/dashboard/worker')) return role === 'DELIVERY_WORKER' || role === 'ADMIN' || role === 'SUPERADMIN';
+  if (path.startsWith('/dashboard/buyer')) return role === 'BUYER' || role === 'ADMIN' || role === 'SUPERADMIN';
+  return true;
+}
+
+/**
+ * Single authoritative post-auth dashboard destination resolver across Login, Google OAuth, OTP, and Dashboard guards.
+ */
+export function getDashboardRouteForUser(
+  user: Pick<AuthUser, 'role' | 'onboardingStatus'> | null | undefined,
+  safeRedirect?: string | null
+): string {
+  const cleanRedirect = sanitizeRedirectPath(safeRedirect);
+  if (!user) return '/login';
+
+  const status = user.onboardingStatus;
+  if (status === 'PENDING_ROLE') {
+    return cleanRedirect
+      ? `/onboarding/select-role?redirect=${encodeURIComponent(cleanRedirect)}`
+      : '/onboarding/select-role';
+  }
+
+  if (status === 'IN_PROGRESS') {
+    if (user.role === 'FARMER') return '/onboarding/farmer';
+    if (user.role === 'DELIVERY_WORKER') return '/onboarding/worker';
+    return cleanRedirect
+      ? `/onboarding/select-role?redirect=${encodeURIComponent(cleanRedirect)}`
+      : '/onboarding/select-role';
+  }
+
+  if (cleanRedirect && isRedirectCompatibleWithRole(cleanRedirect, user.role)) {
+    return cleanRedirect;
+  }
+
+  return getRoleDashboardHome(user.role);
+}
 
 function notifyListeners(isLoading = false) {
   const state: AuthState = {
@@ -64,10 +207,17 @@ export function getCurrentUser(): AuthUser | null {
 }
 
 /**
- * Update in-memory access token and schedule auto-refresh before expiry
+ * Update in-memory access token and schedule proactive auto-refresh before JWT expiration
  */
-export function setAccessToken(token: string | null, expiresInSeconds = 14 * 60) {
+export function setAccessToken(
+  token: string | null,
+  expiresInSeconds = 15 * 60,
+  options?: { rememberMe?: boolean; silent?: boolean }
+) {
   memoryAccessToken = token;
+  if (token) {
+    authInitialized = true;
+  }
 
   if (silentRefreshTimer) {
     clearTimeout(silentRefreshTimer);
@@ -75,43 +225,52 @@ export function setAccessToken(token: string | null, expiresInSeconds = 14 * 60)
   }
 
   if (token) {
-    // Schedule silent refresh 1 minute before access token expiration
-    const delayMs = Math.max(30 * 1000, (expiresInSeconds - 60) * 1000);
+    const expMs = parseJwtExpiryMs(token);
+    const remainingSec = expMs ? Math.max(0, Math.floor((expMs - Date.now()) / 1000)) : expiresInSeconds;
+    // Schedule silent refresh 1 minute before actual JWT exp claim (floor 15s to prevent tight loops)
+    const delayMs = Math.max(15 * 1000, (remainingSec - 60) * 1000);
     silentRefreshTimer = setTimeout(() => {
       refreshSession().catch(() => {
-        // Handled silently
+        // Handled cleanly inside refreshSession
       });
     }, delayMs);
+
+    writeClientSessionCookie(true, options?.rememberMe);
   }
 
-  notifyListeners();
+  if (!options?.silent) {
+    notifyListeners(isAuthInitializing());
+  }
 }
 
 /**
  * Store non-sensitive user profile for instant UI display
  */
-export function setCurrentUser(user: AuthUser | null) {
+export function setCurrentUser(user: AuthUser | null, options?: { rememberMe?: boolean; silent?: boolean }) {
   memoryUser = user;
+  if (user) {
+    authInitialized = true;
+  }
   if (typeof window !== 'undefined') {
     try {
       if (user) {
         localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
-        // Set client session cookie for Next.js middleware (7 days)
-        const isSecure = window.location.protocol === 'https:';
-        document.cookie = `agrimarket_session=1; path=/; max-age=604800; SameSite=Lax; ${isSecure ? 'Secure;' : ''}`;
+        writeClientSessionCookie(true, options?.rememberMe);
       } else {
         localStorage.removeItem(USER_CACHE_KEY);
+        localStorage.removeItem(REMEMBER_PREF_KEY);
         // Also remove legacy plain tokens if any existed
         localStorage.removeItem('agrimarket_token');
         localStorage.removeItem('agrimarket_user');
-        // Clear client session cookie
-        document.cookie = 'agrimarket_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax;';
+        writeClientSessionCookie(false);
       }
     } catch {
       // Storage might fail in sandboxed or private mode
     }
   }
-  notifyListeners();
+  if (!options?.silent) {
+    notifyListeners(isAuthInitializing());
+  }
 }
 
 /**
@@ -136,7 +295,7 @@ export function subscribeToAuth(callback: (state: AuthState) => void): () => voi
   callback({
     user: memoryUser,
     accessToken: memoryAccessToken,
-    isLoading: false,
+    isLoading: isAuthInitializing(),
     isAuthenticated: Boolean(memoryAccessToken && memoryUser),
   });
   return () => {
@@ -162,22 +321,27 @@ export async function refreshSession(): Promise<string | null> {
       });
 
       if (!res.ok) {
-        // Refresh token expired or revoked
-        setAccessToken(null);
-        setCurrentUser(null);
+        // Only invalidate local session state on definitive auth rejection (401/403),
+        // never on transient 429 rate-limit or 5xx outages.
+        if (res.status === 401 || res.status === 403) {
+          clearClientSessionState();
+        }
         return null;
       }
 
       const json = await res.json();
       const accessToken = json.data?.accessToken || json.data?.token;
       const user = json.data?.user;
+      const rememberMe = typeof json.data?.rememberMe === 'boolean' ? json.data.rememberMe : undefined;
 
-      if (accessToken) {
-        setAccessToken(accessToken);
-      }
       if (user) {
-        setCurrentUser(user);
+        setCurrentUser(user, { rememberMe, silent: true });
       }
+      if (accessToken) {
+        setAccessToken(accessToken, 15 * 60, { rememberMe, silent: true });
+      }
+      authInitialized = true;
+      notifyListeners(false);
 
       return accessToken || null;
     } catch {
@@ -194,37 +358,48 @@ export async function refreshSession(): Promise<string | null> {
  * Restore user session on app load / page reload
  */
 export async function restoreSession(): Promise<AuthUser | null> {
-  notifyListeners(true);
-
-  // Initialize from cached user profile for instant UI responsiveness
-  if (!memoryUser) {
-    const cached = getCachedUserProfile();
-    if (cached) {
-      memoryUser = cached;
-    }
-  }
-
-  // Check if client has had an active session before attempting refresh
-  const hasSessionHint =
-    typeof document !== 'undefined' &&
-    (document.cookie.includes('agrimarket_session=1') ||
-      document.cookie.includes('accessToken=') ||
-      Boolean(localStorage.getItem(USER_CACHE_KEY)));
-
-  if (!hasSessionHint && !memoryAccessToken && !memoryUser) {
+  if (memoryAccessToken && memoryUser) {
+    authInitialized = true;
     notifyListeners(false);
-    return null;
+    return memoryUser;
   }
 
-  try {
-    const token = await refreshSession();
-    if (!token && !memoryUser) {
-      notifyListeners(false);
+  if (restorePromise) {
+    return restorePromise;
+  }
+
+  restorePromise = (async () => {
+    notifyListeners(true);
+
+    // Initialize from cached user profile only if a session indicator exists
+    const hasCookieHint =
+      typeof document !== 'undefined' &&
+      (document.cookie.includes('agrimarket_session=1') || document.cookie.includes('accessToken='));
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    const isProtectedRoute = currentPath.startsWith('/dashboard') || currentPath.startsWith('/onboarding');
+
+    if (!hasCookieHint && !isProtectedRoute) {
+      // Stale localStorage profile with no session cookie on a public page: clean up without firing 401 /refresh
+      clearClientSessionState();
       return null;
     }
 
-    // If we have token, optionally fetch fresh user details
-    if (token) {
+    if (!memoryUser) {
+      const cached = getCachedUserProfile();
+      if (cached) {
+        memoryUser = cached;
+      }
+    }
+
+    try {
+      const token = await refreshSession();
+      if (!token) {
+        authInitialized = true;
+        notifyListeners(false);
+        return null;
+      }
+
+      // Refresh authoritative profile claims from /api/auth/me
       try {
         const meRes = await fetch(`${API_URL}/api/auth/me`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -233,27 +408,40 @@ export async function restoreSession(): Promise<AuthUser | null> {
         if (meRes.ok) {
           const meData = await meRes.json();
           if (meData.data?.user) {
-            setCurrentUser(meData.data.user);
+            setCurrentUser(meData.data.user, { silent: true });
           }
+        } else if (meRes.status === 401 || meRes.status === 403) {
+          clearClientSessionState();
+          return null;
         }
       } catch {
-        // Keep cached user if /me network glitches
+        // Keep refreshed user if /me network glitches
       }
-    }
 
-    notifyListeners(false);
-    return memoryUser;
-  } catch {
-    notifyListeners(false);
-    return null;
-  }
+      authInitialized = true;
+      notifyListeners(false);
+      return memoryUser;
+    } catch {
+      authInitialized = true;
+      notifyListeners(false);
+      return null;
+    } finally {
+      restorePromise = null;
+    }
+  })();
+
+  return restorePromise;
 }
 
 /**
- * Authenticated Fetch wrapper with automatic Bearer injection and 401 silent retry
+ * Authenticated Fetch wrapper with proactive refresh, Bearer injection, and 401 single silent retry
  */
 export async function authFetch(path: string, options: RequestInit = {}): Promise<Response> {
   let token = getAccessToken();
+
+  if (!token) {
+    token = await refreshSession();
+  }
 
   const headers = new Headers(options.headers || {});
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -318,12 +506,14 @@ export async function loginWithCredentials(
     const { accessToken, token, user } = data.data || {};
     const effectiveToken = accessToken || token;
 
-    if (effectiveToken) {
-      setAccessToken(effectiveToken);
-    }
     if (user) {
-      setCurrentUser(user);
+      setCurrentUser(user, { rememberMe, silent: true });
     }
+    if (effectiveToken) {
+      setAccessToken(effectiveToken, 15 * 60, { rememberMe, silent: true });
+    }
+    authInitialized = true;
+    notifyListeners(false);
 
     return { success: true, user };
   } catch {
@@ -347,10 +537,8 @@ export async function logout(): Promise<void> {
   } catch {
     // Proceed with client cleanup regardless
   } finally {
-    setAccessToken(null);
-    setCurrentUser(null);
+    clearClientSessionState();
     if (typeof window !== 'undefined') {
-      document.cookie = 'agrimarket_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax;';
       window.location.href = '/login';
     }
   }
@@ -365,10 +553,8 @@ export async function logoutAll(): Promise<void> {
   } catch {
     // Proceed
   } finally {
-    setAccessToken(null);
-    setCurrentUser(null);
+    clearClientSessionState();
     if (typeof window !== 'undefined') {
-      document.cookie = 'agrimarket_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax;';
       window.location.href = '/login';
     }
   }
@@ -465,12 +651,14 @@ export async function loginWithGoogle(credential: string, redirectUri?: string):
     const { accessToken, token, user, redirectUrl } = data.data || {};
     const effectiveToken = accessToken || token;
 
-    if (effectiveToken) {
-      setAccessToken(effectiveToken);
-    }
     if (user) {
-      setCurrentUser(user);
+      setCurrentUser(user, { rememberMe: true, silent: true });
     }
+    if (effectiveToken) {
+      setAccessToken(effectiveToken, 15 * 60, { rememberMe: true, silent: true });
+    }
+    authInitialized = true;
+    notifyListeners(false);
 
     return { success: true, user, redirectUrl };
   } catch {
@@ -509,12 +697,14 @@ export async function linkGoogleAccount(
     const { accessToken, token, user, redirectUrl } = data.data || {};
     const effectiveToken = accessToken || token;
 
-    if (effectiveToken) {
-      setAccessToken(effectiveToken);
-    }
     if (user) {
-      setCurrentUser(user);
+      setCurrentUser(user, { rememberMe: true, silent: true });
     }
+    if (effectiveToken) {
+      setAccessToken(effectiveToken, 15 * 60, { rememberMe: true, silent: true });
+    }
+    authInitialized = true;
+    notifyListeners(false);
 
     return { success: true, user, redirectUrl };
   } catch {

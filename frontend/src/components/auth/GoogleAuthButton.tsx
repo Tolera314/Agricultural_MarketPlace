@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { loginWithGoogle, linkGoogleAccount, AuthUser } from '@/lib/auth';
+import { loginWithGoogle, linkGoogleAccount, AuthUser, getDashboardRouteForUser } from '@/lib/auth';
 import { AlertCircle, Lock, Eye, EyeOff, CheckCircle2, ShieldCheck, X } from 'lucide-react';
 
 declare global {
@@ -89,35 +89,14 @@ export function GoogleAuthButton({
       return;
     }
 
-    if (redirectUrl) {
-      router.push(redirectUrl);
-      return;
-    }
+    const queryRedirect =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('redirect')
+        : null;
+    const candidateRedirect =
+      queryRedirect || (redirectUrl && redirectUrl !== '/dashboard' ? redirectUrl : null);
 
-    const userRole = user.role;
-    const onboardingStatus = user.onboardingStatus;
-
-    if (onboardingStatus === 'PENDING_ROLE') {
-      router.push('/dashboard');
-    } else if (onboardingStatus === 'IN_PROGRESS') {
-      if (userRole === 'FARMER') router.push('/onboarding/farmer');
-      else if (userRole === 'DELIVERY_WORKER') router.push('/onboarding/worker');
-      else router.push('/onboarding/select-role');
-    } else if (onboardingStatus === 'PENDING_VERIFICATION') {
-      if (userRole === 'FARMER') router.push('/dashboard/farmer');
-      else if (userRole === 'DELIVERY_WORKER') router.push('/dashboard/worker');
-      else router.push('/dashboard/buyer');
-    } else if (userRole === 'DELIVERY_WORKER') {
-      router.push('/dashboard/worker');
-    } else if (userRole === 'SUPERADMIN') {
-      router.push('/dashboard/superadmin');
-    } else if (userRole === 'ADMIN') {
-      router.push('/dashboard/admin');
-    } else if (userRole === 'FARMER') {
-      router.push('/dashboard/farmer');
-    } else {
-      router.push('/dashboard/buyer');
-    }
+    router.replace(getDashboardRouteForUser(user, candidateRedirect));
   };
 
   const handleCredentialVerification = async (credential: string) => {
