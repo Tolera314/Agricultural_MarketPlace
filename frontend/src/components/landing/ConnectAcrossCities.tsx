@@ -163,11 +163,11 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
             )}
 
             <Link
-              href="/dashboard/transport"
+              href="/dashboard/worker"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 transition-colors"
             >
               <Truck className="w-3.5 h-3.5" />
-              <span>Carrier Fleet Portal</span>
+              <span>Delivery &amp; Freight Portal</span>
             </Link>
           </div>
         </div>
@@ -290,10 +290,10 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
 
             <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-white/10">
               <Link
-                href="/dashboard/transport"
+                href="/dashboard/worker"
                 className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
               >
-                <span>Register as Commercial Transport Carrier</span>
+                <span>Register as Truck / Freight Delivery Worker</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
               <button

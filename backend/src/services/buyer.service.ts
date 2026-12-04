@@ -1306,14 +1306,8 @@ export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reaso
         await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
         await tx.shipment.update({
           where: { id: so.shipmentId },
-          data: { status: 'CANCELLED' },
+          data: { status: 'CANCELLED', assignedWorkerId: null },
         });
-        if (so.shipment.assignedVehicleId) {
-          await tx.transportVehicle.update({
-            where: { id: so.shipment.assignedVehicleId },
-            data: { status: 'AVAILABLE' },
-          });
-        }
       }
     }
 

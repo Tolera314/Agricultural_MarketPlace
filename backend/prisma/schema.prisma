@@ -10,6 +10,7 @@
 //  - Exact decimals - all monetary values use Decimal(14,4).
 //  - Validated state machines - enums enforce lifecycle transitions.
 //  - Full audit trail - every financial/admin action is logged.
+
 // ============================================================
 
 generator client {
@@ -30,7 +31,6 @@ enum Role {
   FARMER
   BUYER
   DELIVERY_WORKER
-  TRANSPORT_PROVIDER
   ADMIN
   SUPERADMIN
 }
@@ -69,14 +69,6 @@ enum VehicleCategory {
   HEAVY_TRUCK_30T
   REEFER_VAN_COLD_CHAIN
   REEFER_TRUCK_COLD_CHAIN
-}
-
-/// Verification state for commercial transport operators and fleet vehicles.
-enum CarrierVerificationStatus {
-  PENDING
-  VERIFIED
-  REJECTED
-  SUSPENDED
 }
 
 /// Perishable and bulk cargo handling requirements.
@@ -318,8 +310,6 @@ model User {
   farmerProfile     FarmerProfile?
   buyerProfile      BuyerProfile?
   deliveryProfile   DeliveryWorkerProfile?
-  transportProviderProfile TransportProviderProfile?
-  transportDriverProfile   TransportDriver?
   productListings   ProductListing[]      @relation("FarmerListings")
   buyerOrders       Order[]               @relation("BuyerOrders")
   reviewsGiven      Review[]              @relation("ReviewerReviews")
@@ -345,6 +335,8 @@ model User {
   farmerConversations  Conversation[]    @relation("FarmerConversations")
   sentMessages         ChatMessage[]     @relation("UserSentMessages")
   reportedIncidents    ShipmentIncident[] @relation("UserReportedIncidents")
+  assignedShipments    Shipment[]         @relation("ShipmentWorker")
+  workerSettlements    TransportSettlement[] @relation("WorkerSettlements")
 
   @@index([role])
   @@index([phone])
@@ -422,6 +414,9 @@ model DeliveryWorkerProfile {
   vehicleType        VehicleType
   vehiclePlate       String?
   vehicleCapacityKg  Float?
+  usableCargoVolumeM3 Float?
+  hasRefrigeration   Boolean            @default(false)
+  operatingCities    String[]           @default([])
   availability       WorkerAvailability @default(OFFLINE)
   verificationStatus     VerificationStatus @default(PENDING)
   verificationNote       String?
@@ -1213,89 +1208,6 @@ model ChatMessage {
 // ------------  INTER-CITY BULK LOGISTICS & FREIGHT ----------
 // ============================================================
 
-/// Commercial transport provider / fleet company.
-model TransportProviderProfile {
-  id                    String                    @id @default(uuid())
-  userId                String                    @unique
-  companyName           String
-  businessLicenseNo     String?
-  tinNumber             String?
-  contactPhone          String
-  contactEmail          String?
-  operatingCities       String[]
-  verificationStatus    CarrierVerificationStatus @default(PENDING)
-  verificationNote      String?
-  verificationDocuments Json?
-  rating                Float                     @default(5.0)
-  ratingCount           Int                       @default(0)
-  isActive              Boolean                   @default(true)
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
-
-  user                  User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  vehicles              TransportVehicle[]
-  drivers               TransportDriver[]
-  shipments             Shipment[]
-  settlements           TransportSettlement[]
-
-  @@index([verificationStatus])
-  @@index([isActive])
-  @@map("transport_provider_profiles")
-}
-
-/// Heavy commercial cargo freight vehicle.
-model TransportVehicle {
-  id                    String                    @id @default(uuid())
-  providerId            String
-  plateNumber           String                    @unique
-  category              VehicleCategory
-  payloadCapacityKg     Float
-  usableCargoVolumeM3   Float
-  hasRefrigeration      Boolean                   @default(false)
-  makeModel             String?
-  yearOfManufacture     Int?
-  registrationDocUrl    String?
-  inspectionExpiryDate  DateTime?
-  status                String                    @default("AVAILABLE")
-  verificationStatus    CarrierVerificationStatus @default(PENDING)
-  currentLatitude       Float?
-  currentLongitude      Float?
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
-
-  provider              TransportProviderProfile  @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  drivers               TransportDriver[]
-  assignments           Shipment[]
-
-  @@index([providerId])
-  @@index([category, status])
-  @@map("transport_vehicles")
-}
-
-/// Commercial heavy truck driver employed by or associated with a provider.
-model TransportDriver {
-  id                    String                    @id @default(uuid())
-  providerId            String
-  userId                String?                   @unique
-  fullName              String
-  phone                 String
-  licenseNumber         String
-  licenseCategory       String
-  licenseDocUrl         String?
-  vehicleId             String?
-  isActive              Boolean                   @default(true)
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
-
-  provider              TransportProviderProfile  @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  user                  User?                     @relation(fields: [userId], references: [id], onDelete: SetNull)
-  vehicle               TransportVehicle?         @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
-  shipments             Shipment[]
-
-  @@index([providerId])
-  @@map("transport_drivers")
-}
-
 /// Fixed-price transportation rate policy configured by administrators.
 model TransportRate {
   id                    String          @id @default(uuid())
@@ -1427,16 +1339,12 @@ model Shipment {
   actualPickupDate      DateTime?
   estimatedArrivalDate  DateTime?
   actualDeliveryDate    DateTime?
-  assignedProviderId    String?
-  assignedVehicleId     String?
-  assignedDriverId      String?
+  assignedWorkerId      String?
   notes                 String?
   createdAt             DateTime                  @default(now())
   updatedAt             DateTime                  @updatedAt
 
-  provider              TransportProviderProfile? @relation(fields: [assignedProviderId], references: [id], onDelete: SetNull)
-  vehicle               TransportVehicle?         @relation(fields: [assignedVehicleId], references: [id], onDelete: SetNull)
-  driver                TransportDriver?          @relation(fields: [assignedDriverId], references: [id], onDelete: SetNull)
+  worker                User?                     @relation("ShipmentWorker", fields: [assignedWorkerId], references: [id], onDelete: SetNull)
   shipmentOrders        ShipmentOrder[]
   pickups               ShipmentPickup[]
   events                ShipmentEvent[]
@@ -1444,8 +1352,7 @@ model Shipment {
   settlements           TransportSettlement[]
 
   @@index([status])
-  @@index([assignedProviderId])
-  @@index([assignedVehicleId])
+  @@index([assignedWorkerId])
   @@map("shipments")
 }
 
@@ -1555,7 +1462,7 @@ model TransportSettlement {
   id                 String                    @id @default(uuid())
   shipmentId         String
   orderId            String?
-  providerId         String?
+  workerId           String?
   farmerId           String?
   produceAmount      Decimal                   @default(0) @db.Decimal(14, 4)
   transportAmount    Decimal                   @default(0) @db.Decimal(14, 4)
@@ -1573,11 +1480,11 @@ model TransportSettlement {
 
   shipment           Shipment                  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   order              Order?                    @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  provider           TransportProviderProfile? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  worker             User?                     @relation("WorkerSettlements", fields: [workerId], references: [id], onDelete: SetNull)
 
   @@index([shipmentId])
   @@index([orderId])
-  @@index([providerId])
+  @@index([workerId])
   @@index([status])
   @@map("transport_settlements")
 }

@@ -144,14 +144,17 @@ async function runIntercityE2ETests() {
     const buyer2User = await prisma.user.create({
       data: { fullName: `Buyer2 ${tag}`, email: `buyer2_${tag}@test.et`, phone: `+251993${crypto.randomInt(100000, 999999)}`, role: 'BUYER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
     });
-    const provider1User = await prisma.user.create({
-      data: { fullName: `Carrier1 ${tag}`, email: `carrier1_${tag}@test.et`, phone: `+251994${crypto.randomInt(100000, 999999)}`, role: 'TRANSPORT_PROVIDER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
+    const truckWorkerUser = await prisma.user.create({
+      data: { fullName: `Carrier1 ${tag}`, email: `carrier1_${tag}@test.et`, phone: `+251994${crypto.randomInt(100000, 999999)}`, role: 'DELIVERY_WORKER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
     });
-    const unverifiedProviderUser = await prisma.user.create({
-      data: { fullName: `Unverified ${tag}`, email: `unv_${tag}@test.et`, phone: `+251995${crypto.randomInt(100000, 999999)}`, role: 'TRANSPORT_PROVIDER', isActive: true, isVerified: true, onboardingStatus: 'PENDING_VERIFICATION' },
+    const unverifiedWorkerUser = await prisma.user.create({
+      data: { fullName: `Unverified ${tag}`, email: `unv_${tag}@test.et`, phone: `+251995${crypto.randomInt(100000, 999999)}`, role: 'DELIVERY_WORKER', isActive: true, isVerified: true, onboardingStatus: 'PENDING_VERIFICATION' },
+    });
+    const bikeWorkerUser = await prisma.user.create({
+      data: { fullName: `BikeCourier ${tag}`, email: `bike_${tag}@test.et`, phone: `+251996${crypto.randomInt(100000, 999999)}`, role: 'DELIVERY_WORKER', isActive: true, isVerified: true, onboardingStatus: 'COMPLETED' },
     });
 
-    createdUserIds.push(adminUser.id, farmerUser.id, buyer1User.id, buyer2User.id, provider1User.id, unverifiedProviderUser.id);
+    createdUserIds.push(adminUser.id, farmerUser.id, buyer1User.id, buyer2User.id, truckWorkerUser.id, unverifiedWorkerUser.id, bikeWorkerUser.id);
 
     const hawassaCity = await prisma.city.findFirst({ where: { name: { contains: 'Hawassa', mode: 'insensitive' } } });
     const hawassaMarket = hawassaCity
@@ -229,61 +232,40 @@ async function runIntercityE2ETests() {
     createdListingColdId = listingCold.id;
     createdListingLocalOnlyId = listingLocalOnly.id;
 
-    // Transport providers + vehicles + driver
-    const verifiedProvider = await prisma.transportProviderProfile.create({
+    // Unified DeliveryWorkerProfiles (verified dry truck, unverified truck, verified motorcycle)
+    await prisma.deliveryWorkerProfile.create({
       data: {
-        userId: provider1User.id,
-        companyName: `E2E Verified Freight ${tag}`,
-        contactPhone: provider1User.phone!,
-        operatingCities: ['Hawassa', 'Addis Ababa'],
-        verificationStatus: 'VERIFIED',
-        isActive: true,
-      },
-    });
-    await prisma.transportProviderProfile.create({
-      data: {
-        userId: unverifiedProviderUser.id,
-        companyName: `E2E Pending Carrier ${tag}`,
-        contactPhone: unverifiedProviderUser.phone!,
-        operatingCities: ['Hawassa', 'Addis Ababa'],
-        verificationStatus: 'PENDING',
-        isActive: true,
-      },
-    });
-
-    const dryTruck = await prisma.transportVehicle.create({
-      data: {
-        providerId: verifiedProvider.id,
-        plateNumber: `E2E-${crypto.randomInt(1000, 9999)}-AA`,
-        category: 'MEDIUM_TRUCK_ISUZU_5T',
-        payloadCapacityKg: 5000,
+        userId: truckWorkerUser.id,
+        vehicleType: 'TRUCK',
+        vehiclePlate: `E2E-${crypto.randomInt(1000, 9999)}-AA`,
+        vehicleCapacityKg: 5000,
         usableCargoVolumeM3: 30,
         hasRefrigeration: false,
+        operatingCities: ['Hawassa', 'Addis Ababa'],
+        availability: 'ONLINE',
         verificationStatus: 'VERIFIED',
-        status: 'AVAILABLE',
       },
     });
-    const reeferTruck = await prisma.transportVehicle.create({
+    await prisma.deliveryWorkerProfile.create({
       data: {
-        providerId: verifiedProvider.id,
-        plateNumber: `E2E-RF-${crypto.randomInt(1000, 9999)}`,
-        category: 'REEFER_VAN_COLD_CHAIN',
-        payloadCapacityKg: 1500,
-        usableCargoVolumeM3: 10,
+        userId: unverifiedWorkerUser.id,
+        vehicleType: 'TRUCK',
+        vehiclePlate: `E2E-UNV-${crypto.randomInt(1000, 9999)}`,
+        vehicleCapacityKg: 5000,
+        usableCargoVolumeM3: 30,
         hasRefrigeration: true,
-        verificationStatus: 'VERIFIED',
-        status: 'AVAILABLE',
+        operatingCities: ['Hawassa', 'Addis Ababa'],
+        verificationStatus: 'PENDING',
       },
     });
-    const driver = await prisma.transportDriver.create({
+    await prisma.deliveryWorkerProfile.create({
       data: {
-        providerId: verifiedProvider.id,
-        fullName: 'Abebe Driver',
-        phone: '+251911009988',
-        licenseNumber: `LIC-${tag}`,
-        licenseCategory: 'GRADE_5',
-        vehicleId: dryTruck.id,
-        isActive: true,
+        userId: bikeWorkerUser.id,
+        vehicleType: 'MOTORCYCLE',
+        vehiclePlate: `E2E-MK-${crypto.randomInt(1000, 9999)}`,
+        vehicleCapacityKg: 50,
+        availability: 'ONLINE',
+        verificationStatus: 'VERIFIED',
       },
     });
 
@@ -291,8 +273,9 @@ async function runIntercityE2ETests() {
     const farmerToken = jwt.sign({ sub: farmerUser.id, role: 'FARMER' }, JWT_SECRET, { expiresIn: '1h' });
     const buyer1Token = jwt.sign({ sub: buyer1User.id, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
     const buyer2Token = jwt.sign({ sub: buyer2User.id, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
-    const carrier1Token = jwt.sign({ sub: provider1User.id, role: 'TRANSPORT_PROVIDER' }, JWT_SECRET, { expiresIn: '1h' });
-    const unverifiedCarrierToken = jwt.sign({ sub: unverifiedProviderUser.id, role: 'TRANSPORT_PROVIDER' }, JWT_SECRET, { expiresIn: '1h' });
+    const carrier1Token = jwt.sign({ sub: truckWorkerUser.id, role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
+    const unverifiedCarrierToken = jwt.sign({ sub: unverifiedWorkerUser.id, role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
+    const bikeWorkerToken = jwt.sign({ sub: bikeWorkerUser.id, role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
 
     const authHeader = (tok: string) => ({ Authorization: `Bearer ${tok}` });
 
@@ -606,23 +589,25 @@ async function runIntercityE2ETests() {
     const idorCarrier = await makeRequest(server, 'GET', `/api/logistics/shipments/${mainShipmentId}`, authHeader(unverifiedCarrierToken));
     assert(idorCarrier.status === 403, 'IDOR Check: Unassigned/unrelated carrier cannot inspect shipment details (403)');
 
-    // Unverified provider blocked from claiming
-    const unverifiedClaim = await makeRequest(server, 'POST', `/api/logistics/shipments/${mainShipmentId}/accept`, authHeader(unverifiedCarrierToken), {
-      vehicleId: dryTruck.id,
-    });
+    // Unverified delivery worker blocked from claiming
+    const unverifiedClaim = await makeRequest(server, 'POST', `/api/logistics/shipments/${mainShipmentId}/accept`, authHeader(unverifiedCarrierToken), {});
     assert(
       unverifiedClaim.status === 403,
-      'Security Check: Unverified transport provider blocked from claiming open shipments (403)'
+      'Security Check: Unverified delivery worker blocked from claiming open shipments (403)'
     );
 
-    // Valid claim by verified provider
-    const acceptRes = await makeRequest(server, 'POST', `/api/logistics/shipments/${mainShipmentId}/accept`, authHeader(carrier1Token), {
-      vehicleId: dryTruck.id,
-      driverId: driver.id,
-    });
+    // Verified motorcycle courier blocked from inter-city bulk freight (wrong vehicle / max kg)
+    const bikeClaim = await makeRequest(server, 'POST', `/api/logistics/shipments/${mainShipmentId}/accept`, authHeader(bikeWorkerToken), {});
+    assert(
+      bikeClaim.status === 403,
+      'Capability Check: Motorcycle courier blocked from claiming inter-city bulk freight (403)'
+    );
+
+    // Valid claim by verified truck delivery worker
+    const acceptRes = await makeRequest(server, 'POST', `/api/logistics/shipments/${mainShipmentId}/accept`, authHeader(carrier1Token), {});
     assert(
       acceptRes.status === 200 && acceptRes.body?.data?.status === 'SCHEDULED',
-      'Verified carrier accepts open shipment with verified truck + driver -> SCHEDULED'
+      'Verified truck delivery worker accepts open shipment -> SCHEDULED'
     );
 
     // Cold-chain vehicle compatibility check: assign dry truck to cold-chain order -> rejected!
@@ -650,12 +635,8 @@ async function runIntercityE2ETests() {
     if (coldShipLink) createdShipmentIds.push(coldShipLink.shipmentId);
 
     if (coldShipLink) {
-      // Oversized payload against small reefer (2000kg > 1500kg) or missing reefer on dry truck (dryTruck has no refrigeration)
-      await prisma.transportVehicle.update({ where: { id: dryTruck.id }, data: { status: 'AVAILABLE' } });
-      const badColdAssign = await makeRequest(server, 'POST', `/api/logistics/shipments/${coldShipLink.shipmentId}/accept`, authHeader(carrier1Token), {
-        vehicleId: dryTruck.id,
-      });
-      await prisma.transportVehicle.update({ where: { id: dryTruck.id }, data: { status: 'ASSIGNED' } });
+      // Dry truck worker (hasRefrigeration=false) rejected from cold-chain freight
+      const badColdAssign = await makeRequest(server, 'POST', `/api/logistics/shipments/${coldShipLink.shipmentId}/accept`, authHeader(carrier1Token), {});
       assert(
         badColdAssign.status === 400,
         'Cold-chain freight rejects assignment of non-refrigerated truck (400 COLD_CHAIN_REQUIRED)'
@@ -837,11 +818,12 @@ async function runIntercityE2ETests() {
     );
 
     // Assign & test Roadside Incident report + resolution
-    await prisma.transportVehicle.update({ where: { id: reeferTruck.id }, data: { payloadCapacityKg: 5000 } });
+    await prisma.deliveryWorkerProfile.update({
+      where: { userId: truckWorkerUser.id },
+      data: { hasRefrigeration: true, vehicleCapacityKg: 5000, usableCargoVolumeM3: 30 },
+    });
     await makeRequest(server, 'POST', `/api/logistics/admin/shipments/${consolShipmentId}/assign`, authHeader(adminToken), {
-      providerId: verifiedProvider.id,
-      vehicleId: reeferTruck.id,
-      driverId: driver.id,
+      workerId: truckWorkerUser.id,
     });
     const incRes = await makeRequest(server, 'POST', `/api/logistics/shipments/${consolShipmentId}/incidents`, authHeader(carrier1Token), {
       type: 'DELAY',

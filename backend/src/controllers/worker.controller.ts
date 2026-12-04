@@ -121,23 +121,32 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
       ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(j.status)
     );
 
-    // Pending Cash on Delivery (COD) reconciliations
-    const pendingCod = await prisma.cashReconciliation.aggregate({
-      where: {
-        workerId,
-        status: 'PENDING',
-      },
-      _sum: { amount: true },
-      _count: { id: true },
-    });
-
-    // Unresolved incidents count
-    const incidentCount = await prisma.report.count({
-      where: {
-        reporterId: workerId,
-        status: { in: ['OPEN', 'INVESTIGATING'] },
-      },
-    });
+    const [pendingCod, incidentCount, activeIntercityShipments, availableIntercityShipments] = await Promise.all([
+      prisma.cashReconciliation.aggregate({
+        where: { workerId, status: 'PENDING' },
+        _sum: { amount: true },
+        _count: { id: true },
+      }),
+      prisma.report.count({
+        where: { reporterId: workerId, status: { in: ['OPEN', 'INVESTIGATING'] } },
+      }),
+      prisma.shipment.count({
+        where: {
+          assignedWorkerId: workerId,
+          status: { in: ['SCHEDULED', 'PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'] },
+        },
+      }),
+      ['PICKUP_TRUCK', 'TRUCK'].includes(profile.vehicleType) && profile.verificationStatus === 'VERIFIED'
+        ? prisma.shipment.count({
+            where: {
+              assignedWorkerId: null,
+              status: { in: ['REQUESTED', 'QUOTATION_PENDING', 'SCHEDULED'] },
+              totalCargoWeightKg: { lte: Number(profile.vehicleCapacityKg || 0) },
+              ...(profile.hasRefrigeration ? {} : { requiresColdChain: false }),
+            },
+          })
+        : Promise.resolve(0),
+    ]);
 
     const maxAgeSeconds = parseInt(process.env.WORKER_LOCATION_MAX_AGE_SECONDS || '300', 10);
     const locationAgeSeconds = profile.lastLocationAt
@@ -158,6 +167,10 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
           vehicleType: profile.vehicleType,
           vehiclePlate: profile.vehiclePlate,
           vehicleCapacityKg: profile.vehicleCapacityKg,
+          usableCargoVolumeM3: profile.usableCargoVolumeM3,
+          hasRefrigeration: profile.hasRefrigeration,
+          operatingCities: profile.operatingCities,
+          intercityEligible: profile.verificationStatus === 'VERIFIED' && ['PICKUP_TRUCK', 'TRUCK'].includes(profile.vehicleType),
           availability: profile.availability,
           lastLatitude: profile.lastLatitude,
           lastLongitude: profile.lastLongitude,
@@ -171,6 +184,8 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
         },
         metrics: {
           availableOrders: availableOffers,
+          activeIntercityShipments,
+          availableIntercityShipments,
           todayDeliveries: todayJobs.length,
           completedToday,
           todayEarnings,
@@ -1108,7 +1123,18 @@ const VALID_WORKER_AVAILABILITY = ['ONLINE', 'OFFLINE', 'BUSY'] as const;
 export async function updateWorkerProfile(req: Request, res: Response, next: NextFunction) {
   try {
     const workerId = req.auth!.sub;
-    const { availability, vehiclePlate, vehicleCapacityKg, vehicleType, latitude, longitude, consentGranted } = req.body;
+    const {
+      availability,
+      vehiclePlate,
+      vehicleCapacityKg,
+      vehicleType,
+      usableCargoVolumeM3,
+      hasRefrigeration,
+      operatingCities,
+      latitude,
+      longitude,
+      consentGranted,
+    } = req.body;
 
     const existing = await prisma.deliveryWorkerProfile.findUnique({ where: { userId: workerId } });
     if (!existing) {
@@ -1126,7 +1152,12 @@ export async function updateWorkerProfile(req: Request, res: Response, next: Nex
       updateData.availability = availability;
     }
 
-    const editingVehicle = vehicleType !== undefined || vehiclePlate !== undefined || vehicleCapacityKg !== undefined;
+    const editingVehicle =
+      vehicleType !== undefined ||
+      vehiclePlate !== undefined ||
+      vehicleCapacityKg !== undefined ||
+      usableCargoVolumeM3 !== undefined ||
+      hasRefrigeration !== undefined;
     if (editingVehicle && existing.verificationStatus === 'VERIFIED') {
       return res.status(403).json({
         success: false,
@@ -1145,6 +1176,31 @@ export async function updateWorkerProfile(req: Request, res: Response, next: Nex
         });
       }
       updateData.vehicleCapacityKg = cap;
+    }
+    if (usableCargoVolumeM3 !== undefined) {
+      if (usableCargoVolumeM3 === null || usableCargoVolumeM3 === '') {
+        updateData.usableCargoVolumeM3 = null;
+      } else {
+        const vol = Number(usableCargoVolumeM3);
+        if (!Number.isFinite(vol) || vol <= 0) {
+          return res.status(400).json({
+            success: false,
+            error: { field: 'usableCargoVolumeM3', message: 'Usable cargo volume (m³) must be a positive number.' },
+          });
+        }
+        updateData.usableCargoVolumeM3 = vol;
+      }
+    }
+    if (hasRefrigeration !== undefined) {
+      updateData.hasRefrigeration = Boolean(hasRefrigeration);
+    }
+    if (operatingCities !== undefined) {
+      const normalizedCities = Array.isArray(operatingCities)
+        ? operatingCities.filter((c: any) => typeof c === 'string' && c.trim()).map((c: string) => c.trim())
+        : typeof operatingCities === 'string'
+        ? operatingCities.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      updateData.operatingCities = normalizedCities;
     }
 
     if (latitude !== undefined || longitude !== undefined) {

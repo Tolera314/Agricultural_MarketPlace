@@ -526,7 +526,7 @@ export const rateGovernanceService = {
       });
 
       return created;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   },
 
   async updateRate(adminId: string, rateId: string, input: Partial<UpsertTransportRateInput>) {
@@ -613,7 +613,7 @@ export const rateGovernanceService = {
       });
 
       return updated;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
   },
 
   async listRatesWithVersions(includeInactive = true) {

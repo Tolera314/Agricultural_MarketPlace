@@ -48,6 +48,8 @@ export function WorkerOnboardingForm() {
     driverLicenseNumber: '',
     driverLicenseDocUrl: '',
     vehicleCapacityKg: '150',
+    usableCargoVolumeM3: '',
+    hasRefrigeration: false,
 
     // Step 4: Coverage & Availability
     operatingCity: 'Addis Ababa',
@@ -241,11 +243,16 @@ export function WorkerOnboardingForm() {
     setErrors({});
 
     try {
+      const isTruckIntercity = ['PICKUP_TRUCK', 'TRUCK'].includes(formData.vehicleType);
+      const parsedVol = parseFloat(formData.usableCargoVolumeM3);
       const submitRes: any = await onboardingApi.submitWorkerApplication({
         vehicleType: formData.vehicleType,
         vehiclePlate: formData.vehiclePlate.trim() || undefined,
         vehicleCapacityKg: formData.vehicleCapacityKg,
+        usableCargoVolumeM3: isTruckIntercity && !isNaN(parsedVol) && parsedVol > 0 ? parsedVol : undefined,
+        hasRefrigeration: isTruckIntercity ? formData.hasRefrigeration : false,
         operatingCity: formData.operatingCity,
+        operatingCities: isTruckIntercity ? [formData.operatingCity, 'Addis Ababa'].filter((v, i, a) => a.indexOf(v) === i) : [formData.operatingCity],
         deliveryZoneId: formData.deliveryZoneId,
         identityType: formData.identityType,
         identityNumber: formData.identityNumber.trim(),
@@ -566,12 +573,19 @@ export function WorkerOnboardingForm() {
                   onChange={(e) => {
                     const vt = e.target.value;
                     let cap = '150';
+                    let vol = '';
                     if (vt === 'BICYCLE') cap = '25';
                     else if (vt === 'MOTORCYCLE') cap = '150';
                     else if (vt === 'THREE_WHEELER') cap = '400';
-                    else if (vt === 'PICKUP_TRUCK') cap = '1200';
-                    else if (vt === 'TRUCK') cap = '4000';
-                    setFormData({ ...formData, vehicleType: vt, vehicleCapacityKg: cap });
+                    else if (vt === 'PICKUP_TRUCK') { cap = '1200'; vol = '8'; }
+                    else if (vt === 'TRUCK') { cap = '5000'; vol = '24'; }
+                    setFormData({
+                      ...formData,
+                      vehicleType: vt,
+                      vehicleCapacityKg: cap,
+                      usableCargoVolumeM3: vol,
+                      hasRefrigeration: ['PICKUP_TRUCK', 'TRUCK'].includes(vt) ? formData.hasRefrigeration : false,
+                    });
                   }}
                   className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                 >
@@ -665,17 +679,57 @@ export function WorkerOnboardingForm() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Estimated Cargo Capacity (Kilograms)
-                </label>
-                <input
-                  type="number"
-                  value={formData.vehicleCapacityKg}
-                  onChange={(e) => setFormData({ ...formData, vehicleCapacityKg: e.target.value })}
-                  className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                    Max Cargo Capacity (Kilograms)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={formData.vehicleCapacityKg}
+                    onChange={(e) => setFormData({ ...formData, vehicleCapacityKg: e.target.value })}
+                    className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
+                  />
+                </div>
+
+                {['PICKUP_TRUCK', 'TRUCK'].includes(formData.vehicleType) && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                      Usable Cargo Volume (m³) — Inter-City Freight
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.5"
+                      value={formData.usableCargoVolumeM3}
+                      onChange={(e) => setFormData({ ...formData, usableCargoVolumeM3: e.target.value })}
+                      placeholder="e.g. 24"
+                      className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
+                    />
+                  </div>
+                )}
               </div>
+
+              {['PICKUP_TRUCK', 'TRUCK'].includes(formData.vehicleType) && (
+                <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-3">
+                  <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                    Inter-City Freight &amp; Bulk Haulage Unlocked
+                  </div>
+                  <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300 leading-relaxed">
+                    Once verified by administrators, your Pickup Truck or Heavy Truck account can claim both local bulk deliveries and inter-city agricultural freight shipments matching your verified capacity ({formData.vehicleCapacityKg || 0} kg).
+                  </p>
+                  <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-indigo-950 dark:text-indigo-100">
+                    <input
+                      type="checkbox"
+                      checked={formData.hasRefrigeration}
+                      onChange={(e) => setFormData({ ...formData, hasRefrigeration: e.target.checked })}
+                      className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span>Vehicle has active refrigerated cold-chain storage (eligible for perishable freight)</span>
+                  </label>
+                </div>
+              )}
             </div>
           </div>
         )}

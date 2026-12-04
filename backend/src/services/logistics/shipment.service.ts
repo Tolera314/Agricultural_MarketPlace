@@ -61,22 +61,17 @@ async function assertCarrierOrAdminShipmentAccess(shipmentId: string, actor?: Sh
   if (!actor) return;
   if (actor.role === 'ADMIN' || actor.role === 'SUPERADMIN') return;
 
-  const shipment = await prisma.shipment.findUnique({
-    where: { id: shipmentId },
-    include: {
-      provider: { select: { userId: true } },
-      driver: { select: { userId: true } },
-    },
-  });
-  if (!shipment) {
-    throw new NotFoundError('Shipment');
-  }
+    const shipment = await prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: { id: true, assignedWorkerId: true },
+    });
+    if (!shipment) {
+      throw new NotFoundError('Shipment');
+    }
 
-  const isAssignedProvider = shipment.provider?.userId === actor.userId;
-  const isAssignedDriver = shipment.driver?.userId === actor.userId;
-  if (!isAssignedProvider && !isAssignedDriver) {
-    throw new ForbiddenError('You are not authorized to modify a shipment that is not assigned to your fleet.');
-  }
+    if (shipment.assignedWorkerId !== actor.userId) {
+      throw new ForbiddenError('You are not authorized to modify a shipment that is not assigned to you.');
+    }
 }
 
 export const shipmentService = {
@@ -288,16 +283,16 @@ export const shipmentService = {
   },
 
   /**
-   * Assign a verified carrier truck and driver to an available shipment (atomic race-safe).
+   * Assign a verified truck delivery worker to an available shipment (atomic race-safe).
+   * Eligibility is determined dynamically from the worker's DeliveryWorkerProfile
+   * (vehicleType, vehicleCapacityKg, usableCargoVolumeM3, hasRefrigeration).
    */
-  async assignShipmentToVehicle(
+  async assignShipmentToWorker(
     shipmentId: string,
-    providerId: string,
-    vehicleId: string,
-    driverId?: string,
+    workerUserId: string,
     isAdminOverride = false
   ) {
-    const [shipment, provider, vehicle, driver] = await Promise.all([
+    const [shipment, workerUser, activeWorkerShipment] = await Promise.all([
       prisma.shipment.findUnique({
         where: { id: shipmentId },
         include: {
@@ -305,71 +300,95 @@ export const shipmentService = {
           pickups: { select: { farmerId: true } },
         },
       }),
-      prisma.transportProviderProfile.findUnique({ where: { id: providerId } }),
-      prisma.transportVehicle.findFirst({ where: { id: vehicleId, providerId } }),
-      driverId ? prisma.transportDriver.findFirst({ where: { id: driverId, providerId, isActive: true } }) : null,
+      prisma.user.findUnique({
+        where: { id: workerUserId },
+        include: { deliveryProfile: true },
+      }),
+      prisma.shipment.findFirst({
+        where: {
+          assignedWorkerId: workerUserId,
+          id: { not: shipmentId },
+          status: {
+            in: [
+              'SCHEDULED',
+              'PICKUP_IN_PROGRESS',
+              'LOADING',
+              'READY_FOR_DISPATCH',
+              'IN_TRANSIT',
+              'ARRIVED',
+              'UNLOADING',
+            ],
+          },
+        },
+        select: { id: true, trackingNumber: true },
+      }),
     ]);
 
     if (!shipment) throw new NotFoundError('Shipment');
-    if (!provider) throw new NotFoundError('Transport provider');
+    if (!workerUser || workerUser.role !== 'DELIVERY_WORKER' || !workerUser.deliveryProfile) {
+      throw new NotFoundError('Delivery worker profile');
+    }
 
-    if (provider.verificationStatus !== 'VERIFIED' || !provider.isActive) {
+    const profile = workerUser.deliveryProfile;
+    if (profile.verificationStatus !== 'VERIFIED' || !workerUser.isActive) {
       throw new BusinessRuleError(
-        'Your transport provider account must be VERIFIED and active before claiming or receiving shipments.',
-        'PROVIDER_UNVERIFIED',
-        'providerId',
+        'Your delivery worker account must be VERIFIED and active before claiming or receiving inter-city shipments.',
+        'WORKER_UNVERIFIED',
+        'workerId',
         403
       );
     }
 
-    if (!vehicle) {
-      throw new NotFoundError('Vehicle');
-    }
-    if (vehicle.verificationStatus !== 'VERIFIED') {
+    const eligibleIntercityVehicles = ['PICKUP_TRUCK', 'TRUCK'];
+    if (!eligibleIntercityVehicles.includes(profile.vehicleType)) {
       throw new BusinessRuleError(
-        'Selected vehicle is not verified by administrators yet.',
-        'VEHICLE_UNVERIFIED',
-        'vehicleId',
-        400
+        `Only verified workers with a Pickup Truck or Heavy Truck can haul inter-city bulk freight (current vehicle: ${profile.vehicleType}).`,
+        'VEHICLE_TYPE_INELIGIBLE',
+        'vehicleType',
+        403
       );
     }
-    if (!isAdminOverride && vehicle.status !== 'AVAILABLE') {
+
+    if (shipment.requiresColdChain && !profile.hasRefrigeration) {
       throw new BusinessRuleError(
-        `Vehicle ${vehicle.plateNumber} is currently marked ${vehicle.status} and cannot accept another load.`,
-        'VEHICLE_UNAVAILABLE',
-        'vehicleId',
-        409
-      );
-    }
-    if (driverId && !driver) {
-      throw new BusinessRuleError('Selected driver was not found or is inactive in your fleet.', 'INVALID_DRIVER', 'driverId', 400);
-    }
-    if (shipment.requiresColdChain && !vehicle.hasRefrigeration) {
-      throw new BusinessRuleError(
-        `Vehicle ${vehicle.plateNumber} lacks cold-chain refrigeration required for this perishable cargo.`,
+        'Your registered truck lacks cold-chain refrigeration required for this perishable inter-city cargo.',
         'COLD_CHAIN_REQUIRED',
-        'vehicleId',
-        400
-      );
-    }
-    if (vehicle.payloadCapacityKg < shipment.totalCargoWeightKg) {
-      throw new BusinessRuleError(
-        `Cargo payload (${shipment.totalCargoWeightKg} kg) exceeds vehicle ${vehicle.plateNumber} limit (${vehicle.payloadCapacityKg} kg).`,
-        'CAPACITY_EXCEEDED_WEIGHT',
-        'vehicleId',
-        400
-      );
-    }
-    if (vehicle.usableCargoVolumeM3 < shipment.totalCargoVolumeM3) {
-      throw new BusinessRuleError(
-        `Cargo volume (${shipment.totalCargoVolumeM3} m³) exceeds vehicle ${vehicle.plateNumber} usable volume (${vehicle.usableCargoVolumeM3} m³).`,
-        'CAPACITY_EXCEEDED_VOLUME',
-        'vehicleId',
+        'hasRefrigeration',
         400
       );
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const capacityKg = Number(profile.vehicleCapacityKg || 0);
+    if (capacityKg < shipment.totalCargoWeightKg) {
+      throw new BusinessRuleError(
+        `Cargo payload (${shipment.totalCargoWeightKg} kg) exceeds your registered vehicle max capacity (${capacityKg} kg).`,
+        'CAPACITY_EXCEEDED_WEIGHT',
+        'vehicleCapacityKg',
+        400
+      );
+    }
+
+    const effectiveVolumeM3 =
+      profile.usableCargoVolumeM3 ?? Math.max(1, Number((capacityKg / 180).toFixed(2)));
+    if (effectiveVolumeM3 < shipment.totalCargoVolumeM3) {
+      throw new BusinessRuleError(
+        `Cargo volume (${shipment.totalCargoVolumeM3} m³) exceeds your registered usable cargo volume (${effectiveVolumeM3} m³).`,
+        'CAPACITY_EXCEEDED_VOLUME',
+        'usableCargoVolumeM3',
+        400
+      );
+    }
+
+    if (!isAdminOverride && activeWorkerShipment) {
+      throw new BusinessRuleError(
+        `You already have an active inter-city shipment (${activeWorkerShipment.trackingNumber}) in progress.`,
+        'WORKER_BUSY_INTERCITY',
+        'workerId',
+        409
+      );
+    }
+
+    const updatedId = await prisma.$transaction(async (tx) => {
       // Atomic claim check to prevent double-booking race conditions (AWAITING_APPROVAL blocked until approved)
       const claimRes = await tx.shipment.updateMany({
         where: {
@@ -379,47 +398,34 @@ export const shipmentService = {
               ? ['REQUESTED', 'SCHEDULED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'FAILED']
               : ['REQUESTED', 'SCHEDULED', 'QUOTATION_PENDING', 'FAILED'],
           },
-          ...(isAdminOverride ? {} : { assignedVehicleId: null }),
+          ...(isAdminOverride ? {} : { assignedWorkerId: null }),
         },
         data: {
-          assignedProviderId: providerId,
-          assignedVehicleId: vehicleId,
-          assignedDriverId: driver?.id || null,
+          assignedWorkerId: workerUserId,
           status: 'SCHEDULED',
         },
       });
 
       if (claimRes.count === 0) {
         throw new ConflictError(
-          'This shipment has already been claimed by another carrier or is no longer open for dispatch.',
+          'This shipment has already been claimed by another worker or is no longer open for dispatch.',
           'SHIPMENT_ALREADY_ASSIGNED',
           'shipmentId'
         );
       }
 
-      if (shipment.assignedVehicleId && shipment.assignedVehicleId !== vehicleId) {
-        await tx.transportVehicle.update({
-          where: { id: shipment.assignedVehicleId },
-          data: { status: 'AVAILABLE' },
-        });
-      }
-
-      await tx.transportVehicle.update({
-        where: { id: vehicleId },
-        data: { status: 'ASSIGNED' },
-      });
-
       await tx.transportSettlement.updateMany({
         where: { shipmentId },
-        data: { providerId },
+        data: { workerId: workerUserId },
       });
 
+      const plateLabel = profile.vehiclePlate ? `, ${profile.vehiclePlate}` : '';
       await tx.shipmentEvent.create({
         data: {
           shipmentId,
           status: 'SCHEDULED',
-          title: isAdminOverride ? 'Admin Reassigned Truck & Driver' : 'Verified Carrier Accepted Shipment',
-          description: `Assigned to ${provider.companyName} (${vehicle.plateNumber}, ${vehicle.category})${driver ? ` — Driver: ${driver.fullName}` : ''}.`,
+          title: isAdminOverride ? 'Admin Assigned Truck Worker' : 'Verified Truck Worker Claimed Shipment',
+          description: `Assigned to ${workerUser.fullName} (${profile.vehicleType}${plateLabel}, max ${capacityKg} kg).`,
         },
       });
 
@@ -427,16 +433,24 @@ export const shipmentService = {
     }, { maxWait: 15000, timeout: 45000 });
 
     const assignedShipment = await prisma.shipment.findUniqueOrThrow({
-      where: { id: updated },
-      include: { vehicle: true, driver: true, provider: true, pickups: true, events: { orderBy: { occurredAt: 'desc' } } },
+      where: { id: updatedId },
+      include: {
+        worker: { select: { id: true, fullName: true, phone: true, deliveryProfile: true } },
+        pickups: true,
+        events: { orderBy: { occurredAt: 'desc' } },
+      },
     });
+
+    const vehicleDesc = profile.vehiclePlate
+      ? `${workerUser.fullName} (${profile.vehicleType}, ${profile.vehiclePlate})`
+      : `${workerUser.fullName} (${profile.vehicleType})`;
 
     // Non-blocking notifications
     for (const so of shipment.shipmentOrders) {
       NotificationService.notifyUserLogisticsEvent({
         userId: so.order.buyerId,
         title: `Carrier Assigned to Shipment ${shipment.trackingNumber}`,
-        message: `${provider.companyName} (${vehicle.plateNumber}) has been scheduled to collect and deliver your inter-city order.`,
+        message: `${vehicleDesc} has been scheduled to collect and deliver your inter-city order.`,
         type: 'CARRIER_ASSIGNED',
         metadata: { shipmentId, orderId: so.order.id },
       });
@@ -445,7 +459,7 @@ export const shipmentService = {
       NotificationService.notifyUserLogisticsEvent({
         userId: p.farmerId,
         title: `Truck Dispatched for Farm Gate Pickup (${shipment.trackingNumber})`,
-        message: `${provider.companyName} vehicle ${vehicle.plateNumber}${driver ? ` (Driver ${driver.fullName})` : ''} is scheduled for your farm gate pickup.`,
+        message: `${vehicleDesc} is scheduled for your farm gate pickup.`,
         type: 'PICKUP_TRUCK_ASSIGNED',
         metadata: { shipmentId },
       });
@@ -455,86 +469,7 @@ export const shipmentService = {
   },
 
   /**
-   * Reassign commercial driver on a shipment already accepted by the verified carrier provider.
-   */
-  async reassignShipmentDriver(
-    shipmentId: string,
-    actor: ShipmentActorContext,
-    driverId: string
-  ) {
-    if (!driverId) {
-      throw new BusinessRuleError('A valid commercial driver ID is required.', 'DRIVER_REQUIRED', 'driverId', 400);
-    }
-
-    const shipment = await prisma.shipment.findUnique({
-      where: { id: shipmentId },
-      include: {
-        provider: true,
-        driver: true,
-        shipmentOrders: { include: { order: { select: { id: true, buyerId: true } } } },
-      },
-    });
-    if (!shipment) throw new NotFoundError('Shipment');
-
-    const isAdmin = actor.role === 'ADMIN' || actor.role === 'SUPERADMIN';
-    if (!isAdmin && shipment.provider?.userId !== actor.userId) {
-      throw new ForbiddenError('Only the assigned transport carrier can reassign drivers for this shipment.');
-    }
-
-    if (['DELIVERED', 'PARTIALLY_DELIVERED', 'CANCELLED', 'FAILED'].includes(shipment.status)) {
-      throw new BusinessRuleError(
-        `Cannot reassign driver once shipment is in ${shipment.status} status.`,
-        'INVALID_SHIPMENT_STATE',
-        'status',
-        409
-      );
-    }
-
-    const driver = await prisma.transportDriver.findUnique({ where: { id: driverId } });
-    if (!driver || !driver.isActive) {
-      throw new BusinessRuleError('Selected driver is not found or inactive.', 'DRIVER_INVALID', 'driverId', 400);
-    }
-    if (shipment.assignedProviderId && driver.providerId !== shipment.assignedProviderId) {
-      throw new ForbiddenError('Selected driver does not belong to the assigned transport carrier.');
-    }
-
-    await prisma.$transaction(async (tx) => {
-      await tx.shipment.update({
-        where: { id: shipmentId },
-        data: { assignedDriverId: driver.id },
-      });
-
-      await tx.shipmentEvent.create({
-        data: {
-          shipmentId,
-          status: shipment.status,
-          title: 'Commercial Driver Assigned / Reassigned',
-          description: `Driver updated to ${driver.fullName} (${driver.phone}).`,
-          actorId: actor.userId,
-        },
-      });
-    }, { maxWait: 15000, timeout: 30000 });
-
-    const refreshed = await prisma.shipment.findUniqueOrThrow({
-      where: { id: shipmentId },
-      include: { vehicle: true, driver: true, provider: true, pickups: true, events: { orderBy: { occurredAt: 'desc' } } },
-    });
-
-    for (const so of shipment.shipmentOrders) {
-      NotificationService.notifyUserLogisticsEvent({
-        userId: so.order.buyerId,
-        title: `Driver Updated for Shipment ${shipment.trackingNumber}`,
-        message: `Assigned commercial driver updated to ${driver.fullName} (${driver.phone}).`,
-        type: 'DRIVER_REASSIGNED',
-        metadata: { shipmentId, driverId: driver.id, orderId: so.order.id },
-      });
-    }
-
-    return refreshed;
-  },
-
-  /**
-   * Unassign/Reject a shipment assignment before dispatch so another verified carrier can take it.
+   * Unassign/Reject a shipment assignment before dispatch so another verified truck worker can take it.
    */
   async rejectOrUnassignShipment(shipmentId: string, actor: ShipmentActorContext, reason: string) {
     await assertCarrierOrAdminShipmentAccess(shipmentId, actor);
@@ -552,26 +487,17 @@ export const shipmentService = {
     }
 
     return prisma.$transaction(async (tx) => {
-      if (shipment.assignedVehicleId) {
-        await tx.transportVehicle.update({
-          where: { id: shipment.assignedVehicleId },
-          data: { status: 'AVAILABLE' },
-        });
-      }
-
       const updated = await tx.shipment.update({
         where: { id: shipmentId },
         data: {
-          assignedProviderId: null,
-          assignedVehicleId: null,
-          assignedDriverId: null,
+          assignedWorkerId: null,
           status: 'REQUESTED',
         },
       });
 
       await tx.transportSettlement.updateMany({
         where: { shipmentId },
-        data: { providerId: null },
+        data: { workerId: null },
       });
 
       await tx.shipmentEvent.create({
@@ -654,8 +580,6 @@ export const shipmentService = {
       include: {
         shipment: {
           include: {
-            provider: { select: { userId: true } },
-            driver: { select: { userId: true } },
             pickups: true,
             shipmentOrders: { select: { orderId: true } },
           },
@@ -680,11 +604,9 @@ export const shipmentService = {
 
     if (actor && actor.role !== 'ADMIN' && actor.role !== 'SUPERADMIN') {
       const isFarmerOwner = pickup.farmerId === actor.userId;
-      const isAssignedCarrier =
-        pickup.shipment.provider?.userId === actor.userId ||
-        pickup.shipment.driver?.userId === actor.userId;
+      const isAssignedCarrier = pickup.shipment.assignedWorkerId === actor.userId;
       if (!isFarmerOwner && !isAssignedCarrier) {
-        throw new ForbiddenError('Only the farm owner or assigned transport carrier can confirm this pickup handover.');
+        throw new ForbiddenError('Only the farm owner or assigned delivery worker can confirm this pickup handover.');
       }
     }
 
@@ -833,23 +755,16 @@ export const shipmentService = {
             data: { status: 'IN_TRANSIT' },
           });
         }
-        if (shipment.assignedVehicleId) {
-          await tx.transportVehicle.update({
-            where: { id: shipment.assignedVehicleId },
+        if (shipment.assignedWorkerId && data.latitude !== undefined && data.longitude !== undefined) {
+          await tx.deliveryWorkerProfile.updateMany({
+            where: { userId: shipment.assignedWorkerId },
             data: {
-              status: 'IN_TRANSIT',
-              ...(data.latitude !== undefined ? { currentLatitude: data.latitude } : {}),
-              ...(data.longitude !== undefined ? { currentLongitude: data.longitude } : {}),
+              lastLatitude: data.latitude,
+              lastLongitude: data.longitude,
+              lastLocationAt: new Date(),
             },
           });
         }
-      }
-
-      if ((newStatus === 'FAILED' || newStatus === 'CANCELLED') && shipment.assignedVehicleId) {
-        await tx.transportVehicle.update({
-          where: { id: shipment.assignedVehicleId },
-          data: { status: 'AVAILABLE' },
-        });
       }
 
       await tx.shipmentEvent.create({
@@ -910,7 +825,7 @@ export const shipmentService = {
       where: { id: shipmentOrderId },
       include: {
         order: { include: { items: { include: { listing: { select: { farmerId: true } } } } } },
-        shipment: { include: { shipmentOrders: true, provider: { select: { userId: true } } } },
+        shipment: { include: { shipmentOrders: true } },
         deliveryConfirmation: true,
       },
     });
@@ -1055,13 +970,6 @@ export const shipmentService = {
           data: { status: finalShipmentStatus, actualDeliveryDate: new Date() },
         });
 
-        if (shipmentOrder.shipment.assignedVehicleId) {
-          await tx.transportVehicle.update({
-            where: { id: shipmentOrder.shipment.assignedVehicleId },
-            data: { status: 'AVAILABLE' },
-          });
-        }
-
         await tx.shipmentEvent.create({
           data: {
             shipmentId: shipmentOrder.shipmentId,
@@ -1078,10 +986,10 @@ export const shipmentService = {
       return conf;
     }, { maxWait: 15000, timeout: 30000 });
 
-    // Notify carrier & farmers
-    if (shipmentOrder.shipment.provider?.userId) {
+    // Notify assigned truck worker & farmers
+    if (shipmentOrder.shipment.assignedWorkerId) {
       NotificationService.notifyUserLogisticsEvent({
-        userId: shipmentOrder.shipment.provider.userId,
+        userId: shipmentOrder.shipment.assignedWorkerId,
         title: hasDispute
           ? `Dispute Opened on Shipment ${shipmentOrder.shipment.trackingNumber}`
           : `Delivery Verified for ${shipmentOrder.shipment.trackingNumber}`,
@@ -1163,8 +1071,6 @@ export const shipmentService = {
     const shipment = await prisma.shipment.findUnique({
       where: { id: shipmentId },
       include: {
-        provider: { select: { userId: true } },
-        driver: { select: { userId: true } },
         shipmentOrders: { include: { order: { select: { buyerId: true, id: true } } } },
         pickups: { select: { farmerId: true } },
       },
@@ -1172,7 +1078,7 @@ export const shipmentService = {
     if (!shipment) throw new NotFoundError('Shipment');
 
     const isAdmin = actor.role === 'ADMIN' || actor.role === 'SUPERADMIN';
-    const isCarrier = shipment.provider?.userId === actor.userId || shipment.driver?.userId === actor.userId;
+    const isCarrier = shipment.assignedWorkerId === actor.userId;
     const isBuyer = shipment.shipmentOrders.some((so) => so.order.buyerId === actor.userId);
     const isFarmer = shipment.pickups.some((p) => p.farmerId === actor.userId);
 
@@ -1344,9 +1250,7 @@ export const shipmentService = {
     return prisma.shipment.findUnique({
       where: { id: shipmentId },
       include: {
-        provider: true,
-        vehicle: true,
-        driver: true,
+        worker: { select: { id: true, fullName: true, phone: true, deliveryProfile: true } },
         pickups: { orderBy: { pickupSequence: 'asc' } },
         events: { orderBy: { occurredAt: 'desc' } },
         incidents: { orderBy: { createdAt: 'desc' } },

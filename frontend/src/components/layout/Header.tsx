@@ -34,7 +34,6 @@ export type NavItemKey = 'home' | 'products' | 'farmers' | 'categories' | 'how-i
 function getRoleDashboardUrl(role?: string): string {
   if (role === 'FARMER') return '/dashboard/farmer';
   if (role === 'DELIVERY_WORKER') return '/dashboard/worker';
-  if (role === 'TRANSPORT_PROVIDER') return '/dashboard/transport';
   if (role === 'SUPERADMIN') return '/dashboard/superadmin';
   if (role === 'ADMIN') return '/dashboard/admin';
   return '/dashboard/buyer';
@@ -42,8 +41,7 @@ function getRoleDashboardUrl(role?: string): string {
 
 function getRoleLabel(role?: string): string {
   if (role === 'FARMER') return 'Farmer Hub';
-  if (role === 'DELIVERY_WORKER') return 'Courier Hub';
-  if (role === 'TRANSPORT_PROVIDER') return 'Freight Portal';
+  if (role === 'DELIVERY_WORKER') return 'Delivery Hub';
   if (role === 'SUPERADMIN') return 'SuperAdmin';
   if (role === 'ADMIN') return 'Admin Console';
   return 'My Dashboard';
@@ -51,7 +49,7 @@ function getRoleLabel(role?: string): string {
 
 function getRoleIcon(role?: string) {
   if (role === 'FARMER') return <Tractor className="w-3.5 h-3.5" />;
-  if (role === 'DELIVERY_WORKER' || role === 'TRANSPORT_PROVIDER') return <Truck className="w-3.5 h-3.5" />;
+  if (role === 'DELIVERY_WORKER') return <Truck className="w-3.5 h-3.5" />;
   if (role === 'ADMIN' || role === 'SUPERADMIN') return <Shield className="w-3.5 h-3.5" />;
   return <LayoutDashboard className="w-3.5 h-3.5" />;
 }

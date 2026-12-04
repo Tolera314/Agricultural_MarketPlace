@@ -34,7 +34,6 @@ function PostSignupDashboardContent() {
         if (status.onboardingStatus === 'COMPLETED') {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
           else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
           else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
           else router.replace(safeRedirect || '/dashboard/buyer');
@@ -45,7 +44,6 @@ function PostSignupDashboardContent() {
         if (status.onboardingStatus === 'PENDING_VERIFICATION') {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
           else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
           else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
           else router.replace(safeRedirect || '/dashboard/buyer');
@@ -56,7 +54,6 @@ function PostSignupDashboardContent() {
         if (status.onboardingStatus === 'IN_PROGRESS') {
           if (status.role === 'FARMER') router.replace('/onboarding/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/onboarding/worker');
-          else if (status.role === 'TRANSPORT_PROVIDER') router.replace('/onboarding/transport');
           return;
         }
 

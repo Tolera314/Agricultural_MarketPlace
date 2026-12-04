@@ -32,7 +32,6 @@ export async function getOnboardingStatus(req: Request, res: Response, next: Nex
           buyerProfile: true,
           farmerProfile: true,
           deliveryProfile: true,
-          transportProviderProfile: true,
         },
       });
     } catch (dbErr: any) {
@@ -78,6 +77,9 @@ export async function getOnboardingStatus(req: Request, res: Response, next: Nex
               vehicleType: user.deliveryProfile.vehicleType,
               vehiclePlate: user.deliveryProfile.vehiclePlate,
               vehicleCapacityKg: user.deliveryProfile.vehicleCapacityKg,
+              usableCargoVolumeM3: user.deliveryProfile.usableCargoVolumeM3,
+              hasRefrigeration: user.deliveryProfile.hasRefrigeration,
+              operatingCities: user.deliveryProfile.operatingCities,
               availability: user.deliveryProfile.availability,
               verificationStatus: user.deliveryProfile.verificationStatus,
               verificationNote: (user.deliveryProfile as any).verificationNote || null,
@@ -91,15 +93,6 @@ export async function getOnboardingStatus(req: Request, res: Response, next: Nex
           ? {
               id: user.buyerProfile.id,
               preferredDeliveryAddress: user.buyerProfile.preferredDeliveryAddress,
-            }
-          : null,
-        transportProviderProfile: user.transportProviderProfile
-          ? {
-              id: user.transportProviderProfile.id,
-              companyName: user.transportProviderProfile.companyName,
-              verificationStatus: user.transportProviderProfile.verificationStatus,
-              verificationNote: user.transportProviderProfile.verificationNote,
-              operatingCities: user.transportProviderProfile.operatingCities,
             }
           : null,
       },
@@ -126,13 +119,13 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
     }
 
     const { role } = req.body;
-    const allowedRoles = ['BUYER', 'FARMER', 'DELIVERY_WORKER', 'TRANSPORT_PROVIDER'];
+    const allowedRoles = ['BUYER', 'FARMER', 'DELIVERY_WORKER'];
     if (!role || !allowedRoles.includes(role)) {
       return res.status(400).json({
         success: false,
         error: {
           field: 'role',
-          message: 'Please choose a valid account role: Buyer, Farmer, Local Courier, or Transport Provider.',
+          message: 'Please choose a valid account role: Buyer, Farmer, or Delivery Worker.',
         },
       });
     }
@@ -145,14 +138,11 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       });
     }
 
-    const isCourierUpgradingToProvider = user.role === 'DELIVERY_WORKER' && role === 'TRANSPORT_PROVIDER';
-
-    // Protection: Prevent arbitrary role switching if already verified (except Buyer -> any or DeliveryWorker upgrading to TransportProvider)
+    // Protection: Prevent arbitrary role switching if already verified (except Buyer -> any)
     if (
       (user as any).onboardingStatus === 'COMPLETED' &&
       user.role !== 'BUYER' &&
-      user.role !== role &&
-      !isCourierUpgradingToProvider
+      user.role !== role
     ) {
       return res.status(403).json({
         success: false,
@@ -752,7 +742,10 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
       vehicleType,
       vehiclePlate,
       vehicleCapacityKg,
+      usableCargoVolumeM3,
+      hasRefrigeration,
       operatingCity,
+      operatingCities,
       deliveryZoneId,
       identityType,
       identityNumber,
@@ -829,6 +822,24 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
     const parsedCap = typeof vehicleCapacityKg === 'number' ? vehicleCapacityKg : parseFloat(String(vehicleCapacityKg || ''));
     const capacityKg = isNaN(parsedCap) || parsedCap <= 0 ? (isMotorized ? 150 : 25) : parsedCap;
 
+    const isTruckIntercity = ['PICKUP_TRUCK', 'TRUCK'].includes(vehicleType);
+    const parsedVolume =
+      typeof usableCargoVolumeM3 === 'number'
+        ? usableCargoVolumeM3
+        : parseFloat(String(usableCargoVolumeM3 || ''));
+    const volumeM3 =
+      !isNaN(parsedVolume) && parsedVolume > 0
+        ? parsedVolume
+        : isTruckIntercity
+        ? Math.max(1, Number((capacityKg / 180).toFixed(2)))
+        : null;
+    const coldChainReady = isTruckIntercity ? Boolean(hasRefrigeration) : false;
+    const normalizedOperatingCities = Array.isArray(operatingCities)
+      ? operatingCities.filter((c: any) => typeof c === 'string' && c.trim()).map((c: string) => c.trim())
+      : typeof operatingCity === 'string' && operatingCity.trim()
+      ? [operatingCity.trim()]
+      : ['Addis Ababa'];
+
     // Safe foreign key lookup for deliveryZoneId (prevents foreign key constraint crash)
     let validDeliveryZoneId: string | null = null;
     if (deliveryZoneId && typeof deliveryZoneId === 'string' && deliveryZoneId.trim() !== '') {
@@ -885,6 +896,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
             vehicleType: vehicleType as VehicleType,
             vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
             vehicleCapacityKg: capacityKg,
+            usableCargoVolumeM3: volumeM3,
+            hasRefrigeration: coldChainReady,
+            operatingCities: normalizedOperatingCities,
             verificationStatus: VerificationStatus.PENDING,
             verificationNote: 'Pending administrator fleet compliance review.',
             verificationDocuments: verificationDocs as any,
@@ -896,6 +910,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
             vehicleType: vehicleType as VehicleType,
             vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
             vehicleCapacityKg: capacityKg,
+            usableCargoVolumeM3: volumeM3,
+            hasRefrigeration: coldChainReady,
+            operatingCities: normalizedOperatingCities,
             verificationStatus: VerificationStatus.PENDING,
             verificationNote: 'Resubmitted — pending administrator fleet compliance review.',
             verificationDocuments: verificationDocs as any,
@@ -914,6 +931,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
               vehicleType: vehicleType as VehicleType,
               vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
               vehicleCapacityKg: capacityKg,
+              usableCargoVolumeM3: volumeM3,
+              hasRefrigeration: coldChainReady,
+              operatingCities: normalizedOperatingCities,
               verificationStatus: VerificationStatus.PENDING,
               verificationNote: 'Pending administrator fleet compliance review.',
               verificationDocuments: verificationDocs as any,
@@ -925,6 +945,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
               vehicleType: vehicleType as VehicleType,
               vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
               vehicleCapacityKg: capacityKg,
+              usableCargoVolumeM3: volumeM3,
+              hasRefrigeration: coldChainReady,
+              operatingCities: normalizedOperatingCities,
               verificationStatus: VerificationStatus.PENDING,
               verificationNote: 'Resubmitted — pending administrator fleet compliance review.',
               verificationDocuments: verificationDocs as any,
@@ -971,174 +994,6 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
         submittedAt: verificationDocs.submittedAt,
-        user: {
-          id: result.user.id,
-          fullName: result.user.fullName,
-          phone: result.user.phone,
-          email: result.user.email,
-          role: result.user.role,
-          isVerified: result.user.isVerified,
-          onboardingStatus: result.user.onboardingStatus,
-        },
-      },
-    });
-  } catch (err: any) {
-    return next(err);
-  }
-}
-
-/**
- * 7. POST /api/onboarding/submit-transport-provider
- * Commercial Freight Fleet & Inter-City Transport Provider onboarding submission.
- */
-export async function submitTransportProviderApplication(req: Request, res: Response, next: NextFunction) {
-  try {
-    const userId = req.auth?.sub;
-    if (!userId) {
-      return res.status(401).json({ success: false, error: { field: 'auth', message: 'Authentication required.' } });
-    }
-
-    const {
-      companyName,
-      businessLicenseNo,
-      tinNumber,
-      contactPhone,
-      contactEmail,
-      operatingCities,
-      licenseDocUrl,
-      insuranceDocUrl,
-      plateNumber,
-      vehicleCategory,
-      payloadCapacityKg,
-      usableCargoVolumeM3,
-      hasRefrigeration,
-    } = req.body;
-
-    if (!companyName || String(companyName).trim().length < 2) {
-      return res.status(400).json({
-        success: false,
-        error: { field: 'companyName', message: 'Company or commercial transport operator name is required.' },
-      });
-    }
-    if (!contactPhone || String(contactPhone).trim().length < 7) {
-      return res.status(400).json({
-        success: false,
-        error: { field: 'contactPhone', message: 'Valid business contact phone is required.' },
-      });
-    }
-
-    const citiesArray = Array.isArray(operatingCities)
-      ? operatingCities.filter((c: any) => typeof c === 'string' && c.trim())
-      : typeof operatingCities === 'string'
-      ? operatingCities.split(',').map((s) => s.trim()).filter(Boolean)
-      : ['Addis Ababa'];
-
-    const docsPayload = {
-      licenseDocUrl: licenseDocUrl || null,
-      insuranceDocUrl: insuranceDocUrl || null,
-      submittedAt: new Date().toISOString(),
-    };
-
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedUser = await tx.user.update({
-        where: { id: userId },
-        data: {
-          role: 'TRANSPORT_PROVIDER',
-          onboardingStatus: 'PENDING_VERIFICATION',
-          onboardingDraft: Prisma.DbNull,
-        },
-      });
-
-      const profile = await tx.transportProviderProfile.upsert({
-        where: { userId },
-        create: {
-          userId,
-          companyName: String(companyName).trim(),
-          businessLicenseNo: businessLicenseNo ? String(businessLicenseNo).trim() : null,
-          tinNumber: tinNumber ? String(tinNumber).trim() : null,
-          contactPhone: String(contactPhone).trim(),
-          contactEmail: contactEmail ? String(contactEmail).trim() : null,
-          operatingCities: citiesArray.length ? citiesArray : ['Addis Ababa'],
-          verificationStatus: 'PENDING',
-          verificationNote: 'Pending administrator commercial carrier & fleet verification.',
-          verificationDocuments: docsPayload as any,
-        },
-        update: {
-          companyName: String(companyName).trim(),
-          businessLicenseNo: businessLicenseNo ? String(businessLicenseNo).trim() : null,
-          tinNumber: tinNumber ? String(tinNumber).trim() : null,
-          contactPhone: String(contactPhone).trim(),
-          contactEmail: contactEmail ? String(contactEmail).trim() : null,
-          operatingCities: citiesArray.length ? citiesArray : ['Addis Ababa'],
-          verificationStatus: 'PENDING',
-          verificationNote: 'Resubmitted — pending administrator commercial carrier verification.',
-          verificationDocuments: docsPayload as any,
-        },
-      });
-
-      if (plateNumber && vehicleCategory && Number(payloadCapacityKg) > 0) {
-        const normalizedPlate = String(plateNumber).trim().toUpperCase();
-        const existingVehicle = await tx.transportVehicle.findUnique({
-          where: { plateNumber: normalizedPlate },
-        });
-        if (existingVehicle && existingVehicle.providerId !== profile.id) {
-          throw Object.assign(new Error(`Vehicle with plate number ${normalizedPlate} is already registered to another transport provider.`), {
-            status: 409,
-            field: 'plateNumber',
-          });
-        }
-        if (existingVehicle) {
-          await tx.transportVehicle.update({
-            where: { id: existingVehicle.id },
-            data: {
-              category: vehicleCategory,
-              payloadCapacityKg: Number(payloadCapacityKg),
-              usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
-              hasRefrigeration: Boolean(hasRefrigeration),
-            },
-          });
-        } else {
-          await tx.transportVehicle.create({
-            data: {
-              providerId: profile.id,
-              plateNumber: normalizedPlate,
-              category: vehicleCategory,
-              payloadCapacityKg: Number(payloadCapacityKg),
-              usableCargoVolumeM3: Number(usableCargoVolumeM3) > 0 ? Number(usableCargoVolumeM3) : 15,
-              hasRefrigeration: Boolean(hasRefrigeration),
-              verificationStatus: 'PENDING',
-              status: 'AVAILABLE',
-            },
-          });
-        }
-      }
-
-      await tx.auditLog.create({
-        data: {
-          actorId: userId,
-          action: AuditAction.CREATE,
-          entityType: 'TransportProviderProfile',
-          entityId: profile.id,
-          newValue: { companyName: profile.companyName, verificationStatus: 'PENDING' },
-        },
-      });
-
-      return { user: updatedUser, profile };
-    });
-
-    const token = jwt.sign(
-      { sub: result.user.id, role: result.user.role },
-      getJwtSecret(),
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: 'Transport Provider application submitted. Administrator verification is pending.',
-      data: {
-        token,
-        profileId: result.profile.id,
-        verificationStatus: result.profile.verificationStatus,
         user: {
           id: result.user.id,
           fullName: result.user.fullName,
