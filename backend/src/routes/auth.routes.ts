@@ -21,6 +21,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { handleSingleUpload, uploadMemoryImage } from "../middleware/upload.js";
 import {
   authRateLimiter,
+  refreshRateLimiter,
   passwordRecoveryLimiter,
   otpVerificationLimiter,
 } from "../middleware/rateLimiter.js";
@@ -34,7 +35,7 @@ router.post("/resend-otp", otpVerificationLimiter, handleResendOTP);
 
 // Session authentication and management
 router.post("/login", authRateLimiter, handleLogin);
-router.post("/refresh", authRateLimiter, handleRefreshToken);
+router.post("/refresh", refreshRateLimiter, handleRefreshToken);
 router.post("/logout", handleLogout);
 router.post("/logout-all", requireAuth, handleLogoutAll);
 router.get("/me", requireAuth, handleGetMe);

@@ -1,14 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import prisma from '../config/prisma.js';
 import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
 import { uploadToCloudinary, validateFileBuffer, inMemoryAssetStore } from '../services/cloudinary.service.js';
 import { VerificationStatus, AuditAction, VehicleType, Prisma } from '@prisma/client';
 import { NotificationService } from '../services/notification.service.js';
-import { getJwtSecret } from '../middleware/requireAuth.js';
-
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+import { signAccessToken } from '../services/auth.service.js';
+import { getAccessCookieOptions } from './auth.controller.js';
 
 /**
  * 1. GET /api/onboarding/status
@@ -187,17 +185,19 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       });
     }
 
-    // Refresh JWT with the newly assigned role
-    const token = jwt.sign(
-      { sub: updatedUser.id, role: updatedUser.role },
-      getJwtSecret(),
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
+    // Issue a short-lived revocable access JWT with the updated role & tokenVersion, and sync HttpOnly cookie
+    const token = signAccessToken({
+      id: updatedUser.id,
+      role: updatedUser.role,
+      tokenVersion: updatedUser.tokenVersion,
+    });
+    res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
     return res.json({
       success: true,
       message: `Role assigned successfully as ${role}.`,
       data: {
+        accessToken: token,
         token,
         user: {
           id: updatedUser.id,
@@ -693,17 +693,19 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       return { user, profile };
     });
 
-    // Refresh JWT with the newly updated FARMER role
-    const token = jwt.sign(
-      { sub: result.user.id, role: result.user.role },
-      getJwtSecret(),
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
+    // Issue a short-lived revocable access JWT with updated FARMER role & tokenVersion, and sync cookie
+    const token = signAccessToken({
+      id: result.user.id,
+      role: result.user.role,
+      tokenVersion: result.user.tokenVersion,
+    });
+    res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
     return res.status(200).json({
       success: true,
       message: 'Farmer verification application submitted successfully. Administrator review is pending.',
       data: {
+        accessToken: token,
         token,
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
@@ -979,17 +981,19 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
       return { user, profile };
     });
 
-    // Refresh JWT with the newly updated DELIVERY_WORKER role
-    const token = jwt.sign(
-      { sub: result.user.id, role: result.user.role },
-      getJwtSecret(),
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
+    // Issue a short-lived revocable access JWT with updated DELIVERY_WORKER role & tokenVersion, and sync cookie
+    const token = signAccessToken({
+      id: result.user.id,
+      role: result.user.role,
+      tokenVersion: result.user.tokenVersion,
+    });
+    res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
     return res.status(200).json({
       success: true,
       message: 'Delivery Worker application submitted successfully. Administrator review is pending.',
       data: {
+        accessToken: token,
         token,
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,

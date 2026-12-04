@@ -53,7 +53,7 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
-import { getAccessToken, getCachedUserProfile, logout } from '@/lib/auth';
+import { authFetch, getCachedUserProfile, logout } from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
 import { useAuth } from '@/context/AuthContext';
 import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
@@ -613,12 +613,8 @@ function BuyerDashboardContent(props: any) {
         // If Chapa payment chosen and not awaiting admin approval, initiate gateway checkout
         if (paymentMethod === 'CHAPA' && res.data.id && res.data.status !== 'PENDING_APPROVAL') {
           try {
-            const chapaRes = await fetch(`${API_BASE_URL}/api/payment/chapa/initialize`, {
+            const chapaRes = await authFetch('/api/payment/chapa/initialize', {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${getAccessToken()}`,
-              },
               body: JSON.stringify({
                 orderId: res.data.id,
                 returnUrl: `${window.location.origin}/dashboard/buyer?tab=orders`,

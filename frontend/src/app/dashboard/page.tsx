@@ -6,74 +6,103 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowRight, Sparkles, UserCheck } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { onboardingApi } from '@/lib/onboardingApi';
-import { getCachedUserProfile } from '@/lib/auth';
+import {
+  getCachedUserProfile,
+  getDashboardRouteForUser,
+  sanitizeRedirectPath,
+  clearClientSessionState,
+} from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
 
 function PostSignupDashboardContent() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect');
-  const safeRedirect = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
-    ? rawRedirect
-    : null;
+  const safeRedirect = sanitizeRedirectPath(searchParams.get('redirect'));
 
   const [loading, setLoading] = useState(true);
+  const [routeError, setRouteError] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>(() => user?.fullName || getCachedUserProfile()?.fullName || '');
 
-  useEffect(() => {
-    async function checkUserStatus() {
-      try {
-        const status = await onboardingApi.getStatus();
-        if (status.fullName) {
-          setUserName(status.fullName);
-        }
-
-        // If user has already completed onboarding, route to their role dashboard
-        if (status.onboardingStatus === 'COMPLETED') {
-          if (status.role === 'FARMER') router.replace('/dashboard/farmer');
-          else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
-          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
-          else router.replace(safeRedirect || '/dashboard/buyer');
-          return;
-        }
-
-        // If pending verification, route to their intended role dashboard
-        if (status.onboardingStatus === 'PENDING_VERIFICATION') {
-          if (status.role === 'FARMER') router.replace('/dashboard/farmer');
-          else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
-          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
-          else router.replace(safeRedirect || '/dashboard/buyer');
-          return;
-        }
-
-        // If in progress with chosen role, direct to their wizard
-        if (status.onboardingStatus === 'IN_PROGRESS') {
-          if (status.role === 'FARMER') router.replace('/onboarding/farmer');
-          else if (status.role === 'DELIVERY_WORKER') router.replace('/onboarding/worker');
-          return;
-        }
-
-        // User is in PENDING_ROLE (just signed up)
-        setLoading(false);
-      } catch (err) {
-        // Fallback: check cached user profile
-        const cached = getCachedUserProfile();
-        if (cached?.fullName) {
-          setUserName(cached.fullName);
-        }
-        setLoading(false);
+  const resolveAndNavigate = React.useCallback(async () => {
+    setLoading(true);
+    setRouteError(null);
+    try {
+      const status = await onboardingApi.getStatus();
+      if (status.fullName) {
+        setUserName(status.fullName);
       }
-    }
 
-    checkUserStatus();
-  }, [router]);
+      if (status.onboardingStatus === 'PENDING_ROLE') {
+        setLoading(false);
+        return;
+      }
+
+      const target = getDashboardRouteForUser(
+        { role: status.role, onboardingStatus: status.onboardingStatus },
+        safeRedirect
+      );
+      router.replace(target);
+    } catch (err: any) {
+      if (err?.status === 401 || err?.status === 403) {
+        clearClientSessionState();
+        router.replace('/login?redirect=%2Fdashboard&session=expired');
+        return;
+      }
+      // Fallback: if authenticated in memory and already COMPLETED, still route safely
+      if (user && user.onboardingStatus && user.onboardingStatus !== 'PENDING_ROLE') {
+        router.replace(getDashboardRouteForUser(user, safeRedirect));
+        return;
+      }
+      setRouteError(err?.message || 'Unable to verify your dashboard session. Please try again.');
+      setLoading(false);
+    }
+  }, [router, safeRedirect, user]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated || !user) {
+      router.replace('/login?redirect=%2Fdashboard&session=expired');
+      return;
+    }
+    resolveAndNavigate();
+  }, [authLoading, isAuthenticated, user, resolveAndNavigate, router]);
 
   if (loading) {
     return <DashboardScreenSkeleton />;
+  }
+
+  if (routeError) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white dark:bg-[#0D2118] border border-[#DEECE2] dark:border-[#1E4130] rounded-3xl p-8 text-center space-y-4 shadow-xl">
+          <h2 className="text-xl font-extrabold text-[#093522] dark:text-[#EEFAF3]">
+            Dashboard Connection Delayed
+          </h2>
+          <p className="text-sm text-[#466957] dark:text-[#90B8A3]">{routeError}</p>
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            <button
+              type="button"
+              onClick={resolveAndNavigate}
+              className="flex-1 py-3 px-4 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold text-sm cursor-pointer transition-colors"
+            >
+              Retry Dashboard
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearClientSessionState();
+                router.replace('/login?session=expired');
+              }}
+              className="flex-1 py-3 px-4 rounded-xl border border-[#CDE0D4] dark:border-[#1E4130] text-[#075C3B] dark:text-[#34D399] font-bold text-sm cursor-pointer transition-colors"
+            >
+              Sign In Again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

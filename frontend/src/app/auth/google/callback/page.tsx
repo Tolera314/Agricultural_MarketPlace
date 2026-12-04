@@ -3,7 +3,7 @@
 import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { loginWithGoogle, linkGoogleAccount, AuthUser } from '@/lib/auth';
+import { loginWithGoogle, linkGoogleAccount, AuthUser, getDashboardRouteForUser } from '@/lib/auth';
 import { AlertCircle, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X } from 'lucide-react';
 
 function GoogleCallbackContent() {
@@ -21,35 +21,8 @@ function GoogleCallbackContent() {
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const routeUser = (user: AuthUser, redirectUrl?: string) => {
-    if (redirectUrl) {
-      router.push(redirectUrl);
-      return;
-    }
-
-    const userRole = user.role;
-    const onboardingStatus = user.onboardingStatus;
-
-    if (onboardingStatus === 'PENDING_ROLE') {
-      router.push('/dashboard');
-    } else if (onboardingStatus === 'IN_PROGRESS') {
-      if (userRole === 'FARMER') router.push('/onboarding/farmer');
-      else if (userRole === 'DELIVERY_WORKER') router.push('/onboarding/worker');
-      else router.push('/onboarding/select-role');
-    } else if (onboardingStatus === 'PENDING_VERIFICATION') {
-      if (userRole === 'FARMER') router.push('/dashboard/farmer');
-      else if (userRole === 'DELIVERY_WORKER') router.push('/dashboard/worker');
-      else router.push('/dashboard/buyer');
-    } else if (userRole === 'DELIVERY_WORKER') {
-      router.push('/dashboard/worker');
-    } else if (userRole === 'SUPERADMIN') {
-      router.push('/dashboard/superadmin');
-    } else if (userRole === 'ADMIN') {
-      router.push('/dashboard/admin');
-    } else if (userRole === 'FARMER') {
-      router.push('/dashboard/farmer');
-    } else {
-      router.push('/dashboard/buyer');
-    }
+    const candidate = redirectUrl && redirectUrl !== '/dashboard' ? redirectUrl : null;
+    router.replace(getDashboardRouteForUser(user, candidate));
   };
 
   useEffect(() => {
