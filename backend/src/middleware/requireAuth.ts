@@ -155,7 +155,6 @@ function formatRoleName(role: string): string {
     case 'BUYER': return 'Customer (Buyer)';
     case 'FARMER': return 'Farmer (Seller)';
     case 'DELIVERY_WORKER': return 'Delivery Courier';
-    case 'TRANSPORT_PROVIDER': return 'Commercial Transport Provider';
     case 'ADMIN': return 'Administrator';
     case 'SUPERADMIN': return 'System Administrator';
     default: return role;

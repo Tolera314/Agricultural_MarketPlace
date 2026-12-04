@@ -670,9 +670,7 @@ function BuyerDashboardContent(props: any) {
           status: shipData.status,
           originCity: shipData.originCity,
           destinationCity: shipData.destinationCity,
-          provider: shipData.provider,
-          vehicle: shipData.vehicle,
-          driver: shipData.driver,
+          worker: shipData.worker,
           events: shipData.events || [],
           incidents: shipData.incidents || [],
           deliveryOtp: shipData.deliveryOtp || orderMatch?.deliveryOtp,
@@ -2345,9 +2343,9 @@ function BuyerDashboardContent(props: any) {
             <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-2 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#075C3B] dark:text-[#34D399]">
-                  {trackingOrder.isIntercity ? 'Commercial Carrier & Driver' : 'Assigned Courier'}
+                  {trackingOrder.isIntercity ? 'Assigned Inter-City Truck Worker' : 'Assigned Courier'}
                 </span>
-                {trackingOrder.vehicle?.hasRefrigeration && (
+                {trackingOrder.worker?.deliveryProfile?.hasRefrigeration && (
                   <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
                     ❄️ Cold-Chain Active
                   </span>
@@ -2355,16 +2353,16 @@ function BuyerDashboardContent(props: any) {
               </div>
               <div className="text-[#1E2923] dark:text-white font-semibold">
                 {trackingOrder.isIntercity
-                  ? `${trackingOrder.driver?.fullName || 'Assigned Carrier Driver'} (${trackingOrder.vehicle?.plateNumber || 'Commercial Truck'})`
+                  ? `${trackingOrder.worker?.fullName || 'Awaiting Assigned Truck Worker'} (${trackingOrder.worker?.deliveryProfile?.vehiclePlate || trackingOrder.worker?.deliveryProfile?.vehicleType?.replace(/_/g, ' ') || 'Commercial Truck'})`
                   : `${trackingOrder.courier?.name} (${trackingOrder.courier?.vehicleType})`}
               </div>
               <div className="text-[#517663] dark:text-[#88B8A0] flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5" />
                 <a
-                  href={`tel:${trackingOrder.isIntercity ? trackingOrder.driver?.phone : trackingOrder.courier?.phone}`}
+                  href={`tel:${trackingOrder.isIntercity ? trackingOrder.worker?.phone : trackingOrder.courier?.phone}`}
                   className="hover:underline font-bold text-emerald-600"
                 >
-                  {trackingOrder.isIntercity ? trackingOrder.driver?.phone || '+251 91 100 0000' : trackingOrder.courier?.phone}
+                  {trackingOrder.isIntercity ? trackingOrder.worker?.phone || '+251 91 100 0000' : trackingOrder.courier?.phone}
                 </a>
               </div>
             </div>

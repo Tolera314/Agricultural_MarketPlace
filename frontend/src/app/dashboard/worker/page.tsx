@@ -54,6 +54,7 @@ import { AdminLocationViewModal } from '@/components/location/AdminLocationViewM
 import { ActiveDeliverySection } from '@/components/worker/ActiveDeliverySection';
 import { CodReconciliationModal } from '@/components/worker/CodReconciliationModal';
 import { ReportIncidentModal } from '@/components/worker/ReportIncidentModal';
+import { IntercityFreightSection } from '@/components/worker/IntercityFreightSection';
 import { workerApi } from '@/lib/workerApi';
 import { getAccessToken, logout } from '@/lib/auth';
 import { flushOfflineQueue, getOfflineQueue } from '@/lib/offlineQueue';
@@ -69,6 +70,7 @@ import type {
 const NAV_ITEMS = [
   { key: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { key: 'offers', label: 'Delivery Requests', icon: Package, badgeKey: 'availableOrders' },
+  { key: 'intercity', label: 'Inter-City Freight', icon: Layers, badgeKey: 'intercityBadge' },
   { key: 'active', label: 'Active Delivery', icon: Navigation, badgeKey: 'hasActive' },
   { key: 'deliveries', label: 'My Deliveries', icon: Truck },
   { key: 'earnings', label: 'Earnings & COD', icon: DollarSign, badgeKey: 'hasCod' },
@@ -591,6 +593,8 @@ function EditVehicleModal({
   initialType = 'MOTORCYCLE',
   initialCapacity = 0,
   initialPlate = '',
+  initialVolumeM3 = 0,
+  initialRefrigeration = false,
   onSave,
 }: {
   open: boolean;
@@ -598,13 +602,34 @@ function EditVehicleModal({
   initialType?: string;
   initialCapacity?: number;
   initialPlate?: string;
-  onSave: (data: { vehicleType: string; capacityKg: number; plate: string }) => void;
+  initialVolumeM3?: number;
+  initialRefrigeration?: boolean;
+  onSave: (data: {
+    vehicleType: string;
+    capacityKg: number;
+    plate: string;
+    usableCargoVolumeM3?: number;
+    hasRefrigeration?: boolean;
+  }) => void;
 }) {
   const [vehicleType, setVehicleType] = useState(initialType);
   const [capacityKg, setCapacityKg] = useState(initialCapacity);
   const [plate, setPlate] = useState(initialPlate);
+  const [volumeM3, setVolumeM3] = useState(initialVolumeM3);
+  const [hasRefrigeration, setHasRefrigeration] = useState(initialRefrigeration);
+
+  useEffect(() => {
+    if (open) {
+      setVehicleType(initialType);
+      setCapacityKg(initialCapacity);
+      setPlate(initialPlate);
+      setVolumeM3(initialVolumeM3);
+      setHasRefrigeration(initialRefrigeration);
+    }
+  }, [open, initialType, initialCapacity, initialPlate, initialVolumeM3, initialRefrigeration]);
 
   if (!open) return null;
+  const isTruckType = ['PICKUP_TRUCK', 'TRUCK'].includes(vehicleType);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
@@ -625,21 +650,35 @@ function EditVehicleModal({
               className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2.5 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
             >
               <option value="MOTORCYCLE">Motorcycle</option>
-              <option value="PICKUP_TRUCK">Pickup Truck</option>
+              <option value="PICKUP_TRUCK">Pickup Truck (Local &amp; Inter-City)</option>
               <option value="THREE_WHEELER">Three-Wheeler (Bajaj)</option>
               <option value="BICYCLE">Bicycle</option>
-              <option value="TRUCK">Van / Medium Truck</option>
+              <option value="TRUCK">Heavy Truck (Local Bulk &amp; Inter-City)</option>
             </select>
           </div>
 
-          <div>
-            <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Carrying Capacity (kg)</label>
-            <input
-              type="number"
-              value={capacityKg}
-              onChange={e => setCapacityKg(Number(e.target.value))}
-              className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Max Capacity (kg)</label>
+              <input
+                type="number"
+                value={capacityKg}
+                onChange={e => setCapacityKg(Number(e.target.value))}
+                className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
+              />
+            </div>
+            {isTruckType && (
+              <div>
+                <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Volume (m³)</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  value={volumeM3}
+                  onChange={e => setVolumeM3(Number(e.target.value))}
+                  className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
+                />
+              </div>
+            )}
           </div>
 
           <div>
@@ -647,10 +686,22 @@ function EditVehicleModal({
             <input
               type="text"
               value={plate}
-              onChange={e => setPlate(e.target.value)}
+              onChange={e => setPlate(e.target.value.toUpperCase())}
               className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
             />
           </div>
+
+          {isTruckType && (
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#0B3322] dark:text-[#EEFAF3] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasRefrigeration}
+                onChange={e => setHasRefrigeration(e.target.checked)}
+                className="accent-[#075C3B] w-4 h-4 rounded"
+              />
+              <span>Cold-Chain Refrigeration Equipped</span>
+            </label>
+          )}
         </div>
 
         <div className="p-4 border-t border-[#E3EDE6] dark:border-[#1E4130] flex gap-2 bg-slate-50 dark:bg-[#0A1812]">
@@ -662,7 +713,13 @@ function EditVehicleModal({
           </button>
           <button
             onClick={() => {
-              onSave({ vehicleType, capacityKg, plate });
+              onSave({
+                vehicleType,
+                capacityKg,
+                plate,
+                ...(isTruckType && volumeM3 > 0 ? { usableCargoVolumeM3: volumeM3 } : {}),
+                hasRefrigeration: isTruckType ? hasRefrigeration : false,
+              });
               onClose();
             }}
             className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer"
@@ -2090,6 +2147,8 @@ function WorkerDashboardContent(props: any) {
     vehicleType: 'MOTORCYCLE',
     capacityKg: 0,
     plate: '',
+    usableCargoVolumeM3: 0,
+    hasRefrigeration: false,
   });
 
   // Toast notification
@@ -2117,6 +2176,8 @@ function WorkerDashboardContent(props: any) {
             vehicleType: res.data.profile.vehicleType || 'MOTORCYCLE',
             capacityKg: res.data.profile.vehicleCapacityKg || 0,
             plate: res.data.profile.vehiclePlate || '',
+            usableCargoVolumeM3: res.data.profile.usableCargoVolumeM3 || 0,
+            hasRefrigeration: Boolean(res.data.profile.hasRefrigeration),
           });
         }
       } else {
@@ -2219,19 +2280,33 @@ function WorkerDashboardContent(props: any) {
   };
 
   // Handler: Save vehicle
-  const handleSaveVehicle = async (v: { vehicleType: string; capacityKg: number; plate: string }) => {
-    setVehicleState(v);
+  const handleSaveVehicle = async (v: {
+    vehicleType: string;
+    capacityKg: number;
+    plate: string;
+    usableCargoVolumeM3?: number;
+    hasRefrigeration?: boolean;
+  }) => {
     try {
       await workerApi.updateProfile({
         vehicleType: v.vehicleType,
         vehiclePlate: v.plate,
         vehicleCapacityKg: v.capacityKg,
+        ...(v.usableCargoVolumeM3 !== undefined ? { usableCargoVolumeM3: v.usableCargoVolumeM3 } : {}),
+        ...(v.hasRefrigeration !== undefined ? { hasRefrigeration: v.hasRefrigeration } : {}),
       });
-    } catch {
-      // saved locally
+      setVehicleState({
+        vehicleType: v.vehicleType,
+        capacityKg: v.capacityKg,
+        plate: v.plate,
+        usableCargoVolumeM3: v.usableCargoVolumeM3 || 0,
+        hasRefrigeration: Boolean(v.hasRefrigeration),
+      });
+      showToast('Vehicle information updated successfully!');
+      loadDashboard();
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to update vehicle details. Verified vehicles require admin review.');
     }
-    showToast('Vehicle information updated successfully!');
-    loadDashboard();
   };
 
   const handleLogout = async () => {
@@ -2273,6 +2348,11 @@ function WorkerDashboardContent(props: any) {
           if ('badgeKey' in item) {
             if (item.badgeKey === 'availableOrders' && (dashData?.metrics?.availableOrders ?? 0) > 0) {
               badgeText = dashData?.metrics?.availableOrders ?? null;
+            } else if (item.badgeKey === 'intercityBadge') {
+              const activeIc = dashData?.metrics?.activeIntercityShipments ?? 0;
+              const availIc = dashData?.metrics?.availableIntercityShipments ?? 0;
+              if (activeIc > 0) badgeText = 'RUN';
+              else if (availIc > 0) badgeText = availIc;
             } else if (item.badgeKey === 'hasActive' && dashData?.activeJob) {
               badgeText = 'LIVE';
             } else if (item.badgeKey === 'notifications' && unreadCount > 0) {
@@ -2552,6 +2632,14 @@ function WorkerDashboardContent(props: any) {
             />
           )}
 
+          {activeSection === 'intercity' && (
+            <IntercityFreightSection
+              profile={dashData?.profile}
+              onRefreshDashboard={loadDashboard}
+              onToast={showToast}
+            />
+          )}
+
           {activeSection === 'active' && (
             <ActiveDeliverySection
               onStatusUpdated={loadDashboard}
@@ -2632,6 +2720,8 @@ function WorkerDashboardContent(props: any) {
         initialType={vehicleState.vehicleType}
         initialCapacity={vehicleState.capacityKg}
         initialPlate={vehicleState.plate}
+        initialVolumeM3={vehicleState.usableCargoVolumeM3}
+        initialRefrigeration={vehicleState.hasRefrigeration}
         onSave={handleSaveVehicle}
       />
 

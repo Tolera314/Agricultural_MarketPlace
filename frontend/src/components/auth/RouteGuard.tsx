@@ -51,7 +51,6 @@ export function RouteGuard({
       const timer = setTimeout(() => {
         if (user.role === 'FARMER') router.replace('/dashboard/farmer');
         else if (user.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-        else if (user.role === 'TRANSPORT_PROVIDER') router.replace('/dashboard/transport');
         else if (user.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
         else if (user.role === 'ADMIN') router.replace('/dashboard/admin');
         else router.replace('/dashboard/buyer');
@@ -59,10 +58,9 @@ export function RouteGuard({
       return () => clearTimeout(timer);
     }
 
-    // 4. Onboarding lifecycle check for Farmers, Delivery Workers, & Transport Providers
-    if (user.role === 'FARMER' || user.role === 'DELIVERY_WORKER' || user.role === 'TRANSPORT_PROVIDER') {
-      const rolePrefix =
-        user.role === 'FARMER' ? 'farmer' : user.role === 'DELIVERY_WORKER' ? 'worker' : 'transport';
+    // 4. Onboarding lifecycle check for Farmers & Delivery Workers
+    if (user.role === 'FARMER' || user.role === 'DELIVERY_WORKER') {
+      const rolePrefix = user.role === 'FARMER' ? 'farmer' : 'worker';
 
       // Application genuinely in-progress and user is not on onboarding form -> finish onboarding forms
       if (user.onboardingStatus === 'IN_PROGRESS' && !pathname.startsWith(`/onboarding/${rolePrefix}`)) {
@@ -89,8 +87,6 @@ export function RouteGuard({
         ? '/dashboard/superadmin'
         : user.role === 'ADMIN'
         ? '/dashboard/admin'
-        : user.role === 'TRANSPORT_PROVIDER'
-        ? '/dashboard/transport'
         : user.role === 'DELIVERY_WORKER'
         ? '/dashboard/worker'
         : `/dashboard/${userRoleLower}`;

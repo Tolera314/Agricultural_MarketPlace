@@ -11,7 +11,7 @@ export interface OnboardingStatusData {
   fullName: string;
   phone: string;
   email?: string | null;
-  role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER' | 'ADMIN' | 'SUPERADMIN';
+  role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'ADMIN' | 'SUPERADMIN';
   isVerified: boolean;
   isActive: boolean;
   onboardingStatus: 'PENDING_ROLE' | 'IN_PROGRESS' | 'PENDING_VERIFICATION' | 'COMPLETED' | 'REJECTED';
@@ -33,6 +33,9 @@ export interface OnboardingStatusData {
     vehicleType: string;
     vehiclePlate?: string | null;
     vehicleCapacityKg?: number | null;
+    usableCargoVolumeM3?: number | null;
+    hasRefrigeration?: boolean;
+    operatingCities?: string[];
     availability: string;
     verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
     verificationNote?: string | null;
@@ -44,13 +47,6 @@ export interface OnboardingStatusData {
   buyerProfile?: {
     id: string;
     preferredDeliveryAddress?: string | null;
-  } | null;
-  transportProviderProfile?: {
-    id: string;
-    companyName: string;
-    verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
-    verificationNote?: string | null;
-    operatingCities: string[];
   } | null;
 }
 
@@ -86,7 +82,7 @@ export const onboardingApi = {
   /**
    * Submit role selection
    */
-  async selectRole(role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | 'TRANSPORT_PROVIDER'): Promise<{
+  async selectRole(role: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER'): Promise<{
     token: string;
     user: {
       id: string;
@@ -325,45 +321,6 @@ export const onboardingApi = {
       }
     }
 
-    return payload;
-  },
-
-  /**
-   * Submit Commercial Transport Provider application
-   */
-  async submitTransportProviderApplication(data: any): Promise<{
-    profileId: string;
-    verificationStatus: string;
-  }> {
-    let res: Response;
-    try {
-      res = await authFetch('/api/onboarding/submit-transport-provider', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      });
-    } catch (netErr: any) {
-      throw new ApiClientError({
-        code: 'NETWORK_ERROR',
-        message: getHumanReadableErrorMessage(netErr),
-        status: 0,
-      });
-    }
-
-    const parsed = await safeParseApiResponse<any>(res);
-    if (!parsed.ok) {
-      throw new ApiClientError(parsed.error || {
-        message: 'Unable to submit your transport provider application. Please check your entries.',
-        status: res.status,
-      });
-    }
-
-    const payload = parsed.data?.data !== undefined ? parsed.data.data : parsed.data;
-    if (payload?.token || payload?.accessToken) {
-      setAccessToken(payload.token || payload.accessToken);
-    }
-    if (payload?.user) {
-      setCurrentUser(payload.user);
-    }
     return payload;
   },
 };

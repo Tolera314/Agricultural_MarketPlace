@@ -280,9 +280,9 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
  * have real live orders to test and evaluate in the dashboard.
  */
 export async function seedDemoOrderAndDispatch(buyerId?: string): Promise<{ orderId: string; dispatchResult: DispatchResult }> {
-  // 1. Ensure or find a demo Farmer
+  // 1. Ensure or find a demo Farmer that actually has a FarmerProfile
   let farmer = await prisma.user.findFirst({
-    where: { role: 'FARMER' },
+    where: { role: 'FARMER', farmerProfile: { isNot: null } },
     include: { farmerProfile: true, productListings: true },
   });
 

@@ -12,7 +12,6 @@ import {
   resolveCityByCoordinatesOrName,
   updateLogisticsPolicy,
 } from '../services/logistics/policy.service.js';
-import { providerService } from '../services/logistics/provider.service.js';
 import { shipmentService } from '../services/logistics/shipment.service.js';
 import { consolidationService } from '../services/logistics/consolidation.service.js';
 import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
@@ -260,179 +259,83 @@ export const logisticsController = {
   },
 
   /**
-   * GET /api/logistics/providers/profile
+   * GET /api/logistics/worker/earnings
+   * Inter-city freight settlement earnings summary for the authenticated delivery worker.
    */
-  async getProviderProfile(req: Request, res: Response, next: NextFunction) {
+  async getWorkerEarnings(req: Request, res: Response, next: NextFunction) {
     try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      res.json({ success: true, data: profile });
+      const workerId = req.auth!.sub;
+      const settlements = await prisma.transportSettlement.findMany({
+        where: { workerId },
+        include: {
+          shipment: {
+            select: {
+              id: true,
+              trackingNumber: true,
+              originCityName: true,
+              destinationCityName: true,
+              status: true,
+            },
+          },
+          order: { select: { id: true, status: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      const totalEarned = settlements
+        .filter((s) => s.status === 'SETTLED')
+        .reduce((acc, s) => acc + Number(s.netCarrierPayout), 0);
+      const pendingSettlement = settlements
+        .filter((s) => s.status === 'PENDING_DELIVERY')
+        .reduce((acc, s) => acc + Number(s.netCarrierPayout), 0);
+      const eligibleForPayout = settlements
+        .filter((s) => s.status === 'ELIGIBLE_FOR_PAYOUT')
+        .reduce((acc, s) => acc + Number(s.netCarrierPayout), 0);
+      const heldDisputed = settlements
+        .filter((s) => s.status === 'ON_HOLD_DISPUTE')
+        .reduce((acc, s) => acc + Number(s.netCarrierPayout), 0);
+
+      res.json({
+        success: true,
+        data: {
+          summary: { totalEarned, pendingSettlement, eligibleForPayout, heldDisputed },
+          settlements,
+        },
+      });
     } catch (err) {
       next(err);
     }
   },
 
   /**
-   * PUT /api/logistics/providers/profile
+   * GET /api/logistics/worker/shipments
+   * All assigned, active, and completed inter-city freight shipments for the authenticated delivery worker.
    */
-  async updateProviderProfile(req: Request, res: Response, next: NextFunction) {
+  async getWorkerShipments(req: Request, res: Response, next: NextFunction) {
     try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) throw new NotFoundError('Transport provider profile');
-      const updated = await providerService.updateProviderProfile(profile.id, req.body);
-      res.json({ success: true, data: updated });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * POST /api/logistics/providers/register
-   */
-  async registerProvider(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.registerProvider(req.auth!.sub, req.body);
-      res.status(201).json({ success: true, data: profile });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * GET /api/logistics/providers/vehicles
-   */
-  async getVehicles(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) return res.json({ success: true, data: [] });
-      const vehicles = await providerService.getVehicles(profile.id);
-      res.json({ success: true, data: vehicles });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * POST /api/logistics/providers/vehicles
-   */
-  async addVehicle(req: Request, res: Response, next: NextFunction) {
-    try {
-      const userId = req.auth!.sub;
-      let providerId: string;
-      const existing = await providerService.getProfileByUserId(userId);
-      if (existing) {
-        providerId = existing.id;
-      } else {
-        const user = await prisma.user.findUnique({ where: { id: userId } });
-        const created = await providerService.registerProvider(userId, {
-          companyName: `${user?.fullName || 'Transporter'} Fleet`,
-          contactPhone: user?.phone || '+251911000000',
-          operatingCities: ['Addis Ababa'],
-        });
-        providerId = created.id;
-      }
-      const vehicle = await providerService.addVehicle(providerId, req.body);
-      res.status(201).json({ success: true, data: vehicle });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * PATCH /api/logistics/providers/vehicles/:vehicleId
-   */
-  async updateVehicle(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) throw new ForbiddenError('Transport provider profile required.');
-      const updated = await providerService.updateVehicle(
-        req.params.vehicleId as string,
-        profile.id,
-        req.body
-      );
-      res.json({ success: true, data: updated });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * GET /api/logistics/providers/drivers
-   */
-  async getDrivers(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) return res.json({ success: true, data: [] });
-      const drivers = await providerService.getDrivers(profile.id);
-      res.json({ success: true, data: drivers });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * POST /api/logistics/providers/drivers
-   */
-  async addDriver(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) throw new ForbiddenError('Transport provider profile required before adding drivers.');
-      const driver = await providerService.addDriver(profile.id, req.body);
-      res.status(201).json({ success: true, data: driver });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * PATCH /api/logistics/providers/drivers/:driverId
-   */
-  async updateDriver(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) throw new ForbiddenError('Transport provider profile required.');
-      const driver = await providerService.updateDriver(
-        req.params.driverId as string,
-        profile.id,
-        req.body
-      );
-      res.json({ success: true, data: driver });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * GET /api/logistics/providers/earnings
-   */
-  async getProviderEarnings(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) return res.json({ success: true, data: { summary: {}, settlements: [] } });
-      const data = await providerService.getProviderEarnings(profile.id);
-      res.json({ success: true, data });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * GET /api/logistics/providers/shipments
-   * All assigned, active, and completed freight shipments for the authenticated provider.
-   */
-  async getProviderShipments(req: Request, res: Response, next: NextFunction) {
-    try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) return res.json({ success: true, data: [] });
-
       const statusFilter = typeof req.query.status === 'string' && req.query.status !== 'ALL' ? req.query.status : undefined;
       const shipments = await prisma.shipment.findMany({
         where: {
-          assignedProviderId: profile.id,
+          assignedWorkerId: req.auth!.sub,
           ...(statusFilter ? { status: statusFilter as any } : {}),
         },
         include: {
-          vehicle: true,
-          driver: true,
+          worker: {
+            select: {
+              id: true,
+              fullName: true,
+              phone: true,
+              deliveryProfile: {
+                select: {
+                  vehicleType: true,
+                  vehiclePlate: true,
+                  vehicleCapacityKg: true,
+                  usableCargoVolumeM3: true,
+                  hasRefrigeration: true,
+                },
+              },
+            },
+          },
           pickups: { orderBy: { pickupSequence: 'asc' } },
           events: { orderBy: { occurredAt: 'desc' } },
           incidents: { orderBy: { createdAt: 'desc' } },
@@ -464,33 +367,43 @@ export const logisticsController = {
 
   /**
    * GET /api/logistics/shipments/available
-   * Verified carriers inspect unassigned fixed-price shipments matching vehicle capability.
+   * Verified truck delivery workers inspect unassigned fixed-price inter-city shipments matching vehicle capability.
    */
   async getAvailableShipments(req: Request, res: Response, next: NextFunction) {
     try {
       const isAdmin = isAdminRole(req.auth?.role);
-      const profile = isAdmin ? null : await providerService.getProfileByUserId(req.auth!.sub);
+      const worker = isAdmin
+        ? null
+        : await prisma.user.findUnique({
+            where: { id: req.auth!.sub },
+            include: { deliveryProfile: true },
+          });
 
-      if (!isAdmin && (!profile || profile.verificationStatus !== 'VERIFIED' || !profile.isActive)) {
+      const profile = worker?.deliveryProfile;
+
+      if (!isAdmin && (!worker || !worker.isActive || !profile || profile.verificationStatus !== 'VERIFIED')) {
         return res.json({
           success: true,
           data: [],
           meta: {
-            providerVerified: false,
+            workerVerified: false,
             verificationStatus: profile?.verificationStatus || 'UNREGISTERED',
-            message: 'Account must be verified by administrators before claiming inter-city freight shipments.',
+            message: 'Your delivery worker account must be verified by administrators before claiming inter-city freight shipments.',
           },
         });
       }
 
-      const verifiedVehicles = profile?.vehicles.filter((v) => v.verificationStatus === 'VERIFIED') || [];
-      const maxPayload = verifiedVehicles.reduce((m, v) => Math.max(m, v.payloadCapacityKg), 0);
-      const hasColdChain = verifiedVehicles.some((v) => v.hasRefrigeration);
+      const isTruckVehicle = profile ? ['PICKUP_TRUCK', 'TRUCK'].includes(profile.vehicleType) : false;
+      const maxPayload = Number(profile?.vehicleCapacityKg || 0);
+      const effectiveVolume = profile
+        ? profile.usableCargoVolumeM3 ?? Math.max(1, Number((maxPayload / 180).toFixed(2)))
+        : 0;
+      const hasColdChain = Boolean(profile?.hasRefrigeration);
 
       const shipments = await prisma.shipment.findMany({
         where: {
           status: { in: ['REQUESTED', 'QUOTATION_PENDING', 'SCHEDULED'] },
-          assignedVehicleId: null,
+          assignedWorkerId: null,
         },
         include: {
           shipmentOrders: {
@@ -518,29 +431,43 @@ export const logisticsController = {
         orderBy: { createdAt: 'desc' },
       });
 
-      // Annotate vehicle compatibility without leaking buyer personal PII/OTP
-      const annotated = shipments.map((s) => ({
-        ...s,
-        isCompatibleWithFleet: isAdmin
-          ? true
-          : verifiedVehicles.some(
-              (v) =>
-                v.payloadCapacityKg >= s.totalCargoWeightKg &&
-                v.usableCargoVolumeM3 >= s.totalCargoVolumeM3 &&
-                (!s.requiresColdChain || v.hasRefrigeration)
-            ),
-        fleetCompatibilityHint:
-          !isAdmin && s.requiresColdChain && !hasColdChain
-            ? 'Requires refrigerated cold-chain vehicle'
-            : !isAdmin && s.totalCargoWeightKg > maxPayload
-            ? `Exceeds your largest verified vehicle payload (${maxPayload} kg)`
-            : null,
-      }));
+      const annotated = shipments.map((s) => {
+        const compatible =
+          isAdmin ||
+          (isTruckVehicle &&
+            maxPayload >= s.totalCargoWeightKg &&
+            effectiveVolume >= s.totalCargoVolumeM3 &&
+            (!s.requiresColdChain || hasColdChain));
+
+        let hint: string | null = null;
+        if (!isAdmin && !isTruckVehicle) {
+          hint = `Requires Pickup Truck or Heavy Truck (your vehicle: ${profile?.vehicleType || 'Unset'})`;
+        } else if (!isAdmin && s.requiresColdChain && !hasColdChain) {
+          hint = 'Requires refrigerated cold-chain truck';
+        } else if (!isAdmin && s.totalCargoWeightKg > maxPayload) {
+          hint = `Exceeds your registered truck max capacity (${maxPayload} kg)`;
+        } else if (!isAdmin && s.totalCargoVolumeM3 > effectiveVolume) {
+          hint = `Exceeds your truck cargo volume (${effectiveVolume} m³)`;
+        }
+
+        return {
+          ...s,
+          isCompatibleWithVehicle: compatible,
+          vehicleCompatibilityHint: hint,
+        };
+      });
 
       res.json({
         success: true,
         data: annotated,
-        meta: { providerVerified: true },
+        meta: {
+          workerVerified: true,
+          isTruckVehicle,
+          vehicleType: profile?.vehicleType || null,
+          maxCapacityKg: maxPayload,
+          usableCargoVolumeM3: effectiveVolume,
+          hasRefrigeration: hasColdChain,
+        },
       });
     } catch (err) {
       next(err);
@@ -552,35 +479,10 @@ export const logisticsController = {
    */
   async acceptShipment(req: Request, res: Response, next: NextFunction) {
     try {
-      const profile = await providerService.getProfileByUserId(req.auth!.sub);
-      if (!profile) {
-        return res.status(403).json({ success: false, error: { message: 'Transport provider profile required.' } });
-      }
       const shipmentId = req.params.id as string;
-      const { vehicleId, driverId } = req.body;
-      if (!vehicleId) {
-        throw new BusinessRuleError('Please select a verified vehicle from your fleet.', 'VEHICLE_REQUIRED', 'vehicleId', 400);
-      }
-
-      const updated = await shipmentService.assignShipmentToVehicle(shipmentId, profile.id, vehicleId, driverId);
-      res.json({ success: true, data: updated });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  /**
-   * PATCH /api/logistics/shipments/:id/driver
-   */
-  async reassignShipmentDriver(req: Request, res: Response, next: NextFunction) {
-    try {
-      const shipmentId = req.params.id as string;
-      const { driverId } = req.body;
-      const updated = await shipmentService.reassignShipmentDriver(
-        shipmentId,
-        { userId: req.auth!.sub, role: req.auth!.role },
-        String(driverId || '')
-      );
+      const isAdmin = isAdminRole(req.auth?.role);
+      const targetWorkerId = isAdmin && req.body?.workerId ? String(req.body.workerId) : req.auth!.sub;
+      const updated = await shipmentService.assignShipmentToWorker(shipmentId, targetWorkerId, isAdmin);
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);
@@ -727,17 +629,17 @@ export const logisticsController = {
       }
 
       const isAdmin = isAdminRole(role);
-      const isProvider = shipment.provider?.userId === userId || shipment.driver?.userId === userId;
+      const isWorkerCarrier = shipment.assignedWorkerId === userId;
       const isBuyer = shipment.shipmentOrders.some((so) => so.order.buyerId === userId);
       const isFarmer = shipment.pickups.some((p) => p.farmerId === userId);
 
-      if (!isAdmin && !isProvider && !isBuyer && !isFarmer) {
+      if (!isAdmin && !isWorkerCarrier && !isBuyer && !isFarmer) {
         throw new ForbiddenError('You do not have permission to view this shipment.');
       }
 
       // Sanitize private fields strictly per participant role
       const sanitizedOrders = shipment.shipmentOrders
-        .filter((so) => isAdmin || isProvider || so.order.buyerId === userId)
+        .filter((so) => isAdmin || isWorkerCarrier || so.order.buyerId === userId)
         .map((so) => {
           const isThisBuyer = so.order.buyerId === userId;
           return {
@@ -791,9 +693,23 @@ export const logisticsController = {
         include: {
           shipment: {
             include: {
-              provider: { select: { id: true, companyName: true, contactPhone: true } },
-              vehicle: { select: { plateNumber: true, category: true, hasRefrigeration: true, currentLatitude: true, currentLongitude: true } },
-              driver: { select: { fullName: true, phone: true } },
+              worker: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  phone: true,
+                  deliveryProfile: {
+                    select: {
+                      vehicleType: true,
+                      vehiclePlate: true,
+                      vehicleCapacityKg: true,
+                      hasRefrigeration: true,
+                      lastLatitude: true,
+                      lastLongitude: true,
+                    },
+                  },
+                },
+              },
               pickups: {
                 select: { id: true, pickupSequence: true, pickupAddress: true, status: true, collectedAt: true },
                 orderBy: { pickupSequence: 'asc' },
@@ -834,9 +750,7 @@ export const logisticsController = {
           estimatedArrivalDate: shipmentOrder.shipment.estimatedArrivalDate,
           cargoWeightKg: shipmentOrder.cargoWeightKg,
           allocatedTransportCost: Number(shipmentOrder.allocatedTransportCost),
-          provider: shipmentOrder.shipment.provider,
-          vehicle: shipmentOrder.shipment.vehicle,
-          driver: shipmentOrder.shipment.driver,
+          worker: shipmentOrder.shipment.worker,
           pickups: shipmentOrder.shipment.pickups,
           events: shipmentOrder.shipment.events,
           incidents: shipmentOrder.shipment.incidents,
@@ -863,9 +777,21 @@ export const logisticsController = {
         include: {
           shipment: {
             include: {
-              provider: { select: { id: true, companyName: true, contactPhone: true } },
-              vehicle: { select: { id: true, plateNumber: true, category: true, hasRefrigeration: true } },
-              driver: { select: { id: true, fullName: true, phone: true } },
+              worker: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  phone: true,
+                  deliveryProfile: {
+                    select: {
+                      vehicleType: true,
+                      vehiclePlate: true,
+                      vehicleCapacityKg: true,
+                      hasRefrigeration: true,
+                    },
+                  },
+                },
+              },
               events: { orderBy: { occurredAt: 'desc' }, take: 5 },
               shipmentOrders: {
                 select: {
@@ -953,9 +879,9 @@ export const logisticsController = {
         activeShipments,
         deliveredShipments,
         partiallyDeliveredShipments,
-        pendingProviders,
-        verifiedProviders,
-        totalVehicles,
+        pendingTruckWorkers,
+        verifiedTruckWorkers,
+        totalIntercityWorkers,
         openDisputes,
         openIncidents,
         policy,
@@ -966,9 +892,15 @@ export const logisticsController = {
         }),
         prisma.shipment.count({ where: { status: 'DELIVERED' } }),
         prisma.shipment.count({ where: { status: 'PARTIALLY_DELIVERED' } }),
-        prisma.transportProviderProfile.count({ where: { verificationStatus: 'PENDING' } }),
-        prisma.transportProviderProfile.count({ where: { verificationStatus: 'VERIFIED' } }),
-        prisma.transportVehicle.count(),
+        prisma.deliveryWorkerProfile.count({
+          where: { vehicleType: { in: ['PICKUP_TRUCK', 'TRUCK'] }, verificationStatus: 'PENDING' },
+        }),
+        prisma.deliveryWorkerProfile.count({
+          where: { vehicleType: { in: ['PICKUP_TRUCK', 'TRUCK'] }, verificationStatus: 'VERIFIED' },
+        }),
+        prisma.deliveryWorkerProfile.count({
+          where: { vehicleType: { in: ['PICKUP_TRUCK', 'TRUCK'] } },
+        }),
         prisma.dispute.count({ where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } } }),
         prisma.shipmentIncident.count({ where: { status: { in: ['OPEN', 'INVESTIGATING'] } } }),
         getActiveLogisticsPolicy(),
@@ -981,9 +913,9 @@ export const logisticsController = {
           activeShipments,
           deliveredShipments,
           partiallyDeliveredShipments,
-          pendingProviders,
-          verifiedProviders,
-          totalVehicles,
+          pendingTruckWorkers,
+          verifiedTruckWorkers,
+          totalIntercityWorkers,
           openDisputes,
           openIncidents,
           policy,
@@ -1013,9 +945,22 @@ export const logisticsController = {
             : {}),
         },
         include: {
-          provider: true,
-          vehicle: true,
-          driver: true,
+          worker: {
+            select: {
+              id: true,
+              fullName: true,
+              phone: true,
+              deliveryProfile: {
+                select: {
+                  vehicleType: true,
+                  vehiclePlate: true,
+                  vehicleCapacityKg: true,
+                  usableCargoVolumeM3: true,
+                  hasRefrigeration: true,
+                },
+              },
+            },
+          },
           pickups: { orderBy: { pickupSequence: 'asc' } },
           incidents: { where: { status: { not: 'RESOLVED' } } },
           events: { orderBy: { occurredAt: 'desc' }, take: 5 },
@@ -1045,8 +990,11 @@ export const logisticsController = {
   async adminAssignShipment(req: Request, res: Response, next: NextFunction) {
     try {
       const shipmentId = req.params.id as string;
-      const { providerId, vehicleId, driverId } = req.body;
-      const updated = await shipmentService.assignShipmentToVehicle(shipmentId, providerId, vehicleId, driverId, true);
+      const { workerId } = req.body;
+      if (!workerId) {
+        throw new BusinessRuleError('Please select a verified truck delivery worker.', 'WORKER_REQUIRED', 'workerId', 400);
+      }
+      const updated = await shipmentService.assignShipmentToWorker(shipmentId, String(workerId), true);
       res.json({ success: true, data: updated });
     } catch (err) {
       next(err);
@@ -1098,25 +1046,59 @@ export const logisticsController = {
     }
   },
 
-  async getAdminProviders(req: Request, res: Response, next: NextFunction) {
+  async getAdminWorkers(req: Request, res: Response, next: NextFunction) {
     try {
-      const providers = await providerService.adminListProviders({
-        ...(typeof req.query.status === 'string' ? { status: req.query.status } : {}),
-        ...(typeof req.query.search === 'string' ? { search: req.query.search } : {}),
-      });
-      res.json({ success: true, data: providers });
-    } catch (err) {
-      next(err);
-    }
-  },
+      const verificationStatus =
+        typeof req.query.status === 'string' && req.query.status !== 'ALL' ? req.query.status : undefined;
+      const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
 
-  async getAdminVehicles(req: Request, res: Response, next: NextFunction) {
-    try {
-      const vehicles = await providerService.adminListVehicles({
-        ...(typeof req.query.status === 'string' ? { verificationStatus: req.query.status } : {}),
-        ...(typeof req.query.category === 'string' ? { category: req.query.category } : {}),
+      const workers = await prisma.user.findMany({
+        where: {
+          role: 'DELIVERY_WORKER',
+          deliveryProfile: {
+            is: {
+              vehicleType: { in: ['PICKUP_TRUCK', 'TRUCK'] },
+              ...(verificationStatus ? { verificationStatus: verificationStatus as any } : {}),
+            },
+          },
+          ...(search
+            ? {
+                OR: [
+                  { fullName: { contains: search, mode: 'insensitive' } },
+                  { phone: { contains: search, mode: 'insensitive' } },
+                  { deliveryProfile: { is: { vehiclePlate: { contains: search, mode: 'insensitive' } } } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          email: true,
+          isActive: true,
+          isVerified: true,
+          deliveryProfile: true,
+          assignedShipments: {
+            where: {
+              status: {
+                in: [
+                  'SCHEDULED',
+                  'PICKUP_IN_PROGRESS',
+                  'LOADING',
+                  'READY_FOR_DISPATCH',
+                  'IN_TRANSIT',
+                  'ARRIVED',
+                  'UNLOADING',
+                ],
+              },
+            },
+            select: { id: true, trackingNumber: true, status: true },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
       });
-      res.json({ success: true, data: vehicles });
+      res.json({ success: true, data: workers });
     } catch (err) {
       next(err);
     }
@@ -1195,44 +1177,6 @@ export const logisticsController = {
     }
   },
 
-  async adminVerifyProvider(req: Request, res: Response, next: NextFunction) {
-    try {
-      const providerId = req.params.id as string;
-      const { status, note } = req.body;
-      const updated = await providerService.adminVerifyProvider(providerId, status, note, req.auth!.sub);
-
-      if (updated.user?.id) {
-        NotificationService.notifyUserLogisticsEvent({
-          userId: updated.user.id,
-          title: `Transport Provider Status: ${status}`,
-          message:
-            status === 'VERIFIED'
-              ? `Congratulations! ${updated.companyName} is now verified to claim and operate inter-city freight shipments.`
-              : `Your commercial carrier verification status changed to ${status}.${note ? ` Note: ${note}` : ''}`,
-          type: 'PROVIDER_VERIFICATION_DECISION',
-          metadata: { providerId, status },
-          sendSms: true,
-          sendEmail: true,
-        });
-      }
-
-      res.json({ success: true, data: updated });
-    } catch (err) {
-      next(err);
-    }
-  },
-
-  async adminVerifyVehicle(req: Request, res: Response, next: NextFunction) {
-    try {
-      const vehicleId = req.params.id as string;
-      const { status, note } = req.body;
-      const updated = await providerService.adminVerifyVehicle(vehicleId, status, req.auth!.sub, note);
-      res.json({ success: true, data: updated });
-    } catch (err) {
-      next(err);
-    }
-  },
-
   async getAdminDisputesAndIncidents(_req: Request, res: Response, next: NextFunction) {
     try {
       const [disputes, incidents, settlements] = await Promise.all([
@@ -1261,7 +1205,7 @@ export const logisticsController = {
         prisma.transportSettlement.findMany({
           include: {
             shipment: { select: { id: true, trackingNumber: true, status: true } },
-            provider: { select: { id: true, companyName: true } },
+            worker: { select: { id: true, fullName: true, phone: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: 50,

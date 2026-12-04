@@ -102,17 +102,13 @@ export function GoogleAuthButton({
     } else if (onboardingStatus === 'IN_PROGRESS') {
       if (userRole === 'FARMER') router.push('/onboarding/farmer');
       else if (userRole === 'DELIVERY_WORKER') router.push('/onboarding/worker');
-      else if (userRole === 'TRANSPORT_PROVIDER') router.push('/onboarding/transport');
       else router.push('/onboarding/select-role');
     } else if (onboardingStatus === 'PENDING_VERIFICATION') {
       if (userRole === 'FARMER') router.push('/dashboard/farmer');
       else if (userRole === 'DELIVERY_WORKER') router.push('/dashboard/worker');
-      else if (userRole === 'TRANSPORT_PROVIDER') router.push('/dashboard/transport');
       else router.push('/dashboard/buyer');
     } else if (userRole === 'DELIVERY_WORKER') {
       router.push('/dashboard/worker');
-    } else if (userRole === 'TRANSPORT_PROVIDER') {
-      router.push('/dashboard/transport');
     } else if (userRole === 'SUPERADMIN') {
       router.push('/dashboard/superadmin');
     } else if (userRole === 'ADMIN') {

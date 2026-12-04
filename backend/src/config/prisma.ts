@@ -20,6 +20,10 @@ const adapter = new PrismaPg(pool);
 
 const prisma = new PrismaClient({
   adapter,
+  transactionOptions: {
+    maxWait: 15000,
+    timeout: 30000,
+  },
   log: process.env.PRISMA_LOG_QUERIES === 'true' ? ['query', 'info', 'warn', 'error'] : ['error'],
 });
 
