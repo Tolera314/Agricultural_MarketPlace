@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { requireAuth, requireRole, getJwtSecret } from '../middleware/requireAuth.js';
 import {
   handleGetDashboard,
+  handleGetPublicOverview,
   handleGetNearbyFarmers,
   handleGetFarmerProfile,
   handleSearchProducts,
@@ -47,6 +48,7 @@ const router = Router();
 // ============================================================
 // 1. Public Guest Browsing Endpoints (No forced login or wall)
 // ============================================================
+router.get('/public-overview', optionalAuth, handleGetPublicOverview);
 router.get('/products', optionalAuth, handleSearchProducts);
 router.get('/products/:productId', optionalAuth, handleGetProductDetails);
 router.get('/farmers', optionalAuth, handleGetNearbyFarmers);

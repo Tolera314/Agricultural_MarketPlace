@@ -11,7 +11,6 @@ import {
   handleVerifyResetCode,
   handleResetPassword,
   handleGetMe,
-  handleDemoWorkerAuth,
   handleGoogleAuth,
   handleGoogleLink,
   handleUploadAvatar,
@@ -44,9 +43,6 @@ router.get("/me", requireAuth, handleGetMe);
 router.post("/forgot-password", passwordRecoveryLimiter, handleForgotPassword);
 router.post("/verify-reset-code", otpVerificationLimiter, handleVerifyResetCode);
 router.post("/reset-password", passwordRecoveryLimiter, handleResetPassword);
-
-// Demo worker login (development only)
-router.post("/demo-worker", authRateLimiter, handleDemoWorkerAuth);
 
 // Google OAuth authentication & account linking
 router.post("/google", authRateLimiter, handleGoogleAuth);

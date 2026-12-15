@@ -55,3 +55,42 @@ export interface CartItem {
 }
 
 export type UserRole = 'buyer' | 'farmer' | 'retailer' | 'wholesaler' | 'delivery' | 'admin';
+
+export interface PublicMarketplaceOverview {
+  stats: {
+    verifiedFarmersCount: number;
+    activeBuyersCount: number;
+    activeCitiesCount: number;
+    totalProductsCount: number;
+    deliverySuccessRatePct: number | null;
+    finishedDeliveriesCount: number;
+  };
+  cities: Array<{
+    id: string;
+    name: string;
+    region: string;
+    latitude: number;
+    longitude: number;
+    activeFarmersCount: number;
+  }>;
+  featuredMarketPrice: {
+    listingId: string;
+    productName: string;
+    categoryName: string;
+    unit: string;
+    minPrice: number;
+    maxPrice: number;
+    listingsCount: number;
+    cityName: string;
+    qualityGrade: string;
+  } | null;
+  testimonials: Array<{
+    id: string;
+    name: string;
+    role: string;
+    location: string;
+    rating: number;
+    quote: string;
+    avatarUrl: string | null;
+  }>;
+}

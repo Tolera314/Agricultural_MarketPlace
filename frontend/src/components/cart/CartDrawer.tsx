@@ -14,7 +14,7 @@ interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   items: CartItem[];
-  currentLocation: MarketLocation;
+  currentLocation?: MarketLocation | null;
   onUpdateQuantity: (productId: string, quantity: number) => void;
   onRemoveItem: (productId: string) => void;
   onClearCart: () => void;
@@ -35,7 +35,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'CHAPA' | 'CASH_ON_DELIVERY'>('CHAPA');
-  const [destinationCity, setDestinationCity] = useState<string>(currentLocation?.name || 'Addis Ababa');
+  const [destinationCity, setDestinationCity] = useState<string>(currentLocation?.name || ETHIOPIAN_CITIES[0]?.name || '');
   const [quoteData, setQuoteData] = useState<any | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);

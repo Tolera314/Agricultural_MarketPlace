@@ -2,7 +2,158 @@ import app from '../app.js';
 import jwt from 'jsonwebtoken';
 import http from 'http';
 import prisma from '../config/prisma.js';
-import { seedDemoOrderAndDispatch } from '../services/dispatch.service.js';
+import { dispatchOrder, type DispatchResult } from '../services/dispatch.service.js';
+
+/** Test fixture helper: creates a confirmed local order and dispatches it for delivery workflow tests. */
+async function createAndDispatchTestOrder(buyerId?: string): Promise<{ orderId: string; dispatchResult: DispatchResult }> {
+  let farmer = await prisma.user.findFirst({
+    where: { role: 'FARMER', farmerProfile: { isNot: null } },
+    include: { farmerProfile: true, productListings: true },
+  });
+
+  if (!farmer) {
+    farmer = await prisma.user.create({
+      data: {
+        fullName: 'Almaz Tefera',
+        phone: '+251911000111',
+        email: 'almaz.farm@agrimarket.et',
+        passwordHash: '$2a$12$e8YjT3O/tZ8lM5B1T5x8g.8m9PzW6f9g3VqM5v1K.9q',
+        role: 'FARMER',
+        isVerified: true,
+        farmerProfile: {
+          create: {
+            farmName: 'Bishoftu Organic Veggies',
+            farmDescription: 'Fresh vegetables grown in Bishoftu volcanic soil',
+            farmSizeHectares: 4.5,
+            isOrganic: true,
+            verificationStatus: 'VERIFIED',
+            farmLatitude: 8.7522,
+            farmLongitude: 38.9785,
+          },
+        },
+      },
+      include: { farmerProfile: true, productListings: true },
+    });
+  }
+
+  let category = await prisma.category.findFirst({ where: { slug: 'vegetables' } });
+  if (!category) {
+    category = await prisma.category.create({
+      data: {
+        name: 'Vegetables',
+        slug: 'vegetables',
+        description: 'Fresh vegetables directly harvested from local farms',
+      },
+    });
+  }
+
+  let listing = await prisma.productListing.findFirst({
+    where: { farmerId: farmer.id },
+  });
+
+  if (!listing) {
+    listing = await prisma.productListing.create({
+      data: {
+        farmerId: farmer.id,
+        farmerProfileId: farmer.farmerProfile!.id,
+        categoryId: category.id,
+        name: 'Fresh Red Tomatoes (25kg Box)',
+        description: 'Premium quality farm-fresh tomatoes, harvested this morning.',
+        qualityGrade: 'A',
+        pricePerUnit: 120.0,
+        unit: 'box',
+        stockQuantity: 100,
+        pickupLatitude: 9.0125,
+        pickupLongitude: 38.7554,
+        status: 'ACTIVE',
+      },
+    });
+  }
+
+  let buyer = buyerId
+    ? await prisma.user.findUnique({ where: { id: buyerId } })
+    : await prisma.user.findFirst({ where: { role: 'BUYER' } });
+
+  if (!buyer) {
+    buyer = await prisma.user.create({
+      data: {
+        fullName: 'Kidist Haile',
+        phone: '+251922334455',
+        email: 'kidist.buyer@gmail.com',
+        passwordHash: '$2a$12$e8YjT3O/tZ8lM5B1T5x8g.8m9PzW6f9g3VqM5v1K.9q',
+        role: 'BUYER',
+        isVerified: true,
+        buyerProfile: {
+          create: {
+            preferredDeliveryAddress: 'Bole Medhanealem, Addis Ababa',
+            preferredLatitude: 8.9954,
+            preferredLongitude: 38.7892,
+          },
+        },
+      },
+    });
+  }
+
+  const order = await prisma.order.create({
+    data: {
+      buyerId: buyer.id,
+      tradeType: 'LOCAL',
+      status: 'CONFIRMED',
+      deliveryAddress: 'Bole Medhanealem, Near Edna Mall, Addis Ababa',
+      deliveryLatitude: 8.9954,
+      deliveryLongitude: 38.7892,
+      productSubtotal: 240.0,
+      deliveryFee: 150.0,
+      platformCommission: 15.0,
+      taxAmount: 0.0,
+      totalAmount: 390.0,
+      paymentMethod: 'CASH_ON_DELIVERY',
+      paymentStatus: 'PENDING',
+      deliveryOtp: '749201',
+      deliveryOtpExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      buyerNotes: 'Please ring bell upon arrival.',
+      confirmedAt: new Date(),
+      items: {
+        create: [
+          {
+            listingId: listing.id,
+            listingSnapshot: {
+              name: listing.name,
+              unit: listing.unit,
+              qualityGrade: listing.qualityGrade,
+              pricePerUnit: Number(listing.pricePerUnit),
+            },
+            quantity: 2,
+            agreedUnitPrice: listing.pricePerUnit,
+            subtotal: 240.0,
+          },
+        ],
+      },
+    },
+  });
+
+  await prisma.deliveryWorkerProfile.updateMany({
+    where: {
+      user: {
+        role: 'DELIVERY_WORKER',
+        NOT: { email: { startsWith: 'geo.' } },
+      },
+      verificationStatus: 'VERIFIED',
+      availability: 'ONLINE',
+    },
+    data: {
+      lastLocationAt: new Date(),
+    },
+  });
+
+  const dispatchResult = await dispatchOrder(order.id, {
+    broadcastRadiusKm: 50,
+    expirySeconds: 600,
+    allowStaleLocations: true,
+  });
+
+  return { orderId: order.id, dispatchResult };
+}
 
 const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 
@@ -205,7 +356,7 @@ async function runDeliveryTests() {
     );
 
     // ─── Test 4: Dispatch & Offer Generation ──────────────────────
-    const { orderId, dispatchResult } = await seedDemoOrderAndDispatch();
+    const { orderId, dispatchResult } = await createAndDispatchTestOrder();
     assert(
       dispatchResult.jobId !== undefined && dispatchResult.offersCreatedCount > 0,
       '4. Dispatch engine broadcasts offers to eligible nearby workers'
@@ -340,7 +491,7 @@ async function runDeliveryTests() {
 
     // ─── Test 12: Incident & Exception Reporting ──────────────────
     // Create another job to test incident reporting
-    const demo2 = await seedDemoOrderAndDispatch();
+    const demo2 = await createAndDispatchTestOrder();
     const resOffersAgain = await makeRequest(server, 'GET', '/api/worker/offers', {
       Authorization: `Bearer ${worker1Token}`,
     });

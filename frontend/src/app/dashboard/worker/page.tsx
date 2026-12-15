@@ -172,8 +172,8 @@ function DashboardMetricCard({
 // ─── Visual Route Map Card ─────────────────────────────────────
 
 function RouteCardVisual({
-  deliveriesCount = 3,
-  distanceKm = '12.5 km',
+  deliveriesCount = 0,
+  distanceKm = 'Distance unavailable',
   activeJob,
   workerCoords,
   onOpenRouteModal,
@@ -260,9 +260,9 @@ function RouteCardVisual({
 // ─── Vehicle Card Component ───────────────────────────────────
 
 function VehicleCard({
-  vehicleType = 'Motorcycle',
-  capacityKg = 50,
-  plate = '3-A45129 ET',
+  vehicleType = 'Unregistered Vehicle',
+  capacityKg = 0,
+  plate = 'Not set',
   onEdit,
 }: {
   vehicleType?: string;
@@ -465,8 +465,8 @@ function FullRouteModal({
     stops.push({
       step: stops.length + 1,
       type: 'Pickup',
-      location: activeJob.pickupLocation || 'Assigned Farm Hub',
-      product: `${activeJob.product || 'Agricultural Order'}${activeJob.weightKg ? ` (${activeJob.weightKg} kg)` : ''}`,
+      location: activeJob.pickupAddress || 'Assigned Farm Hub',
+      product: `${activeJob.product || 'Agricultural Order'}${activeJob.quantityKg ? ` (${activeJob.quantityKg} kg)` : ''}`,
       contact: activeJob.farmerName ? `Farmer: ${activeJob.farmerName}` : 'Farmer Pickup Point',
       status: activeJob.status === 'ASSIGNED' || activeJob.status === 'HEADING_TO_PICKUP' ? 'Current Stop' : 'Picked Up',
     });
@@ -899,7 +899,7 @@ function DashboardSection({
       return data.todayJobs.map(j => ({
         id: j.id,
         title: j.status === 'DELIVERED' ? 'Delivery completed' : `Delivery ${STATUS_LABELS[j.status] || j.status}`,
-        subtitle: `${j.product || 'Produce Batch'} • ${j.dropoffAddress || 'Addis Ababa'}`,
+        subtitle: `${j.product || 'Produce Batch'}${j.dropoffAddress ? ` • ${j.dropoffAddress}` : ''}`,
         fee: j.deliveryFee ? `ETB ${j.deliveryFee}` : '',
         time: j.deliveredAt || j.acceptedAt
           ? new Date(j.deliveredAt || j.acceptedAt!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -910,7 +910,7 @@ function DashboardSection({
       return data.recentActivity.map(a => ({
         id: a.id,
         title: a.status === 'DELIVERED' ? 'Delivery completed' : `Delivery ${STATUS_LABELS[a.status] || a.status}`,
-        subtitle: `${a.product || 'Produce Batch'} • ${a.dropoffAddress || 'Addis Ababa'}`,
+        subtitle: `${a.product || 'Produce Batch'}${a.dropoffAddress ? ` • ${a.dropoffAddress}` : ''}`,
         fee: a.deliveryFee ? `ETB ${a.deliveryFee}` : '',
         time: a.occurredAt
           ? new Date(a.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -1059,7 +1059,9 @@ function DashboardSection({
             deliveriesCount={activeJob ? 1 : nearbyRequests.length}
             distanceKm={
               activeJob
-                ? `${Number((activeJob as any).estimatedDistanceKm || 0).toFixed(1)} km`
+                ? activeJob.estimatedDistanceKm != null
+                  ? `${Number(activeJob.estimatedDistanceKm).toFixed(1)} km`
+                  : 'Distance pending'
                 : nearbyRequests.length > 0
                   ? `${nearbyRequests.length} nearby`
                   : '0 km'
@@ -1100,12 +1102,10 @@ function OffersSection({
   isVerified = true,
   searchQuery = '',
   onAcceptSuccess,
-  onSeedDemoOrder,
 }: {
   isVerified?: boolean;
   searchQuery?: string;
   onAcceptSuccess: (jobId: string) => void;
-  onSeedDemoOrder: () => void;
 }) {
   const [offers, setOffers] = useState<DeliveryOffer[]>([]);
   const [corridorBatches, setCorridorBatches] = useState<any[]>([]);
@@ -1113,7 +1113,6 @@ function OffersSection({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actingOfferId, setActingOfferId] = useState<string | null>(null);
   const [acceptingBatchId, setAcceptingBatchId] = useState<string | null>(null);
-  const [seeding, setSeeding] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1188,20 +1187,6 @@ function OffersSection({
     }
   };
 
-  const handleSimulateSeed = async () => {
-    setSeeding(true);
-    setLoadError(null);
-    try {
-      await workerApi.seedDemoOrder();
-      await loadData();
-      onSeedDemoOrder();
-    } catch (err: any) {
-      setLoadError(err?.message || 'Failed to seed demo order.');
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
@@ -1212,16 +1197,6 @@ function OffersSection({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_ENABLE_DEMO_TOOLS === 'true' && (
-            <button
-              onClick={handleSimulateSeed}
-              disabled={seeding}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-[#075C3B] hover:from-emerald-700 hover:to-[#05462D] text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60"
-            >
-              {seeding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              <span>Simulate Order Dispatch</span>
-            </button>
-          )}
           <button
             onClick={loadData}
             className="p-2 rounded-xl bg-white dark:bg-[#0D2118] border border-[#D7E6DD] dark:border-[#1E4130] text-[#075C3B] dark:text-[#34D399] hover:bg-[#EBF6EE] dark:hover:bg-[#163828] transition-colors cursor-pointer"
@@ -1396,16 +1371,6 @@ function OffersSection({
               ? `No delivery offers match "${searchQuery.trim()}". Try clearing the header search filter.`
               : <>Make sure your availability is set to <strong>Online</strong> and your location is shared to receive live nearby dispatch offers.</>}
           </p>
-          {!needle && process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_ENABLE_DEMO_TOOLS === 'true' && (
-            <button
-              onClick={handleSimulateSeed}
-              disabled={seeding}
-              className="mt-4 px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Generate & Dispatch Test Order</span>
-            </button>
-          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1446,7 +1411,13 @@ function OffersSection({
                   </div>
 
                   <div className="mt-3 flex items-center justify-between text-[11px] font-semibold text-[#6B8B7B] dark:text-[#88B8A0] bg-[#F4F9F6] dark:bg-[#12281E] p-2 rounded-xl">
-                    <span>Route: ~{offer.distanceKm || 3.2} km</span>
+                    <span>
+                      {offer.routeDistKm != null
+                        ? `Route: ~${offer.routeDistKm} km`
+                        : offer.distanceKm != null
+                        ? `Pickup: ~${offer.distanceKm} km`
+                        : 'Distance pending GPS'}
+                    </span>
                     <span className="uppercase text-[#075C3B] dark:text-[#34D399]">{offer.paymentMethod?.replace('_', ' ')}</span>
                   </div>
                 </div>
@@ -2226,15 +2197,15 @@ function WorkerDashboardContent(props: any) {
         rawOffers.slice(0, 5).map((o: any) => ({
           id: o.offerId,
           title: o.productSummary || o.product || 'Agricultural Order',
-          distance: `${Number(o.distanceKm || 0).toFixed(1)} km`,
-          location: o.pickupLocation || o.dropoffAddress || 'Nearby Farm',
+          distance: o.distanceKm != null ? `${Number(o.distanceKm).toFixed(1)} km` : 'Distance pending GPS',
+          location: o.pickupAddress || o.pickupLocation || o.dropoffAddress || 'Location pending',
           fee: Number(o.deliveryFee || 0),
-          weightKg: Number(o.weightKg || 0),
+          weightKg: Number(o.quantityKg ?? o.weightKg ?? 0),
           timerMinutes: Math.max(
             1,
             Math.ceil((new Date(o.expiresAt || Date.now()).getTime() - Date.now()) / 60000)
           ),
-          image: o.imageUrl || '/images/prod_tomatoes.jpg',
+          image: o.productImage || o.imageUrl || '/images/prod_tomatoes.jpg',
           accepted: o.status === 'ACCEPTED',
         }))
       );
@@ -2312,7 +2283,7 @@ function WorkerDashboardContent(props: any) {
       return;
     }
     try {
-      if (item.id && !item.id.startsWith('req-')) {
+      if (item.id) {
         await workerApi.acceptOffer(item.id);
       }
       setNearbyRequests(prev =>
@@ -2671,10 +2642,6 @@ function WorkerDashboardContent(props: any) {
                 showToast('Offer accepted! Starting delivery job.');
                 loadDashboard();
                 navigateToSection('active');
-              }}
-              onSeedDemoOrder={() => {
-                showToast('Demo order seeded and dispatched! New offer available.');
-                loadDashboard();
               }}
             />
           )}
