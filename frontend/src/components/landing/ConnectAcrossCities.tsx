@@ -155,6 +155,7 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
             ) : (
               <Link
                 href="/products"
+                prefetch={false}
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-white dark:bg-[#11221C] border border-[#C8E6C9] dark:border-[#204737] text-[#143D2D] dark:text-[#E8F7EE] hover:bg-emerald-50 dark:hover:bg-[#18352A] text-xs sm:text-sm font-semibold transition-all cursor-pointer"
               >
                 <span>Browse Bulk Harvests</span>
@@ -164,6 +165,7 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
 
             <Link
               href="/dashboard/worker"
+              prefetch={false}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 transition-colors"
             >
               <Truck className="w-3.5 h-3.5" />
@@ -291,6 +293,7 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
             <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-white/10">
               <Link
                 href="/dashboard/worker"
+                prefetch={false}
                 className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1"
               >
                 <span>Register as Truck / Freight Delivery Worker</span>

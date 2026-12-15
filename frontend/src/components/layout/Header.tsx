@@ -277,6 +277,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="flex items-center gap-2" ref={dropdownRef}>
                   <Link
                     href={getRoleDashboardUrl(user.role)}
+                    prefetch={false}
                     className="px-4 py-2 rounded-full bg-[#E8F5E9] hover:bg-[#DCEDDF] dark:bg-[#18352A] dark:hover:bg-[#1E4335] text-[#075C3B] dark:text-[#34D399] text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
                   >
                     {getRoleIcon(user.role)}
@@ -311,6 +312,7 @@ export const Header: React.FC<HeaderProps> = ({
                         <div className="py-1">
                           <Link
                             href={getRoleDashboardUrl(user.role)}
+                            prefetch={false}
                             onClick={() => setUserDropdownOpen(false)}
                             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
                           >
@@ -320,6 +322,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                           <Link
                             href="/dashboard/buyer"
+                            prefetch={false}
                             onClick={() => setUserDropdownOpen(false)}
                             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
                           >
@@ -423,6 +426,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                   <Link
                     href={getRoleDashboardUrl(user.role)}
+                    prefetch={false}
                     onClick={() => setMobileMenuOpen(false)}
                     className="text-xs font-bold text-emerald-700 dark:text-emerald-300 underline"
                   >

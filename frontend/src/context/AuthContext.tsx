@@ -40,7 +40,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Done restoring
     });
 
+    // 3. Re-attempt session restoration automatically when connectivity returns
+    const handleOnline = () => {
+      restoreSession().catch(() => {
+        // handled silently
+      });
+    };
+    window.addEventListener('online', handleOnline);
+
     return () => {
+      window.removeEventListener('online', handleOnline);
       unsubscribe();
     };
   }, []);
