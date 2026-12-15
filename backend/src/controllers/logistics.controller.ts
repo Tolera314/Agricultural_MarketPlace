@@ -50,8 +50,8 @@ export const logisticsController = {
         prisma.intercityRoute.findMany({
           where: { status: 'ACTIVE' },
           include: {
-            originCity: { select: { name: true, region: true, latitude: true, longitude: true } },
-            destinationCity: { select: { name: true, region: true, latitude: true, longitude: true } },
+            originCity: { select: { name: true, regionName: true, latitude: true, longitude: true } },
+            destinationCity: { select: { name: true, regionName: true, latitude: true, longitude: true } },
             originMarket: { select: { name: true, latitude: true, longitude: true } },
             destinationMarket: { select: { name: true, latitude: true, longitude: true } },
           },
@@ -82,7 +82,7 @@ export const logisticsController = {
         const cfg = (r.configuration as Record<string, any> | null) || {};
         return {
           id: r.id,
-          origin: r.originCity?.name ? `${r.originCity.name} (${r.originCity.region || 'Hub'})` : 'Origin Hub',
+          origin: r.originCity?.name ? `${r.originCity.name} (${r.originCity.regionName || 'Hub'})` : 'Origin Hub',
           destination: r.destinationCity?.name || 'Destination Hub',
           originMarket: r.originMarket?.name || null,
           destinationMarket: r.destinationMarket?.name || null,

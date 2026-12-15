@@ -24,6 +24,7 @@ import {
 import { farmerApi } from '@/lib/farmerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { LiveTrackingMap } from '@/components/map';
 
 interface DeliveryItem {
   id: string;
@@ -37,6 +38,7 @@ interface DeliveryItem {
   destination: string;
   status: 'ASSIGNED' | 'HEADING_TO_PICKUP' | 'PICKED_UP' | 'EN_ROUTE' | 'DELIVERED';
   eta: string;
+  trackingActive?: boolean;
 }
 
 export default function DeliveriesPage(props: any) {
@@ -46,6 +48,7 @@ export default function DeliveriesPage(props: any) {
   const [deliveries, setDeliveries] = useState<DeliveryItem[]>([]);
   const [freightPickups, setFreightPickups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [liveTrackingId, setLiveTrackingId] = useState<string | null>(null);
 
   // Modal State for Digital Gate Handover Confirmation
   const [selectedPickupModal, setSelectedPickupModal] = useState<any | null>(null);
@@ -323,11 +326,21 @@ export default function DeliveriesPage(props: any) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
                       <div className="text-right">
-                        <div className="text-[10px] font-bold text-gray-400 uppercase">Estimated Arrival</div>
+                        <div className="text-[10px] font-bold text-gray-400 uppercase">Dispatch Status</div>
                         <div className="text-sm font-black text-emerald-600">{del.eta}</div>
                       </div>
+                      {del.status !== 'DELIVERED' && (
+                        <button
+                          type="button"
+                          onClick={() => setLiveTrackingId(del.id)}
+                          className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Navigation className="w-3.5 h-3.5" />
+                          <span>Live Pickup Map</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -615,6 +628,31 @@ export default function DeliveriesPage(props: any) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {liveTrackingId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-[#DCEAE0] dark:border-[#1E4130] max-w-2xl w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
+            <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/10 pb-3">
+              <h3 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                <Truck className="w-4 h-4 text-emerald-600" />
+                Incoming Courier Pickup Map
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLiveTrackingId(null)}
+                className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <LiveTrackingMap
+              targetId={liveTrackingId}
+              title="Courier Approach & Delivery Route"
+              heightClassName="h-72 sm:h-80"
+            />
           </div>
         </div>
       )}

@@ -27,6 +27,8 @@ import {
   Check,
 } from 'lucide-react';
 import { onboardingApi } from '@/lib/onboardingApi';
+import { LocationMap, FarmerMapMarker } from '@/components/map';
+import { useGeolocation } from '@/hooks/useGeolocation';
 import { compressDocumentImage } from '@/lib/imageCompressor';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { getCurrentUser, setCurrentUser } from '@/lib/auth';
@@ -83,6 +85,7 @@ export function FarmerOnboardingForm() {
   const [uploadingField, setUploadingField] = useState<string | null>(null);
 
   // Automated GPS Real Data Tracking (No manual coordinate input)
+  const { requestLocation } = useGeolocation();
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'detecting' | 'acquired' | 'error' | 'denied'>('idle');
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [gpsTimestamp, setGpsTimestamp] = useState<string | null>(null);
@@ -192,13 +195,7 @@ export function FarmerOnboardingForm() {
   ];
 
   // Automated Real-World Geolocation Detection (Zero Manual Input)
-  const detectRealCoordinates = (isManualTrigger = false) => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('error');
-      setErrors((prev) => ({ ...prev, gps: 'Geolocation is not supported by your browser.' }));
-      return;
-    }
-
+  const detectRealCoordinates = async (isManualTrigger = false) => {
     setGpsStatus('detecting');
     setErrors((prev) => {
       const copy = { ...prev };
@@ -206,69 +203,67 @@ export function FarmerOnboardingForm() {
       return copy;
     });
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const realLat = parseFloat(pos.coords.latitude.toFixed(6));
-        const realLon = parseFloat(pos.coords.longitude.toFixed(6));
-        const accuracy = Math.round(pos.coords.accuracy);
-
-        setFormData((prev) => ({
-          ...prev,
-          farmLatitude: realLat,
-          farmLongitude: realLon,
-        }));
-
-        setGpsAccuracy(accuracy);
-        setGpsTimestamp(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-        setGpsStatus('acquired');
-        setGpsSource(isManualTrigger ? 'manual_refresh' : 'auto_gps');
-
-        // Non-blocking reverse lookup to auto-suggest Woreda and Region without typing
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 4000);
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${realLat}&lon=${realLon}`,
-            { signal: controller.signal }
-          );
-          clearTimeout(timeoutId);
-          if (res.ok) {
-            const data = await res.json();
-            const addr = data.address || {};
-            const woredaOrDistrict = addr.county || addr.district || addr.suburb || addr.town || addr.city || '';
-            const detectedState = addr.state || '';
-            if (woredaOrDistrict) {
-              setDetectedAddress(data.display_name?.split(',').slice(0, 3).join(',') || woredaOrDistrict);
-              setFormData((prev) => ({
-                ...prev,
-                woreda: prev.woreda.trim() ? prev.woreda : woredaOrDistrict,
-                region: prev.region || (detectedState.includes('Oromia') ? 'Oromia' : prev.region),
-              }));
-            }
-          }
-        } catch {
-          // Ignore reverse geocoding errors silently
-        }
-      },
-      (err) => {
-        let errorMsg = 'Unable to acquire real GPS location fix.';
-        if (err.code === err.PERMISSION_DENIED) {
-          setGpsStatus('denied');
-          errorMsg = 'Location permission was denied. Please allow location access in your browser to automatically capture real farm coordinates.';
-        } else if (err.code === err.TIMEOUT) {
-          setGpsStatus('error');
-          errorMsg = 'GPS satellite request timed out. Please tap retry.';
-        } else {
-          setGpsStatus('error');
-        }
-        setErrors((prev) => ({ ...prev, gps: errorMsg }));
-      },
-      {
+    try {
+      const coords = await requestLocation({
         enableHighAccuracy: true,
         timeout: 12000,
         maximumAge: 0,
+      });
+      const realLat = coords.latitude;
+      const realLon = coords.longitude;
+
+      setFormData((prev) => ({
+        ...prev,
+        farmLatitude: realLat,
+        farmLongitude: realLon,
+      }));
+
+      setGpsAccuracy(coords.accuracy);
+      setGpsTimestamp(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      setGpsStatus('acquired');
+      setGpsSource(isManualTrigger ? 'manual_refresh' : 'auto_gps');
+
+      // Non-blocking reverse lookup to auto-suggest Woreda and Region without typing
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 4000);
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${realLat}&lon=${realLon}`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          const woredaOrDistrict = addr.county || addr.district || addr.suburb || addr.town || addr.city || '';
+          const detectedState = addr.state || '';
+          if (woredaOrDistrict) {
+            setDetectedAddress(data.display_name?.split(',').slice(0, 3).join(',') || woredaOrDistrict);
+            setFormData((prev) => ({
+              ...prev,
+              woreda: prev.woreda.trim() ? prev.woreda : woredaOrDistrict,
+              region: prev.region || (detectedState.includes('Oromia') ? 'Oromia' : prev.region),
+            }));
+          }
+        }
+      } catch {
+        // Ignore reverse geocoding errors silently
       }
-    );
+    } catch (err: any) {
+      if (err?.code === 'DENIED') {
+        setGpsStatus('denied');
+        setErrors((prev) => ({
+          ...prev,
+          gps: 'Location permission was denied. Please allow location access in your browser to automatically capture real farm coordinates.',
+        }));
+      } else {
+        setGpsStatus('error');
+        setErrors((prev) => ({
+          ...prev,
+          gps: err?.userFriendlyMessage || 'Unable to acquire real GPS location fix.',
+        }));
+      }
+    }
   };
 
   // Automatically trigger real GPS acquisition when arriving at Step 3
@@ -861,6 +856,30 @@ export function FarmerOnboardingForm() {
                     </div>
                     <MapPin className="w-4 h-4 text-emerald-600 opacity-60" />
                   </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <LocationMap
+                    center={{ latitude: formData.farmLatitude, longitude: formData.farmLongitude }}
+                    zoom={13}
+                    heightClassName="h-52"
+                    onMapClick={(coords) => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        farmLatitude: coords.latitude,
+                        farmLongitude: coords.longitude,
+                      }));
+                      setGpsSource('manual_refresh');
+                      setGpsTimestamp(new Date().toLocaleTimeString());
+                    }}
+                    caption="Click anywhere on map to adjust registered farm pickup pin"
+                  >
+                    <FarmerMapMarker
+                      latitude={formData.farmLatitude}
+                      longitude={formData.farmLongitude}
+                      farmName={formData.farmName || 'My Farm Pickup Location'}
+                    />
+                  </LocationMap>
                 </div>
 
                 {/* Telemetry metadata footer */}

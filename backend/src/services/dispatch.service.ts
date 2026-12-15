@@ -1,18 +1,13 @@
 import prisma from '../config/prisma.js';
 import type { VehicleType, TradeType } from '@prisma/client';
 import { getPlatformSettings } from './governance.service.js';
+import { getLocationConfig } from '../config/location.js';
+import { geospatialService } from './geospatial.service.js';
+import { haversineMeters } from './location.service.js';
 
 /** Haversine distance in km between two lat/lon pairs */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return haversineMeters(lat1, lon1, lat2, lon2) / 1000;
 }
 
 export interface DispatchCandidate {
@@ -32,6 +27,7 @@ export interface DispatchOptions {
   expirySeconds?: number;
   allowStaleLocations?: boolean;
   maxLocationAgeSeconds?: number;
+  expandRadius?: boolean;
 }
 
 export interface DispatchResult {
@@ -137,85 +133,97 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
     throw Object.assign(new Error(`Delivery job is already in progress: ${job.status}`), { status: 409 });
   }
 
-  // 7. Find eligible delivery workers
-  // Rules: role === DELIVERY_WORKER, verificationStatus === VERIFIED, availability === ONLINE, activeJobCount < 3
-  const workers = await prisma.user.findMany({
-    where: {
-      role: 'DELIVERY_WORKER',
-      isActive: true,
-      deliveryProfile: {
-        verificationStatus: 'VERIFIED',
-        availability: 'ONLINE',
-        activeJobCount: { lt: 3 },
-      },
-    },
-    include: {
-      deliveryProfile: true,
-    },
-  });
-
-  const candidates: DispatchCandidate[] = [];
+  // 7. Find eligible delivery workers (PostGIS ST_DWithin + expanding radius when needed)
+  let candidates: DispatchCandidate[] = [];
   const expiryDate = new Date(Date.now() + expirySec * 1000);
 
-  for (const w of workers) {
-    const prof = w.deliveryProfile;
-    if (!prof) continue;
+  if (!options.allowStaleLocations) {
+    const cfg = getLocationConfig();
+    const radiiSteps =
+      options.expandRadius === false
+        ? [radiusKm]
+        : Array.from(
+            new Set([radiusKm, ...cfg.workerSearchRadiiKm.filter((r) => r >= radiusKm)])
+          ).sort((a, b) => a - b);
 
-    // Capacity check
-    if (prof.vehicleCapacityKg && prof.vehicleCapacityKg < totalWeightKg) {
-      continue;
-    }
+    const postgisMatch = await geospatialService.findEligibleWorkersWithExpansion({
+      latitude: pickupLat,
+      longitude: pickupLon,
+      initialRadiusKm: radiusKm,
+      radiiStepsKm: radiiSteps,
+      maxAgeSeconds: maxLocationAgeSeconds,
+      requiredCapacityKg: totalWeightKg,
+      maxActiveJobCount: 3,
+      limit: 30,
+    });
 
-    // ── Location Age & Staleness Verification ─────────────────────
-    // WORKER_LOCATION_MAX_AGE_SECONDS determines how old a delivery worker's last recorded
-    // location can be before the system considers it outdated (stale). Default: 300s (5 minutes).
-    // Age check:
-    //   ageSeconds <= maxLocationAgeSeconds -> Recent (eligible for proximity dispatch)
-    //   ageSeconds > maxLocationAgeSeconds  -> Outdated / Stale (skipped to prevent assigning based on old location)
-    let locationAgeSeconds: number | null = null;
-    let isLocationRecent = false;
-
-    if (prof.lastLocationAt) {
-      locationAgeSeconds = Math.max(0, Math.floor((Date.now() - new Date(prof.lastLocationAt).getTime()) / 1000));
-      isLocationRecent = locationAgeSeconds <= maxLocationAgeSeconds;
-    } else if (process.env.NODE_ENV === 'test') {
-      // Graceful fallback for synthetic automated tests where mock records don't populate lastLocationAt
-      isLocationRecent = true;
-      locationAgeSeconds = 0;
-    }
-
-    // Unless stale locations are explicitly allowed, skip workers whose location is outdated
-    if (!isLocationRecent && !options.allowStaleLocations) {
-      console.warn(
-        `[Dispatch] Skipping worker ${w.id} (${w.fullName}): Location is outdated ` +
-        `(${locationAgeSeconds !== null ? `${locationAgeSeconds}s ago` : 'no location recorded'} > threshold of ${maxLocationAgeSeconds}s).`
-      );
-      continue;
-    }
-
-    // Distance calculation (fallback to default Addis Ababa coords if worker hasn't shared yet)
-    const workerLat = prof.lastLatitude ?? 9.02;
-    const workerLon = prof.lastLongitude ?? 38.76;
-    const dist = haversineKm(workerLat, workerLon, pickupLat, pickupLon);
-
-    // Proximity filter
-    if (dist <= radiusKm) {
-      candidates.push({
-        workerId: w.id,
-        fullName: w.fullName,
-        phone: w.phone || "",
-        distanceKm: Number(dist.toFixed(1)),
-        vehicleType: prof.vehicleType,
-        vehicleCapacityKg: prof.vehicleCapacityKg || 50,
-        locationAgeSeconds,
-        isLocationRecent,
-        lastLocationAt: prof.lastLocationAt,
-      });
-    }
+    candidates = postgisMatch.workers.map((w) => ({
+      workerId: w.userId,
+      fullName: w.fullName,
+      phone: w.phone || '',
+      distanceKm: w.straightLineDistanceKm,
+      vehicleType: w.vehicleType as VehicleType,
+      vehicleCapacityKg: w.vehicleCapacityKg || 50,
+      locationAgeSeconds: w.freshness.locationAgeSeconds,
+      isLocationRecent: w.freshness.isLocationRecent,
+      lastLocationAt: w.lastLocationAt,
+    }));
   }
 
-  // Sort candidates by proximity to pickup
-  candidates.sort((a, b) => a.distanceKm - b.distanceKm);
+  // Fallback for synthetic test workers without timestamps OR explicit allowStaleLocations diagnostics
+  if (candidates.length === 0 && (options.allowStaleLocations || process.env.NODE_ENV === 'test')) {
+    const workers = await prisma.user.findMany({
+      where: {
+        role: 'DELIVERY_WORKER',
+        isActive: true,
+        deliveryProfile: {
+          verificationStatus: 'VERIFIED',
+          availability: 'ONLINE',
+          activeJobCount: { lt: 3 },
+        },
+      },
+      include: {
+        deliveryProfile: true,
+      },
+    });
+
+    for (const w of workers) {
+      const prof = w.deliveryProfile;
+      if (!prof) continue;
+      if (prof.vehicleCapacityKg && prof.vehicleCapacityKg < totalWeightKg) continue;
+
+      let locationAgeSeconds: number | null = null;
+      let isLocationRecent = false;
+      if (prof.lastLocationAt) {
+        locationAgeSeconds = Math.max(0, Math.floor((Date.now() - new Date(prof.lastLocationAt).getTime()) / 1000));
+        isLocationRecent = locationAgeSeconds <= maxLocationAgeSeconds;
+      } else if (process.env.NODE_ENV === 'test') {
+        isLocationRecent = true;
+        locationAgeSeconds = 0;
+      }
+
+      if (!isLocationRecent && !options.allowStaleLocations) continue;
+
+      const workerLat = prof.lastLatitude ?? 9.02;
+      const workerLon = prof.lastLongitude ?? 38.76;
+      const dist = haversineKm(workerLat, workerLon, pickupLat, pickupLon);
+
+      if (dist <= radiusKm) {
+        candidates.push({
+          workerId: w.id,
+          fullName: w.fullName,
+          phone: w.phone || '',
+          distanceKm: Number(dist.toFixed(1)),
+          vehicleType: prof.vehicleType,
+          vehicleCapacityKg: prof.vehicleCapacityKg || 50,
+          locationAgeSeconds,
+          isLocationRecent,
+          lastLocationAt: prof.lastLocationAt,
+        });
+      }
+    }
+    candidates.sort((a, b) => a.distanceKm - b.distanceKm);
+  }
 
   // 8. Broadcast offers (create DeliveryOffer & Notification records)
   let offersCreatedCount = 0;

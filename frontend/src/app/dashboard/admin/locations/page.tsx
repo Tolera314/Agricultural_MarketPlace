@@ -16,6 +16,12 @@ import {
 import { locationApi, AdminLocationRecordItem } from '@/lib/locationApi';
 import { useAuth } from '@/context/AuthContext';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import {
+  LocationMap,
+  DeliveryWorkerMarker,
+  CustomerLocationMarker,
+  LocationStatusIndicator,
+} from '@/components/map';
 
 export default function AdminLocationsPage() {
   const { user } = useAuth();
@@ -29,22 +35,32 @@ export default function AdminLocationsPage() {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [fleetOverview, setFleetOverview] = useState<any | null>(null);
+  const [fleetLoading, setFleetLoading] = useState(false);
 
   const userRole = user?.role || null;
 
   const fetchRecords = useCallback(async () => {
     setLoading(true);
+    setFleetLoading(true);
     setError(null);
     try {
-      const res = await locationApi.getAdminRecords({
-        limit: 100,
-        purpose: purposeFilter !== 'ALL' ? purposeFilter : undefined,
-        includeRevoked,
-      });
-      if (res?.data?.records) {
-        setRecords(res.data.records);
+      const [res, fleet] = await Promise.all([
+        locationApi.getAdminRecords({
+          limit: 100,
+          purpose: purposeFilter !== 'ALL' ? purposeFilter : undefined,
+          includeRevoked,
+        }),
+        locationApi.getAdminFleetOverview().catch(() => null),
+      ]);
+      const payload = (res as any)?.records ? res : (res as any)?.data;
+      if (payload?.records) {
+        setRecords(payload.records);
       } else {
         setRecords([]);
+      }
+      if (fleet) {
+        setFleetOverview(fleet);
       }
     } catch (err: any) {
       if (err?.message?.includes('AUTH_REQUIRED') || err?.message?.includes('Forbidden')) {
@@ -55,6 +71,7 @@ export default function AdminLocationsPage() {
       }
     } finally {
       setLoading(false);
+      setFleetLoading(false);
     }
   }, [purposeFilter, includeRevoked]);
 
@@ -80,8 +97,17 @@ export default function AdminLocationsPage() {
     }
   };
 
-  const activeCount = records.filter(r => !r.isRevoked).length;
-  const revokedCount = records.filter(r => r.isRevoked).length;
+  const activeCount = records.filter(r => !(r.consent?.isRevoked)).length;
+  const revokedCount = records.filter(r => Boolean(r.consent?.isRevoked)).length;
+
+  const fleetWorkers: any[] = fleetOverview?.workers || [];
+  const fleetWorkersWithGps = fleetWorkers.filter(
+    (w) => typeof w.latitude === 'number' && typeof w.longitude === 'number'
+  );
+  const fleetBounds = fleetWorkersWithGps.map((w) => ({
+    latitude: Number(w.latitude),
+    longitude: Number(w.longitude),
+  }));
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -115,6 +141,85 @@ export default function AdminLocationsPage() {
             <p className="text-2xl font-black mt-1 text-amber-700 dark:text-amber-300">{revokedCount}</p>
           </div>
         </div>
+
+        {/* Operational Delivery Fleet Live Health & Geospatial Monitoring */}
+        {isAuthorized && (
+          <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#0B3322] dark:text-[#EEFAF3] flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-emerald-600" />
+                  Operational Delivery Fleet &amp; Signal Health
+                </h2>
+                <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0]">
+                  Shows verified courier positions and stale-signal alerts for active platform dispatch (strictly limited to operational monitoring).
+                </p>
+              </div>
+              {fleetOverview?.summary && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800">
+                    {fleetOverview.summary.activeWorkers} Online / Busy Workers
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 font-bold border border-sky-200 dark:border-sky-800">
+                    {fleetOverview.summary.activeDeliveryJobs} Active Deliveries
+                  </span>
+                  {fleetOverview.summary.staleSignalWorkers > 0 && (
+                    <span className="px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-800">
+                      {fleetOverview.summary.staleSignalWorkers} Stale GPS Alerts
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <LocationMap
+              boundsPoints={fleetBounds}
+              heightClassName="h-64 sm:h-72"
+              loading={fleetLoading && !fleetOverview}
+              caption={`${fleetWorkersWithGps.length} courier(s) reporting GPS coordinates`}
+            >
+              {fleetWorkersWithGps.map((w) => (
+                <DeliveryWorkerMarker
+                  key={w.userId}
+                  latitude={w.latitude}
+                  longitude={w.longitude}
+                  workerName={w.fullName}
+                  vehicleType={`${w.vehicleType} (${w.availability})`}
+                  isStale={Boolean(w.isStale)}
+                  freshnessLabel={w.isStale ? 'Stale signal' : 'Recent telemetry'}
+                />
+              ))}
+              {(fleetOverview?.activeJobs || []).map((job: any) =>
+                typeof job.order?.deliveryLatitude === 'number' && typeof job.order?.deliveryLongitude === 'number' ? (
+                  <CustomerLocationMarker
+                    key={`job-dest-${job.id}`}
+                    latitude={job.order.deliveryLatitude}
+                    longitude={job.order.deliveryLongitude}
+                    title={`Active Dropoff #${String(job.orderId).slice(0, 6)}`}
+                    addressLabel={job.order.deliveryAddress}
+                  />
+                ) : null
+              )}
+            </LocationMap>
+
+            {fleetWorkers.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {fleetWorkers.slice(0, 6).map((w) => (
+                  <div
+                    key={w.userId}
+                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F8FAF9] dark:bg-[#12281E] border border-[#DCEAE0] dark:border-[#1E4130] text-xs"
+                  >
+                    <span className="font-bold text-[#0B3322] dark:text-[#EEFAF3]">{w.fullName}</span>
+                    <LocationStatusIndicator
+                      freshness={w.freshness || 'UNAVAILABLE'}
+                      ageSeconds={w.locationAgeSeconds}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {actionMessage && (
           <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
@@ -232,17 +337,14 @@ export default function AdminLocationsPage() {
                       <tr key={rec.id} className="hover:bg-[#F9FCFA] dark:hover:bg-[#163828]/40 transition-colors">
                         <td className="py-4 px-6">
                           <div className="font-bold text-[#0B3322] dark:text-[#EEFAF3] text-sm">
-                            {rec.user.name}
+                            {rec.user?.fullName || (rec.user as any)?.name || 'Unknown User'}
                           </div>
                           <div className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] flex items-center gap-2 mt-0.5">
                             <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-bold">
                               {rec.user.role}
                             </span>
-                            {rec.user.vehicle && (
-                              <span className="flex items-center gap-1">
-                                <Truck className="w-3 h-3" />
-                                {rec.user.vehicle}
-                              </span>
+                            {(rec.user as any)?.phone && (
+                              <span>{(rec.user as any).phone}</span>
                             )}
                           </div>
                         </td>
@@ -282,7 +384,7 @@ export default function AdminLocationsPage() {
                         </td>
 
                         <td className="py-4 px-6">
-                          {rec.isRevoked ? (
+                          {rec.consent?.isRevoked ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                               Consent Revoked
                             </span>
