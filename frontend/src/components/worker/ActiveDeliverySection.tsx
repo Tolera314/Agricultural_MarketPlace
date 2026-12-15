@@ -22,6 +22,12 @@ import { workerApi } from '@/lib/workerApi';
 import { enqueueOfflineAction } from '@/lib/offlineQueue';
 import { ProofOfDeliveryModal } from './ProofOfDeliveryModal';
 import { ReportIncidentModal } from './ReportIncidentModal';
+import { useWorkerLocationBroadcast } from '@/hooks/useLiveTracking';
+import {
+  LiveTrackingMap,
+  LocationPermission,
+  LocationStatusIndicator,
+} from '@/components/map';
 
 interface ActiveDeliverySectionProps {
   onStatusUpdated: () => void;
@@ -169,6 +175,11 @@ export function ActiveDeliverySection({
   const isPickedUp = job.status === 'PICKED_UP';
   const isEnRoute = job.status === 'EN_ROUTE';
 
+  const broadcast = useWorkerLocationBroadcast({
+    enabled: Boolean(job?.id && ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(job.status)),
+    deliveryJobId: job?.id,
+  });
+
   return (
     <div className="space-y-6">
       {actionBanner && (
@@ -269,6 +280,54 @@ export function ActiveDeliverySection({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Live Navigation & Real-Time Telemetry Streaming */}
+      <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">
+              Active Delivery Telemetry &amp; Route Map
+            </h3>
+            <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+              Your foreground GPS automatically streams location updates to the customer during this active job.
+            </p>
+          </div>
+          {broadcast.queuedFixesCount > 0 && (
+            <button
+              type="button"
+              onClick={() => broadcast.manualFlushQueue()}
+              className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold cursor-pointer hover:bg-amber-700"
+            >
+              Sync {broadcast.queuedFixesCount} Queued Fix(es)
+            </button>
+          )}
+        </div>
+
+        <LocationStatusIndicator
+          freshness={broadcast.coordinates ? 'LIVE' : 'UNAVAILABLE'}
+          ageSeconds={broadcast.lastSyncedAt ? Math.max(0, Math.floor((Date.now() - new Date(broadcast.lastSyncedAt).getTime()) / 1000)) : null}
+          accuracyMeters={broadcast.coordinates?.accuracy ?? null}
+          socketState={broadcast.socketState}
+          queuedFixesCount={broadcast.queuedFixesCount}
+          showBackgroundCaveat
+        />
+
+        {(broadcast.isDenied || broadcast.status === 'unavailable' || broadcast.status === 'timeout') && (
+          <LocationPermission
+            status={broadcast.status}
+            permissionState={broadcast.permissionState}
+            error={broadcast.error}
+            onRequestLocation={() => broadcast.requestLocation().catch(() => undefined)}
+            title="GPS Access Required for Live Delivery Tracking"
+          />
+        )}
+
+        <LiveTrackingMap
+          targetId={job.id}
+          title="Pickup & Customer Dropoff Route"
+          heightClassName="h-64 sm:h-72"
+        />
       </div>
 
       {/* Main Delivery Workflow Details */}

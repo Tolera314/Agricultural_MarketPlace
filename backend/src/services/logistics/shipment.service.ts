@@ -5,6 +5,8 @@ import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from 
 import { NotificationService } from '../notification.service.js';
 import { getActiveLogisticsPolicy, haversineDistanceKm, resolveCityByCoordinatesOrName } from './policy.service.js';
 import { sanitizeActorId } from '../../middleware/requireAuth.js';
+import { locationService } from '../location.service.js';
+import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../../socket.js';
 import type { ShipmentStatus } from './types.js';
 
 /** Valid state transitions enforced by the shipment finite state machine */
@@ -781,6 +783,40 @@ export const shipmentService = {
 
       return next;
     }, { maxWait: 15000, timeout: 30000 });
+
+    if (shipment.assignedWorkerId && data.latitude !== undefined && data.longitude !== undefined) {
+      const loc = await locationService.updateLiveLocation(shipment.assignedWorkerId, 'DELIVERY_WORKER', {
+        latitude: data.latitude,
+        longitude: data.longitude,
+        shipmentId: ['DELIVERED', 'PARTIALLY_DELIVERED', 'CANCELLED', 'FAILED'].includes(newStatus)
+          ? undefined
+          : shipmentId,
+        source: 'SHIPMENT_MILESTONE',
+        forcePersist: true,
+      }).catch(() => null);
+
+      if (loc) {
+        emitDeliveryLocationUpdate({
+          workerId: shipment.assignedWorkerId,
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+          accuracy: loc.accuracy,
+          heading: loc.heading,
+          speed: loc.speed,
+          recordedAt: loc.recordedAt,
+          shipmentIds: [shipmentId],
+        });
+      }
+    }
+
+    const trackingActive = !['DELIVERED', 'PARTIALLY_DELIVERED', 'CANCELLED', 'FAILED'].includes(newStatus);
+    await emitDeliveryLifecycleEvent({
+      shipmentId,
+      workerId: shipment.assignedWorkerId,
+      status: newStatus,
+      trackingActive,
+      reason: newStatus,
+    });
 
     if (newStatus === 'IN_TRANSIT' || newStatus === 'ARRIVED' || newStatus === 'UNLOADING') {
       for (const so of shipment.shipmentOrders) {
