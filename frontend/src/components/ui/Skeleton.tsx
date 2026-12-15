@@ -400,3 +400,13 @@ export function SectionSkeleton({ minHeight = 'min-h-[400px]', title = true }: {
     </section>
   );
 }
+
+// -----------------------------------------------------------------------------
+// 6. Auth Redirect Screen Skeleton (routes directly to target shell without flash)
+// -----------------------------------------------------------------------------
+export function AuthRedirectSkeleton({ destination }: { destination?: string | null }) {
+  if (destination?.startsWith('/onboarding/select-role')) {
+    return <RoleSelectionSkeleton />;
+  }
+  return <DashboardScreenSkeleton />;
+}
