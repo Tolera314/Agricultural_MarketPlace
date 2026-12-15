@@ -24,6 +24,7 @@ import {
   markNotificationAsRead,
   createSupportTicket,
 } from '../services/buyer.service.js';
+import { buildDeliveryTrackingPayload } from './delivery.controller.js';
 
 function getBuyerContext(req: Request) {
   return {
@@ -318,18 +319,57 @@ export async function handleGetDeliveryTracking(req: Request, res: Response, nex
       });
     }
 
+    let liveSnapshot: any = null;
+    try {
+      liveSnapshot = await buildDeliveryTrackingPayload(orderId, ctx.userId, ctx.role);
+    } catch {
+      // Order may not yet have an active DeliveryJob or Shipment (e.g., pending approval/confirmation)
+      liveSnapshot = null;
+    }
+
+    const etaText =
+      order.status === 'DELIVERED'
+        ? 'Delivered'
+        : liveSnapshot?.route?.etaAvailable && liveSnapshot?.route?.estimatedDurationMinutes
+          ? `~${liveSnapshot.route.estimatedDurationMinutes} mins`
+          : 'ETA unavailable';
+
     const trackingData = {
+      orderId: order.id || orderId,
       orderNumber: order.orderNumber,
       orderStatus: order.status,
-      deliveryStatus: order.deliveryJob?.status || 'ASSIGNED',
-      courier: {
-        name: order.deliveryJob?.assignedWorkerName || 'Assigned Courier',
-        phone: order.deliveryJob?.workerPhone || '+251 91 100 0000',
-        vehicleType: order.deliveryJob?.vehicleType || 'VAN',
+      deliveryId: liveSnapshot?.deliveryId ?? order.deliveryJob?.id ?? null,
+      kind: liveSnapshot?.kind ?? (order.deliveryJob ? 'DELIVERY_JOB' : null),
+      deliveryStatus: liveSnapshot?.deliveryStatus ?? order.deliveryJob?.status ?? 'UNASSIGNED',
+      trackingActive: liveSnapshot?.trackingActive ?? false,
+      trackingStopped: liveSnapshot?.trackingStopped ?? false,
+      socketRoom: liveSnapshot?.socketRoom ?? null,
+      courier: liveSnapshot?.courier ?? (order.deliveryJob?.assignedWorkerName
+        ? {
+            name: order.deliveryJob.assignedWorkerName,
+            phone: order.deliveryJob.workerPhone || null,
+            vehicleType: order.deliveryJob.vehicleType || 'VAN',
+          }
+        : null),
+      pickupAddress: liveSnapshot?.pickup?.address ?? order.deliveryJob?.pickupAddress ?? 'Farm Collection Point',
+      destinationAddress: liveSnapshot?.dropoff?.address ?? order.deliveryAddress,
+      pickup: liveSnapshot?.pickup ?? (order.deliveryJob?.pickupLatitude != null
+        ? {
+            latitude: order.deliveryJob.pickupLatitude,
+            longitude: order.deliveryJob.pickupLongitude,
+            address: order.deliveryJob.pickupAddress,
+          }
+        : null),
+      dropoff: liveSnapshot?.dropoff ?? {
+        latitude: order.deliveryLatitude,
+        longitude: order.deliveryLongitude,
+        address: order.deliveryAddress,
       },
-      pickupAddress: order.deliveryJob?.pickupAddress || 'Farm Distribution Depot',
-      destinationAddress: order.deliveryAddress,
-      estimatedDeliveryTime: order.deliveryJob?.estimatedDeliveryTime || 'In transit',
+      workerLocation: liveSnapshot?.workerLocation ?? null,
+      distances: liveSnapshot?.distances ?? null,
+      route: liveSnapshot?.route ?? null,
+      events: liveSnapshot?.events ?? [],
+      estimatedDeliveryTime: etaText,
       timeline: [
         { title: 'Order Confirmed', time: order.createdAt, done: true },
         { title: 'Farm Harvest & Packaging', time: order.updatedAt, done: ['PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'].includes(order.status) },

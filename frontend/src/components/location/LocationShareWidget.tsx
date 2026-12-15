@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { MapPin, Navigation, ShieldCheck, Trash2, CheckCircle2 } from 'lucide-react';
+import { MapPin, Navigation, ShieldCheck, Trash2 } from 'lucide-react';
 import { LocationConsentModal } from './LocationConsentModal';
-import { locationApi, LatestLocationResponse } from '@/lib/locationApi';
+import { locationApi } from '@/lib/locationApi';
 import { GeolocationCoordinates } from '@/hooks/useGeolocation';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
@@ -24,50 +24,41 @@ export function LocationShareWidget({
     longitude: number;
     accuracy: number | null;
     capturedAt: string | null;
+    maxAgeSecondsThreshold?: number;
   } | null>(null);
-  const [loading, setLoading] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchActive = async () => {
     try {
-      const res = await locationApi.getMyLatest();
-      const locData = (res as any)?.data ?? res;
-      if (locData?.deliveryProfileLocation?.lastLatitude && locData?.deliveryProfileLocation?.lastLongitude) {
+      const locData = await locationApi.getMyLatest();
+      const maxAgeThreshold =
+        locData?.workerProfile && (locData.workerProfile as any).maxAgeSecondsThreshold
+          ? Number((locData.workerProfile as any).maxAgeSecondsThreshold)
+          : 300;
+
+      if (locData?.latestLocation?.latitude != null && locData?.latestLocation?.longitude != null) {
         setActiveLocation({
-          latitude: locData.deliveryProfileLocation.lastLatitude,
-          longitude: locData.deliveryProfileLocation.lastLongitude,
-          accuracy: locData.deliveryProfileLocation.lastAccuracy,
-          capturedAt: locData.deliveryProfileLocation.lastLocationAt,
+          latitude: locData.latestLocation.latitude,
+          longitude: locData.latestLocation.longitude,
+          accuracy: locData.latestLocation.accuracy ?? null,
+          capturedAt: locData.latestLocation.capturedAt ?? null,
+          maxAgeSecondsThreshold: maxAgeThreshold,
         });
-      } else if (locData?.latestRecord) {
+      } else if (locData?.workerProfile?.lastLatitude != null && locData?.workerProfile?.lastLongitude != null) {
         setActiveLocation({
-          latitude: locData.latestRecord.latitude,
-          longitude: locData.latestRecord.longitude,
-          accuracy: locData.latestRecord.accuracy,
-          capturedAt: locData.latestRecord.capturedAt,
+          latitude: locData.workerProfile.lastLatitude,
+          longitude: locData.workerProfile.lastLongitude,
+          accuracy: locData.workerProfile.lastAccuracy ?? null,
+          capturedAt: locData.workerProfile.lastLocationAt ?? null,
+          maxAgeSecondsThreshold: maxAgeThreshold,
         });
       } else {
-        // Check local storage fallback for demo mode
-        const local = localStorage.getItem('agrimarket_worker_location');
-        if (local) {
-          try {
-            setActiveLocation(JSON.parse(local));
-          } catch {
-            // ignore
-          }
-        }
+        setActiveLocation(null);
       }
     } catch {
-      const local = localStorage.getItem('agrimarket_worker_location');
-      if (local) {
-        try {
-          setActiveLocation(JSON.parse(local));
-        } catch {
-          // ignore
-        }
-      }
+      // Keep prior verified state if transient network check fails
     }
   };
 
@@ -76,18 +67,13 @@ export function LocationShareWidget({
   }, []);
 
   const handleLocationShared = (coords: GeolocationCoordinates) => {
-    const loc = {
+    setActiveLocation({
       latitude: coords.latitude,
       longitude: coords.longitude,
       accuracy: coords.accuracy,
-      capturedAt: new Date().toISOString(),
-    };
-    setActiveLocation(loc);
-    try {
-      localStorage.setItem('agrimarket_worker_location', JSON.stringify(loc));
-    } catch {
-      // ignore
-    }
+      capturedAt: new Date(coords.timestamp || Date.now()).toISOString(),
+      maxAgeSecondsThreshold: activeLocation?.maxAgeSecondsThreshold ?? 300,
+    });
     if (onLocationUpdated) {
       onLocationUpdated(coords);
     }
@@ -102,26 +88,23 @@ export function LocationShareWidget({
     try {
       await locationApi.revokeHistory();
       setActiveLocation(null);
-      localStorage.removeItem('agrimarket_worker_location');
       setConfirmRevokeOpen(false);
       setToast('Location consent revoked. Position cleared.');
       setTimeout(() => setToast(null), 3000);
-    } catch {
-      setActiveLocation(null);
-      localStorage.removeItem('agrimarket_worker_location');
+    } catch (err: any) {
       setConfirmRevokeOpen(false);
-      setToast('Location cleared locally.');
+      setToast(err?.message || 'Unable to revoke location right now.');
       setTimeout(() => setToast(null), 3000);
     } finally {
       setRevoking(false);
     }
   };
 
-  // Staleness check based on WORKER_LOCATION_MAX_AGE_SECONDS (300 seconds / 5 minutes)
+  const maxAgeThreshold = activeLocation?.maxAgeSecondsThreshold ?? 300;
   const locationAgeSeconds = activeLocation?.capturedAt
     ? Math.max(0, Math.floor((Date.now() - new Date(activeLocation.capturedAt).getTime()) / 1000))
     : null;
-  const isRecent = locationAgeSeconds !== null ? locationAgeSeconds <= 300 : true;
+  const isRecent = locationAgeSeconds !== null ? locationAgeSeconds <= maxAgeThreshold : true;
 
   // Compact Pill mode (Ideal for headers)
   if (variant === 'pill') {

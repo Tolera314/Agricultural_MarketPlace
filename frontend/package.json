@@ -6,14 +6,17 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start --port 3000",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",
+    "maplibre-gl": "^6.22.0",
     "motion": "^12.23.24",
     "next": "^15.2.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.0.0",

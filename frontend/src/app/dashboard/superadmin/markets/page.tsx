@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { superadminApi, CityItem, MarketItem } from '@/lib/superadminApi';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
+import { useGeolocation } from '@/hooks/useGeolocation';
 
 export default function SuperadminMarketsPage() {
   const [cities, setCities] = useState<CityItem[]>([]);
@@ -47,37 +48,28 @@ export default function SuperadminMarketsPage() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   // Automated Real-World Geolocation Detection for City & Market Creation
+  const { requestLocation } = useGeolocation();
   const [isDetectingCityGps, setIsDetectingCityGps] = useState(false);
   const [isDetectingMarketGps, setIsDetectingMarketGps] = useState(false);
 
-  const handleDetectGps = (target: 'city' | 'market') => {
+  const handleDetectGps = async (target: 'city' | 'market') => {
     setError(null);
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setError('Geolocation is not supported by your browser.');
-      return;
-    }
     if (target === 'city') setIsDetectingCityGps(true);
     else setIsDetectingMarketGps(true);
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = parseFloat(pos.coords.latitude.toFixed(6));
-        const lon = parseFloat(pos.coords.longitude.toFixed(6));
-        if (target === 'city') {
-          setCityForm((prev) => ({ ...prev, latitude: lat, longitude: lon }));
-          setIsDetectingCityGps(false);
-        } else {
-          setMarketForm((prev) => ({ ...prev, latitude: lat, longitude: lon }));
-          setIsDetectingMarketGps(false);
-        }
-      },
-      () => {
-        if (target === 'city') setIsDetectingCityGps(false);
-        else setIsDetectingMarketGps(false);
-        setError('Could not acquire GPS coordinates. Please verify device permissions.');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+    try {
+      const coords = await requestLocation({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+      if (target === 'city') {
+        setCityForm((prev) => ({ ...prev, latitude: coords.latitude, longitude: coords.longitude }));
+      } else {
+        setMarketForm((prev) => ({ ...prev, latitude: coords.latitude, longitude: coords.longitude }));
+      }
+    } catch (err: any) {
+      setError(err?.userFriendlyMessage || 'Could not acquire GPS coordinates. Please verify device permissions.');
+    } finally {
+      if (target === 'city') setIsDetectingCityGps(false);
+      else setIsDetectingMarketGps(false);
+    }
   };
 
   const loadData = async () => {

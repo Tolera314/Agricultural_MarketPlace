@@ -4,6 +4,8 @@ import prisma from '../config/prisma.js';
 import { getPlatformSettings } from '../services/governance.service.js';
 import { NotificationService } from '../services/notification.service.js';
 import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.service.js';
+import { assertValidCoordinatePair } from '../services/geospatial.service.js';
+import { locationService, ACTIVE_DELIVERY_JOB_STATUSES } from '../services/location.service.js';
 
 /**
  * GET /api/farmer/dashboard
@@ -385,6 +387,11 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
         ? imageUrl.trim()
         : null;
 
+    const hasExplicitPickup = pickupLatitude !== undefined || pickupLongitude !== undefined;
+    const validatedPickup = hasExplicitPickup
+      ? assertValidCoordinatePair(pickupLatitude, pickupLongitude, 'pickup coordinates')
+      : null;
+
     const newListing = await prisma.productListing.create({
       data: {
         farmerId,
@@ -402,7 +409,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
         intercityEligible: Boolean(intercityEligible),
         handlingRequirement: handlingRequirement as any,
         cargoVolumePerUnitM3: cargoVolumePerUnitM3 ? Number(cargoVolumePerUnitM3) : null,
-        pickupLatitude: pickupLatitude ?? profile.farmLatitude,
+        pickupLatitude: validatedPickup ? validatedPickup.latitude : profile.farmLatitude,
         pickupLongitude: pickupLongitude ?? profile.farmLongitude,
         status: targetStatus as any,
         ...(cleanImageUrl
@@ -500,9 +507,16 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       minBulkOrderQty,
       handlingRequirement,
       cargoVolumePerUnitM3,
+      pickupLatitude,
+      pickupLongitude,
       imageUrl,
       imagePublicId,
     } = req.body;
+
+    const validatedPickup =
+      pickupLatitude !== undefined || pickupLongitude !== undefined
+        ? assertValidCoordinatePair(pickupLatitude, pickupLongitude, 'pickup coordinates')
+        : null;
 
     let nextCategoryId: string | undefined;
     if (categoryId && String(categoryId).trim()) {
@@ -555,6 +569,10 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
         ...(minBulkOrderQty !== undefined && { minBulkOrderQty: Number(minBulkOrderQty) }),
         ...(handlingRequirement && { handlingRequirement: handlingRequirement as any }),
         ...(cargoVolumePerUnitM3 !== undefined && { cargoVolumePerUnitM3: Number(cargoVolumePerUnitM3) }),
+        ...(validatedPickup && {
+          pickupLatitude: validatedPickup.latitude,
+          pickupLongitude: validatedPickup.longitude,
+        }),
       },
       include: { category: true, images: true },
     });
@@ -1088,26 +1106,49 @@ export async function getFarmerDeliveries(req: Request, res: Response, next: Nex
       console.warn('[Prisma getFarmerDeliveries fallback]:', err?.message);
     }
 
-    const formatted = jobs.map((j) => {
-      const farmerItem = j.order.items.find((i: any) => i.listing?.farmerId === farmerId) || j.order.items[0];
-      return {
-        id: j.id,
-        orderNumber: `#AG-${j.orderId.slice(-4).toUpperCase()}`,
-        product: farmerItem?.listing?.name
-          ? `${farmerItem.listing.name} (${Number(farmerItem.quantity)} ${farmerItem.listing.unit || 'kg'})`
-          : 'Farm Harvest',
-        quantity: `${Number(farmerItem?.quantity || 1)} ${farmerItem?.listing?.unit || 'kg'}`,
-        courierName: j.worker?.fullName || 'Assigned Courier',
-        courierPhone: j.worker?.phone || '+251 911 000 000',
-        vehicle: j.worker?.deliveryProfile
-          ? `${j.worker.deliveryProfile.vehicleType} (${j.worker.deliveryProfile.capacityKg || 50} kg)`
-          : 'Courier Vehicle',
-        origin: j.pickupAddress || 'Farm Gate',
-        destination: j.dropoffAddress || 'Customer Address',
-        status: j.status,
-        eta: j.status === 'DELIVERED' ? 'Completed' : '30 mins',
-      };
-    });
+    const formatted = await Promise.all(
+      jobs.map(async (j) => {
+        const farmerItem = j.order.items.find((i: any) => i.listing?.farmerId === farmerId) || j.order.items[0];
+        const isActive = ACTIVE_DELIVERY_JOB_STATUSES.includes(j.status);
+        let workerLocation: any = null;
+        if (isActive && j.assignedWorker) {
+          const wLoc = await locationService.getLatestUserLocation(j.assignedWorker, 'DELIVERY_WORKER').catch(() => null);
+          if (wLoc?.latestLocation) {
+            workerLocation = {
+              latitude: wLoc.latestLocation.latitude,
+              longitude: wLoc.latestLocation.longitude,
+              recordedAt: wLoc.latestLocation.capturedAt,
+              isStale: wLoc.isStale,
+              freshness: wLoc.freshness,
+            };
+          }
+        }
+        return {
+          id: j.id,
+          orderId: j.orderId,
+          orderNumber: `#AG-${j.orderId.slice(-4).toUpperCase()}`,
+          product: farmerItem?.listing?.name
+            ? `${farmerItem.listing.name} (${Number(farmerItem.quantity)} ${farmerItem.listing.unit || 'kg'})`
+            : 'Farm Harvest',
+          quantity: `${Number(farmerItem?.quantity || 1)} ${farmerItem?.listing?.unit || 'kg'}`,
+          courierName: j.worker?.fullName || 'Assigned Courier',
+          courierPhone: j.worker?.phone || null,
+          vehicle: j.worker?.deliveryProfile
+            ? `${j.worker.deliveryProfile.vehicleType} (${j.worker.deliveryProfile.vehicleCapacityKg || 50} kg)`
+            : 'Courier Vehicle',
+          origin: j.pickupAddress || 'Farm Gate',
+          destination: j.dropoffAddress || 'Customer Address',
+          pickupLatitude: j.pickupLatitude,
+          pickupLongitude: j.pickupLongitude,
+          dropoffLatitude: j.dropoffLatitude,
+          dropoffLongitude: j.dropoffLongitude,
+          workerLocation,
+          trackingActive: isActive,
+          status: j.status,
+          eta: j.status === 'DELIVERED' ? 'Completed' : isActive ? 'Live tracking active' : 'Pending dispatch',
+        };
+      })
+    );
 
     return res.json({
       success: true,
@@ -1237,7 +1278,12 @@ export async function replyFarmerReview(req: Request, res: Response, next: NextF
 export async function updateFarmerProfile(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
-    const { farmName, farmDescription, fullName, phone, region, woreda, specialties } = req.body;
+    const { farmName, farmDescription, fullName, phone, region, woreda, specialties, farmLatitude, farmLongitude } = req.body;
+
+    const validatedFarmCoords =
+      farmLatitude !== undefined || farmLongitude !== undefined
+        ? assertValidCoordinatePair(farmLatitude, farmLongitude, 'farm coordinates')
+        : null;
 
     const farmerProfile = await prisma.farmerProfile.findFirst({ where: { userId: farmerId } });
     if (!farmerProfile) {
@@ -1260,6 +1306,12 @@ export async function updateFarmerProfile(req: Request, res: Response, next: Nex
           ...(region !== undefined ? { region: String(region).trim() || null } : {}),
           ...(woreda !== undefined ? { woreda: String(woreda).trim() || null } : {}),
           ...(Array.isArray(specialties) ? { specialties: specialties.map((s: any) => String(s).trim()).filter(Boolean) } : {}),
+          ...(validatedFarmCoords
+            ? {
+                farmLatitude: validatedFarmCoords.latitude,
+                farmLongitude: validatedFarmCoords.longitude,
+              }
+            : {}),
         },
       }),
     ]);

@@ -2,21 +2,44 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
 import {
   shareLocation,
+  updateLocation,
+  syncOfflineLocations,
   getMyLatestLocation,
+  getMyLocationState,
+  updateRegisteredLocation,
   revokeLocationConsent,
   getAdminLocationRecords,
+  getAdminFleetLocations,
   deleteLocationRecordAdmin,
+  getNearbyFarmers,
+  getNearbyWorkers,
+  getNearbyUsers,
+  calculateDistances,
+  calculateRoadRoute,
 } from '../controllers/location.controller.js';
 
 const router = Router();
 
-// User routes (any authenticated role: DELIVERY_WORKER, FARMER, BUYER, ADMIN)
+// User live & consent location endpoints (authenticated roles)
 router.post('/share', requireAuth, shareLocation);
+router.post('/update', requireAuth, updateLocation);
+router.post('/batch', requireAuth, syncOfflineLocations);
 router.get('/my-latest', requireAuth, getMyLatestLocation);
+router.get('/me', requireAuth, getMyLocationState);
+router.put('/registered', requireAuth, updateRegisteredLocation);
+router.patch('/registered', requireAuth, updateRegisteredLocation);
 router.delete('/my-history', requireAuth, revokeLocationConsent);
 
-// Administrative audit routes (RBAC: ADMIN & SUPERADMIN only)
+// Geospatial discovery, distance & routing endpoints
+router.get('/farmers/nearby', requireAuth, getNearbyFarmers);
+router.get('/workers/nearby', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), getNearbyWorkers);
+router.get('/users/nearby', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), getNearbyUsers);
+router.get('/distance', requireAuth, calculateDistances);
+router.get('/route', requireAuth, calculateRoadRoute);
+
+// Administrative audit & operational fleet monitoring (RBAC: ADMIN & SUPERADMIN only)
 router.get('/admin/records', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), getAdminLocationRecords);
+router.get('/admin/fleet', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), getAdminFleetLocations);
 router.delete('/admin/records/:id', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), deleteLocationRecordAdmin);
 
 export default router;

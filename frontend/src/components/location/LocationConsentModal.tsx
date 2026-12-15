@@ -29,7 +29,7 @@ export function LocationConsentModal({
   purpose = 'DELIVERY_DISPATCH',
   onLocationShared,
 }: LocationConsentModalProps) {
-  const { status, coordinates, error, requestLocation, retry, clear } = useGeolocation();
+  const { status, coordinates, error, requestLocation, clear } = useGeolocation();
   const [savingToServer, setSavingToServer] = useState(false);
   const [serverSuccess, setServerSuccess] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -81,7 +81,7 @@ export function LocationConsentModal({
   };
 
   const isRequesting = status === 'requesting' || savingToServer;
-  const isDone = (status === 'success' && serverSuccess) || (status === 'success' && !savingToServer);
+  const isDone = status === 'success' && serverSuccess;
 
   return (
     <div
@@ -237,8 +237,8 @@ export function LocationConsentModal({
             </div>
           )}
 
-          {/* Status 5: Position Unavailable / Timeout */}
-          {(status === 'unavailable' || status === 'timeout') && (
+          {/* Status 5: Position Unavailable / Timeout / Error */}
+          {(status === 'unavailable' || status === 'timeout' || status === 'error') && (
             <div className="space-y-3 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-900 dark:text-rose-200">
               <div className="flex items-center gap-2 font-bold text-rose-800 dark:text-rose-300">
                 <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
@@ -268,7 +268,7 @@ export function LocationConsentModal({
             >
               Done &bull; Continue
             </button>
-          ) : status === 'denied' || status === 'unavailable' || status === 'timeout' ? (
+          ) : status === 'denied' || status === 'unavailable' || status === 'timeout' || status === 'error' ? (
             <>
               <button
                 onClick={handleClose}
@@ -277,8 +277,9 @@ export function LocationConsentModal({
                 Cancel
               </button>
               <button
-                onClick={retry}
-                className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                onClick={handleShareClick}
+                disabled={isRequesting}
+                className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Retry GPS

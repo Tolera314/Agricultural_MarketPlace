@@ -10,6 +10,8 @@ import {
 } from '../services/dispatch.service.js';
 import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
 import { getPlatformSettings } from '../services/governance.service.js';
+import { locationService } from '../services/location.service.js';
+import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../socket.js';
 
 // ─── GET /api/worker/dashboard ────────────────────────────────
 export async function getDashboard(req: Request, res: Response, next: NextFunction) {
@@ -512,6 +514,14 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
       return job;
     }, { maxWait: 15000, timeout: 30000 });
 
+    await emitDeliveryLifecycleEvent({
+      deliveryJobId: result.id,
+      orderId: result.orderId,
+      workerId,
+      status: result.status,
+      trackingActive: true,
+    });
+
     return res.json({
       success: true,
       message: 'Delivery offer accepted. Job assigned successfully.',
@@ -848,6 +858,45 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
 
       return j;
     }, { maxWait: 15000, timeout: 30000 });
+
+    const reqLat = (req.body as any)?.latitude;
+    const reqLng = (req.body as any)?.longitude;
+    const isTerminal = ['DELIVERED', 'FAILED', 'CANCELLED'].includes(status);
+
+    if (reqLat !== undefined && reqLng !== undefined) {
+      try {
+        const loc = await locationService.updateLiveLocation(workerId, 'DELIVERY_WORKER', {
+          latitude: reqLat,
+          longitude: reqLng,
+          source: 'WORKER_STATUS_TRANSITION',
+          deliveryJobId: isTerminal ? undefined : updated.id,
+          forcePersist: true,
+        });
+        if (!isTerminal) {
+          emitDeliveryLocationUpdate({
+            workerId,
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracy: loc.accuracy,
+            heading: loc.heading,
+            speed: loc.speed,
+            recordedAt: loc.recordedAt,
+            deliveryJobIds: [updated.id],
+          });
+        }
+      } catch {
+        // Status transition already succeeded; ignore non-blocking telemetry hiccups
+      }
+    }
+
+    await emitDeliveryLifecycleEvent({
+      deliveryJobId: updated.id,
+      orderId: updated.orderId,
+      workerId,
+      status: updated.status,
+      trackingActive: !isTerminal,
+      reason: status,
+    });
 
     return res.json({ success: true, message: `Delivery status updated to ${status}.`, data: { id: updated.id, status: updated.status } });
   } catch (err) {
@@ -1210,19 +1259,25 @@ export async function updateWorkerProfile(req: Request, res: Response, next: Nex
           error: { code: 'LOCATION_CONSENT_REQUIRED', message: 'GPS tracking consent must be granted before updating coordinates.' },
         });
       }
-      const lat = Number(latitude);
-      const lng = Number(longitude);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-        return res.status(400).json({
-          success: false,
-          error: { message: 'Valid latitude (-90..90) and longitude (-180..180) are required.' },
+      const locResult = await locationService.updateLiveLocation(workerId, 'DELIVERY_WORKER', {
+        latitude,
+        longitude,
+        consentGranted: consentGranted === undefined ? existing.locationConsentGranted : consentGranted,
+        source: 'WORKER_PROFILE',
+        forcePersist: true,
+      });
+      if (locResult.activeDeliveryJobIds.length || locResult.activeShipmentIds.length) {
+        emitDeliveryLocationUpdate({
+          workerId,
+          latitude: locResult.latitude,
+          longitude: locResult.longitude,
+          accuracy: locResult.accuracy,
+          heading: locResult.heading,
+          speed: locResult.speed,
+          recordedAt: locResult.recordedAt,
+          deliveryJobIds: locResult.activeDeliveryJobIds,
+          shipmentIds: locResult.activeShipmentIds,
         });
-      }
-      updateData.lastLatitude = lat;
-      updateData.lastLongitude = lng;
-      updateData.lastLocationAt = new Date();
-      if (consentGranted === true && !existing.locationConsentGranted) {
-        updateData.locationConsentGranted = true;
       }
     }
 

@@ -1,36 +1,46 @@
 import type { Request, Response, NextFunction } from 'express';
 import { AuditAction } from '@prisma/client';
 import prisma from '../config/prisma.js';
-import { sanitizeActorId } from '../middleware/requireAuth.js';
+import { getLocationConfig } from '../config/location.js';
+import { cacheService } from '../config/redis.js';
+import { locationService } from '../services/location.service.js';
+import { geospatialService } from '../services/geospatial.service.js';
+import { routingService } from '../services/routing.service.js';
+import { emitDeliveryLocationUpdate } from '../socket.js';
+import { ValidationError } from '../utils/errors.js';
 
-// Valid coordinate boundaries
-const MIN_LAT = -90;
-const MAX_LAT = 90;
-const MIN_LON = -180;
-const MAX_LON = 180;
+function getAuthContext(req: Request): { userId: string | null; role: string } {
+  const auth = (req as any).auth;
+  return {
+    userId: auth?.sub || null,
+    role: auth?.role || 'UNKNOWN',
+  };
+}
 
-interface ShareLocationBody {
-  latitude: number;
-  longitude: number;
-  accuracy?: number;
-  altitude?: number;
-  heading?: number;
-  speed?: number;
-  consentGranted: boolean;
-  consentPurpose?: string;
-  consentVersion?: string;
+function getClientIp(req: Request): string | null {
+  return (
+    req.ip ||
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+      : null) ||
+    req.socket?.remoteAddress ||
+    null
+  );
+}
+
+function getClientUserAgent(req: Request): string | null {
+  const raw = req.headers['user-agent'];
+  const ua = Array.isArray(raw) ? raw[0] : raw;
+  return ua ? ua.slice(0, 255) : null;
 }
 
 /**
  * POST /api/location/share
- * Authenticated endpoint for explicitly consented user location sharing.
- * Strictly extracts the authenticated user ID from req.auth.sub.
+ * Consent-based initial/explicit location sharing endpoint (preserves backward compatibility).
  */
 export async function shareLocation(req: Request, res: Response, next: NextFunction) {
   try {
-    const userId = req.auth?.sub;
-    const userRole = req.auth?.role;
-
+    const { userId, role } = getAuthContext(req);
     if (!userId) {
       return res.status(401).json({
         success: false,
@@ -46,393 +56,560 @@ export async function shareLocation(req: Request, res: Response, next: NextFunct
       heading,
       speed,
       consentGranted,
-      consentPurpose = 'DELIVERY_DISPATCH',
-      consentVersion = '1.0',
-    } = req.body as ShareLocationBody;
+      consentPurpose,
+      source,
+    } = req.body || {};
 
-    // 1. Validate explicit consent
-    if (consentGranted !== true) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'CONSENT_REQUIRED',
-          message: 'Location sharing requires explicit user consent.',
-        },
-      });
-    }
-
-    // 2. Validate coordinate presence and numeric types
-    if (typeof latitude !== 'number' || typeof longitude !== 'number' || isNaN(latitude) || isNaN(longitude)) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'INVALID_COORDINATES',
-          message: 'Latitude and longitude must be valid floating point numbers.',
-        },
-      });
-    }
-
-    // 3. Validate coordinate ranges
-    if (latitude < MIN_LAT || latitude > MAX_LAT) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'LATITUDE_OUT_OF_RANGE',
-          message: `Latitude must be between ${MIN_LAT} and ${MAX_LAT} degrees.`,
-        },
-      });
-    }
-
-    if (longitude < MIN_LON || longitude > MAX_LON) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'LONGITUDE_OUT_OF_RANGE',
-          message: `Longitude must be between ${MIN_LON} and ${MAX_LON} degrees.`,
-        },
-      });
-    }
-
-    // 4. Validate optional numerical metrics if provided
-    if (accuracy !== undefined && (typeof accuracy !== 'number' || accuracy < 0 || isNaN(accuracy))) {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: 'INVALID_ACCURACY',
-          message: 'Reported accuracy must be a non-negative number representing meters.',
-        },
-      });
-    }
-
-    // 5. Gather privacy-preserving network metadata for consent verification
-    const forwardedHeader = req.headers['x-forwarded-for'];
-    const forwardedIp = Array.isArray(forwardedHeader) ? forwardedHeader[0] : forwardedHeader;
-    const ipAddress: string | null = (forwardedIp ? forwardedIp.split(',')[0]?.trim() : (req.ip || null)) ?? null;
-
-    const rawUserAgent = req.headers['user-agent'];
-    const userAgentStr = Array.isArray(rawUserAgent) ? rawUserAgent[0] : rawUserAgent;
-    const userAgent: string | null = (userAgentStr ? userAgentStr.slice(0, 255) : null) ?? null;
-    const now = new Date();
-
-    // 6. Record the consented location in audit trail
-    const locationRecord = await prisma.userLocationRecord.create({
-      data: {
-        userId,
+    const result = await locationService.updateLiveLocation(
+      userId,
+      role,
+      {
         latitude,
         longitude,
-        accuracy: accuracy !== undefined ? Number(accuracy) : null,
-        altitude: typeof altitude === 'number' && !isNaN(altitude) ? Number(altitude) : null,
-        heading: typeof heading === 'number' && !isNaN(heading) ? Number(heading) : null,
-        speed: typeof speed === 'number' && !isNaN(speed) ? Number(speed) : null,
-        consentGranted: true,
-        consentPurpose: String(consentPurpose).slice(0, 100),
-        consentVersion: String(consentVersion).slice(0, 20),
-        ipAddress,
-        userAgent,
-        capturedAt: now,
+        accuracy,
+        altitude,
+        heading,
+        speed,
+        consentGranted,
+        consentPurpose,
+        source: source || 'EXPLICIT_SHARE',
+        recordConsentAudit: true,
+        forcePersist: true,
+        ipAddress: getClientIp(req),
+        userAgent: getClientUserAgent(req),
       },
-    });
+      { requireExplicitConsent: true }
+    );
 
-    // 7. If this is a delivery worker, update their live location & consent on DeliveryWorkerProfile
-    let updatedWorkerProfile = null;
-    if (userRole === 'DELIVERY_WORKER') {
-      try {
-        updatedWorkerProfile = await prisma.deliveryWorkerProfile.update({
-          where: { userId },
-          data: {
-            lastLatitude: latitude,
-            lastLongitude: longitude,
-            lastAccuracy: accuracy !== undefined ? Number(accuracy) : null,
-            lastLocationAt: now,
-            locationConsentGranted: true,
-            locationConsentAt: now,
-          },
-        });
-      } catch (profileErr) {
-        // If profile row doesn't exist yet, we still retain the location record
-        console.warn('Worker profile update skipped:', profileErr);
-      }
+    if (role === 'DELIVERY_WORKER') {
+      emitDeliveryLocationUpdate({
+        workerId: userId,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        accuracy: result.accuracy,
+        heading: result.heading,
+        speed: result.speed,
+        recordedAt: result.recordedAt,
+        deliveryJobIds: result.activeDeliveryJobIds,
+        shipmentIds: result.activeShipmentIds,
+      });
     }
 
     return res.status(201).json({
       success: true,
       message: 'Location successfully shared with your consent.',
       data: {
-        recordId: locationRecord.id,
-        latitude: locationRecord.latitude,
-        longitude: locationRecord.longitude,
-        accuracy: locationRecord.accuracy,
-        capturedAt: locationRecord.capturedAt,
-        purpose: locationRecord.consentPurpose,
-        workerProfile: updatedWorkerProfile
-          ? {
-              availability: updatedWorkerProfile.availability,
-              lastLocationAt: updatedWorkerProfile.lastLocationAt,
-              locationAgeSeconds: 0,
-              isLocationRecent: true,
-              stalenessStatus: 'RECENT',
-            }
-          : undefined,
-        locationAgeSeconds: 0,
-        isLocationRecent: true,
-        stalenessStatus: 'RECENT',
+        recordId: result.recordId,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        accuracy: result.accuracy,
+        capturedAt: result.capturedAt,
+        isLowAccuracy: result.isLowAccuracy,
+        workerProfile: result.workerProfile ?? undefined,
+        locationAgeSeconds: result.locationAgeSeconds,
+        isLocationRecent: result.isLocationRecent,
+        maxAgeSecondsThreshold: result.maxAgeSecondsThreshold,
+        stalenessStatus: result.stalenessStatus,
+        freshness: result.freshness,
       },
     });
   } catch (err) {
-    next(err);
+    return next(err);
+  }
+}
+
+/**
+ * POST /api/locations/update
+ * High-frequency live GPS coordinate update endpoint with movement & interval DB throttling.
+ */
+export async function updateLocation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId, role } = getAuthContext(req);
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required to update location.' },
+      });
+    }
+
+    const {
+      latitude,
+      longitude,
+      accuracy,
+      altitude,
+      heading,
+      speed,
+      recordedAt,
+      capturedAt,
+      source,
+      deliveryJobId,
+      shipmentId,
+      strictAccuracy,
+      rejectSuspiciousMovement,
+    } = req.body || {};
+
+    const result = await locationService.updateLiveLocation(userId, role, {
+      latitude,
+      longitude,
+      accuracy,
+      altitude,
+      heading,
+      speed,
+      recordedAt: recordedAt ?? capturedAt,
+      consentGranted: true,
+      source: source || (role === 'DELIVERY_WORKER' ? 'WORKER_TRACKING' : 'BROWSER_GPS'),
+      deliveryJobId,
+      shipmentId,
+      strictAccuracy,
+      rejectSuspiciousMovement,
+      ipAddress: getClientIp(req),
+      userAgent: getClientUserAgent(req),
+    });
+
+    if (role === 'DELIVERY_WORKER') {
+      emitDeliveryLocationUpdate({
+        workerId: userId,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        accuracy: result.accuracy,
+        heading: result.heading,
+        speed: result.speed,
+        recordedAt: result.recordedAt,
+        deliveryJobIds: result.activeDeliveryJobIds,
+        shipmentIds: result.activeShipmentIds,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Live location processed.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * POST /api/locations/batch
+ * Offline queued GPS coordinate recovery synchronization (chronological order).
+ */
+export async function syncOfflineLocations(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId, role } = getAuthContext(req);
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required.' },
+      });
+    }
+
+    const { updates } = req.body || {};
+    const summary = await locationService.ingestOfflineBatch(userId, role, updates);
+
+    return res.status(200).json({
+      success: true,
+      message: `Synchronized ${summary.accepted} of ${summary.total} queued location fixes.`,
+      data: summary,
+    });
+  } catch (err) {
+    return next(err);
   }
 }
 
 /**
  * GET /api/location/my-latest
- * Retrieves the authenticated user's current consented location status.
+ * Retrieves the authenticated user's latest live GPS state & staleness check.
  */
 export async function getMyLatestLocation(req: Request, res: Response, next: NextFunction) {
   try {
-    const userId = req.auth?.sub;
+    const { userId, role } = getAuthContext(req);
     if (!userId) {
       return res.status(401).json({ success: false, error: { message: 'Authentication required.' } });
     }
 
-    const latest = await prisma.userLocationRecord.findFirst({
-      where: { userId, isRevoked: false },
-      orderBy: { capturedAt: 'desc' },
-      select: {
-        id: true,
-        latitude: true,
-        longitude: true,
-        accuracy: true,
-        consentPurpose: true,
-        capturedAt: true,
-      },
-    });
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        role: true,
-        deliveryProfile: {
-          select: {
-            lastLatitude: true,
-            lastLongitude: true,
-            lastAccuracy: true,
-            lastLocationAt: true,
-            locationConsentGranted: true,
-            locationConsentAt: true,
-          },
-        },
-      },
-    });
-
-    // ── Location Staleness Verification (WORKER_LOCATION_MAX_AGE_SECONDS) ──
-    const maxAgeSeconds = parseInt(process.env.WORKER_LOCATION_MAX_AGE_SECONDS || '300', 10);
-    const workerProfile = user?.deliveryProfile;
-    const refTimestamp = workerProfile?.lastLocationAt || latest?.capturedAt;
-
-    let locationAgeSeconds: number | null = null;
-    let isLocationRecent = false;
-
-    if (refTimestamp) {
-      locationAgeSeconds = Math.max(0, Math.floor((Date.now() - new Date(refTimestamp).getTime()) / 1000));
-      isLocationRecent = locationAgeSeconds <= maxAgeSeconds;
-    }
+    const data = await locationService.getLatestUserLocation(userId, role);
 
     return res.json({
       success: true,
-      data: {
-        latestRecord: latest,
-        deliveryProfileLocation: workerProfile
-          ? {
-              ...workerProfile,
-              locationAgeSeconds,
-              isLocationRecent,
-              maxAgeSecondsThreshold: maxAgeSeconds,
-              stalenessStatus: isLocationRecent ? 'RECENT' : 'OUTDATED',
-            }
-          : null,
-        locationAgeSeconds,
-        isLocationRecent,
-        maxAgeSecondsThreshold: maxAgeSeconds,
-        stalenessStatus: isLocationRecent ? 'RECENT' : 'OUTDATED',
-        hasConsented: Boolean(latest || workerProfile?.locationConsentGranted),
-      },
+      data,
     });
   } catch (err) {
-    next(err);
+    return next(err);
   }
 }
 
 /**
- * DELETE /api/location/my-history
- * Privacy & retention control: Allows users to revoke consent and revoke/purge their location history.
+ * GET /api/locations/me
+ * Retrieves complete location state: live device GPS, registered farm/buyer addresses,
+ * and configured client telemetry parameters.
  */
-export async function revokeLocationConsent(req: Request, res: Response, next: NextFunction) {
+export async function getMyLocationState(req: Request, res: Response, next: NextFunction) {
   try {
-    const userId = req.auth?.sub;
+    const { userId } = getAuthContext(req);
     if (!userId) {
       return res.status(401).json({ success: false, error: { message: 'Authentication required.' } });
     }
 
-    const now = new Date();
-
-    // Mark location records as revoked
-    const updateCount = await prisma.userLocationRecord.updateMany({
-      where: { userId, isRevoked: false },
-      data: {
-        isRevoked: true,
-        revokedAt: now,
-      },
-    });
-
-    // Reset live location on worker profile if worker
-    try {
-      await prisma.deliveryWorkerProfile.update({
-        where: { userId },
-        data: {
-          lastLatitude: null,
-          lastLongitude: null,
-          lastAccuracy: null,
-          lastLocationAt: null,
-          locationConsentGranted: false,
-          locationConsentAt: null,
-        },
-      });
-    } catch {
-      // ignore if no worker profile
-    }
-
-    return res.json({
-      success: true,
-      message: 'Location consent revoked and active location records marked as revoked.',
-      revokedRecordsCount: updateCount.count,
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
-/**
- * GET /api/location/admin/records
- * RBAC: Restricted to ADMIN and SUPERADMIN.
- * Displays only location records that users knowingly consented to share.
- */
-export async function getAdminLocationRecords(req: Request, res: Response, next: NextFunction) {
-  try {
-    const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
-    const skip = (page - 1) * limit;
-
-    const workerId = req.query.workerId as string | undefined;
-    const purpose = req.query.purpose as string | undefined;
-    const includeRevoked = req.query.includeRevoked === 'true';
-
-    const where: any = {};
-    if (workerId) where.userId = workerId;
-    if (purpose) where.consentPurpose = purpose;
-    if (!includeRevoked) where.isRevoked = false;
-
-    const [total, records] = await Promise.all([
-      prisma.userLocationRecord.count({ where }),
-      prisma.userLocationRecord.findMany({
-        where,
-        orderBy: { capturedAt: 'desc' },
-        skip,
-        take: limit,
-        include: {
-          user: {
-            select: {
-              id: true,
-              fullName: true,
-              role: true,
-              phone: true,
-              deliveryProfile: {
-                select: {
-                  vehicleType: true,
-                  vehiclePlate: true,
-                  availability: true,
-                },
-              },
-            },
-          },
-        },
-      }),
+    const config = getLocationConfig();
+    const [state, cacheHealth] = await Promise.all([
+      locationService.getRegisteredLocations(userId),
+      cacheService.ping(),
     ]);
 
     return res.json({
       success: true,
       data: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit),
-        records: records.map(r => ({
-          id: r.id,
-          user: {
-            id: r.user.id,
-            name: r.user.fullName,
-            role: r.user.role,
-            phone: r.user.phone,
-            vehicle: r.user.deliveryProfile
-              ? `${r.user.deliveryProfile.vehicleType} (${r.user.deliveryProfile.vehiclePlate || 'No plate'})`
-              : null,
-          },
-          coordinates: {
-            latitude: r.latitude,
-            longitude: r.longitude,
-            accuracy: r.accuracy,
-          },
-          consent: {
-            granted: r.consentGranted,
-            purpose: r.consentPurpose,
-            version: r.consentVersion,
-          },
-          isRevoked: r.isRevoked,
-          revokedAt: r.revokedAt,
-          capturedAt: r.capturedAt,
-        })),
+        ...state,
+        config: {
+          updateIntervalMs: config.updateIntervalMs,
+          minMovementMeters: config.minMovementMeters,
+          maxAccuracyMeters: config.maxAccuracyMeters,
+          staleThresholdSeconds: config.staleThresholdSeconds,
+          defaultSearchRadiusKm: config.defaultSearchRadiusKm,
+          maxSearchRadiusKm: config.maxSearchRadiusKm,
+          postgisEnabled: config.postgisEnabled,
+          cacheProvider: cacheHealth.provider,
+        },
       },
     });
   } catch (err) {
-    next(err);
+    return next(err);
+  }
+}
+
+/**
+ * PUT / PATCH /api/locations/registered
+ * Updates permanent registered farm (FARMER) or preferred delivery (BUYER) coordinates.
+ */
+export async function updateRegisteredLocation(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId, role } = getAuthContext(req);
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: 'Authentication required.' } });
+    }
+
+    const { latitude, longitude, addressLabel } = req.body || {};
+    const result = await locationService.updateRegisteredLocation(userId, role, {
+      latitude,
+      longitude,
+      addressLabel,
+    });
+
+    return res.json({
+      success: true,
+      message: 'Registered location updated successfully.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * DELETE /api/location/my-history
+ * Allows users to revoke location consent and clear active sharing state.
+ */
+export async function revokeLocationConsent(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = getAuthContext(req);
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: 'Authentication required.' } });
+    }
+
+    const result = await locationService.revokeConsent(userId);
+
+    return res.json({
+      success: true,
+      message: 'Location consent revoked and active location records marked as revoked.',
+      revokedRecordsCount: result.revokedRecordsCount,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/location/admin/records
+ * Admin-only audit view of location consent records.
+ */
+export async function getAdminLocationRecords(req: Request, res: Response, next: NextFunction) {
+  try {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 20;
+    const roleFilter = typeof req.query.role === 'string' ? req.query.role : undefined;
+    const isRevoked = typeof req.query.isRevoked === 'string' ? req.query.isRevoked : undefined;
+
+    const data = await locationService.getAdminLocationRecords(page, limit, {
+      role: roleFilter,
+      isRevoked,
+    });
+
+    return res.json({
+      success: true,
+      data,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/locations/admin/fleet
+ * Admin & SuperAdmin operational fleet and active-delivery health monitoring.
+ */
+export async function getAdminFleetLocations(req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await locationService.getAdminFleetOverview();
+    return res.json({
+      success: true,
+      data,
+    });
+  } catch (err) {
+    return next(err);
   }
 }
 
 /**
  * DELETE /api/location/admin/records/:id
- * RBAC: Restricted to ADMIN / SUPERADMIN for GDPR / data retention compliance.
+ * Admin-only deletion of specific audit location record with AuditLog.
  */
 export async function deleteLocationRecordAdmin(req: Request, res: Response, next: NextFunction) {
   try {
-    const rawId = req.params.id;
-    const id = Array.isArray(rawId) ? rawId[0] : rawId;
+    const id = req.params.id as string;
+    const { userId: adminId } = getAuthContext(req);
+
     if (!id) {
       return res.status(400).json({ success: false, error: { message: 'Record ID is required.' } });
     }
+
     const existing = await prisma.userLocationRecord.findUnique({ where: { id } });
     if (!existing) {
       return res.status(404).json({ success: false, error: { message: 'Location record not found.' } });
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.userLocationRecord.delete({ where: { id } });
-      await tx.auditLog.create({
-        data: {
-          actorId: sanitizeActorId(req.auth?.sub),
-          action: AuditAction.DELETE,
-          entityType: 'UserLocationRecord',
-          entityId: id,
-          previousValue: {
-            userId: existing.userId,
-            consentPurpose: existing.consentPurpose,
-            capturedAt: existing.capturedAt,
-          },
-          reason: 'Administrative GPS privacy record purge',
-        },
-      });
+    await prisma.userLocationRecord.delete({ where: { id } });
+
+    await prisma.auditLog.create({
+      data: {
+        ...(adminId ? { actor: { connect: { id: adminId } } } : {}),
+        action: AuditAction.DELETE,
+        entityType: 'UserLocationRecord',
+        entityId: id,
+        reason: 'ADMIN_DELETE_LOCATION_RECORD',
+        previousValue: { targetUserId: existing.userId },
+      },
     });
 
     return res.json({ success: true, message: 'Location record deleted.' });
   } catch (err) {
-    next(err);
+    return next(err);
+  }
+}
+
+async function resolveQueryCenter(req: Request, userId: string | null) {
+  const rawLat = req.query.lat ?? req.query.latitude;
+  const rawLng = req.query.lng ?? req.query.longitude;
+
+  if (rawLat !== undefined && rawLng !== undefined) {
+    return { latitude: Number(rawLat), longitude: Number(rawLng) };
+  }
+
+  if (userId) {
+    const live = await locationService.getLatestUserLocation(userId);
+    if (live.latestLocation) {
+      return {
+        latitude: live.latestLocation.latitude,
+        longitude: live.latestLocation.longitude,
+      };
+    }
+    const buyerPref = await prisma.buyerProfile.findUnique({
+      where: { userId },
+      select: { preferredLatitude: true, preferredLongitude: true },
+    });
+    if (buyerPref?.preferredLatitude != null && buyerPref?.preferredLongitude != null) {
+      return {
+        latitude: buyerPref.preferredLatitude,
+        longitude: buyerPref.preferredLongitude,
+      };
+    }
+  }
+
+  throw new ValidationError(
+    'Search center latitude and longitude are required (or capture your current location first).',
+    'latitude',
+    undefined,
+    'COORDINATES_REQUIRED'
+  );
+}
+
+/**
+ * GET /api/locations/farmers/nearby
+ * Returns farmers within configured PostGIS search radius sorted by straight-line proximity.
+ */
+export async function getNearbyFarmers(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = getAuthContext(req);
+    const center = await resolveQueryCenter(req, userId);
+    const radiusRaw = req.query.radiusKm ?? req.query.radius;
+    const radiusKm = radiusRaw !== undefined ? Number(radiusRaw) : undefined;
+    const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+    const verifiedOnly = req.query.verifiedOnly === 'true';
+
+    const data = await geospatialService.findNearbyFarmers({
+      latitude: center.latitude,
+      longitude: center.longitude,
+      radiusKm,
+      limit,
+      verifiedOnly,
+    });
+
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/locations/workers/nearby
+ * Admin/SuperAdmin operational proximity search for delivery workers around a pickup point.
+ */
+export async function getNearbyWorkers(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = getAuthContext(req);
+    const center = await resolveQueryCenter(req, userId);
+    const radiusRaw = req.query.radiusKm ?? req.query.radius;
+    const radiusKm = radiusRaw !== undefined ? Number(radiusRaw) : undefined;
+    const expand = req.query.expand !== 'false';
+    const requiredCapacityKg =
+      req.query.requiredCapacityKg !== undefined ? Number(req.query.requiredCapacityKg) : undefined;
+    const includeUnavailable = req.query.includeUnavailable === 'true';
+    const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+
+    if (expand && !includeUnavailable) {
+      const expanded = await geospatialService.findEligibleWorkersWithExpansion({
+        latitude: center.latitude,
+        longitude: center.longitude,
+        initialRadiusKm: radiusKm,
+        requiredCapacityKg,
+        limit,
+      });
+      return res.json({ success: true, data: expanded });
+    }
+
+    const result = await geospatialService.findNearbyAvailableWorkers({
+      latitude: center.latitude,
+      longitude: center.longitude,
+      radiusKm,
+      requiredCapacityKg,
+      includeUnavailable,
+      limit,
+    });
+
+    return res.json({ success: true, data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/locations/users/nearby
+ * Admin/SuperAdmin operational proximity query across live sharing users.
+ */
+export async function getNearbyUsers(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { userId } = getAuthContext(req);
+    const center = await resolveQueryCenter(req, userId);
+    const radiusRaw = req.query.radiusKm ?? req.query.radius;
+    const radiusKm = radiusRaw !== undefined ? Number(radiusRaw) : undefined;
+    const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+    const includeStale = req.query.includeStale === 'true';
+    const limit = req.query.limit !== undefined ? Number(req.query.limit) : undefined;
+
+    const data = await geospatialService.findNearbyUsersForAdmin({
+      latitude: center.latitude,
+      longitude: center.longitude,
+      radiusKm,
+      role,
+      includeStale,
+      limit,
+    });
+
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/locations/distance
+ * Computes PostGIS straight-line distances between coordinates or farmer/worker/customer entities.
+ */
+export async function calculateDistances(req: Request, res: Response, next: NextFunction) {
+  try {
+    const {
+      originLat,
+      originLng,
+      destLat,
+      destLng,
+      farmerId,
+      workerId,
+      customerLat,
+      customerLng,
+    } = req.query;
+
+    if (originLat !== undefined && originLng !== undefined && destLat !== undefined && destLng !== undefined) {
+      const direct = await geospatialService.calculateStraightLineDistance(
+        { latitude: Number(originLat), longitude: Number(originLng) },
+        { latitude: Number(destLat), longitude: Number(destLng) }
+      );
+      return res.json({ success: true, data: direct });
+    }
+
+    const data = await geospatialService.calculateEntityDistances({
+      farmerId: typeof farmerId === 'string' ? farmerId : undefined,
+      workerId: typeof workerId === 'string' ? workerId : undefined,
+      customerCoords:
+        customerLat !== undefined && customerLng !== undefined
+          ? { latitude: Number(customerLat), longitude: Number(customerLng) }
+          : undefined,
+    });
+
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/**
+ * GET /api/locations/route
+ * Calculates road route geometry, distance, and ETA from configured OSRM/ORS provider,
+ * honestly returning etaAvailable: false if unavailable.
+ */
+export async function calculateRoadRoute(req: Request, res: Response, next: NextFunction) {
+  try {
+    const {
+      originLat,
+      originLng,
+      destLat,
+      destLng,
+      waypointLat,
+      waypointLng,
+    } = req.query;
+
+    const waypoints =
+      waypointLat !== undefined && waypointLng !== undefined
+        ? [{ latitude: Number(waypointLat), longitude: Number(waypointLng) }]
+        : [];
+
+    const data = await routingService.calculateRoute(
+      { latitude: Number(originLat), longitude: Number(originLng) },
+      { latitude: Number(destLat), longitude: Number(destLng) },
+      waypoints
+    );
+
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
   }
 }

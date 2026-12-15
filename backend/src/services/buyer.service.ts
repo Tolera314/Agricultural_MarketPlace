@@ -13,21 +13,15 @@ import { inventoryService } from './logistics/inventory.service.js';
 import { getActiveLogisticsPolicy, resolveCityByCoordinatesOrName } from './logistics/policy.service.js';
 import { calculateOrderPricingBreakdown, getPlatformSettings } from './governance.service.js';
 import { NotificationService } from './notification.service.js';
+import { geospatialService } from './geospatial.service.js';
+import { haversineMeters, locationService } from './location.service.js';
 import crypto from 'crypto';
 
 // ─── Mathematical Helpers ─────────────────────────────────────
 
 /** Haversine formula: calculate straight-line distance in km between two lat/lng coordinates */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const R = 6371; // Earth's mean radius in km
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return Number((R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))).toFixed(1));
+  return Number((haversineMeters(lat1, lon1, lat2, lon2) / 1000).toFixed(1));
 }
 
 export interface BuyerAddressInput {
@@ -50,8 +44,28 @@ export interface BuyerContext {
 
 /** 1. Get Buyer Dashboard Overview */
 export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: number, userLng?: number) {
-  const lat = userLat || 9.0125;
-  const lng = userLng || 38.7636;
+  let lat = userLat;
+  let lng = userLng;
+
+  if (lat === undefined || lng === undefined) {
+    const live = await locationService.getLatestUserLocation(ctx.userId, 'BUYER').catch(() => null);
+    if (live?.latestLocation) {
+      lat = live.latestLocation.latitude;
+      lng = live.latestLocation.longitude;
+    } else {
+      const buyerPref = await prisma.buyerProfile.findUnique({
+        where: { userId: ctx.userId },
+        select: { preferredLatitude: true, preferredLongitude: true },
+      });
+      if (buyerPref?.preferredLatitude != null && buyerPref?.preferredLongitude != null) {
+        lat = buyerPref.preferredLatitude;
+        lng = buyerPref.preferredLongitude;
+      }
+    }
+  }
+
+  const resolvedLat = lat ?? 9.0125;
+  const resolvedLng = lng ?? 38.7636;
 
   const [buyerUser, dbOrders, dbSaved, dbNotifs, nearbyFarmers, categories] = await Promise.all([
     prisma.user.findUnique({
@@ -69,7 +83,7 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
     }),
     prisma.savedFarmer.count({ where: { buyerId: ctx.userId } }),
     prisma.notification.count({ where: { userId: ctx.userId, readAt: null } }),
-    getNearbyFarmers(lat, lng),
+    getNearbyFarmers(resolvedLat, resolvedLng),
     getCategories(),
   ]);
 
@@ -128,7 +142,7 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
   };
 }
 
-/** 2. Core Business Rule: Nearest Eligible Farmer First (governed by SuperAdmin defaultServiceRadiusKm) */
+/** 2. Core Business Rule: Nearest Eligible Farmer First (PostGIS ST_DWithin + ST_Distance) */
 export async function getNearbyFarmers(
   userLat: number,
   userLng: number,
@@ -140,8 +154,21 @@ export async function getNearbyFarmers(
       ? maxRadiusKm
       : settings.policies.defaultServiceRadiusKm || parseInt(process.env.FARMER_SEARCH_RADIUS_KM || '35', 10);
 
+  const nearbyResult = await geospatialService.findNearbyFarmers({
+    latitude: userLat,
+    longitude: userLng,
+    radiusKm,
+    limit: 200,
+    verifiedOnly: true,
+    bypassCache: true,
+    bypassMaxRadiusClamp: true,
+  });
+
+  if (nearbyResult.farmers.length === 0) return [];
+
+  const matchedProfileIds = nearbyResult.farmers.map((f) => f.farmerProfileId);
   const farmers = await prisma.farmerProfile.findMany({
-    where: { verificationStatus: 'VERIFIED' },
+    where: { id: { in: matchedProfileIds } },
     include: {
       user: { select: { id: true, fullName: true } },
       productListings: {
@@ -154,6 +181,7 @@ export async function getNearbyFarmers(
 
   if (farmers.length === 0) return [];
 
+  const profileMap = new Map(farmers.map((f) => [f.id, f]));
   const farmerUserIds = farmers.map((f) => f.userId);
   const ratings = await prisma.review.groupBy({
     by: ['targetUserId'],
@@ -171,9 +199,11 @@ export async function getNearbyFarmers(
     ])
   );
 
-  return farmers
-    .map((f) => {
-      const dist = haversineKm(userLat, userLng, f.farmLatitude, f.farmLongitude);
+  return nearbyResult.farmers
+    .map((match) => {
+      const f = profileMap.get(match.farmerProfileId);
+      if (!f) return null;
+      const dist = Number(match.straightLineDistanceKm.toFixed(1));
       const prices = f.productListings.map((p) => Number(p.pricePerUnit));
       const minPrice = prices.length ? Math.min(...prices) : 0;
       const maxPrice = prices.length ? Math.max(...prices) : 0;
@@ -206,8 +236,7 @@ export async function getNearbyFarmers(
         avatarUrl: '/images/avatar_abebe_hd.jpg',
       };
     })
-    .filter((f) => f.distanceKm <= radiusKm)
-    .sort((a, b) => a.distanceKm - b.distanceKm);
+    .filter((f): f is NonNullable<typeof f> => f !== null);
 }
 
 /** 3. Browse Products: Nearest-First by default with optional sorting */

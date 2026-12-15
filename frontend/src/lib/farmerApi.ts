@@ -192,6 +192,8 @@ export const farmerApi = {
     region?: string;
     woreda?: string;
     specialties?: string[];
+    farmLatitude?: number;
+    farmLongitude?: number;
   }): Promise<any> {
     return apiFetch('/api/farmer/profile', {
       method: 'PUT',
