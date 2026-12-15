@@ -69,6 +69,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/products"
+                  prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
                   Products
@@ -77,6 +78,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/farmers"
+                  prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
                   Farmers
@@ -110,6 +112,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/signup"
+                  prefetch={false}
                   className="font-semibold text-[#2E7D32] dark:text-[#34D399] hover:underline transition-colors flex items-center gap-1"
                 >
                   <span>Create Account</span>
@@ -119,6 +122,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/dashboard/farmer"
+                  prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
                 >
                   Farmer Portal
@@ -127,6 +131,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/dashboard/worker"
+                  prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors flex items-center gap-1.5"
                 >
                   <span>Delivery &amp; Freight Worker</span>
@@ -138,6 +143,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/dashboard/buyer"
+                  prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
                 >
                   Buyer Dashboard
@@ -146,6 +152,7 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/dashboard/admin"
+                  prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
                 >
                   Admin Portal

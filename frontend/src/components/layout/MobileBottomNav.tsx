@@ -112,10 +112,12 @@ export function MobileBottomNav({
           );
 
           if (item.href) {
+            const isProtected = item.href.startsWith('/dashboard') || item.href.startsWith('/onboarding');
             return (
               <Link
                 key={item.id}
                 href={item.href}
+                prefetch={isProtected ? false : undefined}
                 className="flex-1 flex flex-col items-center justify-center select-none active:scale-95 transition-transform duration-100 cursor-pointer min-w-0"
               >
                 {content}
