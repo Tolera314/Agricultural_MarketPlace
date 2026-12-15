@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { AuthPayload } from '../middleware/requireAuth.js';
 import {
   getBuyerDashboardOverview,
+  getPublicMarketplaceOverview,
   getNearbyFarmers,
   searchProducts,
   getProductDetails,
@@ -31,6 +32,15 @@ function getBuyerContext(req: Request) {
     userId: req.auth?.sub || 'default-buyer',
     role: req.auth?.role || 'BUYER',
   };
+}
+
+export async function handleGetPublicOverview(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await getPublicMarketplaceOverview();
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return next(err);
+  }
 }
 
 // ─── Dashboard Overview (Strictly Authenticated) ─────────────

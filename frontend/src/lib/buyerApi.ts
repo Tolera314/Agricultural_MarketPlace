@@ -34,6 +34,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 }
 
 export const buyerApi = {
+  getPublicOverview: () => apiFetch<any>('/api/buyer/public-overview'),
+
   getDashboard: (lat?: number, lng?: number) => {
     const q = new URLSearchParams();
     if (lat !== undefined) q.set('lat', String(lat));

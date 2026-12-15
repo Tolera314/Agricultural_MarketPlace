@@ -1,10 +1,7 @@
 'use client';
 
-import { authFetch, setAccessToken, setCurrentUser } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
-
-const API = API_BASE_URL;
 
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -35,46 +32,6 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 }
 
 export const workerApi = {
-  /** Explicitly restricted to non-production demo mode when NEXT_PUBLIC_ENABLE_DEMO_AUTH === 'true'. */
-  demoAuth: async () => {
-    if (process.env.NODE_ENV === 'production' || process.env.NEXT_PUBLIC_ENABLE_DEMO_AUTH !== 'true') {
-      throw new ApiClientError({
-        code: 'DEMO_DISABLED',
-        message: 'Automatic demo login is disabled. Please sign in with your courier credentials.',
-        status: 403,
-      });
-    }
-    let res: Response;
-    try {
-      res = await fetch(`${API}/api/auth/demo-worker`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-      });
-    } catch (netErr: any) {
-      throw new ApiClientError({
-        code: 'NETWORK_ERROR',
-        message: getHumanReadableErrorMessage(netErr),
-        status: 0,
-      });
-    }
-
-    const parsed = await safeParseApiResponse<any>(res);
-    if (!parsed.ok) {
-      throw new ApiClientError(parsed.error || {
-        message: 'Unable to start demo courier session. Please try again shortly.',
-        status: res.status,
-      });
-    }
-
-    const payload = parsed.data?.data ?? parsed.data;
-    if (payload?.accessToken || payload?.token) {
-      setAccessToken(payload.accessToken || payload.token);
-      if (payload.user) setCurrentUser(payload.user);
-    }
-    return { success: true, data: payload };
-  },
-
   dashboard: () => apiFetch<any>('/api/worker/dashboard'),
   offers: () => apiFetch<any>('/api/worker/offers'),
   acceptOffer: (offerId: string) =>
@@ -146,7 +103,6 @@ export const workerApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  seedDemoOrder: () => apiFetch<any>('/api/worker/seed-demo-order', { method: 'POST' }),
 
   // Dynamic Multi-Stop Batching & Farm Corridor Clustering
   corridorBatches: () => apiFetch<any>('/api/worker/corridors/batches'),

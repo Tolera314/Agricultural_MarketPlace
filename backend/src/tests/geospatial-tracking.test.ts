@@ -114,7 +114,14 @@ async function runTests() {
     create: { name: 'Vegetables', slug: 'vegetables' },
   });
 
-  // 1. Setup Farmer 1 (Near: Bole/Addis Ababa ~9.012, 38.755)
+  // Hermetically isolated Ethiopian geospatial test zone (away from Addis Ababa & seeded regional hubs)
+  const FARM_NEAR = { lat: 10.600, lng: 40.600 };         // Test collection center (~0.73 km from buyer)
+  const FARM_MID = { lat: 10.493, lng: 40.600 };          // ~12.16 km south of buyer (outside 5km, inside 15km)
+  const BUYER_LOC = { lat: 10.603, lng: 40.606 };         // Buyer destination
+  const WORKER_ACTIVE_LOC = { lat: 10.668, lng: 40.600 }; // ~7.52 km north of FARM_NEAR (triggers 5km -> 10km expansion)
+  const WORKER_STALE_LOC = { lat: 10.601, lng: 40.601 };  // ~0.16 km away BUT 35 min stale!
+
+  // 1. Setup Farmer 1 (Near: Test Hub 10.600, 40.600)
   const farmerNear = await prisma.user.create({
     data: {
       fullName: `Geo Near Farmer ${suffix}`,
@@ -128,10 +135,10 @@ async function runTests() {
         create: {
           farmName: `Bole Organic Hydro Farm ${suffix}`,
           verificationStatus: 'VERIFIED',
-          farmLatitude: 9.012,
-          farmLongitude: 38.755,
-          region: 'Addis Ababa',
-          woreda: 'Bole',
+          farmLatitude: FARM_NEAR.lat,
+          farmLongitude: FARM_NEAR.lng,
+          region: 'Amhara',
+          woreda: 'Kemise Test Zone',
         },
       },
     },
@@ -148,12 +155,12 @@ async function runTests() {
       unit: 'kg',
       stockQuantity: 100,
       status: 'ACTIVE',
-      pickupLatitude: 9.012,
-      pickupLongitude: 38.755,
+      pickupLatitude: FARM_NEAR.lat,
+      pickupLongitude: FARM_NEAR.lng,
     },
   });
 
-  // 2. Setup Farmer 2 (Farther: ~11.8 km south at Kaliti ~8.905, 38.755)
+  // 2. Setup Farmer 2 (Farther: ~12.2 km south at 10.493, 40.600)
   const farmerMid = await prisma.user.create({
     data: {
       fullName: `Geo Mid Farmer ${suffix}`,
@@ -167,10 +174,10 @@ async function runTests() {
         create: {
           farmName: `Akaki Kalim Farm ${suffix}`,
           verificationStatus: 'VERIFIED',
-          farmLatitude: 8.905,
-          farmLongitude: 38.755,
-          region: 'Addis Ababa',
-          woreda: 'Akaki',
+          farmLatitude: FARM_MID.lat,
+          farmLongitude: FARM_MID.lng,
+          region: 'Amhara',
+          woreda: 'South Test Sector',
         },
       },
     },
@@ -188,9 +195,9 @@ async function runTests() {
       isActive: true,
       buyerProfile: {
         create: {
-          preferredDeliveryAddress: 'Kazanchis, Addis Ababa',
-          preferredLatitude: 9.015,
-          preferredLongitude: 38.761,
+          preferredDeliveryAddress: 'Kemise Hub, Ethiopia',
+          preferredLatitude: BUYER_LOC.lat,
+          preferredLongitude: BUYER_LOC.lng,
         },
       },
     },
@@ -209,8 +216,8 @@ async function runTests() {
   });
 
   // 4. Setup Workers:
-  //   - workerActive: ~7.5 km away (will trigger radius expansion from 5km -> 10km in test!)
-  //   - workerStale: ~1.0 km away BUT stale timestamp (30 mins ago -> MUST be excluded!)
+  //   - workerActive: ~7.52 km away (triggers radius expansion from 5km -> 10km in test)
+  //   - workerStale: ~0.16 km away BUT stale timestamp (35 mins ago -> MUST be excluded!)
   const workerActive = await prisma.user.create({
     data: {
       fullName: `Geo Courier Active ${suffix}`,
@@ -228,8 +235,8 @@ async function runTests() {
           vehicleType: 'PICKUP_TRUCK',
           vehicleCapacityKg: 350,
           locationConsentGranted: true,
-          lastLatitude: 9.08, // ~7.56 km north of 9.012
-          lastLongitude: 38.755,
+          lastLatitude: WORKER_ACTIVE_LOC.lat,
+          lastLongitude: WORKER_ACTIVE_LOC.lng,
           lastAccuracy: 12,
           lastLocationAt: new Date(),
         },
@@ -254,8 +261,8 @@ async function runTests() {
           vehicleType: 'MOTORCYCLE',
           vehicleCapacityKg: 100,
           locationConsentGranted: true,
-          lastLatitude: 9.013,
-          lastLongitude: 38.756,
+          lastLatitude: WORKER_STALE_LOC.lat,
+          lastLongitude: WORKER_STALE_LOC.lng,
           lastAccuracy: 15,
           lastLocationAt: new Date(Date.now() - 35 * 60 * 1000), // 35 minutes old (stale!)
         },
@@ -302,9 +309,9 @@ async function runTests() {
               geometry: {
                 type: 'LineString',
                 coordinates: [
-                  [38.755, 9.08],
-                  [38.758, 9.045],
-                  [38.761, 9.015],
+                  [WORKER_ACTIVE_LOC.lng, WORKER_ACTIVE_LOC.lat],
+                  [40.603, 10.635],
+                  [BUYER_LOC.lng, BUYER_LOC.lat],
                 ],
               },
               properties: {
@@ -328,9 +335,9 @@ async function runTests() {
               geometry: {
                 type: 'LineString',
                 coordinates: [
-                  [38.755, 9.08],
-                  [38.755, 9.012],
-                  [38.761, 9.015],
+                  [WORKER_ACTIVE_LOC.lng, WORKER_ACTIVE_LOC.lat],
+                  [FARM_NEAR.lng, FARM_NEAR.lat],
+                  [BUYER_LOC.lng, BUYER_LOC.lat],
                 ],
               },
             },
@@ -348,10 +355,10 @@ async function runTests() {
 
   // Evict deterministic test cache keys so rapid back-to-back runs against Upstash stay fresh
   await Promise.all([
-    cacheService.del('geo:farmers:9.015:38.761:5:30:false'),
-    cacheService.del('geo:farmers:9.015:38.761:15:30:false'),
-    cacheService.del('geo:route:osrm:9.0800,38.7550->9.0150,38.7610'),
-    cacheService.del('geo:route:openrouteservice:9.0800,38.7550->9.0150,38.7610'),
+    cacheService.del(`geo:farmers:${BUYER_LOC.lat.toFixed(3)}:${BUYER_LOC.lng.toFixed(3)}:5:30:false`),
+    cacheService.del(`geo:farmers:${BUYER_LOC.lat.toFixed(3)}:${BUYER_LOC.lng.toFixed(3)}:15:30:false`),
+    cacheService.del(`geo:route:osrm:${WORKER_ACTIVE_LOC.lat.toFixed(4)},${WORKER_ACTIVE_LOC.lng.toFixed(4)}->${BUYER_LOC.lat.toFixed(4)},${BUYER_LOC.lng.toFixed(4)}`),
+    cacheService.del(`geo:route:openrouteservice:${WORKER_ACTIVE_LOC.lat.toFixed(4)},${WORKER_ACTIVE_LOC.lng.toFixed(4)}->${BUYER_LOC.lat.toFixed(4)},${BUYER_LOC.lng.toFixed(4)}`),
   ]);
 
   const createdOrderIds: string[] = [];
@@ -360,7 +367,7 @@ async function runTests() {
   try {
     // ── A. Coordinate & Accuracy Validation ─────────────────────────
     {
-      const unauth = await makeRequest(server, 'POST', '/api/locations/update', {}, { latitude: 9.01, longitude: 38.75 });
+      const unauth = await makeRequest(server, 'POST', '/api/locations/update', {}, { latitude: FARM_NEAR.lat, longitude: FARM_NEAR.lng });
       assert(unauth.status === 401, 'A1. Unauthenticated /api/locations/update rejected with 401');
 
       const missing = await makeRequest(server, 'POST', '/api/locations/update', { Authorization: `Bearer ${workerToken}` }, {});
@@ -371,7 +378,7 @@ async function runTests() {
         'POST',
         '/api/locations/update',
         { Authorization: `Bearer ${workerToken}` },
-        { latitude: 95, longitude: 38.75 }
+        { latitude: 95, longitude: FARM_NEAR.lng }
       );
       assert(outOfRange.status === 400 && outOfRange.body?.error?.code === 'LATITUDE_OUT_OF_RANGE', 'A3. Rejects invalid latitude > 90');
 
@@ -380,7 +387,7 @@ async function runTests() {
         'POST',
         '/api/locations/update',
         { Authorization: `Bearer ${workerToken}` },
-        { latitude: 9.08, longitude: 38.755, accuracy: 850, strictAccuracy: true }
+        { latitude: WORKER_ACTIVE_LOC.lat, longitude: WORKER_ACTIVE_LOC.lng, accuracy: 850, strictAccuracy: true }
       );
       assert(badAccuracy.status === 400 && badAccuracy.body?.error?.code === 'ACCURACY_TOO_LOW', 'A4. Rejects worker fix exceeding LOCATION_MAX_ACCURACY_METERS');
 
@@ -389,7 +396,7 @@ async function runTests() {
         'POST',
         '/api/locations/update',
         { Authorization: `Bearer ${workerToken}` },
-        { latitude: 9.08, longitude: 38.755, accuracy: 14, heading: 180, speed: 6.5 }
+        { latitude: WORKER_ACTIVE_LOC.lat, longitude: WORKER_ACTIVE_LOC.lng, accuracy: 14, heading: 180, speed: 6.5 }
       );
       assert(valid.status === 200 && valid.body?.data?.freshness === 'LIVE', 'A5. Accepts valid worker GPS telemetry & marks LIVE freshness');
     }
@@ -410,21 +417,21 @@ async function runTests() {
       const regFarmLat = meRes.body?.data?.registered?.farmer?.farmLatitude;
       const liveLat = meRes.body?.data?.liveDevice?.latestLocation?.latitude;
       assert(
-        meRes.status === 200 && Math.abs(regFarmLat - 9.012) < 0.001 && Math.abs(liveLat - 11.59) < 0.001,
-        'B2. Permanent farm coordinates (9.012) stay preserved separately from live device GPS (11.59)',
+        meRes.status === 200 && Math.abs(regFarmLat - FARM_NEAR.lat) < 0.001 && Math.abs(liveLat - 11.59) < 0.001,
+        `B2. Permanent farm coordinates (${FARM_NEAR.lat}) stay preserved separately from live device GPS (11.59)`,
         JSON.stringify({ regFarmLat, liveLat })
       );
     }
 
     // ── C. PostGIS Radius Searches & Radius Boundary ─────────────────
     {
-      const unauthNearby = await makeRequest(server, 'GET', '/api/locations/farmers/nearby?lat=9.015&lng=38.761&radiusKm=5');
+      const unauthNearby = await makeRequest(server, 'GET', `/api/locations/farmers/nearby?lat=${BUYER_LOC.lat}&lng=${BUYER_LOC.lng}&radiusKm=5`);
       assert(unauthNearby.status === 401, 'C1. Unauthenticated /farmers/nearby rejected with 401');
 
       const r5 = await makeRequest(
         server,
         'GET',
-        '/api/locations/farmers/nearby?lat=9.015&lng=38.761&radiusKm=5',
+        `/api/locations/farmers/nearby?lat=${BUYER_LOC.lat}&lng=${BUYER_LOC.lng}&radiusKm=5`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       const ids5 = (r5.body?.data?.farmers || []).map((f: any) => f.farmerId);
@@ -437,7 +444,7 @@ async function runTests() {
       const r15 = await makeRequest(
         server,
         'GET',
-        '/api/locations/farmers/nearby?lat=9.015&lng=38.761&radiusKm=15',
+        `/api/locations/farmers/nearby?lat=${BUYER_LOC.lat}&lng=${BUYER_LOC.lng}&radiusKm=15`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       const list15 = r15.body?.data?.farmers || [];
@@ -455,7 +462,7 @@ async function runTests() {
       const buyerAttempt = await makeRequest(
         server,
         'GET',
-        '/api/locations/workers/nearby?lat=9.012&lng=38.755',
+        `/api/locations/workers/nearby?lat=${FARM_NEAR.lat}&lng=${FARM_NEAR.lng}`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       assert(buyerAttempt.status === 403, 'D1. Rejects BUYER from admin worker proximity search (403)');
@@ -463,7 +470,7 @@ async function runTests() {
       const expandRes = await makeRequest(
         server,
         'GET',
-        '/api/locations/workers/nearby?lat=9.012&lng=38.755&radiusKm=5&expand=true',
+        `/api/locations/workers/nearby?lat=${FARM_NEAR.lat}&lng=${FARM_NEAR.lng}&radiusKm=5&expand=true`,
         { Authorization: `Bearer ${adminToken}` }
       );
       const foundWorkerIds = (expandRes.body?.data?.workers || []).map((w: any) => w.userId);
@@ -488,7 +495,7 @@ async function runTests() {
       const distRes = await makeRequest(
         server,
         'GET',
-        `/api/locations/distance?farmerId=${farmerNear.id}&workerId=${workerActive.id}&customerLat=9.015&customerLng=38.761`,
+        `/api/locations/distance?farmerId=${farmerNear.id}&workerId=${workerActive.id}&customerLat=${BUYER_LOC.lat}&customerLng=${BUYER_LOC.lng}`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       assert(
@@ -507,7 +514,7 @@ async function runTests() {
       const fallbackRoute = await makeRequest(
         server,
         'GET',
-        '/api/locations/route?originLat=9.012&originLng=38.755&destLat=9.015&destLng=38.761',
+        `/api/locations/route?originLat=${FARM_NEAR.lat}&originLng=${FARM_NEAR.lng}&destLat=${BUYER_LOC.lat}&destLng=${BUYER_LOC.lng}`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       assert(
@@ -524,7 +531,7 @@ async function runTests() {
       const liveRoute = await makeRequest(
         server,
         'GET',
-        '/api/locations/route?originLat=9.08&originLng=38.755&destLat=9.015&destLng=38.761',
+        `/api/locations/route?originLat=${WORKER_ACTIVE_LOC.lat}&originLng=${WORKER_ACTIVE_LOC.lng}&destLat=${BUYER_LOC.lat}&destLng=${BUYER_LOC.lng}`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       assert(
@@ -552,7 +559,7 @@ async function runTests() {
       const orsRoute = await makeRequest(
         server,
         'GET',
-        '/api/locations/route?originLat=9.08&originLng=38.755&destLat=9.015&destLng=38.761',
+        `/api/locations/route?originLat=${WORKER_ACTIVE_LOC.lat}&originLng=${WORKER_ACTIVE_LOC.lng}&destLat=${BUYER_LOC.lat}&destLng=${BUYER_LOC.lng}`,
         { Authorization: `Bearer ${buyerToken}` }
       );
       assert(
@@ -578,9 +585,9 @@ async function runTests() {
           buyerId: buyerUser.id,
           tradeType: 'LOCAL',
           status: 'CONFIRMED',
-          deliveryAddress: 'Kazanchis, Addis Ababa',
-          deliveryLatitude: 9.015,
-          deliveryLongitude: 38.761,
+          deliveryAddress: 'Kemise Hub, Ethiopia',
+          deliveryLatitude: BUYER_LOC.lat,
+          deliveryLongitude: BUYER_LOC.lng,
           productSubtotal: 450,
           deliveryFee: 85,
           totalAmount: 535,
@@ -662,7 +669,7 @@ async function runTests() {
         const spoofAck = await new Promise<any>((resolve) =>
           staleSock.emit(
             'worker:location',
-            { deliveryJobId: createdJobId, latitude: 9.014, longitude: 38.759, accuracy: 10 },
+            { deliveryJobId: createdJobId, latitude: 10.602, longitude: 40.604, accuracy: 10 },
             resolve
           )
         );
@@ -690,14 +697,14 @@ async function runTests() {
         await new Promise<any>((resolve) =>
           workerSock.emit(
             'worker:location',
-            { deliveryJobId: createdJobId, latitude: 9.025, longitude: 38.755, accuracy: 12, heading: 175, speed: 9 },
+            { deliveryJobId: createdJobId, latitude: 10.613, longitude: 40.600, accuracy: 12, heading: 175, speed: 9 },
             resolve
           )
         );
         await locationPromise;
 
         assert(
-          Boolean(receivedByBuyer) && Math.abs(receivedByBuyer.latitude - 9.025) < 0.001 && !leakedToOther,
+          Boolean(receivedByBuyer) && Math.abs(receivedByBuyer.latitude - 10.613) < 0.001 && !leakedToOther,
           'F7. Authorized buyer receives real-time Socket.IO location update with zero room leakage',
           JSON.stringify({ receivedByBuyer, leakedToOther })
         );
@@ -732,15 +739,15 @@ async function runTests() {
           {
             updates: [
               {
-                latitude: 9.021,
-                longitude: 38.756,
+                latitude: 10.609,
+                longitude: 40.601,
                 accuracy: 15,
                 recordedAt: new Date(Date.now() - 45_000).toISOString(),
                 deliveryJobId: createdJobId,
               },
               {
-                latitude: 9.017,
-                longitude: 38.758,
+                latitude: 10.605,
+                longitude: 40.603,
                 accuracy: 12,
                 recordedAt: new Date(Date.now() - 15_000).toISOString(),
                 deliveryJobId: createdJobId,
@@ -804,8 +811,8 @@ async function runTests() {
         data: {
           deliveryJobId: createdJobId,
           deliveryWorkerId: workerActive.id,
-          latitude: 9.01,
-          longitude: 38.75,
+          latitude: FARM_NEAR.lat,
+          longitude: FARM_NEAR.lng,
           recordedAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000), // 45 days old
         },
       });
