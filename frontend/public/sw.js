@@ -1,7 +1,7 @@
 // AgriMarket Progressive Web App Service Worker
-// Version: 1.1.0 - Auth-Aware Cache Isolation
+// Version: 1.2.0 - Auth-Aware Cache Isolation & Offline RSC Resilience
 
-const STATIC_CACHE_NAME = 'agrimarket-static-v1';
+const STATIC_CACHE_NAME = 'agrimarket-static-v2';
 const OFFLINE_URL = '/offline';
 
 // Whitelisted public static assets for pre-caching
@@ -75,14 +75,29 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // 1. STRICT SECURITY RULE: Never cache API endpoints, Auth handlers, or WebSockets
+  // 1. STRICT SECURITY & ORIGIN RULE: Never intercept cross-origin hosts, APIs, Auth handlers, or WebSockets
   if (
+    url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     request.method !== 'GET' ||
     url.protocol.startsWith('ws') ||
     request.headers.get('upgrade') === 'websocket'
   ) {
     return; // Pass through to browser network layer
+  }
+
+  // 1b. Next.js App Router RSC payload requests: never cache private portals, fail gracefully offline
+  if (url.searchParams.has('_rsc') || request.headers.get('RSC') === '1') {
+    event.respondWith(
+      fetch(request).catch(() => {
+        return new Response('Offline', {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { 'Content-Type': 'text/plain' },
+        });
+      })
+    );
+    return;
   }
 
   // 2. HTML Page Navigation Handling
@@ -135,12 +150,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Static Assets (Images, Styles, Scripts, Fonts): Stale-While-Revalidate
+  // 3. Static Assets & PWA Manifest: Stale-While-Revalidate with safe offline Response fallback
   if (
+    url.pathname === '/manifest.webmanifest' ||
     url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname.startsWith('/images/') ||
     url.pathname.startsWith('/fonts/') ||
+    request.destination === 'manifest' ||
     request.destination === 'image' ||
     request.destination === 'font' ||
     request.destination === 'style' ||
@@ -156,7 +173,10 @@ self.addEventListener('fetch', (event) => {
             }
             return networkResponse;
           })
-          .catch(() => cachedResponse);
+          .catch(() => {
+            if (cachedResponse) return cachedResponse;
+            return new Response('', { status: 503, statusText: 'Offline' });
+          });
 
         return cachedResponse || fetchPromise;
       })
