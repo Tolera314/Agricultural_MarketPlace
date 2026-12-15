@@ -17,6 +17,8 @@ import { onboardingApi } from '@/lib/onboardingApi';
 import { farmerApi } from '@/lib/farmerApi';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { useGeolocation } from '@/hooks/useGeolocation';
+import { LocationMap, FarmerMapMarker, UserLocationMarker, LocationPermission } from '@/components/map';
 
 export default function ProfilePage(props: any) {
   const { openSidebar } = useDashboardSidebar();
@@ -38,7 +40,10 @@ export default function ProfilePage(props: any) {
   const [woreda, setWoreda] = useState('');
   const [bio, setBio] = useState('');
   const [specialtiesText, setSpecialtiesText] = useState('');
+  const [farmLatitude, setFarmLatitude] = useState<number>(9.0192);
+  const [farmLongitude, setFarmLongitude] = useState<number>(38.7525);
   const [verificationStatus, setVerificationStatus] = useState<'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED' | null>(null);
+  const geo = useGeolocation();
 
   const loadProfile = async () => {
     setLoadingProfile(true);
@@ -54,6 +59,10 @@ export default function ProfilePage(props: any) {
       setBio(prof.farmDescription || '');
       setRegion(prof.region || docs.region || '');
       setWoreda(prof.woreda || docs.woreda || '');
+      if (typeof prof.farmLatitude === 'number' && typeof prof.farmLongitude === 'number') {
+        setFarmLatitude(prof.farmLatitude);
+        setFarmLongitude(prof.farmLongitude);
+      }
       if (prof.verificationStatus) {
         setVerificationStatus(prof.verificationStatus);
       }
@@ -96,6 +105,8 @@ export default function ProfilePage(props: any) {
         region,
         woreda,
         specialties,
+        farmLatitude,
+        farmLongitude,
       });
 
       if (res.success) {
@@ -293,6 +304,67 @@ export default function ProfilePage(props: any) {
               placeholder="e.g. Sebeta District, Kebele 02"
               className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 font-semibold focus:outline-none focus:border-emerald-500"
             />
+          </div>
+
+          <div className="space-y-3 pt-2 border-t border-gray-100 dark:border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-bold text-gray-800 dark:text-white text-xs">
+                  Registered Farm Coordinates vs Live Device GPS
+                </h4>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Buyers discover your farm using these registered coordinates. Click the map or apply your current GPS fix, then save profile.
+                </p>
+              </div>
+              <span className="font-mono text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                {farmLatitude.toFixed(5)}°, {farmLongitude.toFixed(5)}°
+              </span>
+            </div>
+
+            <LocationPermission
+              status={geo.status}
+              permissionState={geo.permissionState}
+              error={geo.error}
+              accuracy={geo.coordinates?.accuracy ?? null}
+              onRequestLocation={async () => {
+                try {
+                  const pos = await geo.requestLocation();
+                  setFarmLatitude(pos.latitude);
+                  setFarmLongitude(pos.longitude);
+                } catch {
+                  // Handled visually inside LocationPermission
+                }
+              }}
+              title="Set Farm Pin from Current GPS"
+              description="Optionally capture your device location if you are currently at the farm gate."
+              compact
+            />
+
+            <LocationMap
+              center={{ latitude: farmLatitude, longitude: farmLongitude }}
+              zoom={13}
+              heightClassName="h-64"
+              onMapClick={(coords) => {
+                setFarmLatitude(coords.latitude);
+                setFarmLongitude(coords.longitude);
+              }}
+              caption="Click anywhere on map to move registered farm pin"
+            >
+              <FarmerMapMarker
+                latitude={farmLatitude}
+                longitude={farmLongitude}
+                farmName={farmName || 'Registered Farm'}
+                farmerName="Registered Pickup Pin"
+              />
+              {geo.coordinates && (
+                <UserLocationMarker
+                  latitude={geo.coordinates.latitude}
+                  longitude={geo.coordinates.longitude}
+                  label="Current Device GPS"
+                  accuracyMeters={geo.coordinates.accuracy}
+                />
+              )}
+            </LocationMap>
           </div>
 
           <div>

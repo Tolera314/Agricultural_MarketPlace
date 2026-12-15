@@ -53,6 +53,17 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
+import { locationApi, type NearbyFarmerItem } from '@/lib/locationApi';
+import { useGeolocation } from '@/hooks/useGeolocation';
+import {
+  LocationMap,
+  UserLocationMarker,
+  FarmerMapMarker,
+  CustomerLocationMarker,
+  RadiusCircle,
+  LiveTrackingMap,
+  LocationPermission,
+} from '@/components/map';
 import { authFetch, getCachedUserProfile, logout } from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
 import { useAuth } from '@/context/AuthContext';
@@ -244,58 +255,84 @@ function BuyerDashboardContent(props: any) {
   const [isDetectingAddressGps, setIsDetectingAddressGps] = useState(false);
   const [addressGpsStatus, setAddressGpsStatus] = useState<string | null>(null);
 
-  const handleDetectAddressLocation = () => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setAddressGpsStatus('Geolocation is not supported by your browser.');
-      return;
-    }
+  // PostGIS Radius Search & Discovery Map for Buyer Overview
+  const buyerGeo = useGeolocation();
+  const [searchRadiusKm, setSearchRadiusKm] = useState<number>(10);
+  const [postgisFarmers, setPostgisFarmers] = useState<NearbyFarmerItem[] | null>(null);
+  const [loadingNearbyMap, setLoadingNearbyMap] = useState(false);
+
+  const runNearbyFarmerRadiusSearch = useCallback(
+    async (coords: { latitude: number; longitude: number }, radius: number) => {
+      setLoadingNearbyMap(true);
+      try {
+        await locationApi
+          .updateLiveLocation({
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            source: 'BROWSER_GPS',
+          })
+          .catch(() => undefined);
+
+        const res = await locationApi.getNearbyFarmers({
+          lat: coords.latitude,
+          lng: coords.longitude,
+          radiusKm: radius,
+          limit: 20,
+        });
+        setPostgisFarmers(res.farmers || []);
+      } catch {
+        setPostgisFarmers(null);
+      } finally {
+        setLoadingNearbyMap(false);
+      }
+    },
+    []
+  );
+
+  const handleDetectAddressLocation = async () => {
     setIsDetectingAddressGps(true);
     setAddressGpsStatus('Contacting GPS satellites for real delivery coordinates...');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = parseFloat(pos.coords.latitude.toFixed(6));
-        const lon = parseFloat(pos.coords.longitude.toFixed(6));
-        const acc = Math.round(pos.coords.accuracy);
-        setAddressForm((prev) => ({
-          ...prev,
-          latitude: lat,
-          longitude: lon,
-        }));
-        setAddressGpsStatus(`Real GPS Captured: ${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E (±${acc}m accuracy)`);
-        setIsDetectingAddressGps(false);
+    try {
+      const coords = await buyerGeo.requestLocation({ enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+      const lat = coords.latitude;
+      const lon = coords.longitude;
+      setAddressForm((prev) => ({
+        ...prev,
+        latitude: lat,
+        longitude: lon,
+      }));
+      setAddressGpsStatus(`Real GPS Captured: ${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E (±${coords.accuracy}m accuracy)`);
 
-        // Smart reverse geocoding to fill address fields without manual typing
-        try {
-          const controller = new AbortController();
-          const tId = setTimeout(() => controller.abort(), 3500);
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`,
-            { signal: controller.signal }
-          );
-          clearTimeout(tId);
-          if (res.ok) {
-            const data = await res.json();
-            const addr = data.address || {};
-            const sub = addr.suburb || addr.neighbourhood || addr.district || '';
-            const city = addr.city || addr.town || 'Addis Ababa';
-            const road = addr.road || addr.amenity || '';
-            setAddressForm((prev) => ({
-              ...prev,
-              city: city || prev.city,
-              subcity: sub || prev.subcity,
-              streetAddress: road ? `${road}${sub ? `, ${sub}` : ''}` : prev.streetAddress,
-            }));
-          }
-        } catch {
-          // Ignore reverse geocode failures
+      // Smart reverse geocoding to fill address fields without manual typing
+      try {
+        const controller = new AbortController();
+        const tId = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`,
+          { signal: controller.signal }
+        );
+        clearTimeout(tId);
+        if (res.ok) {
+          const data = await res.json();
+          const addr = data.address || {};
+          const sub = addr.suburb || addr.neighbourhood || addr.district || '';
+          const city = addr.city || addr.town || 'Addis Ababa';
+          const road = addr.road || addr.amenity || '';
+          setAddressForm((prev) => ({
+            ...prev,
+            city: city || prev.city,
+            subcity: sub || prev.subcity,
+            streetAddress: road ? `${road}${sub ? `, ${sub}` : ''}` : prev.streetAddress,
+          }));
         }
-      },
-      (err) => {
-        setIsDetectingAddressGps(false);
-        setAddressGpsStatus('Location permission denied or timed out.');
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+      } catch {
+        // Ignore reverse geocode failures
+      }
+    } catch (err: any) {
+      setAddressGpsStatus(err?.userFriendlyMessage || 'Location permission denied or timed out.');
+    } finally {
+      setIsDetectingAddressGps(false);
+    }
   };
 
   // Support Form State
@@ -679,7 +716,11 @@ function BuyerDashboardContent(props: any) {
       // 2. Standard Local Courier Tracking fallback
       const res = await buyerApi.getDeliveryTracking(orderId);
       if (res?.data) {
-        setTrackingOrder(res.data);
+        setTrackingOrder({
+          ...res.data,
+          orderId,
+          deliveryId: res.data.deliveryId || orderId,
+        });
       }
     } catch (err: any) {
       showNotification('Tracking information not yet available.', 'error');
@@ -1158,22 +1199,116 @@ function BuyerDashboardContent(props: any) {
               {/* Middle Section: Two Columns (Nearby Farmers & Popular Categories) */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
-                {/* Left Column (7 cols): Nearby Farmers (Nearest-First) */}
+                {/* Left Column (7 cols): Nearby Farmers (PostGIS Radius & Map) */}
                 <div className="lg:col-span-7 space-y-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-display font-bold text-[#1E2923] dark:text-white">
-                      Nearby Farmers
+                      Nearby Farmers {postgisFarmers ? `(within ${searchRadiusKm} km)` : ''}
                     </h2>
-                    <button
-                      onClick={() => navigateToTab('farmers')}
-                      className="text-xs font-bold text-[#075C3B] dark:text-[#34D399] hover:underline cursor-pointer"
-                    >
-                      View All
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {buyerGeo.coordinates && (
+                        <select
+                          aria-label="Search radius"
+                          value={searchRadiusKm}
+                          onChange={(e) => {
+                            const nextRadius = Number(e.target.value);
+                            setSearchRadiusKm(nextRadius);
+                            if (buyerGeo.coordinates) {
+                              runNearbyFarmerRadiusSearch(buyerGeo.coordinates, nextRadius);
+                            }
+                          }}
+                          className="text-xs px-2.5 py-1 rounded-lg border border-[#D5E6DC] dark:border-[#1E4130] bg-white dark:bg-[#11241B] text-[#0B3322] dark:text-[#EEFAF3] font-semibold"
+                        >
+                          <option value={5}>5 km</option>
+                          <option value={10}>10 km</option>
+                          <option value={15}>15 km</option>
+                          <option value={20}>20 km</option>
+                        </select>
+                      )}
+                      <button
+                        onClick={() => navigateToTab('farmers')}
+                        className="text-xs font-bold text-[#075C3B] dark:text-[#34D399] hover:underline cursor-pointer"
+                      >
+                        View All
+                      </button>
+                    </div>
                   </div>
 
+                  <LocationPermission
+                    status={buyerGeo.status}
+                    permissionState={buyerGeo.permissionState}
+                    error={buyerGeo.error}
+                    accuracy={buyerGeo.coordinates?.accuracy ?? null}
+                    onRequestLocation={async () => {
+                      try {
+                        const coords = await buyerGeo.requestLocation();
+                        await runNearbyFarmerRadiusSearch(coords, searchRadiusKm);
+                      } catch {
+                        // Error state displayed in LocationPermission
+                      }
+                    }}
+                    title="Discover Farms Near You"
+                    description="Allow GPS to measure exact PostGIS distances and sort verified farmers within your search radius."
+                    compact
+                  />
+
+                  {buyerGeo.coordinates && (
+                    <LocationMap
+                      center={buyerGeo.coordinates}
+                      boundsPoints={[
+                        buyerGeo.coordinates,
+                        ...(postgisFarmers || []).map((f) => ({
+                          latitude: f.farmLatitude,
+                          longitude: f.farmLongitude,
+                        })),
+                      ]}
+                      heightClassName="h-56"
+                      loading={loadingNearbyMap}
+                      caption={`${(postgisFarmers || []).length} farm(s) within ${searchRadiusKm} km straight-line radius`}
+                    >
+                      <RadiusCircle
+                        latitude={buyerGeo.coordinates.latitude}
+                        longitude={buyerGeo.coordinates.longitude}
+                        radiusKm={searchRadiusKm}
+                      />
+                      <UserLocationMarker
+                        latitude={buyerGeo.coordinates.latitude}
+                        longitude={buyerGeo.coordinates.longitude}
+                        accuracyMeters={buyerGeo.coordinates.accuracy}
+                      />
+                      {(postgisFarmers || []).map((pf) => (
+                        <FarmerMapMarker
+                          key={pf.farmerId}
+                          latitude={pf.farmLatitude}
+                          longitude={pf.farmLongitude}
+                          farmName={pf.farmName}
+                          farmerName={pf.fullName}
+                          distanceKm={pf.straightLineDistanceKm}
+                          productCount={pf.activeProductCount}
+                          onClick={() => {
+                            setSearchQuery(pf.farmName || pf.fullName);
+                            navigateToTab('products');
+                          }}
+                        />
+                      ))}
+                    </LocationMap>
+                  )}
+
                   <div className="space-y-3">
-                    {nearbyFarmers.slice(0, 3).map((farmer) => (
+                    {(postgisFarmers && postgisFarmers.length > 0
+                      ? postgisFarmers.slice(0, 4).map((pf) => ({
+                          id: pf.farmerId,
+                          name: pf.farmName || pf.fullName,
+                          locationSubtitle: `${pf.straightLineDistanceKm} km straight-line • ${pf.farmLocation || 'Verified Farm'}`,
+                          distanceKm: pf.straightLineDistanceKm,
+                          distanceDisplay: `${pf.straightLineDistanceKm} km`,
+                          productsSummary: `${pf.activeProductCount} active listing(s)`,
+                          rating: 4.9,
+                          reviewsCount: 1,
+                          priceRangeDisplay: 'Direct Farm Pricing',
+                        }))
+                      : nearbyFarmers.slice(0, 3)
+                    ).map((farmer) => (
                       <div
                         key={farmer.id}
                         className="bg-white dark:bg-[#0D221A] p-4 rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between gap-4 shadow-xs hover:border-[#075C3B]/40 transition-colors"
@@ -2317,7 +2452,7 @@ function BuyerDashboardContent(props: any) {
       {/* ─── MODAL: DELIVERY TRACKING ───────────────────────────────── */}
       {trackingOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-5 shadow-2xl">
+          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
               <div className="flex items-center gap-2">
                 <Truck className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />
@@ -2334,6 +2469,16 @@ function BuyerDashboardContent(props: any) {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {(trackingOrder.deliveryId || trackingOrder.orderId || trackingOrder.shipmentOrderId) && (
+              <LiveTrackingMap
+                targetId={String(
+                  trackingOrder.deliveryId || trackingOrder.orderId || trackingOrder.shipmentOrderId
+                )}
+                heightClassName="h-64"
+                title="Real-Time Delivery Map & ETA"
+              />
+            )}
 
             {/* Carrier / Vehicle Information */}
             <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-2 text-xs">
@@ -2688,6 +2833,28 @@ function BuyerDashboardContent(props: any) {
                   <span>Lon: {addressForm.longitude.toFixed(4)}° E</span>
                   <span className="text-emerald-600 font-semibold">(Turn-by-turn courier precision)</span>
                 </div>
+                <LocationMap
+                  center={{ latitude: addressForm.latitude, longitude: addressForm.longitude }}
+                  zoom={14}
+                  heightClassName="h-44"
+                  onMapClick={(coords) => {
+                    setAddressForm((prev) => ({
+                      ...prev,
+                      latitude: coords.latitude,
+                      longitude: coords.longitude,
+                    }));
+                    setAddressGpsStatus(
+                      `Pin adjusted to ${coords.latitude.toFixed(4)}° N, ${coords.longitude.toFixed(4)}° E`
+                    );
+                  }}
+                  caption="Tap map to refine drop-off gate pin"
+                >
+                  <CustomerLocationMarker
+                    latitude={addressForm.latitude}
+                    longitude={addressForm.longitude}
+                    addressLabel={addressForm.streetAddress || addressForm.label || 'Delivery Pin'}
+                  />
+                </LocationMap>
               </div>
 
               <div>

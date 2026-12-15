@@ -63,8 +63,9 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
         purpose: purposeFilter !== 'ALL' ? purposeFilter : undefined,
         includeRevoked,
       });
-      if (res?.data?.records) {
-        setRecords(res.data.records);
+      const payload = (res as any)?.records ? res : (res as any)?.data;
+      if (payload?.records) {
+        setRecords(payload.records);
       } else {
         setRecords([]);
       }
@@ -253,17 +254,14 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                           <tr key={rec.id} className="hover:bg-[#F9FCFA] dark:hover:bg-[#163828]/40 transition-colors">
                             <td className="py-3 px-4">
                               <div className="font-bold text-[#0B3322] dark:text-[#EEFAF3]">
-                                {rec.user.name}
+                                {rec.user?.fullName || (rec.user as any)?.name || 'Unknown User'}
                               </div>
                               <div className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] flex items-center gap-1.5 mt-0.5">
                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
                                   {rec.user.role}
                                 </span>
-                                {rec.user.vehicle && (
-                                  <span className="flex items-center gap-1">
-                                    <Truck className="w-3 h-3" />
-                                    {rec.user.vehicle}
-                                  </span>
+                                {(rec.user as any)?.phone && (
+                                  <span>{(rec.user as any).phone}</span>
                                 )}
                               </div>
                             </td>
@@ -303,7 +301,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                             </td>
 
                             <td className="py-3 px-4">
-                              {rec.isRevoked ? (
+                              {rec.consent?.isRevoked ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                                   Revoked
                                 </span>

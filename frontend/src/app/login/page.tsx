@@ -10,7 +10,6 @@ import {
   EyeOff,
   ArrowRight,
   ArrowLeft,
-  CheckCircle2,
   AlertCircle,
   Sprout,
   ShieldCheck,
@@ -23,6 +22,7 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { loginWithCredentials, getDashboardRouteForUser, sanitizeRedirectPath } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
+import { AuthRedirectSkeleton } from '@/components/ui/Skeleton';
 
 function LoginFormContent() {
   const router = useRouter();
@@ -42,18 +42,19 @@ function LoginFormContent() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [successData, setSuccessData] = useState<{
-    user: { fullName: string; phone: string; role: string };
-    destination: string;
-  } | null>(null);
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
+
+  const autoRedirectTarget =
+    !authLoading && isAuthenticated && activeUser && sessionParam !== 'expired'
+      ? getDashboardRouteForUser(activeUser, safeRedirect)
+      : null;
 
   // If user is already verified as authenticated on the client, forward directly to their dashboard
   useEffect(() => {
-    if (authLoading || successData || sessionParam === 'expired') return;
-    if (isAuthenticated && activeUser) {
-      router.replace(getDashboardRouteForUser(activeUser, safeRedirect));
-    }
-  }, [authLoading, isAuthenticated, activeUser, successData, sessionParam, safeRedirect, router]);
+    if (redirectTarget || !autoRedirectTarget) return;
+    setRedirectTarget(autoRedirectTarget);
+    router.replace(autoRedirectTarget);
+  }, [redirectTarget, autoRedirectTarget, router]);
 
   const [errors, setErrors] = useState<{
     identifier?: string;
@@ -123,12 +124,9 @@ function LoginFormContent() {
     }
 
     const destination = getDashboardRouteForUser(result.user, safeRedirect);
-    setSuccessData({ user: result.user, destination });
+    setRedirectTarget(destination);
     setIsLoading(false);
-
-    setTimeout(() => {
-      router.replace(destination);
-    }, 350);
+    router.replace(destination);
   };
 
 
@@ -139,6 +137,11 @@ function LoginFormContent() {
     { icon: <ShieldCheck className="w-5 h-5" />, title: 'Secure & Reliable', desc: 'Safe payments and trusted delivery.' },
     { icon: <Truck className="w-5 h-5" />, title: 'A Sustainable Future', desc: 'Stronger communities, greener tomorrow.' },
   ];
+
+  const effectiveRedirect = redirectTarget || autoRedirectTarget;
+  if (effectiveRedirect) {
+    return <AuthRedirectSkeleton destination={effectiveRedirect} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] text-[#1D2B22] dark:text-[#E6F4ED] flex flex-col font-sans transition-colors duration-200">
@@ -292,25 +295,6 @@ function LoginFormContent() {
             <div className="lg:col-span-6 w-full max-w-md mx-auto lg:ml-auto">
               <div className="bg-transparent lg:bg-white lg:dark:bg-[#0D2118] rounded-none lg:rounded-[28px] p-1 sm:p-4 lg:p-8 shadow-none lg:shadow-2xl shadow-emerald-950/20 dark:shadow-black/60 border-0 lg:border lg:border-[#DEECE2] lg:dark:border-[#1E4130] transition-all">
 
-                {successData ? (
-                  <div className="py-8 text-center space-y-5">
-                    <div className="w-16 h-16 mx-auto rounded-full bg-[#E8F5E9] dark:bg-[#153B2A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] animate-bounce">
-                      <CheckCircle2 className="w-10 h-10" />
-                    </div>
-                    <div className="space-y-2">
-                      <h2 className="text-2xl font-extrabold text-[#093522] dark:text-[#EEFAF3]">Welcome back!</h2>
-                      <p className="text-sm text-[#466957] dark:text-[#A7CEBC]">You have successfully signed in.</p>
-                    </div>
-                    <div className="p-4 rounded-xl bg-[#F0F7F2] dark:bg-[#122A1E] text-xs text-[#315643] dark:text-[#88B8A0] space-y-1">
-                      <p className="font-semibold text-sm text-[#093522] dark:text-[#EEFAF3]">{successData.user.fullName}</p>
-                      <p>{successData.user.phone}</p>
-                    </div>
-                    <p className="text-xs text-gray-500 animate-pulse">Redirecting to your dashboard...</p>
-                    <Link href={successData.destination} className="inline-flex items-center justify-center gap-2 w-full py-3 px-6 rounded-xl bg-[#075C3B] text-white font-bold hover:bg-[#05462D] transition-colors">
-                      Continue to Dashboard <ArrowRight className="w-4 h-4" />
-                    </Link>
-                  </div>
-                ) : (
                   <>
                     {/* Header Details (Exact styling from phone screenshot) */}
                     <div className="mb-5 space-y-2">
@@ -463,7 +447,14 @@ function LoginFormContent() {
                       </div>
 
                       {/* Google Button */}
-                      <GoogleAuthButton mode="signin" />
+                      <GoogleAuthButton
+                        mode="signin"
+                        onSuccess={(user) => {
+                          const destination = getDashboardRouteForUser(user, safeRedirect);
+                          setRedirectTarget(destination);
+                          router.replace(destination);
+                        }}
+                      />
 
                       {/* Footer Link */}
                       <div className="pt-2 text-center text-xs sm:text-sm text-[#527563] dark:text-[#8BB39D]">
@@ -478,7 +469,6 @@ function LoginFormContent() {
 
                     </form>
                   </>
-                )}
 
               </div>
             </div>

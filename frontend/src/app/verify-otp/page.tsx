@@ -15,14 +15,16 @@ import {
   Sprout,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
-import { setAccessToken, setCurrentUser, getDashboardRouteForUser } from '@/lib/auth';
+import { setAccessToken, setCurrentUser, getDashboardRouteForUser, sanitizeRedirectPath } from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
+import { AuthRedirectSkeleton } from '@/components/ui/Skeleton';
 
 function VerifyOtpContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const initialIdentifier = searchParams.get('identifier') || searchParams.get('phone') || searchParams.get('email') || '';
+  const safeRedirect = sanitizeRedirectPath(searchParams.get('redirect'));
 
   const [identifier, setIdentifier] = useState(initialIdentifier);
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -31,7 +33,7 @@ function VerifyOtpContent() {
   const [resendCooldown, setResendCooldown] = useState(30);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
-  const [verifiedSuccess, setVerifiedSuccess] = useState(false);
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   // Resend cooldown countdown
@@ -135,16 +137,15 @@ function VerifyOtpContent() {
         setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
       }
 
-      setVerifiedSuccess(true);
-      setIsVerifying(false);
+      const destination = payload?.user
+        ? getDashboardRouteForUser(payload.user, safeRedirect)
+        : safeRedirect
+        ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+        : '/onboarding/select-role';
 
-      setTimeout(() => {
-        if (payload?.user) {
-          router.replace(getDashboardRouteForUser(payload.user));
-        } else {
-          router.replace('/onboarding/select-role');
-        }
-      }, 600);
+      setRedirectTarget(destination);
+      setIsVerifying(false);
+      router.replace(destination);
     } catch (err) {
       setIsVerifying(false);
       setOtpError('Network error while verifying. Please check your connection.');
@@ -185,38 +186,12 @@ function VerifyOtpContent() {
     }
   };
 
+  if (redirectTarget) {
+    return <AuthRedirectSkeleton destination={redirectTarget} />;
+  }
+
   return (
     <div className="w-full max-w-md mx-auto bg-white dark:bg-[#0D2118] rounded-3xl p-6 sm:p-8 shadow-xl border border-[#DEECE2] dark:border-[#1E4130] transition-all">
-      {verifiedSuccess ? (
-        <div className="py-6 text-center space-y-5">
-          <div className="w-16 h-16 mx-auto rounded-full bg-[#E8F5E9] dark:bg-[#153B2A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] animate-bounce">
-            <CheckCircle2 className="w-10 h-10" />
-          </div>
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF5EE] dark:bg-[#143224] text-[#075C3B] dark:text-[#34D399] text-xs font-bold">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Identity Verified</span>
-            </div>
-            <h2 className="text-2xl font-extrabold text-[#093522] dark:text-[#EEFAF3]">
-              Welcome to AgriMarket!
-            </h2>
-            <p className="text-sm text-[#466957] dark:text-[#A7CEBC]">
-              Your account has been verified. Welcome notification dispatched!
-            </p>
-          </div>
-          <p className="text-xs text-[#075C3B] dark:text-[#34D399] font-medium flex items-center justify-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[#075C3B] animate-ping" />
-            Taking you to dashboard...
-          </p>
-          <Link
-            href="/dashboard"
-            className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-6 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold transition-colors shadow-md"
-          >
-            Continue to Dashboard
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
-      ) : (
         <div className="space-y-5">
           {/* Header */}
           <div className="space-y-2 text-center">
@@ -363,7 +338,6 @@ function VerifyOtpContent() {
             </div>
           </div>
         </div>
-      )}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import farmerRouter from './routes/farmer.routes.js';
 import messageRouter from './routes/message.routes.js';
 import paymentRouter from './routes/payment.routes.js';
 import logisticsRouter from './routes/logistics.routes.js';
+import deliveryRouter from './routes/delivery.routes.js';
 import { handleChapaWebhook } from './controllers/payment.controller.js';
 
 import cookieParser from 'cookie-parser';
@@ -126,6 +127,7 @@ app.get('/', (req: Request, res: Response) => {
       buyer: '/api/buyer',
       farmer: '/api/farmer',
       payment: '/api/payment',
+      deliveries: '/api/deliveries',
     },
   });
 });
@@ -192,6 +194,7 @@ app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
 app.use('/api/auth', authRouter);
 app.use('/api/worker', apiRateLimiter, workerRouter);
 app.use('/api/location', apiRateLimiter, locationRouter);
+app.use('/api/locations', apiRateLimiter, locationRouter);
 app.use('/api/admin', apiRateLimiter, adminRouter);
 app.use('/api/superadmin', apiRateLimiter, superadminRouter);
 app.use('/api/buyer', apiRateLimiter, buyerRouter);
@@ -200,6 +203,7 @@ app.use('/api/onboarding', apiRateLimiter, onboardingRouter);
 app.use('/api/messages', apiRateLimiter, messageRouter);
 app.use('/api/payment', paymentRateLimiter, paymentRouter);
 app.use('/api/logistics', apiRateLimiter, logisticsRouter);
+app.use('/api/deliveries', apiRateLimiter, deliveryRouter);
 
 // Public Chapa Webhook Direct Aliases (supports both legacy and custom webhook configurations)
 app.post('/api/v1/subscriptions/webhook', handleChapaWebhook);

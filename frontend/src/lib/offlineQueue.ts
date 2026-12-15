@@ -15,7 +15,22 @@ export interface QueuedAction {
   lastError?: string;
 }
 
+export interface QueuedGpsFix {
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  altitude?: number | null;
+  heading?: number | null;
+  speed?: number | null;
+  recordedAt: string;
+  deliveryJobId?: string;
+  shipmentId?: string;
+  source?: string;
+}
+
 const STORAGE_KEY = 'agrimarket_courier_offline_queue_v1';
+const GPS_QUEUE_KEY = 'agrimarket_gps_offline_queue_v1';
+const MAX_QUEUED_GPS_FIXES = 100;
 
 /** Retrieve currently queued actions from persistent storage */
 export function getOfflineQueue(): QueuedAction[] {
@@ -51,6 +66,80 @@ function notifyQueueChanged(queue: QueuedAction[]): void {
       },
     })
   );
+}
+
+/** Retrieve queued offline GPS fixes */
+export function getGpsQueue(): QueuedGpsFix[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(GPS_QUEUE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveGpsQueue(fixes: QueuedGpsFix[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(GPS_QUEUE_KEY, JSON.stringify(fixes.slice(-MAX_QUEUED_GPS_FIXES)));
+    window.dispatchEvent(
+      new CustomEvent('agrimarket:gps-queue-changed', {
+        detail: { pendingCount: fixes.length },
+      })
+    );
+  } catch {
+    // Ignore storage quota exceptions safely
+  }
+}
+
+/** Queue a GPS telemetry fix when offline or server temporarily unreachable */
+export function enqueueGpsFix(fix: QueuedGpsFix): QueuedGpsFix[] {
+  const existing = getGpsQueue();
+  const next = [...existing, fix].slice(-MAX_QUEUED_GPS_FIXES);
+  saveGpsQueue(next);
+  return next;
+}
+
+export function clearGpsQueue(): void {
+  saveGpsQueue([]);
+}
+
+/** Flush queued GPS fixes to POST /api/locations/batch in chronological order */
+export async function flushGpsQueue(): Promise<{ synced: number; remaining: number }> {
+  if (typeof window === 'undefined') return { synced: 0, remaining: 0 };
+  const fixes = getGpsQueue();
+  if (fixes.length === 0) return { synced: 0, remaining: 0 };
+
+  const token = getAccessToken();
+  const isOffline =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.onLine === 'boolean' &&
+    navigator.onLine === false;
+  if (!token && isOffline) {
+    return { synced: 0, remaining: fixes.length };
+  }
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE_URL}/api/locations/batch`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({ updates: fixes }),
+    });
+
+    if (res.ok) {
+      clearGpsQueue();
+      return { synced: fixes.length, remaining: 0 };
+    }
+    return { synced: 0, remaining: fixes.length };
+  } catch {
+    return { synced: 0, remaining: fixes.length };
+  }
 }
 
 /** Enqueue an action when network is unavailable */
@@ -124,7 +213,6 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
         retryCount: item.retryCount + 1,
         lastError: netErr?.message || 'Network connection failed during sync',
       });
-      // Break early if completely offline so we don't spam failed fetches
       break;
     }
   }
@@ -136,7 +224,8 @@ export async function flushOfflineQueue(): Promise<{ synced: number; failed: num
 // Automatically register online event listener in the browser
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
-    console.log('[OfflineQueue] Online event detected. Auto-flushing pending actions...');
+    console.log('[OfflineQueue] Online event detected. Auto-flushing pending actions & GPS fixes...');
     flushOfflineQueue().catch((err) => console.warn('[OfflineQueue] Auto-flush error:', err));
+    flushGpsQueue().catch((err) => console.warn('[OfflineQueue] GPS flush error:', err));
   });
 }

@@ -58,6 +58,15 @@ import { IntercityFreightSection } from '@/components/worker/IntercityFreightSec
 import { workerApi } from '@/lib/workerApi';
 import { getAccessToken, logout } from '@/lib/auth';
 import { flushOfflineQueue, getOfflineQueue } from '@/lib/offlineQueue';
+import { useWorkerLocationBroadcast } from '@/hooks/useLiveTracking';
+import {
+  LocationMap,
+  DeliveryWorkerMarker,
+  FarmerMapMarker,
+  CustomerLocationMarker,
+  LiveTrackingMap,
+  LocationStatusIndicator,
+} from '@/components/map';
 import type {
   DashboardData,
   DeliveryOffer,
@@ -165,66 +174,67 @@ function DashboardMetricCard({
 function RouteCardVisual({
   deliveriesCount = 3,
   distanceKm = '12.5 km',
+  activeJob,
+  workerCoords,
   onOpenRouteModal,
 }: {
   deliveriesCount?: number;
   distanceKm?: string;
+  activeJob?: any | null;
+  workerCoords?: { latitude: number; longitude: number; heading?: number | null } | null;
   onOpenRouteModal: () => void;
 }) {
+  const pickupLat = Number(activeJob?.pickupLatitude);
+  const pickupLng = Number(activeJob?.pickupLongitude);
+  const dropoffLat = Number(activeJob?.dropoffLatitude);
+  const dropoffLng = Number(activeJob?.dropoffLongitude);
+  const hasPickup = Number.isFinite(pickupLat) && Number.isFinite(pickupLng) && pickupLat !== 0;
+  const hasDropoff = Number.isFinite(dropoffLat) && Number.isFinite(dropoffLng) && dropoffLat !== 0;
+
+  const bounds = [
+    ...(workerCoords ? [workerCoords] : []),
+    ...(hasPickup ? [{ latitude: pickupLat, longitude: pickupLng }] : []),
+    ...(hasDropoff ? [{ latitude: dropoffLat, longitude: dropoffLng }] : []),
+  ];
+
   return (
     <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-4 sm:p-5 shadow-[0_2px_8px_rgba(10,40,25,0.03)] flex flex-col justify-between">
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">Today&apos;s Route</h3>
+        <h3 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">Today&apos;s Route Map</h3>
+        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#E8F8EE] dark:bg-[#133A27] text-[#075C3B] dark:text-[#34D399]">
+          {workerCoords ? 'Live GPS' : 'Awaiting GPS'}
+        </span>
       </div>
 
-      <div className="relative w-full h-36 rounded-xl overflow-hidden bg-[#F2F8F4] dark:bg-[#12281E] border border-[#DEEBE1] dark:border-[#1A3B2A]">
-        <svg viewBox="0 0 340 160" className="w-full h-full" preserveAspectRatio="none">
-          <line x1="20" y1="0" x2="20" y2="160" stroke="#E2EFE6" strokeWidth="1.5" />
-          <line x1="90" y1="0" x2="90" y2="160" stroke="#E2EFE6" strokeWidth="1" />
-          <line x1="170" y1="0" x2="170" y2="160" stroke="#E2EFE6" strokeWidth="2" />
-          <line x1="250" y1="0" x2="250" y2="160" stroke="#E2EFE6" strokeWidth="1" />
-          <line x1="310" y1="0" x2="310" y2="160" stroke="#E2EFE6" strokeWidth="1.5" />
-
-          <line x1="0" y1="35" x2="340" y2="35" stroke="#E2EFE6" strokeWidth="1.5" />
-          <line x1="0" y1="75" x2="340" y2="75" stroke="#E2EFE6" strokeWidth="2" />
-          <line x1="0" y1="120" x2="340" y2="120" stroke="#E2EFE6" strokeWidth="1" />
-
-          <path d="M 0 140 Q 100 110 180 130 T 340 100" stroke="#D7EAD9" strokeWidth="1.5" fill="none" />
-          <path d="M 40 0 Q 80 60 140 80 T 280 160" stroke="#D7EAD9" strokeWidth="1.2" fill="none" />
-
-          <path
-            d="M 42 110 C 80 115 110 50 160 55 C 210 60 230 110 285 92"
-            stroke="#10B981"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            fill="none"
+      <LocationMap
+        center={workerCoords || (hasPickup ? { latitude: pickupLat, longitude: pickupLng } : null)}
+        boundsPoints={bounds.length >= 2 ? bounds : undefined}
+        heightClassName="h-44"
+        showNavigationControls={false}
+      >
+        {workerCoords && (
+          <DeliveryWorkerMarker
+            latitude={workerCoords.latitude}
+            longitude={workerCoords.longitude}
+            heading={workerCoords.heading ?? null}
+            workerName="You (Courier)"
           />
-
-          <g transform="translate(42, 110)">
-            <circle r="9" fill="#075C3B" />
-            <circle r="4" fill="white" />
-            <text x="0" y="-12" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#075C3B">1</text>
-          </g>
-
-          <g transform="translate(160, 55)">
-            <circle r="9" fill="#075C3B" />
-            <circle r="4" fill="white" />
-            <text x="0" y="-12" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#075C3B">2</text>
-          </g>
-
-          <g transform="translate(285, 92)">
-            <circle r="9" fill="#075C3B" />
-            <circle r="4" fill="white" />
-            <text x="0" y="-12" textAnchor="middle" fontSize="9" fontWeight="bold" fill="#075C3B">3</text>
-          </g>
-        </svg>
-
-        <div className="absolute top-2 left-2 bg-white/90 dark:bg-[#0D2118]/90 backdrop-blur-sm px-2 py-0.5 rounded-full text-[10px] font-bold text-[#075C3B] dark:text-[#34D399] flex items-center gap-1 shadow-xs">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          Live Route
-        </div>
-      </div>
+        )}
+        {hasPickup && (
+          <FarmerMapMarker
+            latitude={pickupLat}
+            longitude={pickupLng}
+            farmName={activeJob?.pickupLocation || 'Pickup Point'}
+          />
+        )}
+        {hasDropoff && (
+          <CustomerLocationMarker
+            latitude={dropoffLat}
+            longitude={dropoffLng}
+            addressLabel={activeJob?.dropoffAddress || 'Destination'}
+          />
+        )}
+      </LocationMap>
 
       <div className="flex items-center justify-between text-xs text-[#517663] dark:text-[#88B8A0] font-semibold mt-3 px-1">
         <span className="flex items-center gap-1.5">
@@ -241,7 +251,7 @@ function RouteCardVisual({
         onClick={onOpenRouteModal}
         className="mt-3.5 w-full py-2.5 rounded-xl border border-[#BDE0CB] dark:border-[#224A37] text-[#075C3B] dark:text-[#34D399] hover:bg-[#EAF6EF] dark:hover:bg-[#163828] hover:border-[#075C3B] dark:hover:border-[#34D399] font-bold text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
       >
-        <span>View Full Route</span>
+        <span>View Full Route &amp; ETA</span>
       </button>
     </div>
   );
@@ -525,6 +535,14 @@ function FullRouteModal({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-4">
+          {activeJob?.id && (
+            <LiveTrackingMap
+              targetId={activeJob.id}
+              title="Interactive Stop Navigation & Distance"
+              heightClassName="h-56"
+            />
+          )}
+
           <div className="bg-[#E8F6EE] dark:bg-[#133A27] p-3 rounded-2xl flex items-center justify-between text-xs font-bold text-[#075C3B] dark:text-[#34D399]">
             <span>{activeJob ? `Active Job #${String(activeJob.orderId || activeJob.id).slice(0, 8)}` : 'Live Dispatch Overview'}</span>
             <span>{totalEstimatedFee > 0 ? `Route Payout: ETB ${totalEstimatedFee.toLocaleString()}` : `${stops.length} Open Nearby`}</span>
@@ -848,6 +866,7 @@ function DashboardSection({
   data,
   nearbyRequests,
   isVerified = true,
+  workerCoords,
   onAcceptNearbyRequest,
   onNavigateSection,
   onOpenRouteModal,
@@ -856,6 +875,7 @@ function DashboardSection({
   data: DashboardData | null;
   nearbyRequests: NearbyRequestItem[];
   isVerified?: boolean;
+  workerCoords?: { latitude: number; longitude: number; heading?: number | null } | null;
   onAcceptNearbyRequest: (item: NearbyRequestItem) => void;
   onNavigateSection: (sec: NavKey) => void;
   onOpenRouteModal: () => void;
@@ -1044,8 +1064,24 @@ function DashboardSection({
                   ? `${nearbyRequests.length} nearby`
                   : '0 km'
             }
+            activeJob={activeJob}
+            workerCoords={
+              workerCoords ||
+              (data?.profile?.lastLatitude && data?.profile?.lastLongitude
+                ? { latitude: data.profile.lastLatitude, longitude: data.profile.lastLongitude }
+                : null)
+            }
             onOpenRouteModal={onOpenRouteModal}
           />
+          {workerCoords && (
+            <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-3.5 shadow-xs">
+              <LocationStatusIndicator
+                freshness="LIVE"
+                accuracyMeters={workerCoords && 'accuracy' in workerCoords ? (workerCoords as any).accuracy : null}
+                showBackgroundCaveat
+              />
+            </div>
+          )}
           <VehicleCard
             vehicleType={data?.profile?.vehicleType || 'Not configured'}
             capacityKg={data?.profile?.vehicleCapacityKg || 0}
@@ -2259,6 +2295,16 @@ function WorkerDashboardContent(props: any) {
     return false;
   }, [dashData?.profile?.verificationStatus, user]);
 
+  // Continuous foreground GPS streaming when courier is consented and ONLINE or actively delivering
+  const shouldStreamGps = Boolean(
+    (dashData?.profile as any)?.locationConsentGranted &&
+      (dashData?.profile?.availability === 'ONLINE' || dashData?.activeJob)
+  );
+  const workerLiveBroadcast = useWorkerLocationBroadcast({
+    enabled: shouldStreamGps,
+    deliveryJobId: dashData?.activeJob?.id,
+  });
+
   // Handler: Accept nearby delivery request
   const handleAcceptNearbyRequest = async (item: NearbyRequestItem) => {
     if (!isWorkerVerified) {
@@ -2609,6 +2655,7 @@ function WorkerDashboardContent(props: any) {
               data={dashData}
               nearbyRequests={nearbyRequests}
               isVerified={isWorkerVerified}
+              workerCoords={workerLiveBroadcast.coordinates}
               onAcceptNearbyRequest={handleAcceptNearbyRequest}
               onNavigateSection={navigateToSection}
               onOpenRouteModal={() => setRouteModalOpen(true)}

@@ -334,9 +334,11 @@ model User {
   buyerConversations   Conversation[]    @relation("BuyerConversations")
   farmerConversations  Conversation[]    @relation("FarmerConversations")
   sentMessages         ChatMessage[]     @relation("UserSentMessages")
-  reportedIncidents    ShipmentIncident[] @relation("UserReportedIncidents")
-  assignedShipments    Shipment[]         @relation("ShipmentWorker")
-  workerSettlements    TransportSettlement[] @relation("WorkerSettlements")
+  reportedIncidents        ShipmentIncident[]        @relation("UserReportedIncidents")
+  assignedShipments        Shipment[]                @relation("ShipmentWorker")
+  workerSettlements        TransportSettlement[]     @relation("WorkerSettlements")
+  userLocation             UserLocation?
+  deliveryLocationHistory  DeliveryLocationHistory[] @relation("WorkerLocationHistory")
 
   @@index([role])
   @@index([phone])
@@ -383,6 +385,8 @@ model FarmerProfile {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
+  farmLocation       Unsupported("geography(Point, 4326)")?
+
   user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   market             Market?            @relation(fields: [marketId], references: [id])
   productListings    ProductListing[]
@@ -394,15 +398,16 @@ model FarmerProfile {
 
 /// Buyer-specific profile including preferred delivery location.
 model BuyerProfile {
-  id                       String   @id @default(uuid())
-  userId                   String   @unique
+  id                       String                                @id @default(uuid())
+  userId                   String                                @unique
   preferredDeliveryAddress String?
   preferredLatitude        Float?
   preferredLongitude       Float?
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
+  preferredLocation        Unsupported("geography(Point, 4326)")?
+  createdAt                DateTime                              @default(now())
+  updatedAt                DateTime                              @updatedAt
 
-  user                     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                     User                                  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("buyer_profiles")
 }
@@ -432,10 +437,15 @@ model DeliveryWorkerProfile {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
+  lastLocation       Unsupported("geography(Point, 4326)")?
+
   user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   deliveryZone       DeliveryZone?      @relation(fields: [deliveryZoneId], references: [id])
 
   @@index([lastLatitude, lastLongitude])
+  @@index([lastLocationAt])
+  @@index([deliveryZoneId])
+  @@index([verificationStatus])
   @@index([availability])
   @@map("delivery_worker_profiles")
 }
@@ -675,6 +685,7 @@ model Order {
   deliveryAddress     String
   deliveryLatitude    Float
   deliveryLongitude   Float
+  deliveryLocation    Unsupported("geography(Point, 4326)")?
   intercityRouteId    String?
   idempotencyKey      String?        @unique
   productSubtotal     Decimal        @db.Decimal(14, 4)
@@ -795,12 +806,17 @@ model DeliveryJob {
   createdAt           DateTime       @default(now())
   updatedAt           DateTime       @updatedAt
 
+  pickupLocation      Unsupported("geography(Point, 4326)")?
+  dropoffLocation     Unsupported("geography(Point, 4326)")?
+
   order               Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
   worker              User?          @relation("AssignedWorker", fields: [assignedWorker], references: [id])
   offers              DeliveryOffer[]
   events              DeliveryEvent[]
+  locationHistory     DeliveryLocationHistory[] @relation("DeliveryJobLocationHistory")
 
   @@index([status])
+  @@index([assignedWorker])
   @@index([pickupLatitude, pickupLongitude])
   @@map("delivery_jobs")
 }
@@ -1081,6 +1097,8 @@ model UserLocationRecord {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  location       Unsupported("geography(Point, 4326)")?
+
   user           User     @relation("UserLocations", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, capturedAt])
@@ -1350,6 +1368,7 @@ model Shipment {
   events                ShipmentEvent[]
   incidents             ShipmentIncident[]
   settlements           TransportSettlement[]
+  locationHistory       DeliveryLocationHistory[] @relation("ShipmentLocationHistory")
 
   @@index([status])
   @@index([assignedWorkerId])
@@ -1560,4 +1579,61 @@ model FarmerWithdrawal {
 
   @@index([farmerId, status])
   @@map("farmer_withdrawals")
+}
+
+// ============================================================
+// ------------  CENTRALIZED GEOLOCATION & TRACKING  ----------
+// ============================================================
+
+/// Latest live GPS coordinates for any authenticated user.
+/// Kept strictly distinct from registered addresses (FarmerProfile, BuyerProfile, BuyerAddress).
+model UserLocation {
+  id             String                                 @id @default(uuid())
+  userId         String                                 @unique
+  latitude       Float
+  longitude      Float
+  location       Unsupported("geography(Point, 4326)")?
+  accuracy       Float?
+  altitude       Float?
+  heading        Float?
+  speed          Float?
+  source         String                                 @default("BROWSER_GPS")
+  consentGranted Boolean                                @default(true)
+  isSharing      Boolean                                @default(true)
+  recordedAt     DateTime                               @default(now())
+  createdAt      DateTime                               @default(now())
+  updatedAt      DateTime                               @updatedAt
+
+  user           User                                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([recordedAt])
+  @@index([isSharing, recordedAt])
+  @@map("user_locations")
+}
+
+/// Time-series route breadcrumb trail strictly scoped to an active DeliveryJob or Shipment.
+/// Never records ambient movement outside an active assignment; pruned per retention policy.
+model DeliveryLocationHistory {
+  id               String                                 @id @default(uuid())
+  deliveryJobId    String?
+  shipmentId       String?
+  deliveryWorkerId String
+  latitude         Float
+  longitude        Float
+  location         Unsupported("geography(Point, 4326)")?
+  accuracy         Float?
+  heading          Float?
+  speed            Float?
+  recordedAt       DateTime                               @default(now())
+  createdAt        DateTime                               @default(now())
+
+  deliveryJob      DeliveryJob?                           @relation("DeliveryJobLocationHistory", fields: [deliveryJobId], references: [id], onDelete: Cascade)
+  shipment         Shipment?                              @relation("ShipmentLocationHistory", fields: [shipmentId], references: [id], onDelete: Cascade)
+  worker           User                                   @relation("WorkerLocationHistory", fields: [deliveryWorkerId], references: [id], onDelete: Cascade)
+
+  @@index([deliveryJobId, recordedAt])
+  @@index([shipmentId, recordedAt])
+  @@index([deliveryWorkerId, recordedAt])
+  @@index([recordedAt])
+  @@map("delivery_location_history")
 }

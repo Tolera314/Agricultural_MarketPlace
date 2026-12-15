@@ -13,11 +13,11 @@ import {
   Sprout,
   Truck,
   ShoppingBag,
-  CheckCircle2,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { onboardingApi } from '@/lib/onboardingApi';
-import { RoleSelectionSkeleton } from '@/components/ui/Skeleton';
+import { AuthRedirectSkeleton, RoleSelectionSkeleton } from '@/components/ui/Skeleton';
+import { getDashboardRouteForUser } from '@/lib/auth';
 
 function SelectRoleContent() {
   const router = useRouter();
@@ -32,7 +32,7 @@ function SelectRoleContent() {
   const [loading, setLoading] = useState(true);
   const [submittingRole, setSubmittingRole] = useState<'FARMER' | 'DELIVERY_WORKER' | 'BUYER' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showBuyerSuccessModal, setShowBuyerSuccessModal] = useState(false);
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
 
   useEffect(() => {
     async function checkStatus() {
@@ -77,8 +77,9 @@ function SelectRoleContent() {
     setSubmittingRole(role);
     setErrorMessage(null);
 
+    let resData: Awaited<ReturnType<typeof onboardingApi.selectRole>>;
     try {
-      await onboardingApi.selectRole(role);
+      resData = await onboardingApi.selectRole(role);
     } catch (err: any) {
       setErrorMessage(err?.message || 'Unable to assign your selected role. Please sign in again and retry.');
       setSubmittingRole(null);
@@ -86,8 +87,13 @@ function SelectRoleContent() {
     }
 
     if (role === 'BUYER') {
-      setShowBuyerSuccessModal(true);
+      const destination = getDashboardRouteForUser(
+        (resData?.user as any) || { role: 'BUYER', onboardingStatus: 'COMPLETED' },
+        safeRedirect
+      );
+      setRedirectTarget(destination);
       setSubmittingRole(null);
+      router.replace(destination);
     } else if (role === 'FARMER') {
       router.push('/onboarding/farmer');
     } else if (role === 'DELIVERY_WORKER') {
@@ -95,13 +101,9 @@ function SelectRoleContent() {
     }
   };
 
-  const handleGoToBuyerDashboard = () => {
-    if (safeRedirect) {
-      router.push(safeRedirect);
-    } else {
-      router.push('/dashboard/buyer');
-    }
-  };
+  if (redirectTarget) {
+    return <AuthRedirectSkeleton destination={redirectTarget} />;
+  }
 
   if (loading) {
     return <RoleSelectionSkeleton />;
@@ -344,48 +346,6 @@ function SelectRoleContent() {
           </span>
         </div>
       </footer>
-
-      {/* ============================================================== */}
-      {/* 4. BUYER ONBOARDING (DIRECT ACCESS) MODAL                      */}
-      {/* ============================================================== */}
-      {showBuyerSuccessModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
-        >
-          <div className="relative w-full max-w-sm bg-white dark:bg-[#0A1A12] border border-[#E3EAE5] dark:border-[#163D2F] rounded-3xl shadow-2xl p-6 text-center space-y-4 overflow-hidden transition-all">
-            
-            {/* Clean Icon Badge */}
-            <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[#075C3B] dark:text-[#34D399] flex items-center justify-center mx-auto shadow-inner">
-              <CheckCircle2 className="w-8 h-8" />
-            </div>
-
-            {/* Content */}
-            <div className="space-y-1.5">
-              <h2 className="text-xl sm:text-2xl font-black text-[#0D3823] dark:text-[#EEFAF3] tracking-tight">
-                You&apos;re All Set!
-              </h2>
-              <p className="text-xs sm:text-sm text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                Your buyer account is ready. You can now start browsing fresh agricultural produce directly from verified farmers.
-              </p>
-            </div>
-
-            {/* Action Button */}
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={handleGoToBuyerDashboard}
-                className="w-full py-3 px-5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-md shadow-emerald-950/20 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                <span>Go to Buyer Dashboard</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
 
     </div>
   );
