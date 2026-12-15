@@ -26,7 +26,7 @@ import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
-import { SUPPORTED_LOCATIONS } from '@/data/marketplaceData';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { Product } from '@/types';
 import { ProductDetailSkeleton } from '@/components/ui/Skeleton';
 
@@ -38,7 +38,6 @@ export default function ProductDetailPage() {
   const { user, isAuthenticated } = useAuth();
   const { addToCart, isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
 
-  const [currentLocation] = useState(SUPPORTED_LOCATIONS[0]);
   const [productData, setProductData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -165,7 +164,7 @@ export default function ProductDetailPage() {
   if (!productData) {
     return (
       <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] flex flex-col justify-between">
-        <Header currentLocation={currentLocation} />
+        <Header />
         <div className="flex-1 max-w-xl mx-auto px-4 py-20 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
@@ -196,7 +195,6 @@ export default function ProductDetailPage() {
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#E8F7EE] flex flex-col font-sans transition-colors duration-200">
       {/* 1. Header */}
       <Header
-        currentLocation={currentLocation}
         onOpenCart={() => setIsCartDrawerOpen(true)}
       />
 
@@ -322,10 +320,11 @@ export default function ProductDetailPage() {
               {productData.farmer && (
                 <div className="p-4 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={productData.farmer.avatarUrl || '/images/avatar_abebe_hd.jpg'}
-                      alt={productData.farmer.name}
-                      className="w-12 h-12 rounded-full object-cover border border-[#E5EDE4] dark:border-[#1E3A2F]"
+                    <UserAvatar
+                      src={productData.farmer.avatarUrl}
+                      name={productData.farmer.name}
+                      size="lg"
+                      className="border border-[#E5EDE4] dark:border-[#1E3A2F]"
                     />
                     <div>
                       <div className="text-xs text-[#638275] dark:text-[#7A9C8D]">Grown By</div>
@@ -485,7 +484,6 @@ export default function ProductDetailPage() {
         isOpen={isCartDrawerOpen}
         onClose={() => setIsCartDrawerOpen(false)}
         items={cart}
-        currentLocation={currentLocation}
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}

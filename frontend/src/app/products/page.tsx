@@ -24,7 +24,6 @@ import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
-import { SUPPORTED_LOCATIONS } from '@/data/marketplaceData';
 import { Product } from '@/types';
 
 interface DisplayListing {
@@ -53,7 +52,6 @@ export default function ProductsCatalogPage() {
   const { user, isAuthenticated } = useAuth();
   const { addToCart, isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
 
-  const [currentLocation] = useState(SUPPORTED_LOCATIONS[0]);
   const [products, setProducts] = useState<DisplayListing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +153,7 @@ export default function ProductsCatalogPage() {
     minimumOrder: 1,
     harvestDate: 'Fresh Today',
     cultivationMethod: 'Certified Organic',
-    originCity: (item as any).originCity || currentLocation.name,
+    originCity: (item as any).originCity || '',
     isIntercityEligible: !!item.intercityEligible,
     image: item.imageUrl,
     description: item.description,
@@ -198,7 +196,6 @@ export default function ProductsCatalogPage() {
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#E8F7EE] flex flex-col font-sans transition-colors duration-200">
       {/* 1. Global Navigation Header */}
       <Header
-        currentLocation={currentLocation}
         onOpenCart={() => setIsCartDrawerOpen(true)}
       />
 
@@ -466,7 +463,6 @@ export default function ProductsCatalogPage() {
         isOpen={isCartDrawerOpen}
         onClose={() => setIsCartDrawerOpen(false)}
         items={cart}
-        currentLocation={currentLocation}
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}

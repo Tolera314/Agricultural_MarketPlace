@@ -19,7 +19,6 @@ import {
   markWorkerNotificationRead,
   submitWorkerSupportTicket,
   dispatchOrderAction,
-  seedDemoOrderAction,
   uploadProofOfDelivery,
   getCorridorBatchesAction,
   acceptCorridorBatchAction,
@@ -56,8 +55,7 @@ router.get('/notifications', getNotifications);
 router.patch('/notifications/:id/read', markWorkerNotificationRead);
 router.post('/support', submitWorkerSupportTicket);
 
-// Operational Dispatch & Testing actions
+// Operational Dispatch action
 router.post('/dispatch/:orderId', dispatchOrderAction);
-router.post('/seed-demo-order', seedDemoOrderAction);
 
 export default router;

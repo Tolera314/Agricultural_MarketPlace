@@ -4,7 +4,6 @@ import prisma from '../config/prisma.js';
 import {
   haversineKm,
   dispatchOrder,
-  seedDemoOrderAndDispatch,
   getAvailableCorridorBatches,
   acceptCorridorBatch,
 } from '../services/dispatch.service.js';
@@ -12,6 +11,33 @@ import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.s
 import { getPlatformSettings } from '../services/governance.service.js';
 import { locationService } from '../services/location.service.js';
 import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../socket.js';
+
+/** Compute straight-line route distance in km when valid coordinates exist */
+function computeJobDistanceKm(job: {
+  pickupLatitude: number;
+  pickupLongitude: number;
+  dropoffLatitude: number;
+  dropoffLongitude: number;
+}): number | null {
+  if (
+    Number.isFinite(job.pickupLatitude) &&
+    Number.isFinite(job.pickupLongitude) &&
+    Number.isFinite(job.dropoffLatitude) &&
+    Number.isFinite(job.dropoffLongitude) &&
+    (job.pickupLatitude !== 0 || job.pickupLongitude !== 0) &&
+    (job.dropoffLatitude !== 0 || job.dropoffLongitude !== 0)
+  ) {
+    return Number(
+      haversineKm(
+        job.pickupLatitude,
+        job.pickupLongitude,
+        job.dropoffLatitude,
+        job.dropoffLongitude
+      ).toFixed(1)
+    );
+  }
+  return null;
+}
 
 // ─── GET /api/worker/dashboard ────────────────────────────────
 export async function getDashboard(req: Request, res: Response, next: NextFunction) {
@@ -234,6 +260,7 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
               pickupLongitude: activeJob.pickupLongitude,
               dropoffLatitude: activeJob.dropoffLatitude,
               dropoffLongitude: activeJob.dropoffLongitude,
+              estimatedDistanceKm: computeJobDistanceKm(activeJob),
               deliveryFee: activeJob.order.deliveryFee,
               product: activeJob.order.items[0]?.listing?.name ?? 'Agricultural Produce',
               quantityKg: activeJob.order.items[0]?.quantity ? Number(activeJob.order.items[0].quantity) : null,
@@ -334,8 +361,8 @@ export async function getMyOffers(req: Request, res: Response, next: NextFunctio
         pickupLongitude: job.pickupLongitude,
         dropoffLatitude: job.dropoffLatitude,
         dropoffLongitude: job.dropoffLongitude,
-        distanceKm: distanceKm !== null ? Number(distanceKm.toFixed(1)) : 2.5,
-        routeDistKm: routeDistKm !== null ? Number(routeDistKm.toFixed(1)) : 8.0,
+        distanceKm: distanceKm !== null ? Number(distanceKm.toFixed(1)) : null,
+        routeDistKm: routeDistKm !== null ? Number(routeDistKm.toFixed(1)) : null,
         deliveryFee: job.order.deliveryFee,
         requiredVehicleType: job.requiredVehicleType,
         requiredCapacityKg: job.requiredCapacityKg,
@@ -689,6 +716,7 @@ export async function getActiveDelivery(req: Request, res: Response, next: NextF
         pickupLongitude: activeJob.pickupLongitude,
         dropoffLatitude: activeJob.dropoffLatitude,
         dropoffLongitude: activeJob.dropoffLongitude,
+        estimatedDistanceKm: computeJobDistanceKm(activeJob),
         deliveryFee: activeJob.order.deliveryFee,
         totalAmount: activeJob.order.totalAmount,
         paymentMethod: activeJob.order.paymentMethod,
@@ -1394,27 +1422,6 @@ export async function dispatchOrderAction(req: Request, res: Response, next: Nex
     next(err);
   }
 }
-
-// ─── POST /api/worker/seed-demo-order ─────────────────────────
-export async function seedDemoOrderAction(req: Request, res: Response, next: NextFunction) {
-  try {
-    if (process.env.NODE_ENV === 'production') {
-      return res.status(403).json({
-        success: false,
-        error: { message: 'Demo order seeding is disabled in production.' },
-      });
-    }
-    const result = await seedDemoOrderAndDispatch();
-    return res.json({
-      success: true,
-      message: 'Demo order created and dispatched to eligible delivery workers.',
-      data: result,
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
 
 // ─── POST /api/worker/upload-proof ────────────────────────────
 export async function uploadProofOfDelivery(req: Request, res: Response, next: NextFunction) {

@@ -170,7 +170,7 @@ export async function getNearbyFarmers(
   const farmers = await prisma.farmerProfile.findMany({
     where: { id: { in: matchedProfileIds } },
     include: {
-      user: { select: { id: true, fullName: true } },
+      user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       productListings: {
         where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
         select: { id: true, name: true, pricePerUnit: true },
@@ -233,7 +233,7 @@ export async function getNearbyFarmers(
             ? `ETB ${minPrice} /kg`
             : `ETB ${minPrice} - ${maxPrice} /kg`,
         isSaved: false,
-        avatarUrl: '/images/avatar_abebe_hd.jpg',
+        avatarUrl: f.user.userProfile?.avatarUrl ?? null,
       };
     })
     .filter((f): f is NonNullable<typeof f> => f !== null);
@@ -459,7 +459,7 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
   const profile = await prisma.farmerProfile.findFirst({
     where: { OR: [{ userId: farmerId }, { id: farmerId }] },
     include: {
-      user: { select: { id: true, fullName: true } },
+      user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       market: { include: { city: true } },
       productListings: {
         where: { status: 'ACTIVE' },
@@ -500,7 +500,7 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
     rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
     reviewsCount: ratingAgg._count.rating || 0,
     isSaved: false,
-    avatarUrl: '/images/avatar_abebe_hd.jpg',
+    avatarUrl: profile.user.userProfile?.avatarUrl ?? null,
     activeProductsCount: products.length,
     products,
   };
@@ -1497,6 +1497,7 @@ export async function getSavedFarmers(ctx: BuyerContext, userLat = 9.0125, userL
     include: {
       farmer: {
         include: {
+          userProfile: { select: { avatarUrl: true } },
           farmerProfile: { include: { market: { include: { city: true } } } },
           productListings: { where: { status: 'ACTIVE' } },
         },
@@ -1543,7 +1544,7 @@ export async function getSavedFarmers(ctx: BuyerContext, userLat = 9.0125, userL
       productsSummary: productsList.join(', ') || 'No active listings',
       priceRangeDisplay: 'Farm Gate Pricing',
       isSaved: true,
-      avatarUrl: '/images/avatar_abebe_hd.jpg',
+      avatarUrl: f.userProfile?.avatarUrl ?? null,
     };
   });
 }
@@ -1642,4 +1643,168 @@ export async function createSupportTicket(
       status: 'OPEN',
     },
   });
+}
+
+/** 11. Public Landing & Marketplace Overview (100% real database aggregates) */
+export async function getPublicMarketplaceOverview() {
+  const [
+    verifiedFarmersCount,
+    activeBuyersCount,
+    activeCities,
+    totalProductsCount,
+    finishedDeliveriesCount,
+    deliveredCount,
+    activeListings,
+    rawReviews,
+  ] = await Promise.all([
+    prisma.farmerProfile.count({ where: { verificationStatus: 'VERIFIED' } }),
+    prisma.user.count({ where: { role: 'BUYER', isActive: true } }),
+    prisma.city.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      take: 25,
+      select: {
+        id: true,
+        name: true,
+        regionName: true,
+        latitude: true,
+        longitude: true,
+        markets: {
+          where: { isActive: true },
+          select: {
+            _count: {
+              select: {
+                farmerProfiles: {
+                  where: { verificationStatus: 'VERIFIED' },
+                },
+              },
+            },
+          },
+        },
+      },
+    }),
+    prisma.productListing.count({ where: { status: 'ACTIVE', stockQuantity: { gt: 0 } } }),
+    prisma.deliveryJob.count({ where: { status: { in: ['DELIVERED', 'FAILED', 'CANCELLED'] } } }),
+    prisma.deliveryJob.count({ where: { status: 'DELIVERED' } }),
+    prisma.productListing.findMany({
+      where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        name: true,
+        pricePerUnit: true,
+        unit: true,
+        qualityGrade: true,
+        category: { select: { name: true } },
+        farmerProfile: {
+          select: {
+            region: true,
+            market: { select: { city: { select: { name: true } } } },
+          },
+        },
+      },
+    }),
+    prisma.review.findMany({
+      where: { comment: { not: null } },
+      orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
+      take: 6,
+      select: {
+        id: true,
+        rating: true,
+        comment: true,
+        createdAt: true,
+        reviewer: {
+          select: {
+            id: true,
+            fullName: true,
+            role: true,
+            userProfile: { select: { avatarUrl: true } },
+            buyerProfile: { select: { preferredDeliveryAddress: true } },
+            farmerProfile: { select: { region: true, farmName: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  const cities = activeCities.map((c) => ({
+    id: c.id,
+    name: c.name,
+    region: c.regionName || 'Ethiopia',
+    latitude: c.latitude,
+    longitude: c.longitude,
+    activeFarmersCount: c.markets.reduce((sum, m) => sum + m._count.farmerProfiles, 0),
+  }));
+
+  let featuredMarketPrice: {
+    listingId: string;
+    productName: string;
+    categoryName: string;
+    unit: string;
+    minPrice: number;
+    maxPrice: number;
+    listingsCount: number;
+    cityName: string;
+    qualityGrade: string;
+  } | null = null;
+
+  const primary = activeListings[0];
+  if (primary) {
+    const comparable = activeListings.filter(
+      (l) => l.unit === primary.unit && l.category?.name === primary.category?.name
+    );
+    const prices = (comparable.length > 0 ? comparable : [primary]).map((item) => Number(item.pricePerUnit));
+    featuredMarketPrice = {
+      listingId: primary.id,
+      productName: primary.name,
+      categoryName: primary.category?.name || 'Produce',
+      unit: primary.unit,
+      minPrice: Math.min(...prices),
+      maxPrice: Math.max(...prices),
+      listingsCount: comparable.length || 1,
+      cityName: primary.farmerProfile?.market?.city?.name || primary.farmerProfile?.region || 'Ethiopia',
+      qualityGrade: primary.qualityGrade,
+    };
+  }
+
+  const testimonials = rawReviews
+    .filter((r) => typeof r.comment === 'string' && r.comment.trim().length > 0)
+    .map((r) => {
+      const roleLabel =
+        r.reviewer.role === 'FARMER'
+          ? r.reviewer.farmerProfile?.farmName || 'Verified Farmer'
+          : r.reviewer.role === 'DELIVERY_WORKER'
+          ? 'Delivery Worker'
+          : 'Marketplace Buyer';
+      const location =
+        r.reviewer.farmerProfile?.region ||
+        r.reviewer.buyerProfile?.preferredDeliveryAddress?.split(',').pop()?.trim() ||
+        'Ethiopia';
+
+      return {
+        id: r.id,
+        name: r.reviewer.fullName,
+        role: roleLabel,
+        location,
+        rating: r.rating,
+        quote: r.comment!.trim(),
+        avatarUrl: r.reviewer.userProfile?.avatarUrl ?? null,
+      };
+    });
+
+  return {
+    stats: {
+      verifiedFarmersCount,
+      activeBuyersCount,
+      activeCitiesCount: cities.length,
+      totalProductsCount,
+      deliverySuccessRatePct:
+        finishedDeliveriesCount > 0 ? Math.round((deliveredCount / finishedDeliveriesCount) * 100) : null,
+      finishedDeliveriesCount,
+    },
+    cities,
+    featuredMarketPrice,
+    testimonials,
+  };
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
@@ -15,18 +15,54 @@ import {
   CtaBanner,
 } from '@/components/landing';
 
-import { CartItem, MarketLocation, Product } from '@/types';
-import { SUPPORTED_LOCATIONS } from '@/data/marketplaceData';
+import { MarketLocation, Product, PublicMarketplaceOverview } from '@/types';
+import { buyerApi } from '@/lib/buyerApi';
 import { useCart } from '@/context/CartContext';
 
 export default function Home() {
   const router = useRouter();
   const { cart, addToCart, updateQuantity, removeItem, clearCart, isCartDrawerOpen, setIsCartDrawerOpen, totalCartCount } = useCart();
 
-  // Active location and filter state
-  const [currentLocation] = useState<MarketLocation>(SUPPORTED_LOCATIONS[0]);
+  const [overview, setOverview] = useState<PublicMarketplaceOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('vegetables');
+
+  useEffect(() => {
+    let active = true;
+    buyerApi
+      .getPublicOverview()
+      .then((res) => {
+        if (!active) return;
+        const payload = res?.data ?? res;
+        if (payload?.stats) {
+          setOverview(payload);
+        }
+      })
+      .catch(() => {
+        // Keep honest empty/unavailable state rather than substituting mock data
+      })
+      .finally(() => {
+        if (active) setOverviewLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentLocation: MarketLocation | null = overview?.cities?.[0]
+    ? {
+        id: overview.cities[0].id,
+        name: overview.cities[0].name,
+        region: overview.cities[0].region,
+        state: overview.cities[0].region,
+        lat: overview.cities[0].latitude,
+        lng: overview.cities[0].longitude,
+        radiusMiles: 30,
+        activeFarmersCount: overview.cities[0].activeFarmersCount,
+        hubName: `${overview.cities[0].name} Hub`,
+      }
+    : null;
 
   // Smooth scroll helper
   const handleScrollTo = (sectionId: string) => {
@@ -45,7 +81,6 @@ export default function Home() {
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#E8F7EE] flex flex-col font-sans transition-colors duration-200">
       {/* 1. Header (Navbar + Theme Toggle + Cart Trigger) */}
       <Header
-        currentLocation={currentLocation}
         cartCount={totalCartCount}
         onOpenCart={() => setIsCartDrawerOpen(true)}
         onScrollTo={handleScrollTo}
@@ -58,6 +93,8 @@ export default function Home() {
         {/* 2. Hero Section */}
         <Hero
           currentLocation={currentLocation}
+          featuredMarketPrice={overview?.featuredMarketPrice ?? null}
+          overviewLoading={overviewLoading}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onSelectSuggestion={(sug) => {
@@ -87,8 +124,10 @@ export default function Home() {
           onAddToCart={(prod) => handleAddToCart(prod, 1)}
         />
 
-        {/* 6. Community Impact: Clean background without duplicate/intercepted card */}
+        {/* 6. Community Impact: Real database platform counts */}
         <CommunityImpact
+          stats={overview?.stats ?? null}
+          loading={overviewLoading}
           onLearnMore={() => handleScrollTo('how-it-works')}
         />
 
@@ -99,8 +138,11 @@ export default function Home() {
           onJoinTransport={() => router.push('/dashboard/worker')}
         />
 
-        {/* 8. Testimonials (Lucide Star Rating) */}
-        <Testimonials />
+        {/* 8. Testimonials (Real DB reviews) */}
+        <Testimonials
+          testimonials={overview?.testimonials ?? []}
+          loading={overviewLoading}
+        />
 
         {/* 9. Call to Action Banner */}
         <CtaBanner

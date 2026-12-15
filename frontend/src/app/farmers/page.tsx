@@ -22,7 +22,6 @@ import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
-import { SUPPORTED_LOCATIONS } from '@/data/marketplaceData';
 
 interface DisplayFarmer {
   id: string;
@@ -43,7 +42,6 @@ export default function FarmersDirectoryPage() {
   const { isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
 
   const { user, isAuthenticated } = useAuth();
-  const [currentLocation] = useState(SUPPORTED_LOCATIONS[0]);
   const [farmers, setFarmers] = useState<DisplayFarmer[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -80,7 +78,7 @@ export default function FarmersDirectoryPage() {
           reviewsCount: f.reviewsCount ?? 0,
           productsSummary: f.productsSummary || (Array.isArray(f.productsList) ? f.productsList.join(', ') : 'No active listings'),
           priceRangeDisplay: f.priceRangeDisplay || 'Price unavailable',
-          avatarUrl: f.avatarUrl || '/images/avatar_abebe_hd.jpg',
+          avatarUrl: f.avatarUrl || '',
         }));
         setFarmers(mapped);
       } else {
@@ -113,7 +111,6 @@ export default function FarmersDirectoryPage() {
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#E8F7EE] flex flex-col font-sans transition-colors duration-200">
       {/* 1. Global Navigation Header */}
       <Header
-        currentLocation={currentLocation}
         onOpenCart={() => setIsCartDrawerOpen(true)}
       />
 
@@ -296,7 +293,6 @@ export default function FarmersDirectoryPage() {
         isOpen={isCartDrawerOpen}
         onClose={() => setIsCartDrawerOpen(false)}
         items={cart}
-        currentLocation={currentLocation}
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}
