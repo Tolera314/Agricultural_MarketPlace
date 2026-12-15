@@ -24,10 +24,11 @@ import {
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { RoleSelectionModal } from '@/components/onboarding/RoleSelectionModal';
-import { setAccessToken, setCurrentUser, validatePasswordStrength } from '@/lib/auth';
+import { getDashboardRouteForUser, setAccessToken, setCurrentUser, validatePasswordStrength } from '@/lib/auth';
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 import { API_BASE_URL } from '@/lib/apiConfig';
 import { safeParseApiResponse, getHumanReadableErrorMessage } from '@/lib/errorHandler';
+import { AuthRedirectSkeleton } from '@/components/ui/Skeleton';
 
 function SignupFormContent() {
   const router = useRouter();
@@ -52,10 +53,7 @@ function SignupFormContent() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [successData, setSuccessData] = useState<{
-    token: string;
-    user: { fullName: string; phone: string; role: string };
-  } | null>(null);
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
 
   // OTP Verification state
   const [verificationState, setVerificationState] = useState<{
@@ -70,7 +68,6 @@ function SignupFormContent() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
-  const [verifiedSuccess, setVerifiedSuccess] = useState(false);
   const otpInputRefs = React.useRef<(HTMLInputElement | null)[]>([]);
 
   // Cooldown countdown timer
@@ -239,13 +236,13 @@ function SignupFormContent() {
         setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
       }
 
-      setSuccessData(payload);
-      setTimeout(() => {
-        const nextUrl = safeRedirect
-          ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
-          : '/onboarding/select-role';
-        router.push(nextUrl);
-      }, 900);
+      const nextUrl = payload?.user
+        ? getDashboardRouteForUser(payload.user, safeRedirect)
+        : safeRedirect
+        ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+        : '/onboarding/select-role';
+      setRedirectTarget(nextUrl);
+      router.replace(nextUrl);
     } catch (err: any) {
       setIsLoading(false);
       setErrors({
@@ -347,15 +344,15 @@ function SignupFormContent() {
         setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
       }
 
-      setVerifiedSuccess(true);
-      setIsVerifying(false);
+      const nextUrl = payload?.user
+        ? getDashboardRouteForUser(payload.user, safeRedirect)
+        : safeRedirect
+        ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+        : '/onboarding/select-role';
 
-      setTimeout(() => {
-        const nextUrl = safeRedirect
-          ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
-          : '/onboarding/select-role';
-        router.push(nextUrl);
-      }, 1100);
+      setIsVerifying(false);
+      setRedirectTarget(nextUrl);
+      router.replace(nextUrl);
     } catch (err) {
       setIsVerifying(false);
       setOtpError('Connection error while verifying code. Please try again.');
@@ -404,6 +401,10 @@ function SignupFormContent() {
   };
 
 
+
+  if (redirectTarget) {
+    return <AuthRedirectSkeleton destination={redirectTarget} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] text-[#1D2B22] dark:text-[#E6F4ED] flex flex-col font-sans transition-colors duration-200">
@@ -636,37 +637,7 @@ function SignupFormContent() {
               
               <div className="bg-transparent lg:bg-white lg:dark:bg-[#0D2118] rounded-none lg:rounded-[28px] p-1 sm:p-4 lg:p-8 shadow-none lg:shadow-2xl shadow-emerald-950/20 dark:shadow-black/60 border-0 lg:border lg:border-[#DEECE2] lg:dark:border-[#1E4130] transition-all">
                 
-                {/* 1. Success Banner Overlay after OTP Verification */}
-                {verifiedSuccess ? (
-                  <div className="py-8 text-center space-y-5">
-                    <div className="w-16 h-16 mx-auto rounded-full bg-[#E8F5E9] dark:bg-[#153B2A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] animate-bounce">
-                      <CheckCircle2 className="w-10 h-10" />
-                    </div>
-                    <div className="space-y-2">
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF5EE] dark:bg-[#143224] text-[#075C3B] dark:text-[#34D399] text-xs font-bold">
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>Account Verified</span>
-                      </div>
-                      <h2 className="text-2xl font-extrabold text-[#093522] dark:text-[#EEFAF3]">
-                        Welcome to AgriMarket!
-                      </h2>
-                      <p className="text-sm text-[#466957] dark:text-[#A7CEBC]">
-                        Your identity has been verified. Welcome to our agricultural marketplace!
-                      </p>
-                    </div>
-                    <p className="text-xs text-[#075C3B] dark:text-[#34D399] font-medium flex items-center justify-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#075C3B] animate-ping" />
-                      Redirecting to your dashboard...
-                    </p>
-                    <Link
-                      href="/dashboard"
-                      className="inline-flex items-center justify-center gap-2 w-full py-3.5 px-6 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold transition-colors shadow-md"
-                    >
-                      Continue to Dashboard Now
-                      <ArrowRight className="w-4 h-4" />
-                    </Link>
-                  </div>
-                ) : verificationState?.required ? (
+                {verificationState?.required ? (
                   /* 2. Professional 6-Digit OTP Verification View */
                   <div className="py-2 space-y-4">
                     {/* Header */}
@@ -1071,7 +1042,14 @@ function SignupFormContent() {
                       </div>
 
                       {/* Google Continue Button */}
-                      <GoogleAuthButton mode="signup" />
+                      <GoogleAuthButton
+                        mode="signup"
+                        onSuccess={(user) => {
+                          const destination = getDashboardRouteForUser(user, safeRedirect);
+                          setRedirectTarget(destination);
+                          router.replace(destination);
+                        }}
+                      />
 
                       {/* Card Footer: Already have an account? Login */}
                       <div className="pt-2 text-center text-xs sm:text-sm text-[#527563] dark:text-[#8BB39D]">

@@ -4,12 +4,14 @@ import React, { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { loginWithGoogle, linkGoogleAccount, AuthUser, getDashboardRouteForUser } from '@/lib/auth';
+import { AuthRedirectSkeleton } from '@/components/ui/Skeleton';
 import { AlertCircle, ArrowRight, ShieldCheck, Lock, Eye, EyeOff, X } from 'lucide-react';
 
 function GoogleCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<'verifying' | 'success' | 'link_required' | 'error'>('verifying');
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Link verification state
@@ -22,7 +24,10 @@ function GoogleCallbackContent() {
 
   const routeUser = (user: AuthUser, redirectUrl?: string) => {
     const candidate = redirectUrl && redirectUrl !== '/dashboard' ? redirectUrl : null;
-    router.replace(getDashboardRouteForUser(user, candidate));
+    const destination = getDashboardRouteForUser(user, candidate);
+    setRedirectTarget(destination);
+    setStatus('success');
+    router.replace(destination);
   };
 
   useEffect(() => {
@@ -54,10 +59,7 @@ function GoogleCallbackContent() {
         if (!isMounted) return;
 
         if (result.success && result.user) {
-          setStatus('success');
-          setTimeout(() => {
-            routeUser(result.user!, result.redirectUrl);
-          }, 800);
+          routeUser(result.user, result.redirectUrl);
           return;
         }
 
@@ -97,15 +99,16 @@ function GoogleCallbackContent() {
     setLinkLoading(false);
 
     if (result.success && result.user) {
-      setStatus('success');
-      setTimeout(() => {
-        routeUser(result.user!, result.redirectUrl);
-      }, 800);
+      routeUser(result.user, result.redirectUrl);
       return;
     }
 
     setLinkError(result.error || 'Failed to verify account password.');
   };
+
+  if (status === 'success') {
+    return <AuthRedirectSkeleton destination={redirectTarget} />;
+  }
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] flex items-center justify-center p-4">
@@ -118,20 +121,6 @@ function GoogleCallbackContent() {
             </h2>
             <p className="text-xs text-[#527563] dark:text-[#90B8A3]">
               Please wait while we verify your Google credentials with AgriMarket...
-            </p>
-          </div>
-        )}
-
-        {status === 'success' && (
-          <div className="space-y-4 py-6">
-            <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-[#075C3B] dark:text-[#34D399] flex items-center justify-center mx-auto">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-bold text-[#0D3823] dark:text-[#EEFAF3]">
-              Authentication Successful!
-            </h2>
-            <p className="text-xs text-[#527563] dark:text-[#90B8A3] animate-pulse">
-              Redirecting you to your account...
             </p>
           </div>
         )}
