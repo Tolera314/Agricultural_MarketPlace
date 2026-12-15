@@ -1,8 +1,16 @@
 'use client';
 
-import React from 'react';
-import { LayoutGrid, ArrowRight } from 'lucide-react';
-import { POPULAR_CATEGORIES } from '@/data/marketplaceData';
+import React, { useEffect, useState } from 'react';
+import { LayoutGrid, ArrowRight, RefreshCw } from 'lucide-react';
+import { buyerApi } from '@/lib/buyerApi';
+
+interface CategoryItem {
+  id: string;
+  name: string;
+  slug?: string;
+  count: string;
+  image: string;
+}
 
 interface ShopByCategoryProps {
   selectedCategory: string;
@@ -13,6 +21,38 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
   selectedCategory,
   onSelectCategory,
 }) => {
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadCategories = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await buyerApi.getCategories();
+      const raw: any[] = Array.isArray(res?.data) ? res.data : [];
+      const filtered = raw
+        .filter((c) => c.id !== 'all')
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          slug: c.slug,
+          count: c.count || `${c.itemCount ?? 0} Items`,
+          image: c.image || '/images/cat_vegetables.jpg',
+        }));
+      setCategories(filtered);
+    } catch (err: any) {
+      setCategories([]);
+      setError(err?.message || 'Unable to load product categories.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadCategories();
+  }, []);
+
   return (
     <section id="categories" className="py-10 sm:py-14 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
       {/* Section Header */}
@@ -30,43 +70,66 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
         </p>
       </div>
 
-      {/* 6 Category Cards Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4 lg:gap-5">
-        {POPULAR_CATEGORIES.map((cat) => {
-          const isSelected = selectedCategory === cat.id;
-          return (
-            <button
-              key={cat.id}
-              onClick={() => onSelectCategory(cat.id)}
-              className={`group text-left bg-white dark:bg-[#11221C] rounded-xl sm:rounded-2xl overflow-hidden border transition-all duration-200 hover:-translate-y-1 hover:shadow-md cursor-pointer flex flex-col ${
-                isSelected
-                  ? 'border-[#2E7D32] dark:border-[#34D399] ring-2 ring-[#2E7D32]/20 dark:ring-[#34D399]/20 shadow-sm'
-                  : 'border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#2E7D32]/50 dark:hover:border-[#34D399]/50'
-              }`}
-            >
-              <div className="w-full h-24 xs:h-28 sm:h-32 overflow-hidden bg-slate-100 dark:bg-slate-900 relative">
-                <img
-                  src={cat.image}
-                  alt={cat.name}
-                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  loading="lazy"
-                />
-              </div>
-              <div className="p-2.5 sm:p-3.5 flex items-center justify-between flex-1">
-                <div className="min-w-0 pr-1">
-                  <span className="text-xs sm:text-sm font-bold text-[#18392B] dark:text-[#EDF7F1] group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399] transition-colors block truncate">
-                    {cat.name}
-                  </span>
-                  <span className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium block mt-0.5 truncate">
-                    {cat.count}
-                  </span>
+      {/* Category Cards Grid */}
+      {loading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4 lg:gap-5">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="h-44 rounded-2xl bg-slate-100 dark:bg-[#11221C] animate-pulse border border-[#E2EAE5] dark:border-[#1E3A2F]" />
+          ))}
+        </div>
+      ) : error ? (
+        <div className="p-6 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-center space-y-2">
+          <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{error}</p>
+          <button
+            onClick={loadCategories}
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : categories.length === 0 ? (
+        <div className="p-6 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] text-center text-xs text-[#638275] dark:text-[#7A9C8D]">
+          No product categories published yet.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-4 lg:gap-5">
+          {categories.map((cat) => {
+            const isSelected = selectedCategory === cat.id || selectedCategory === cat.slug;
+            return (
+              <button
+                key={cat.id}
+                onClick={() => onSelectCategory(cat.id)}
+                className={`group text-left bg-white dark:bg-[#11221C] rounded-xl sm:rounded-2xl overflow-hidden border transition-all duration-200 hover:-translate-y-1 hover:shadow-md cursor-pointer flex flex-col ${
+                  isSelected
+                    ? 'border-[#2E7D32] dark:border-[#34D399] ring-2 ring-[#2E7D32]/20 dark:ring-[#34D399]/20 shadow-sm'
+                    : 'border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#2E7D32]/50 dark:hover:border-[#34D399]/50'
+                }`}
+              >
+                <div className="w-full h-24 xs:h-28 sm:h-32 overflow-hidden bg-slate-100 dark:bg-slate-900 relative">
+                  <img
+                    src={cat.image}
+                    alt={cat.name}
+                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    loading="lazy"
+                  />
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 text-[#39745A] dark:text-[#34D399] group-hover:translate-x-1 transition-transform shrink-0" />
-              </div>
-            </button>
-          );
-        })}
-      </div>
+                <div className="p-2.5 sm:p-3.5 flex items-center justify-between flex-1">
+                  <div className="min-w-0 pr-1">
+                    <span className="text-xs sm:text-sm font-bold text-[#18392B] dark:text-[#EDF7F1] group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399] transition-colors block truncate">
+                      {cat.name}
+                    </span>
+                    <span className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium block mt-0.5 truncate">
+                      {cat.count}
+                    </span>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-[#39745A] dark:text-[#34D399] group-hover:translate-x-1 transition-transform shrink-0" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 };

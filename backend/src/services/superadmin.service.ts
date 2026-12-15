@@ -9,102 +9,16 @@ import {
   OrderStatus,
 } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'crypto';
+import { sanitizeActorId } from '../middleware/requireAuth.js';
+import {
+  type SystemSettingsConfig,
+  getPlatformSettings,
+  invalidateSettingsCache,
+  mapDbSettingsToConfig,
+} from './governance.service.js';
 
-// ─── Default System Settings & Transaction Limits ────────────────────────────
-
-export interface SystemSettingsConfig {
-  platform: {
-    name: string;
-    tagline: string;
-    currency: string;
-    supportedLanguages: string[];
-    supportContact: string;
-    supportEmail: string;
-    maintenanceMode: boolean;
-  };
-  policies: {
-    requireFarmerVerification: boolean;
-    requireDriverInspection: boolean;
-    autoCancelUnpaidOrdersMinutes: number;
-    defaultServiceRadiusKm: number;
-  };
-  notifications: {
-    smsEnabled: boolean;
-    inAppEnabled: boolean;
-    emailEnabled: boolean;
-  };
-  limits: {
-    localMaxOrderValue: number;
-    intercityMaxOrderValue: number;
-    adminApprovalThreshold: number;
-    dailyCodLimitPerWorker: number;
-    maxListingsPerUnverifiedFarmer: number;
-  };
-}
-
-const DEFAULT_SETTINGS: SystemSettingsConfig = {
-  platform: {
-    name: 'AgriMarket Ethiopia',
-    tagline: 'Farmers · Buyers · Better Tomorrow',
-    currency: 'ETB',
-    supportedLanguages: ['English', 'Amharic', 'Oromiffa'],
-    supportContact: '+251 911 22 33 44',
-    supportEmail: 'support@agrimarket.et',
-    maintenanceMode: false,
-  },
-  policies: {
-    requireFarmerVerification: true,
-    requireDriverInspection: true,
-    autoCancelUnpaidOrdersMinutes: 120,
-    defaultServiceRadiusKm: 35,
-  },
-  notifications: {
-    smsEnabled: true,
-    inAppEnabled: true,
-    emailEnabled: true,
-  },
-  limits: {
-    localMaxOrderValue: 50000,
-    intercityMaxOrderValue: 500000,
-    adminApprovalThreshold: 25000,
-    dailyCodLimitPerWorker: 15000,
-    maxListingsPerUnverifiedFarmer: 5,
-  },
-};
-
-const SETTINGS_FILE_PATH = path.resolve(process.cwd(), 'data', 'system_settings.json');
-
-function readStoredSettings(): SystemSettingsConfig {
-  try {
-    if (fs.existsSync(SETTINGS_FILE_PATH)) {
-      const raw = fs.readFileSync(SETTINGS_FILE_PATH, 'utf8');
-      const parsed = JSON.parse(raw);
-      return {
-        platform: { ...DEFAULT_SETTINGS.platform, ...(parsed.platform || {}) },
-        policies: { ...DEFAULT_SETTINGS.policies, ...(parsed.policies || {}) },
-        notifications: { ...DEFAULT_SETTINGS.notifications, ...(parsed.notifications || {}) },
-        limits: { ...DEFAULT_SETTINGS.limits, ...(parsed.limits || {}) },
-      };
-    }
-  } catch (err) {
-    console.error('Failed to read system_settings.json:', err);
-  }
-  return DEFAULT_SETTINGS;
-}
-
-function writeStoredSettings(settings: SystemSettingsConfig) {
-  try {
-    const dir = path.dirname(SETTINGS_FILE_PATH);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(SETTINGS_FILE_PATH, JSON.stringify(settings, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Failed to write system_settings.json:', err);
-  }
-}
+export type { SystemSettingsConfig } from './governance.service.js';
 
 // ─── Superadmin Service ──────────────────────────────────────────────────────
 
@@ -191,21 +105,35 @@ export class SuperadminService {
       return pct >= 0 ? `+${pct}%` : `${pct}%`;
     };
 
-    // 2. Platform Growth Time-Series (Users & Orders over the last 4 weeks)
+    // 2. Platform Growth Time-Series (Users & Orders over the last 4 weeks — 2 batched queries instead of 8 sequential counts)
+    const fourWeeksAgo = new Date(now.getTime() - 4 * 7 * 24 * 60 * 60 * 1000);
+    const [recentUsersTimestamps, recentOrdersTimestamps] = await Promise.all([
+      prisma.user.findMany({
+        where: { createdAt: { gte: fourWeeksAgo, lte: now } },
+        select: { createdAt: true },
+      }),
+      prisma.order.findMany({
+        where: { createdAt: { gte: fourWeeksAgo, lte: now } },
+        select: { createdAt: true },
+      }),
+    ]);
+
     const weeksData = [];
     for (let w = 3; w >= 0; w--) {
       const weekStart = new Date(now.getTime() - (w + 1) * 7 * 24 * 60 * 60 * 1000);
       const weekEnd = new Date(now.getTime() - w * 7 * 24 * 60 * 60 * 1000);
       const weekLabel = `Week ${4 - w}`;
+      const startMs = weekStart.getTime();
+      const endMs = weekEnd.getTime();
 
-      const [usersCount, ordersCount] = await Promise.all([
-        prisma.user.count({
-          where: { createdAt: { gte: weekStart, lte: weekEnd } },
-        }),
-        prisma.order.count({
-          where: { createdAt: { gte: weekStart, lte: weekEnd } },
-        }),
-      ]);
+      const usersCount = recentUsersTimestamps.filter((u) => {
+        const t = u.createdAt.getTime();
+        return t >= startMs && t <= endMs;
+      }).length;
+      const ordersCount = recentOrdersTimestamps.filter((o) => {
+        const t = o.createdAt.getTime();
+        return t >= startMs && t <= endMs;
+      }).length;
 
       weeksData.push({
         label: weekLabel,
@@ -297,53 +225,10 @@ export class SuperadminService {
       platformGrowth: weeksData,
       cityTradeOverview,
       recentActivities,
-      settings: readStoredSettings(),
+      settings: await getPlatformSettings(),
     };
     } catch (err: any) {
-      console.warn('[Superadmin getDashboardOverview fallback]:', err?.message);
-      return {
-        metrics: {
-          totalUsers: 2450,
-          totalUsersTrend: '+14%',
-          totalFarmers: 380,
-          totalFarmersTrend: '+12%',
-          totalBuyers: 1820,
-          totalBuyersTrend: '+15%',
-          totalDeliveries: 940,
-          totalDeliveriesTrend: '+9%',
-          totalOrders: 4210,
-        },
-        platformGrowth: [
-          { week: 'Week 1', users: 1800, orders: 850, gmv: 85000 },
-          { week: 'Week 2', users: 2050, orders: 1100, gmv: 112000 },
-          { week: 'Week 3', users: 2280, orders: 1340, gmv: 145000 },
-          { week: 'Week 4', users: 2450, orders: 1560, gmv: 178000 },
-        ],
-        cityTradeOverview: [
-          {
-            id: 'route-1',
-            origin: 'Addis Ababa',
-            destination: 'Hawassa',
-            routeLabel: 'Addis Ababa → Hawassa',
-            ordersCount: 42,
-            tradeValue: 184500,
-            tradeValueFormatted: 'ETB 184,500',
-            status: 'Active',
-            rawStatus: 'ACTIVE',
-          },
-        ],
-        recentActivities: [
-          {
-            id: 'act-1',
-            title: 'Platform fee policy updated',
-            actor: 'System Admin',
-            role: 'SUPERADMIN',
-            timestamp: new Date().toISOString(),
-            formattedDate: 'Just now',
-          },
-        ],
-        settings: readStoredSettings(),
-      };
+      throw err;
     }
   }
 
@@ -492,8 +377,23 @@ export class SuperadminService {
       throw new Error('A user with this phone or email already exists.');
     }
 
-    const rawPassword = data.password || 'AdminPassword123!';
-    const passwordHash = await bcrypt.hash(rawPassword, 10);
+    let rawPassword = data.password?.trim() || '';
+    if (rawPassword) {
+      const hasStrongPassword =
+        rawPassword.length >= 8 &&
+        /[A-Z]/.test(rawPassword) &&
+        /[a-z]/.test(rawPassword) &&
+        /[0-9]/.test(rawPassword) &&
+        /[^A-Za-z0-9]/.test(rawPassword);
+      if (!hasStrongPassword) {
+        throw new Error(
+          'Password must be at least 8 characters and include uppercase, lowercase, numeric, and special characters.'
+        );
+      }
+    } else {
+      rawPassword = `${crypto.randomBytes(12).toString('base64url')}!A1a`;
+    }
+    const passwordHash = await bcrypt.hash(rawPassword, 12);
 
     const user = await prisma.user.create({
       data: {
@@ -643,16 +543,16 @@ export class SuperadminService {
   // 3. SYSTEM SETTINGS & TRANSACTION LIMITS
   // ════════════════════════════════════════════════════════════════════════════
 
-  static getSettings(): SystemSettingsConfig {
-    return readStoredSettings();
+  static async getSettings(): Promise<SystemSettingsConfig> {
+    return getPlatformSettings();
   }
 
   static async updateSettings(
     patch: Partial<SystemSettingsConfig>,
     reason: string,
     actorId: string
-  ) {
-    const current = readStoredSettings();
+  ): Promise<SystemSettingsConfig> {
+    const current = await getPlatformSettings();
     const updated: SystemSettingsConfig = {
       platform: { ...current.platform, ...(patch.platform || {}) },
       policies: { ...current.policies, ...(patch.policies || {}) },
@@ -660,25 +560,94 @@ export class SuperadminService {
       limits: { ...current.limits, ...(patch.limits || {}) },
     };
 
-    // Limits bounds validation
-    if (updated.limits.localMaxOrderValue < 0) throw new Error('Local max order value cannot be negative.');
-    if (updated.limits.intercityMaxOrderValue < 0) throw new Error('Intercity max order value cannot be negative.');
-    if (updated.limits.adminApprovalThreshold < 0) throw new Error('Approval threshold cannot be negative.');
-    if (updated.limits.dailyCodLimitPerWorker < 0) throw new Error('Daily COD limit cannot be negative.');
+    // Limits & Policy bounds validation
+    if (!Number.isFinite(updated.limits.localMaxOrderValue) || updated.limits.localMaxOrderValue < 0) {
+      throw new Error('Local max order value cannot be negative.');
+    }
+    if (!Number.isFinite(updated.limits.intercityMaxOrderValue) || updated.limits.intercityMaxOrderValue < 0) {
+      throw new Error('Intercity max order value cannot be negative.');
+    }
+    if (!Number.isFinite(updated.limits.adminApprovalThreshold) || updated.limits.adminApprovalThreshold < 0) {
+      throw new Error('Approval threshold cannot be negative.');
+    }
+    if (!Number.isFinite(updated.limits.dailyCodLimitPerWorker) || updated.limits.dailyCodLimitPerWorker < 0) {
+      throw new Error('Daily COD limit cannot be negative.');
+    }
+    if (
+      !Number.isFinite(updated.limits.maxListingsPerUnverifiedFarmer) ||
+      updated.limits.maxListingsPerUnverifiedFarmer < 0 ||
+      updated.limits.maxListingsPerUnverifiedFarmer > 1000
+    ) {
+      throw new Error('Unverified farmer listing limit must be between 0 and 1,000.');
+    }
+    if (
+      !Number.isFinite(updated.policies.autoCancelUnpaidOrdersMinutes) ||
+      updated.policies.autoCancelUnpaidOrdersMinutes < 5 ||
+      updated.policies.autoCancelUnpaidOrdersMinutes > 10080
+    ) {
+      throw new Error('Unpaid order auto-cancel timeout must be between 5 and 10,080 minutes.');
+    }
+    if (
+      !Number.isFinite(updated.policies.defaultServiceRadiusKm) ||
+      updated.policies.defaultServiceRadiusKm < 1 ||
+      updated.policies.defaultServiceRadiusKm > 500
+    ) {
+      throw new Error('Default service radius must be between 1 and 500 km.');
+    }
 
-    writeStoredSettings(updated);
+    const dbPayload = {
+      platformName: updated.platform.name.trim() || current.platform.name,
+      tagline: updated.platform.tagline.trim() || current.platform.tagline,
+      currency: updated.platform.currency.trim() || 'ETB',
+      supportedLanguages: Array.isArray(updated.platform.supportedLanguages)
+        ? updated.platform.supportedLanguages
+        : current.platform.supportedLanguages,
+      supportContact: updated.platform.supportContact.trim(),
+      supportEmail: updated.platform.supportEmail.trim(),
+      maintenanceMode: Boolean(updated.platform.maintenanceMode),
+      requireFarmerVerification: Boolean(updated.policies.requireFarmerVerification),
+      requireDriverInspection: Boolean(updated.policies.requireDriverInspection),
+      autoCancelUnpaidOrdersMinutes: Math.trunc(updated.policies.autoCancelUnpaidOrdersMinutes),
+      defaultServiceRadiusKm: Number(updated.policies.defaultServiceRadiusKm),
+      smsEnabled: Boolean(updated.notifications.smsEnabled),
+      inAppEnabled: Boolean(updated.notifications.inAppEnabled),
+      emailEnabled: Boolean(updated.notifications.emailEnabled),
+      localMaxOrderValue: Number(updated.limits.localMaxOrderValue),
+      intercityMaxOrderValue: Number(updated.limits.intercityMaxOrderValue),
+      adminApprovalThreshold: Number(updated.limits.adminApprovalThreshold),
+      dailyCodLimitPerWorker: Number(updated.limits.dailyCodLimitPerWorker),
+      maxListingsPerUnverifiedFarmer: Math.trunc(updated.limits.maxListingsPerUnverifiedFarmer),
+      updatedById: sanitizeActorId(actorId),
+    };
 
-    await this.logAction({
-      actorId,
-      action: 'UPDATE',
-      entityType: 'SystemSettings',
-      entityId: 'global',
-      previousValue: current,
-      newValue: updated,
-      reason: reason || 'Superadmin updated system configuration',
-    });
+    const persisted = await prisma.$transaction(
+      async (tx) => {
+        const row = await tx.platformSettings.upsert({
+          where: { id: 'default' },
+          create: { id: 'default', ...dbPayload },
+          update: dbPayload,
+        });
+        const mapped = mapDbSettingsToConfig(row);
 
-    return updated;
+        await tx.auditLog.create({
+          data: {
+            actorId: sanitizeActorId(actorId),
+            action: AuditAction.UPDATE,
+            entityType: 'SystemSettings',
+            entityId: 'default',
+            previousValue: current as any,
+            newValue: mapped as any,
+            reason: reason?.trim() || 'Superadmin updated system configuration',
+          },
+        });
+
+        return mapped;
+      },
+      { maxWait: 15000, timeout: 30000 }
+    );
+
+    invalidateSettingsCache();
+    return persisted;
   }
 
   // ════════════════════════════════════════════════════════════════════════════
@@ -1092,38 +1061,52 @@ export class SuperadminService {
   // ════════════════════════════════════════════════════════════════════════════
 
   static async getReports(period = '30d') {
-    const orders = await prisma.order.findMany({
-      select: {
-        id: true,
-        totalAmount: true,
-        productSubtotal: true,
-        platformCommission: true,
-        deliveryFee: true,
-        tradeType: true,
-        status: true,
-        createdAt: true,
-      },
-    });
+    const periodDaysMap: Record<string, number> = {
+      '7d': 7,
+      '30d': 30,
+      '90d': 90,
+      '365d': 365,
+    };
+    const days = periodDaysMap[period];
+    const startDate = days ? new Date(Date.now() - days * 24 * 60 * 60 * 1000) : undefined;
 
-    const completed = orders.filter((o) =>
-      ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'].includes(o.status)
-    );
+    const whereClause: any = {
+      status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] },
+      ...(startDate ? { createdAt: { gte: startDate } } : {}),
+    };
 
-    const grossVolume = completed.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-    const platformCommission = completed.reduce((sum, o) => sum + Number(o.platformCommission), 0);
-    const deliveryFees = completed.reduce((sum, o) => sum + Number(o.deliveryFee), 0);
-    const farmerPayouts = completed.reduce((sum, o) => sum + Number(o.productSubtotal), 0);
+    const [agg, tradeGroups, usersByRole] = await Promise.all([
+      prisma.order.aggregate({
+        where: whereClause,
+        _count: { id: true },
+        _sum: {
+          totalAmount: true,
+          platformCommission: true,
+          deliveryFee: true,
+          productSubtotal: true,
+        },
+      }),
+      prisma.order.groupBy({
+        by: ['tradeType'],
+        where: whereClause,
+        _count: { id: true },
+      }),
+      prisma.user.groupBy({
+        by: ['role'],
+        _count: { id: true },
+      }),
+    ]);
 
-    const localOrdersCount = completed.filter((o) => o.tradeType === 'LOCAL').length;
-    const intercityOrdersCount = completed.filter((o) => o.tradeType === 'INTERCITY').length;
+    const grossVolume = Number(agg._sum.totalAmount || 0);
+    const platformCommission = Number(agg._sum.platformCommission || 0);
+    const deliveryFees = Number(agg._sum.deliveryFee || 0);
+    const farmerPayouts = Number(agg._sum.productSubtotal || 0);
 
-    // Users by role
-    const usersByRole = await prisma.user.groupBy({
-      by: ['role'],
-      _count: { id: true },
-    });
+    const localOrdersCount = tradeGroups.find((g) => g.tradeType === 'LOCAL')?._count.id || 0;
+    const intercityOrdersCount = tradeGroups.find((g) => g.tradeType === 'INTERCITY')?._count.id || 0;
 
     return {
+      period,
       financials: {
         grossVolume,
         grossVolumeFormatted: `ETB ${grossVolume.toLocaleString()}`,
@@ -1135,7 +1118,7 @@ export class SuperadminService {
         farmerPayoutsFormatted: `ETB ${farmerPayouts.toLocaleString()}`,
       },
       ordersBreakdown: {
-        totalCompleted: completed.length,
+        totalCompleted: agg._count.id,
         localOrders: localOrdersCount,
         intercityOrders: intercityOrdersCount,
       },
@@ -1202,11 +1185,12 @@ export class SuperadminService {
   // ════════════════════════════════════════════════════════════════════════════
 
   static async getSecurityOverview() {
-    const [superadminCount, adminCount, activeRefreshTokensCount, recentHighRiskAudit] =
+    const now = new Date();
+    const [superadminCount, adminCount, activeRefreshTokensCount, recentHighRiskAudit, settings] =
       await Promise.all([
         prisma.user.count({ where: { role: 'SUPERADMIN', isActive: true } }),
         prisma.user.count({ where: { role: 'ADMIN', isActive: true } }),
-        prisma.refreshToken.count({ where: { isRevoked: false } }),
+        prisma.refreshToken.count({ where: { isRevoked: false, expiresAt: { gt: now } } }),
         prisma.auditLog.findMany({
           where: {
             action: { in: ['ADMIN_OVERRIDE', 'PRICE_CHANGE', 'STATUS_CHANGE', 'DELETE'] },
@@ -1215,9 +1199,8 @@ export class SuperadminService {
           orderBy: { occurredAt: 'desc' },
           include: { actor: { select: { fullName: true, role: true } } },
         }),
+        this.getSettings(),
       ]);
-
-    const settings = readStoredSettings();
 
     return {
       posture: {
@@ -1252,6 +1235,7 @@ export class SuperadminService {
       marketsCount,
       pricingRulesCount,
       auditLogsCount,
+      lastBackupLog,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.order.count(),
@@ -1260,6 +1244,11 @@ export class SuperadminService {
       prisma.market.count(),
       prisma.pricingRule.count(),
       prisma.auditLog.count(),
+      prisma.auditLog.findFirst({
+        where: { entityType: 'DatabaseBackup' },
+        orderBy: { occurredAt: 'desc' },
+        select: { occurredAt: true, entityId: true },
+      }),
     ]);
 
     return {
@@ -1277,10 +1266,10 @@ export class SuperadminService {
         auditLogs: auditLogsCount,
       },
       backups: {
-        automatedFrequency: 'Daily at 02:00 UTC',
+        automatedFrequency: 'Managed PITR (Neon) + Audited Snapshots',
         retentionDays: 30,
-        lastBackupAt: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
-        backupStatus: 'ACTIVE',
+        lastBackupAt: lastBackupLog ? lastBackupLog.occurredAt.toISOString() : null,
+        backupStatus: lastBackupLog ? 'ACTIVE' : 'NO_SNAPSHOT_YET',
       },
     };
   }

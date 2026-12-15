@@ -40,10 +40,21 @@ import {
   Building,
   ChevronRight,
   Menu,
+  Navigation,
+  Loader2,
+  Crosshair,
+  KeyRound,
+  Scale,
+  AlertTriangle,
+  Copy,
+  CreditCard,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { buyerApi } from '@/lib/buyerApi';
-import { getCachedUserProfile, logout } from '@/lib/auth';
+import { logisticsApi } from '@/lib/logisticsApi';
+import { paymentApi } from '@/lib/paymentApi';
+import { authFetch, getCachedUserProfile, logout } from '@/lib/auth';
+import { API_BASE_URL } from '@/lib/apiConfig';
 import { useAuth } from '@/context/AuthContext';
 import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -86,15 +97,12 @@ interface Address {
   deliveryNotes?: string;
 }
 
-// ─── Popular Categories Data ──────────────────────────────────
-const POPULAR_CATEGORIES = [
-  { id: 'vegetables', name: 'Vegetables', image: '/images/cat_vegetables.jpg', count: '240+ Items' },
-  { id: 'fruits', name: 'Fruits', image: '/images/cat_fruits.jpg', count: '180+ Items' },
-  { id: 'grains-cereals', name: 'Grains & Cereals', image: '/images/cat_grains.jpg', count: '95+ Items' },
-  { id: 'coffee-spices', name: 'Coffee & Spices', image: '/images/cat_coffee_spices.jpg', count: '140+ Items' },
-  { id: 'livestock', name: 'Livestock', image: '/images/cat_livestock.jpg', count: '60+ Listings' },
-  { id: 'seeds-inputs', name: 'Seeds & Inputs', image: '/images/cat_seeds.jpg', count: '85+ Items' },
-];
+interface BuyerCategory {
+  id: string;
+  name: string;
+  image: string;
+  count: string;
+}
 
 export type BuyerTab =
   | 'dashboard'
@@ -183,6 +191,7 @@ function BuyerDashboardContent(props: any) {
 
   // Cart & Checkout State
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [categories, setCategories] = useState<BuyerCategory[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
@@ -190,11 +199,35 @@ function BuyerDashboardContent(props: any) {
   const [checkoutNotes, setCheckoutNotes] = useState<string>('');
   const [confirmedOrderRef, setConfirmedOrderRef] = useState<string>('');
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [checkoutPreview, setCheckoutPreview] = useState<any | null>(null);
+  const [loadingCheckoutPreview, setLoadingCheckoutPreview] = useState(false);
+  const [uploadingVerifyPhoto, setUploadingVerifyPhoto] = useState(false);
+  const [buyerLanguage, setBuyerLanguage] = useState<string>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('agri_buyer_lang') || 'en' : 'en'
+  );
+  const [smsUpdates, setSmsUpdates] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? localStorage.getItem('agri_buyer_sms') !== 'false' : true
+  );
 
   // Modals & Drawers
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [trackingOrder, setTrackingOrder] = useState<any | null>(null);
+  const [verifyDeliveryModal, setVerifyDeliveryModal] = useState<{
+    orderId: string;
+    shipmentOrderId: string;
+    orderNumber: string;
+    expectedWeightKg: number;
+    otpCode: string;
+  } | null>(null);
+  const [verifyForm, setVerifyForm] = useState({
+    receivedQuantityKg: 0,
+    cargoCondition: 'SATISFACTORY',
+    buyerNotes: '',
+    photoEvidenceUrl: '',
+  });
+  const [isSubmittingVerification, setIsSubmittingVerification] = useState(false);
+  const [copiedOtp, setCopiedOtp] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [addressForm, setAddressForm] = useState({
     label: 'Home',
@@ -206,6 +239,64 @@ function BuyerDashboardContent(props: any) {
     isDefault: false,
     deliveryNotes: '',
   });
+
+  // Automated GPS Real Data Tracking for Delivery Address
+  const [isDetectingAddressGps, setIsDetectingAddressGps] = useState(false);
+  const [addressGpsStatus, setAddressGpsStatus] = useState<string | null>(null);
+
+  const handleDetectAddressLocation = () => {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+      setAddressGpsStatus('Geolocation is not supported by your browser.');
+      return;
+    }
+    setIsDetectingAddressGps(true);
+    setAddressGpsStatus('Contacting GPS satellites for real delivery coordinates...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = parseFloat(pos.coords.latitude.toFixed(6));
+        const lon = parseFloat(pos.coords.longitude.toFixed(6));
+        const acc = Math.round(pos.coords.accuracy);
+        setAddressForm((prev) => ({
+          ...prev,
+          latitude: lat,
+          longitude: lon,
+        }));
+        setAddressGpsStatus(`Real GPS Captured: ${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E (±${acc}m accuracy)`);
+        setIsDetectingAddressGps(false);
+
+        // Smart reverse geocoding to fill address fields without manual typing
+        try {
+          const controller = new AbortController();
+          const tId = setTimeout(() => controller.abort(), 3500);
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`,
+            { signal: controller.signal }
+          );
+          clearTimeout(tId);
+          if (res.ok) {
+            const data = await res.json();
+            const addr = data.address || {};
+            const sub = addr.suburb || addr.neighbourhood || addr.district || '';
+            const city = addr.city || addr.town || 'Addis Ababa';
+            const road = addr.road || addr.amenity || '';
+            setAddressForm((prev) => ({
+              ...prev,
+              city: city || prev.city,
+              subcity: sub || prev.subcity,
+              streetAddress: road ? `${road}${sub ? `, ${sub}` : ''}` : prev.streetAddress,
+            }));
+          }
+        } catch {
+          // Ignore reverse geocode failures
+        }
+      },
+      (err) => {
+        setIsDetectingAddressGps(false);
+        setAddressGpsStatus('Location permission denied or timed out.');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
 
   // Support Form State
   const [supportForm, setSupportForm] = useState({
@@ -247,17 +338,29 @@ function BuyerDashboardContent(props: any) {
   const fetchAllData = useCallback(async () => {
     setIsLoading(true);
     try {
-      // 1. Dashboard Overview
-      const dashRes = await buyerApi.getDashboard().catch(() => null);
+      // 1. Dashboard Overview & Full Order History
+      const [dashRes, ordersRes] = await Promise.all([
+        buyerApi.getDashboard().catch(() => null),
+        buyerApi.getOrders().catch(() => null),
+      ]);
       if (dashRes?.data) {
         setDashboardData(dashRes.data);
         if (dashRes.data.nearbyFarmers) setNearbyFarmers(dashRes.data.nearbyFarmers);
-        if (dashRes.data.recentOrders) setOrders(dashRes.data.recentOrders);
+        if (!ordersRes?.data && dashRes.data.recentOrders) setOrders(dashRes.data.recentOrders);
+      }
+      if (ordersRes?.data) {
+        setOrders(ordersRes.data);
       }
 
-      // 2. Products with nearest-first default
-      const prodRes = await buyerApi.searchProducts({ sortBy: 'distance' }).catch(() => null);
+      // 2. Products with nearest-first default & real category catalog
+      const [prodRes, catRes] = await Promise.all([
+        buyerApi.searchProducts({ sortBy: 'distance' }).catch(() => null),
+        buyerApi.getCategories().catch(() => null),
+      ]);
       if (prodRes?.data) setProducts(prodRes.data);
+      if (catRes?.data && Array.isArray(catRes.data)) {
+        setCategories(catRes.data.filter((c: any) => c.id !== 'all'));
+      }
 
       // 3. Addresses
       const addrRes = await buyerApi.getAddresses().catch(() => null);
@@ -305,6 +408,25 @@ function BuyerDashboardContent(props: any) {
   useEffect(() => {
     fetchAllData();
   }, [fetchAllData]);
+
+  // Handle return redirect from Chapa Gateway payment
+  useEffect(() => {
+    const txRef = searchParams.get('tx_ref');
+    const paymentParam = searchParams.get('payment');
+    if (txRef && paymentParam === 'success') {
+      paymentApi
+        .verifyChapaPayment(txRef)
+        .then(() => {
+          showNotification('Payment verified with Chapa! Your order is confirmed and dispatched.');
+          fetchAllData();
+          setActiveTab('orders');
+        })
+        .catch((err: any) => {
+          console.warn('[Chapa Verification Notice]:', err?.message);
+          fetchAllData();
+        });
+    }
+  }, [searchParams, fetchAllData]);
 
   // Refetch products when category, search, or sortBy change
   useEffect(() => {
@@ -362,13 +484,70 @@ function BuyerDashboardContent(props: any) {
 
   const totalCartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
 
+  useEffect(() => {
+    if (cart.length === 0) {
+      setCheckoutPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const selectedAddr = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
+    setLoadingCheckoutPreview(true);
+    buyerApi
+      .calculateCheckout(
+        cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
+        selectedAddr?.id,
+        selectedAddr
+          ? {
+              destinationCity: selectedAddr.city,
+              destinationLat: selectedAddr.latitude,
+              destinationLng: selectedAddr.longitude,
+            }
+          : undefined
+      )
+      .then((res) => {
+        if (!cancelled) setCheckoutPreview(res?.data || null);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckoutPreview(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCheckoutPreview(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cart, selectedAddressId, addresses]);
+
   const cartCalculations = useMemo(() => {
+    if (checkoutPreview) {
+      return {
+        subtotal: Number(checkoutPreview.productSubtotal || 0),
+        deliveryFee: Number(checkoutPreview.deliveryFee || 0),
+        platformCommission: Number(checkoutPreview.platformCommission || 0),
+        total: Number(checkoutPreview.totalAmount || 0),
+        fulfillmentType: checkoutPreview.fulfillmentType,
+        isFulfillable: checkoutPreview.isFulfillable !== false,
+        unfulfillableReason: checkoutPreview.unfulfillableReason,
+        requiresAdminApproval: Boolean(checkoutPreview.requiresAdminApproval),
+        transportBreakdown: checkoutPreview.transportBreakdown || null,
+      };
+    }
     const subtotal = cart.reduce((sum, item) => sum + item.pricePerUnit * item.quantity, 0);
-    const deliveryFee = cart.length > 0 ? 50 : 0;
+    const deliveryFee = 0;
     const platformCommission = Math.round(subtotal * 0.05);
-    const total = subtotal + deliveryFee + platformCommission;
-    return { subtotal, deliveryFee, platformCommission, total };
-  }, [cart]);
+    const total = subtotal + platformCommission;
+    return {
+      subtotal,
+      deliveryFee,
+      platformCommission,
+      total,
+      fulfillmentType: 'LOCAL_DELIVERY',
+      isFulfillable: true,
+      unfulfillableReason: undefined,
+      requiresAdminApproval: false,
+      transportBreakdown: null,
+    };
+  }, [cart, checkoutPreview]);
 
   // Handle post-authentication purchase resumption (Buy Now / Checkout)
   useEffect(() => {
@@ -410,20 +589,46 @@ function BuyerDashboardContent(props: any) {
       const res = await buyerApi.createOrder({
         items: cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
         deliveryAddress: deliveryAddressStr,
+        deliveryAddressId: selectedAddr?.id,
+        destinationCity: selectedAddr?.city || 'Addis Ababa',
         deliveryLatitude: selectedAddr?.latitude || 9.0125,
         deliveryLongitude: selectedAddr?.longitude || 38.7636,
+        quotationToken: cartCalculations.transportBreakdown?.quotationToken,
         paymentMethod,
         idempotencyKey,
         buyerNotes: checkoutNotes,
       });
 
       if (res?.data) {
-        setConfirmedOrderRef(res.data.orderNumber);
+        setConfirmedOrderRef(res.data.orderNumber || `#AGRI-${res.data.id?.slice(-6)?.toUpperCase()}`);
         setCheckoutStep('confirmed');
         setCart([]);
-        // Refresh dashboard overview & orders
         fetchAllData();
-        showNotification('Order confirmed successfully!');
+        showNotification(
+          res.data.status === 'PENDING_APPROVAL'
+            ? 'Inter-city order submitted for admin review (stock reserved).'
+            : 'Order confirmed successfully!'
+        );
+
+        // If Chapa payment chosen and not awaiting admin approval, initiate gateway checkout
+        if (paymentMethod === 'CHAPA' && res.data.id && res.data.status !== 'PENDING_APPROVAL') {
+          try {
+            const chapaRes = await authFetch('/api/payment/chapa/initialize', {
+              method: 'POST',
+              body: JSON.stringify({
+                orderId: res.data.id,
+                returnUrl: `${window.location.origin}/dashboard/buyer?tab=orders`,
+              }),
+            });
+            const chapaData = await chapaRes.json();
+            if (chapaData.success && chapaData.data?.checkoutUrl) {
+              window.location.href = chapaData.data.checkoutUrl;
+              return;
+            }
+          } catch (chapaErr) {
+            console.error('Chapa checkout session error:', chapaErr);
+          }
+        }
       }
     } catch (err: any) {
       showNotification(err.message || 'Failed to place order.', 'error');
@@ -444,15 +649,119 @@ function BuyerDashboardContent(props: any) {
     }
   };
 
-  // ─── Delivery Tracking ──────────────────────────────────────
+  // ─── Delivery Tracking & Logistics Verification ──────────────
   const handleTrackOrder = async (orderId: string) => {
     try {
+      // 1. Check for Inter-City Bulk Freight Shipment first
+      const shipRes = await logisticsApi.getBuyerShipment(orderId).catch(() => null);
+      const shipData = shipRes?.shipmentCreated !== undefined || shipRes?.shipmentOrderId ? shipRes : shipRes?.data;
+      if (shipData && (shipData.shipmentCreated !== false || shipData.shipmentOrderId)) {
+        const orderMatch = orders.find((o) => o.id === orderId);
+        setTrackingOrder({
+          isIntercity: true,
+          orderId,
+          orderNumber: orderMatch?.orderNumber || `#${orderId.slice(-6).toUpperCase()}`,
+          shipmentOrderId: shipData.shipmentOrderId,
+          trackingNumber: shipData.trackingNumber,
+          status: shipData.status,
+          originCity: shipData.originCity,
+          destinationCity: shipData.destinationCity,
+          worker: shipData.worker,
+          events: shipData.events || [],
+          incidents: shipData.incidents || [],
+          deliveryOtp: shipData.deliveryOtp || orderMatch?.deliveryOtp,
+          confirmation: shipData.confirmation,
+          orderStatus: shipData.customerOrderStatus || shipData.orderStatus,
+        });
+        return;
+      }
+
+      // 2. Standard Local Courier Tracking fallback
       const res = await buyerApi.getDeliveryTracking(orderId);
       if (res?.data) {
         setTrackingOrder(res.data);
       }
     } catch (err: any) {
       showNotification('Tracking information not yet available.', 'error');
+    }
+  };
+
+  const openVerifyDeliveryModal = async (order: any) => {
+    try {
+      let shipmentOrderId = '';
+      let otpCode = order.deliveryOtp || '';
+      const shipRes = await logisticsApi.getBuyerShipment(order.id).catch(() => null);
+      const shipData = shipRes?.shipmentOrderId ? shipRes : shipRes?.data;
+      if (shipData) {
+        shipmentOrderId = shipData.shipmentOrderId || '';
+        if (!otpCode && shipData.deliveryOtp) otpCode = shipData.deliveryOtp;
+      }
+      const totalKg = order.items?.reduce((sum: number, it: any) => sum + (Number(it.quantity) || 0), 0) || 500;
+      setVerifyDeliveryModal({
+        orderId: order.id,
+        shipmentOrderId: shipmentOrderId || order.id,
+        orderNumber: order.orderNumber,
+        expectedWeightKg: shipData?.cargoWeightKg || totalKg,
+        otpCode,
+      });
+      setVerifyForm({
+        receivedQuantityKg: shipData?.cargoWeightKg || totalKg,
+        cargoCondition: 'SATISFACTORY',
+        buyerNotes: '',
+        photoEvidenceUrl: '',
+      });
+    } catch {
+      showNotification('Unable to prepare delivery verification modal.', 'error');
+    }
+  };
+
+  const handleUploadVerifyPhoto = async (file?: File) => {
+    if (!file) return;
+    setUploadingVerifyPhoto(true);
+    try {
+      const uploaded = await logisticsApi.uploadMedia(file, 'delivery_evidence');
+      setVerifyForm((prev) => ({ ...prev, photoEvidenceUrl: uploaded.secureUrl }));
+      showNotification('Offloading evidence photo uploaded.');
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to upload evidence photo.', 'error');
+    } finally {
+      setUploadingVerifyPhoto(false);
+    }
+  };
+
+  const handleRefreshOtp = async (orderId: string) => {
+    try {
+      const res = await logisticsApi.regenerateOtp(orderId);
+      if (res?.deliveryOtp) {
+        setVerifyDeliveryModal((m) => (m ? { ...m, otpCode: res.deliveryOtp } : m));
+        setTrackingOrder((t: any) => (t ? { ...t, deliveryOtp: res.deliveryOtp } : t));
+        showNotification(`Fresh delivery OTP generated: ${res.deliveryOtp}`);
+      }
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to refresh OTP.', 'error');
+    }
+  };
+
+  const handleConfirmDeliveryVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyDeliveryModal) return;
+    setIsSubmittingVerification(true);
+    try {
+      await logisticsApi.verifyDelivery({
+        shipmentOrderId: verifyDeliveryModal.shipmentOrderId,
+        otpCode: verifyDeliveryModal.otpCode,
+        receivedQuantityKg: Number(verifyForm.receivedQuantityKg),
+        cargoCondition: verifyForm.cargoCondition,
+        buyerNotes: verifyForm.buyerNotes,
+        photoEvidenceUrl: verifyForm.photoEvidenceUrl || undefined,
+      });
+      showNotification('Delivery and scale receipt verified successfully!');
+      setVerifyDeliveryModal(null);
+      fetchAllData();
+    } catch (err: any) {
+      showNotification(err.message || 'Delivery verification failed.', 'error');
+    } finally {
+      setIsSubmittingVerification(false);
     }
   };
 
@@ -527,9 +836,9 @@ function BuyerDashboardContent(props: any) {
   };
 
   const SidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#0A3323] text-white">
+    <div className="flex flex-col h-full bg-[#003D31] text-white">
       {/* Brand Header */}
-      <div className="px-5 py-5 border-b border-[#124230] flex items-center justify-between">
+      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
             <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
@@ -569,12 +878,12 @@ function BuyerDashboardContent(props: any) {
                 setSidebarOpen(false);
               }}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
-                ? 'bg-[#134D37] text-white shadow-sm'
-                : 'text-[#9BB8AA] hover:bg-[#0E3D2B] hover:text-white'
+                ? 'bg-[#027A5B] text-white shadow-sm'
+                : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
                 }`}
             >
               <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-300' : 'text-[#8AA899]'}`} />
+                <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
                 <span>{item.label}</span>
               </div>
             </Link>
@@ -583,12 +892,12 @@ function BuyerDashboardContent(props: any) {
       </nav>
 
       {/* Need Help Card */}
-      <div className="p-3.5 border-t border-[#124230]">
-        <div className="bg-[#0E3D2B] rounded-2xl p-3.5 border border-[#164C37]">
-          <p className="text-[11px] font-bold text-white mb-2">Buyer Help Desk</p>
+      <div className="p-3.5 border-t border-[#064E3F]">
+        <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53]">
+          <p className="text-[11px] font-bold text-white mb-2">Need Help?</p>
           <button
             onClick={() => setIsSupportOpen(true)}
-            className="w-full py-2 px-3 rounded-xl bg-[#134D37] hover:bg-[#1A5E44] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+            className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
           >
             <HelpCircle className="w-3.5 h-3.5 text-emerald-300" />
             <span>Contact Support</span>
@@ -631,7 +940,7 @@ function BuyerDashboardContent(props: any) {
           </div>
           <button
             onClick={() => setSidebarOpen(false)}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/90 dark:bg-[#0D2118] text-slate-800 dark:text-white flex items-center justify-center shadow-md cursor-pointer z-20"
+            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/90 dark:bg-[#003D31] text-slate-800 dark:text-white flex items-center justify-center shadow-md cursor-pointer z-20"
           >
             <X className="w-5 h-5" />
           </button>
@@ -952,7 +1261,9 @@ function BuyerDashboardContent(props: any) {
                     </div>
 
                     <div className="grid grid-cols-3 gap-3 text-center">
-                      {POPULAR_CATEGORIES.map((cat) => (
+                      {categories.length === 0 ? (
+                        <p className="col-span-3 text-xs text-[#6B8F7C] py-3">No categories loaded yet.</p>
+                      ) : categories.map((cat) => (
                         <button
                           key={cat.id}
                           onClick={() => {
@@ -1134,7 +1445,7 @@ function BuyerDashboardContent(props: any) {
                 >
                   All Products
                 </button>
-                {POPULAR_CATEGORIES.map((cat) => (
+                {categories.map((cat) => (
                   <button
                     key={cat.id}
                     onClick={() => setSelectedCategory(cat.id)}
@@ -1256,6 +1567,14 @@ function BuyerDashboardContent(props: any) {
                       <div>
                         <div className="font-bold text-sm text-[#1E2923] dark:text-white flex items-center gap-2">
                           <span>Order #{order.orderNumber}</span>
+                          {(order.fulfillmentType === 'INTERCITY_BULK' ||
+                            order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ||
+                            order.tradeType === 'INTERCITY') && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1">
+                              <Truck className="w-3 h-3" />
+                              {order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ? 'INTERCITY CONSOLIDATED' : 'INTERCITY BULK'}
+                            </span>
+                          )}
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${order.status === 'DELIVERED'
                               ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
@@ -1303,6 +1622,35 @@ function BuyerDashboardContent(props: any) {
                       ))}
                     </div>
 
+                    {/* Inter-City Transport & Loading Breakdown */}
+                    {(order.transportFee > 0 || order.loadingFee > 0) && (
+                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#517663] dark:text-[#88B8A0] bg-gray-50 dark:bg-[#11241B] p-2.5 rounded-xl border border-gray-100 dark:border-white/5">
+                        <span className="font-semibold">Logistics Allocation:</span>
+                        <span>Transport: ETB {order.transportFee?.toLocaleString()}</span>
+                        {order.loadingFee > 0 && <span>Loading/Handling: ETB {order.loadingFee?.toLocaleString()}</span>}
+                      </div>
+                    )}
+
+                    {/* Delivery OTP Handover Badge */}
+                    {order.deliveryOtp && (
+                      <div className="flex items-center justify-between p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs">
+                        <div className="flex items-center gap-2">
+                          <KeyRound className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <div>
+                            <span className="font-bold text-[#1E2923] dark:text-white">Secure Delivery PIN:</span>{' '}
+                            <span className="font-mono font-black text-sm tracking-widest text-[#075C3B] dark:text-[#34D399] ml-1">
+                              {order.deliveryOtp}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-medium text-[#517663] dark:text-[#88B8A0]">
+                          {order.tradeType === 'INTERCITY'
+                            ? 'Provide to truck driver upon scale weight confirmation'
+                            : 'Share this OTP with your local courier at delivery handover'}
+                        </span>
+                      </div>
+                    )}
+
                     {/* Destination & Action Buttons */}
                     <div className="pt-3 border-t border-[#E5EDE7] dark:border-[#132A20] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
                       <div className="flex items-center gap-1.5 text-[#517663] dark:text-[#88B8A0]">
@@ -1310,13 +1658,45 @@ function BuyerDashboardContent(props: any) {
                         <span className="truncate max-w-sm">{order.deliveryAddress}</span>
                       </div>
 
-                      <div className="flex items-center gap-2 self-stretch sm:self-auto">
+                      <div className="flex items-center gap-2 self-stretch sm:self-auto flex-wrap">
+                        {order.paymentStatus !== 'COMPLETED' &&
+                          ['PENDING_PAYMENT', 'APPROVED'].includes(order.status) &&
+                          order.paymentMethod === 'CHAPA' && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const res = await paymentApi.initializeChapa(order.id);
+                                if (res?.data?.checkoutUrl) {
+                                  window.location.href = res.data.checkoutUrl;
+                                }
+                              } catch (err: any) {
+                                showNotification(err?.message || 'Unable to start Chapa checkout.', 'error');
+                              }
+                            }}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>Complete Payment</span>
+                          </button>
+                        )}
+
                         <button
                           onClick={() => handleTrackOrder(order.id)}
                           className="px-3.5 py-1.5 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] hover:bg-[#075C3B] hover:text-white text-[#075C3B] dark:text-[#34D399] font-bold text-xs transition-colors cursor-pointer"
                         >
                           Track Delivery
                         </button>
+
+                        {(order.fulfillmentType === 'INTERCITY_BULK' || order.fulfillmentType === 'INTERCITY_CONSOLIDATED') &&
+                          !['CANCELLED', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'PENDING_APPROVAL', 'PENDING_PAYMENT', 'REFUNDED'].includes(order.status) && (
+                          <button
+                            onClick={() => openVerifyDeliveryModal(order)}
+                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5"
+                          >
+                            <Scale className="w-3.5 h-3.5" />
+                            Verify Scale Weight
+                          </button>
+                        )}
 
                         {/* Order cancellation permitted only in pre-transit status */}
                         {['CONFIRMED', 'PREPARING'].includes(order.status) && (
@@ -1348,7 +1728,18 @@ function BuyerDashboardContent(props: any) {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {nearbyFarmers.map((farmer) => (
+                {savedFarmers.length === 0 ? (
+                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
+                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No saved farmers yet</p>
+                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Save farmers from your overview or product pages for quick direct reordering.</p>
+                    <button
+                      onClick={() => setActiveTab('products')}
+                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Explore Harvest Catalog
+                    </button>
+                  </div>
+                ) : savedFarmers.map((farmer) => (
                   <div
                     key={farmer.id}
                     className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
@@ -1428,16 +1819,25 @@ function BuyerDashboardContent(props: any) {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {products
-                  .filter((p) => p.isFavorite)
-                  .map((prod) => (
+                {favorites.length === 0 ? (
+                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
+                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No favorite produce saved yet</p>
+                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Tap the heart icon on any produce card to save it here for quick reordering.</p>
+                    <button
+                      onClick={() => setActiveTab('products')}
+                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Browse Produce
+                    </button>
+                  </div>
+                ) : favorites.map((prod) => (
                     <div
                       key={prod.id}
                       className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-4 shadow-xs space-y-3"
                     >
                       <div className="relative h-36 w-full rounded-xl overflow-hidden bg-[#EBF2EE]">
                         <Image
-                          src={prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
+                          src={prod.imageUrl || prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
                           alt={prod.name}
                           fill
                           className="object-cover"
@@ -1600,10 +2000,20 @@ function BuyerDashboardContent(props: any) {
                     <div className="font-bold text-[#1E2923] dark:text-white">Language</div>
                     <div className="text-[11px] text-[#7A9988]">Select platform language</div>
                   </div>
-                  <select className="p-1.5 rounded-lg border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]">
-                    <option>English (US)</option>
-                    <option>Amharic (አማርኛ)</option>
-                    <option>Oromo (Afaan Oromoo)</option>
+                  <select
+                    value={buyerLanguage}
+                    onChange={(e) => {
+                      setBuyerLanguage(e.target.value);
+                      if (typeof window !== 'undefined') {
+                        localStorage.setItem('agri_buyer_lang', e.target.value);
+                      }
+                      showNotification('Language preference updated.');
+                    }}
+                    className="p-1.5 rounded-lg border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                  >
+                    <option value="en">English (US)</option>
+                    <option value="am">Amharic (አማርኛ)</option>
+                    <option value="om">Oromo (Afaan Oromoo)</option>
                   </select>
                 </div>
 
@@ -1612,7 +2022,18 @@ function BuyerDashboardContent(props: any) {
                     <div className="font-bold text-[#1E2923] dark:text-white">Order SMS Updates</div>
                     <div className="text-[11px] text-[#7A9988]">Receive courier tracking via SMS</div>
                   </div>
-                  <input type="checkbox" defaultChecked className="w-4 h-4 accent-[#075C3B]" />
+                  <input
+                    type="checkbox"
+                    checked={smsUpdates}
+                    onChange={(e) => {
+                      setSmsUpdates(e.target.checked);
+                      if (typeof window !== 'undefined') {
+                        localStorage.setItem('agri_buyer_sms', String(e.target.checked));
+                      }
+                      showNotification(`SMS notifications ${e.target.checked ? 'enabled' : 'disabled'}.`);
+                    }}
+                    className="w-4 h-4 accent-[#075C3B] cursor-pointer"
+                  />
                 </div>
 
                 <div className="flex items-center justify-between">
@@ -1768,6 +2189,26 @@ function BuyerDashboardContent(props: any) {
                       >
                         CBE Birr
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('CHAPA')}
+                        className={`p-2.5 rounded-xl border text-center font-bold transition-colors cursor-pointer ${paymentMethod === 'CHAPA'
+                          ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
+                          : 'border-[#E5EDE7] dark:border-[#132A20]'
+                          }`}
+                      >
+                        Chapa Gateway
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('CASH_ON_DELIVERY')}
+                        className={`p-2.5 rounded-xl border text-center font-bold transition-colors cursor-pointer ${paymentMethod === 'CASH_ON_DELIVERY'
+                          ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
+                          : 'border-[#E5EDE7] dark:border-[#132A20]'
+                          }`}
+                      >
+                        Cash on Delivery
+                      </button>
                     </div>
                   </div>
 
@@ -1820,9 +2261,18 @@ function BuyerDashboardContent(props: any) {
                     <span>ETB {cartCalculations.subtotal}</span>
                   </div>
                   <div className="flex justify-between text-[#517663] dark:text-[#88B8A0]">
-                    <span>Local Courier Delivery:</span>
-                    <span>ETB {cartCalculations.deliveryFee}</span>
+                    <span>
+                      {cartCalculations.fulfillmentType === 'INTERCITY_BULK'
+                        ? 'Inter-City Fixed Freight:'
+                        : 'Local Courier Delivery:'}
+                    </span>
+                    <span>{loadingCheckoutPreview ? '...' : `ETB ${cartCalculations.deliveryFee}`}</span>
                   </div>
+                  {cartCalculations.isFulfillable === false && cartCalculations.unfulfillableReason && (
+                    <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
+                      {cartCalculations.unfulfillableReason}
+                    </div>
+                  )}
                   <div className="flex justify-between text-[#517663] dark:text-[#88B8A0]">
                     <span>Platform Fee (5%):</span>
                     <span>ETB {cartCalculations.platformCommission}</span>
@@ -1836,7 +2286,8 @@ function BuyerDashboardContent(props: any) {
                 {checkoutStep === 'cart' ? (
                   <button
                     onClick={() => setCheckoutStep('checkout')}
-                    className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold transition-colors cursor-pointer"
+                    disabled={cartCalculations.isFulfillable === false}
+                    className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
                   >
                     Proceed to Delivery Info
                   </button>
@@ -1844,8 +2295,8 @@ function BuyerDashboardContent(props: any) {
                   <button
                     form="checkoutForm"
                     type="submit"
-                    disabled={isCheckingOut}
-                    className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    disabled={isCheckingOut || cartCalculations.isFulfillable === false}
+                    className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
                   >
                     {isCheckingOut ? (
                       <RefreshCw className="w-4 h-4 animate-spin" />
@@ -1870,50 +2321,157 @@ function BuyerDashboardContent(props: any) {
             <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
               <div className="flex items-center gap-2">
                 <Truck className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />
-                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                  Delivery Tracking: #{trackingOrder.orderNumber}
-                </h3>
+                <div>
+                  <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                    {trackingOrder.isIntercity ? 'Inter-City Freight Tracking' : 'Delivery Tracking'}
+                  </h3>
+                  <div className="text-[10px] text-gray-500 font-mono">
+                    Order #{trackingOrder.orderNumber} {trackingOrder.trackingNumber ? `• Waybill: ${trackingOrder.trackingNumber}` : ''}
+                  </div>
+                </div>
               </div>
               <button onClick={() => setTrackingOrder(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Courier Info */}
-            <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-1.5 text-xs">
-              <div className="font-bold text-[#075C3B] dark:text-[#34D399]">Assigned Courier</div>
+            {/* Carrier / Vehicle Information */}
+            <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#075C3B] dark:text-[#34D399]">
+                  {trackingOrder.isIntercity ? 'Assigned Inter-City Truck Worker' : 'Assigned Courier'}
+                </span>
+                {trackingOrder.worker?.deliveryProfile?.hasRefrigeration && (
+                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                    ❄️ Cold-Chain Active
+                  </span>
+                )}
+              </div>
               <div className="text-[#1E2923] dark:text-white font-semibold">
-                {trackingOrder.courier?.name} ({trackingOrder.courier?.vehicleType})
+                {trackingOrder.isIntercity
+                  ? `${trackingOrder.worker?.fullName || 'Awaiting Assigned Truck Worker'} (${trackingOrder.worker?.deliveryProfile?.vehiclePlate || trackingOrder.worker?.deliveryProfile?.vehicleType?.replace(/_/g, ' ') || 'Commercial Truck'})`
+                  : `${trackingOrder.courier?.name} (${trackingOrder.courier?.vehicleType})`}
               </div>
               <div className="text-[#517663] dark:text-[#88B8A0] flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5" />
-                <span>{trackingOrder.courier?.phone}</span>
+                <a
+                  href={`tel:${trackingOrder.isIntercity ? trackingOrder.worker?.phone : trackingOrder.courier?.phone}`}
+                  className="hover:underline font-bold text-emerald-600"
+                >
+                  {trackingOrder.isIntercity ? trackingOrder.worker?.phone || '+251 91 100 0000' : trackingOrder.courier?.phone}
+                </a>
               </div>
             </div>
 
+            {/* Secure Delivery OTP Banner (For Intercity) */}
+            {trackingOrder.isIntercity && trackingOrder.deliveryOtp && (
+              <div className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 p-3.5 rounded-xl space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
+                    Delivery Release PIN
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (trackingOrder.deliveryOtp) {
+                        navigator.clipboard.writeText(trackingOrder.deliveryOtp);
+                        setCopiedOtp(true);
+                        setTimeout(() => setCopiedOtp(false), 2000);
+                      }
+                    }}
+                    className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedOtp ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedOtp ? 'Copied' : 'Copy PIN'}
+                  </button>
+                </div>
+                <div className="text-2xl font-mono font-black tracking-widest text-[#075C3B] dark:text-[#34D399]">
+                  {trackingOrder.deliveryOtp}
+                </div>
+                <p className="text-[10px] text-[#517663] dark:text-[#88B8A0]">
+                  Provide this code to the driver upon gate unloading to confirm scale weight receipt.
+                </p>
+              </div>
+            )}
+
+            {/* Delivery Confirmation Snapshot (if already verified) */}
+            {trackingOrder.confirmation && (
+              <div className="p-3 bg-emerald-100/60 dark:bg-emerald-950/80 rounded-xl border border-emerald-300 text-xs space-y-1">
+                <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Cargo Received & Verified</span>
+                </div>
+                <div className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                  Scale Net: {trackingOrder.confirmation.receivedQuantityKg} kg{' '}
+                  {trackingOrder.confirmation.shortageQuantityKg > 0 && (
+                    <span className="text-amber-700 font-bold">
+                      (Shortage: {trackingOrder.confirmation.shortageQuantityKg} kg)
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Timeline */}
             <div className="space-y-3">
-              {trackingOrder.timeline?.map((step: any, idx: number) => (
-                <div key={idx} className="flex items-start gap-3 text-xs">
-                  <div
-                    className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 mt-0.5 ${step.done
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-gray-200 text-gray-500 dark:bg-gray-800'
-                      }`}
-                  >
-                    ✓
-                  </div>
-                  <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">{step.title}</div>
-                    {step.time && (
-                      <div className="text-[10px] text-[#7A9988]">
-                        {new Date(step.time).toLocaleTimeString()}
+              {trackingOrder.isIntercity ? (
+                trackingOrder.events?.length > 0 ? (
+                  trackingOrder.events.map((ev: any, idx: number) => (
+                    <div key={idx} className="flex items-start gap-3 text-xs">
+                      <div className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 mt-0.5 bg-emerald-600 text-white">
+                        ✓
                       </div>
-                    )}
+                      <div>
+                        <div className="font-bold text-[#1E2923] dark:text-white">{ev.status?.replace(/_/g, ' ')}</div>
+                        {ev.notes && <div className="text-[11px] text-gray-500">{ev.notes}</div>}
+                        <div className="text-[10px] text-[#7A9988]">
+                          {new Date(ev.occurredAt).toLocaleTimeString()}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-xs text-gray-500 italic">No milestone events logged yet.</div>
+                )
+              ) : (
+                trackingOrder.timeline?.map((step: any, idx: number) => (
+                  <div key={idx} className="flex items-start gap-3 text-xs">
+                    <div
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 mt-0.5 ${step.done
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-gray-200 text-gray-500 dark:bg-gray-800'
+                        }`}
+                    >
+                      ✓
+                    </div>
+                    <div>
+                      <div className="font-bold text-[#1E2923] dark:text-white">{step.title}</div>
+                      {step.time && (
+                        <div className="text-[10px] text-[#7A9988]">
+                          {new Date(step.time).toLocaleTimeString()}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
+
+            {/* Verify scale weight button inside modal if intercity */}
+            {trackingOrder.isIntercity && !trackingOrder.confirmation && trackingOrder.orderStatus !== 'CANCELLED' && (
+              <button
+                onClick={() => {
+                  const orderMatch = orders.find((o) => o.id === trackingOrder.orderId);
+                  setTrackingOrder(null);
+                  openVerifyDeliveryModal(orderMatch || { id: trackingOrder.orderId, orderNumber: trackingOrder.orderNumber, deliveryOtp: trackingOrder.deliveryOtp });
+                }}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <Scale className="w-4 h-4" />
+                <span>Confirm Offloading & Scale Weight</span>
+              </button>
+            )}
 
             <button
               onClick={() => setTrackingOrder(null)}
@@ -1921,6 +2479,160 @@ function BuyerDashboardContent(props: any) {
             >
               Close Tracking
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL: VERIFY DELIVERY & SCALE WEIGHT ─────────────────────── */}
+      {verifyDeliveryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
+              <div className="flex items-center gap-2">
+                <Scale className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                  Verify Delivery: #{verifyDeliveryModal.orderNumber}
+                </h3>
+              </div>
+              <button onClick={() => setVerifyDeliveryModal(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDeliveryVerification} className="space-y-4 text-xs">
+              <div className="bg-amber-50/70 dark:bg-amber-950/30 p-3 rounded-xl border border-amber-200 dark:border-amber-800 space-y-1">
+                <div className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-600" />
+                  <span>Physical Cargo Inspection Protocol</span>
+                </div>
+                <p className="text-[11px] text-amber-800/80 dark:text-amber-400">
+                  Measure the total net weight received at your gate scale before providing the OTP to the carrier driver.
+                </p>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
+                  Measured Scale Weight Received (kg)
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="1"
+                    required
+                    value={verifyForm.receivedQuantityKg || ''}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, receivedQuantityKg: parseFloat(e.target.value) || 0 })}
+                    className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D] font-mono font-bold"
+                  />
+                  <span className="absolute right-3 top-2.5 text-gray-400 font-bold">kg</span>
+                </div>
+                <div className="flex justify-between items-center mt-1 text-[11px] text-gray-500">
+                  <span>Manifest Expected: {verifyDeliveryModal.expectedWeightKg} kg</span>
+                  {verifyForm.receivedQuantityKg > 0 && verifyForm.receivedQuantityKg < verifyDeliveryModal.expectedWeightKg && (
+                    <span className="font-bold text-red-600 flex items-center gap-1">
+                      <AlertTriangle className="w-3 h-3" />
+                      Shortage: {(verifyDeliveryModal.expectedWeightKg - verifyForm.receivedQuantityKg).toFixed(1)} kg
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
+                  Produce & Packaging Condition
+                </label>
+                <select
+                  value={verifyForm.cargoCondition}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, cargoCondition: e.target.value })}
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                >
+                  <option value="SATISFACTORY">Satisfactory - High Quality, Undamaged</option>
+                  <option value="MINOR_DAMAGE">Minor Packaging Abrasion</option>
+                  <option value="DAMAGED">Damaged Cargo (Auto-Dispute)</option>
+                  <option value="SPOILED">Spoiled / Temperature Compromised (Auto-Dispute)</option>
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-bold text-[#1E2923] dark:text-white">
+                    6-Digit Carrier Release PIN
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleRefreshOtp(verifyDeliveryModal.orderId)}
+                    className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    Refresh Expired/Locked OTP
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  maxLength={6}
+                  required
+                  placeholder="e.g. 583921"
+                  value={verifyDeliveryModal.otpCode}
+                  onChange={(e) => setVerifyDeliveryModal({ ...verifyDeliveryModal, otpCode: e.target.value })}
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D] font-mono font-bold tracking-widest text-center text-base"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
+                  Scale / Shortage Photo Proof (Optional)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => handleUploadVerifyPhoto(e.target.files?.[0])}
+                    className="text-[11px] file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-bold"
+                  />
+                  {uploadingVerifyPhoto && <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />}
+                  {verifyForm.photoEvidenceUrl && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
+                  Receiving Inspector Notes (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={verifyForm.buyerNotes}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, buyerNotes: e.target.value })}
+                  placeholder="Notes regarding scale reading, driver seal number, or cargo quality..."
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5EDE7] dark:border-[#132A20]">
+                <button
+                  type="button"
+                  onClick={() => setVerifyDeliveryModal(null)}
+                  className="px-4 py-2 border rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingVerification}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSubmittingVerification ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Verifying...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Verify & Release Cargo</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1939,6 +2651,45 @@ function BuyerDashboardContent(props: any) {
             </div>
 
             <form onSubmit={handleCreateAddress} className="space-y-3 text-xs">
+              {/* Automated Real GPS Address Card */}
+              <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold text-emerald-900 dark:text-emerald-300">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Real-World Drop-off Telemetry</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDetectAddressLocation}
+                    disabled={isDetectingAddressGps}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {isDetectingAddressGps ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Detecting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Navigation className="w-3 h-3" />
+                        <span>Auto-Detect Real GPS</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                {addressGpsStatus && (
+                  <p className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                    {addressGpsStatus}
+                  </p>
+                )}
+                <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
+                  <span>Lat: {addressForm.latitude.toFixed(4)}° N</span>
+                  <span>·</span>
+                  <span>Lon: {addressForm.longitude.toFixed(4)}° E</span>
+                  <span className="text-emerald-600 font-semibold">(Turn-by-turn courier precision)</span>
+                </div>
+              </div>
+
               <div>
                 <label className="block font-bold text-[#517663] mb-1">Label</label>
                 <input
@@ -2129,6 +2880,10 @@ function BuyerDashboardContent(props: any) {
       <BuyerBottomNav
         activeTab={activeTab === 'dashboard' ? 'overview' : activeTab}
         onSelectTab={(tab) => {
+          if (tab === 'cart') {
+            setIsCartOpen(true);
+            return;
+          }
           setActiveTab(tab === 'overview' ? 'dashboard' : tab);
         }}
         onOpenMenu={() => setSidebarOpen(true)}

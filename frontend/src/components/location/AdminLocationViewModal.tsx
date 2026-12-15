@@ -18,6 +18,8 @@ import {
   Truck,
 } from 'lucide-react';
 import { locationApi, AdminLocationRecordItem } from '@/lib/locationApi';
+import { getCachedUserProfile } from '@/lib/auth';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 interface AdminLocationViewModalProps {
   open: boolean;
@@ -33,14 +35,14 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
   const [userRole, setUserRole] = useState<string | null>(null);
   const [isAuthorized, setIsAuthorized] = useState<boolean>(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   // Check client role
   useEffect(() => {
     try {
-      const rawUser = localStorage.getItem('agrimarket_user');
-      if (rawUser) {
-        const u = JSON.parse(rawUser);
+      const u = getCachedUserProfile();
+      if (u) {
         setUserRole(u.role || 'GUEST');
         const allowed = u.role === 'ADMIN' || u.role === 'SUPERADMIN';
         setIsAuthorized(allowed);
@@ -84,18 +86,18 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
     }
   }, [open, fetchRecords]);
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('Permanent Privacy Deletion: Are you sure you want to permanently purge this location audit record from the database?')) {
-      return;
-    }
+  const confirmDelete = async () => {
+    if (!confirmDeleteId) return;
+    const id = confirmDeleteId;
     setDeletingId(id);
     try {
       await locationApi.deleteAdminRecord(id);
       setRecords(prev => prev.filter(r => r.id !== id));
+      setConfirmDeleteId(null);
       setActionMessage('Record permanently purged in accordance with privacy retention policy.');
       setTimeout(() => setActionMessage(null), 4000);
     } catch (err: any) {
-      alert(err?.message || 'Failed to delete record.');
+      setError(err?.message || 'Failed to delete record.');
     } finally {
       setDeletingId(null);
     }
@@ -315,7 +317,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
 
                             <td className="py-3 px-4 text-right">
                               <button
-                                onClick={() => handleDelete(rec.id)}
+                                onClick={() => setConfirmDeleteId(rec.id)}
                                 disabled={deletingId === rec.id}
                                 title="Permanently delete from audit log"
                                 className="p-1.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer disabled:opacity-50"
@@ -349,6 +351,18 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
           </>
         )}
       </div>
+
+      <ActionDialogModal
+        open={Boolean(confirmDeleteId)}
+        mode="confirm"
+        danger
+        title="Purge GPS Location Record"
+        description="Permanent Privacy Deletion: Are you sure you want to permanently purge this location audit record from the database?"
+        confirmLabel="Purge Record"
+        loading={Boolean(deletingId)}
+        onConfirm={confirmDelete}
+        onClose={() => setConfirmDeleteId(null)}
+      />
     </div>
   );
 }

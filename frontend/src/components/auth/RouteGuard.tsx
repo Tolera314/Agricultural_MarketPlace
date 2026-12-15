@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
-import { UserRole } from '@/lib/auth';
+import { UserRole, getDashboardRouteForUser, clearClientSessionState, sanitizeRedirectPath } from '@/lib/auth';
 import { ShieldAlert, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
@@ -29,10 +29,9 @@ export function RouteGuard({
 
     // 1. Unauthenticated users cannot access protected routes
     if (!isAuthenticated || !user) {
-      const safeRedirect = pathname.startsWith('/') && !pathname.startsWith('//')
-        ? pathname
-        : '/dashboard';
-      router.replace(`/login?redirect=${encodeURIComponent(safeRedirect)}`);
+      clearClientSessionState();
+      const safeRedirect = sanitizeRedirectPath(pathname) || '/dashboard';
+      router.replace(`/login?redirect=${encodeURIComponent(safeRedirect)}&session=expired`);
       return;
     }
 
@@ -44,34 +43,19 @@ export function RouteGuard({
 
     // 3. Role-based Access Control: Enforce allowed roles for this subtree
     if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
-      const isJustSubmitted = typeof window !== 'undefined' && window.location.search.includes('onboardingSuccess=true');
-      if (isJustSubmitted) {
-        return;
-      }
-
       setDeniedRoleMessage(
         `This section is restricted to ${allowedRoles.join(' / ')} accounts. You are currently signed in as ${user.role}.`
       );
-      // Auto-redirect to their appropriate role dashboard after short delay if not admin
+      // Auto-redirect to their appropriate role dashboard after short delay
       const timer = setTimeout(() => {
-        if (user.role === 'FARMER') router.replace('/dashboard/farmer');
-        else if (user.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-        else if (user.role === 'ADMIN' || user.role === 'SUPERADMIN') router.replace('/dashboard/admin');
-        else router.replace('/dashboard/buyer');
-      }, 3500);
+        router.replace(getDashboardRouteForUser(user));
+      }, 2500);
       return () => clearTimeout(timer);
     }
 
     // 4. Onboarding lifecycle check for Farmers & Delivery Workers
     if (user.role === 'FARMER' || user.role === 'DELIVERY_WORKER') {
       const rolePrefix = user.role === 'FARMER' ? 'farmer' : 'worker';
-      const isJustSubmitted = typeof window !== 'undefined' && window.location.search.includes('onboardingSuccess=true');
-      const isOnRoleDashboard = pathname.startsWith(`/dashboard/${rolePrefix}`);
-
-      // If user has submitted onboarding or is on their intended dashboard with onboardingSuccess flag, allow direct access
-      if (isJustSubmitted || isOnRoleDashboard || user.onboardingStatus === 'PENDING_VERIFICATION' || user.onboardingStatus === 'COMPLETED') {
-        return;
-      }
 
       // Application genuinely in-progress and user is not on onboarding form -> finish onboarding forms
       if (user.onboardingStatus === 'IN_PROGRESS' && !pathname.startsWith(`/onboarding/${rolePrefix}`)) {
@@ -79,8 +63,9 @@ export function RouteGuard({
         return;
       }
 
-      // Note: Users with PENDING_VERIFICATION are permitted to view their intended role dashboards
-      // Feature gates (product listing for farmers, order acceptance for workers) are enforced contextually.
+      if (user.onboardingStatus === 'PENDING_VERIFICATION' || user.onboardingStatus === 'COMPLETED') {
+        return;
+      }
     }
   }, [isLoading, isAuthenticated, user, pathname, allowedRoles, allowPendingVerification, router]);
 
@@ -91,9 +76,7 @@ export function RouteGuard({
 
   // Denied Role Banner (if unauthorized role attempts direct URL access)
   if (deniedRoleMessage) {
-    const userRoleLower = user.role.toLowerCase();
-    const destinationDashboard =
-      user.role === 'ADMIN' || user.role === 'SUPERADMIN' ? '/dashboard/admin' : `/dashboard/${userRoleLower}`;
+    const destinationDashboard = getDashboardRouteForUser(user);
 
     return (
       <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] flex flex-col items-center justify-center p-6 text-center">

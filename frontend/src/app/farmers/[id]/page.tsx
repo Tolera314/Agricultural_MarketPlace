@@ -41,6 +41,7 @@ export default function FarmerProfilePage() {
   const [currentLocation] = useState(SUPPORTED_LOCATIONS[0]);
   const [farmerData, setFarmerData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
 
   // Authentication Required Modal for Guests on Purchase & Message Actions
@@ -63,69 +64,19 @@ export default function FarmerProfilePage() {
       if (!farmerId) return;
       setIsLoading(true);
       try {
+        setError(null);
         const res = await buyerApi.getFarmerProfile(farmerId);
         if (isMounted && res?.data) {
           setFarmerData(res.data);
         } else {
-          throw new Error('Farmer not found');
+          setFarmerData(null);
+          setError('Farmer profile could not be found.');
         }
-      } catch (err) {
-        console.warn('API fetch failed, falling back to local farmer data:', err);
-        const fallback = {
-          id: farmerId,
-          name: farmerId.includes('mekannen')
-            ? 'Mekannen Girma'
-            : farmerId.includes('heran')
-            ? 'Selamawit Bekele'
-            : farmerId.includes('awash')
-            ? 'Awash Valley Coop'
-            : 'Abebe Tadesse',
-          farmName: farmerId.includes('mekannen')
-            ? 'Girma Family Farms'
-            : farmerId.includes('heran')
-            ? 'Selamawit Bekele Greenhouse'
-            : farmerId.includes('awash')
-            ? 'Awash Valley Farmers Union'
-            : 'Abebe Tadesse Farm',
-          locationName: farmerId.includes('awash') ? 'Awash / Oromia' : 'Addis Ababa',
-          distanceKm: 1.2,
-          distanceDisplay: '1.2 km',
-          rating: 4.8,
-          reviewsCount: 124,
-          bio: 'Third generation family farm dedicated to sustainable highland vegetables, certified organic compost cultivation, and direct farm fresh deliveries without broker markups.',
-          avatarUrl: farmerId.includes('mekannen')
-            ? '/images/avatar_mekonnen_hd.jpg'
-            : farmerId.includes('heran')
-            ? '/images/avatar_selamawit_hd.jpg'
-            : '/images/avatar_abebe_hd.jpg',
-          products: [
-            {
-              id: 'prod-tomatoes-1',
-              name: 'Vine-Ripened Organic Tomatoes',
-              description: 'Fresh highland tomatoes harvested daily, rich in natural flavor.',
-              pricePerUnit: 60,
-              unit: 'kg',
-              stockQuantity: 250,
-              distanceKm: 1.2,
-              rating: 4.8,
-              reviewsCount: 124,
-              imageUrl: '/images/prod_tomatoes.jpg',
-            },
-            {
-              id: 'prod-greenbeans-1',
-              name: 'Tender French Green Beans',
-              description: 'Crisp green beans hand-picked before sunrise.',
-              pricePerUnit: 80,
-              unit: 'kg',
-              stockQuantity: 120,
-              distanceKm: 1.2,
-              rating: 4.9,
-              reviewsCount: 45,
-              imageUrl: '/images/prod_green_beans.jpg',
-            },
-          ],
-        };
-        if (isMounted) setFarmerData(fallback);
+      } catch (err: any) {
+        if (isMounted) {
+          setFarmerData(null);
+          setError(err?.message || 'Unable to load farmer profile from marketplace server.');
+        }
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -200,9 +151,11 @@ export default function FarmerProfilePage() {
           <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-bold text-[#11382B] dark:text-[#EDF7F1]">Farmer Not Found</h2>
+          <h2 className="text-xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
+            {error ? 'Unable to Load Farmer Profile' : 'Farmer Not Found'}
+          </h2>
           <p className="text-xs text-[#638275] dark:text-[#7A9C8D]">
-            The requested farmer profile is not currently active in our verified grower registry.
+            {error || 'The requested farmer profile is not currently active in our verified grower registry.'}
           </p>
           <Link
             href="/farmers"

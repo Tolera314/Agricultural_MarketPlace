@@ -23,7 +23,6 @@ import {
   getBuyerNotifications,
   markNotificationAsRead,
   createSupportTicket,
-  resilientStore,
 } from '../services/buyer.service.js';
 
 function getBuyerContext(req: Request) {
@@ -175,7 +174,7 @@ export async function handleGetFarmerProfile(req: Request, res: Response, next: 
 // ─── Public Categories Taxonomy ───────────────────────────────
 export async function handleGetCategories(req: Request, res: Response, next: NextFunction) {
   try {
-    const data = getCategories();
+    const data = await getCategories();
     return res.json({ success: true, count: data.length, data });
   } catch (err: any) {
     return next(err);
@@ -185,7 +184,7 @@ export async function handleGetCategories(req: Request, res: Response, next: Nex
 // ─── Checkout Calculation ─────────────────────────────────────
 export async function handleCalculateCheckout(req: Request, res: Response, next: NextFunction) {
   try {
-    const { items, deliveryAddressId } = req.body;
+    const { items, deliveryAddressId, destinationCity, destinationLat, destinationLng } = req.body;
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
@@ -193,13 +192,14 @@ export async function handleCalculateCheckout(req: Request, res: Response, next:
       });
     }
 
-    const calculation = await calculateCheckout(items, deliveryAddressId);
+    const calculation = await calculateCheckout(items, deliveryAddressId, {
+      ...(typeof destinationCity === 'string' ? { destinationCity } : {}),
+      ...(typeof destinationLat === 'number' ? { destinationLat } : {}),
+      ...(typeof destinationLng === 'number' ? { destinationLng } : {}),
+    });
     return res.json({ success: true, data: calculation });
   } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err.message },
-    });
+    return next(err);
   }
 }
 
@@ -207,7 +207,18 @@ export async function handleCalculateCheckout(req: Request, res: Response, next:
 export async function handleCreateOrder(req: Request, res: Response, next: NextFunction) {
   try {
     const ctx = getBuyerContext(req);
-    const { items, deliveryAddress, deliveryLatitude, deliveryLongitude, paymentMethod, idempotencyKey, buyerNotes } = req.body;
+    const {
+      items,
+      deliveryAddress,
+      deliveryLatitude,
+      deliveryLongitude,
+      paymentMethod,
+      idempotencyKey,
+      buyerNotes,
+      deliveryAddressId,
+      destinationCity,
+      quotationToken,
+    } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
@@ -231,6 +242,9 @@ export async function handleCreateOrder(req: Request, res: Response, next: NextF
       paymentMethod: paymentMethod || 'TELEBIRR',
       idempotencyKey,
       buyerNotes,
+      deliveryAddressId,
+      destinationCity,
+      quotationToken,
     });
 
     return res.status(result.duplicatePrevented ? 200 : 201).json({

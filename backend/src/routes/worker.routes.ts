@@ -16,9 +16,13 @@ import {
   getWorkerProfile,
   updateWorkerProfile,
   getNotifications,
+  markWorkerNotificationRead,
+  submitWorkerSupportTicket,
   dispatchOrderAction,
   seedDemoOrderAction,
   uploadProofOfDelivery,
+  getCorridorBatchesAction,
+  acceptCorridorBatchAction,
 } from '../controllers/worker.controller.js';
 
 const router = Router();
@@ -30,6 +34,10 @@ router.get('/dashboard', getDashboard);
 router.get('/offers', getMyOffers);
 router.post('/offers/:offerId/accept', acceptOffer);
 router.post('/offers/:offerId/reject', rejectOffer);
+
+// Farm Corridor Multi-Stop Batching
+router.get('/corridors/batches', getCorridorBatchesAction);
+router.post('/corridors/batches/accept', acceptCorridorBatchAction);
 
 router.get('/deliveries', getMyDeliveries);
 router.get('/deliveries/active', getActiveDelivery);
@@ -45,6 +53,8 @@ router.get('/profile', getWorkerProfile);
 router.patch('/profile', updateWorkerProfile);
 
 router.get('/notifications', getNotifications);
+router.patch('/notifications/:id/read', markWorkerNotificationRead);
+router.post('/support', submitWorkerSupportTicket);
 
 // Operational Dispatch & Testing actions
 router.post('/dispatch/:orderId', dispatchOrderAction);

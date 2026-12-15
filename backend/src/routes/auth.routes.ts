@@ -21,6 +21,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { handleSingleUpload, uploadMemoryImage } from "../middleware/upload.js";
 import {
   authRateLimiter,
+  refreshRateLimiter,
   passwordRecoveryLimiter,
   otpVerificationLimiter,
 } from "../middleware/rateLimiter.js";
@@ -34,7 +35,7 @@ router.post("/resend-otp", otpVerificationLimiter, handleResendOTP);
 
 // Session authentication and management
 router.post("/login", authRateLimiter, handleLogin);
-router.post("/refresh", handleRefreshToken);
+router.post("/refresh", refreshRateLimiter, handleRefreshToken);
 router.post("/logout", handleLogout);
 router.post("/logout-all", requireAuth, handleLogoutAll);
 router.get("/me", requireAuth, handleGetMe);
@@ -44,8 +45,8 @@ router.post("/forgot-password", passwordRecoveryLimiter, handleForgotPassword);
 router.post("/verify-reset-code", otpVerificationLimiter, handleVerifyResetCode);
 router.post("/reset-password", passwordRecoveryLimiter, handleResetPassword);
 
-// Demo worker login (development)
-router.post("/demo-worker", handleDemoWorkerAuth);
+// Demo worker login (development only)
+router.post("/demo-worker", authRateLimiter, handleDemoWorkerAuth);
 
 // Google OAuth authentication & account linking
 router.post("/google", authRateLimiter, handleGoogleAuth);

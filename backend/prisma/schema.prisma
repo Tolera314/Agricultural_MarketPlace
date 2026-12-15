@@ -10,6 +10,7 @@
 //  - Exact decimals - all monetary values use Decimal(14,4).
 //  - Validated state machines - enums enforce lifecycle transitions.
 //  - Full audit trail - every financial/admin action is logged.
+
 // ============================================================
 
 generator client {
@@ -32,6 +33,58 @@ enum Role {
   DELIVERY_WORKER
   ADMIN
   SUPERADMIN
+}
+
+/// Fulfillment classification evaluated by centralized backend logic.
+enum FulfillmentType {
+  LOCAL_DELIVERY
+  INTERCITY_BULK
+  INTERCITY_CONSOLIDATED
+  UNFULFILLABLE
+}
+
+/// Full operational lifecycle of a physical freight shipment.
+enum ShipmentStatus {
+  REQUESTED
+  QUOTATION_PENDING
+  AWAITING_APPROVAL
+  SCHEDULED
+  PICKUP_IN_PROGRESS
+  LOADING
+  READY_FOR_DISPATCH
+  IN_TRANSIT
+  ARRIVED
+  UNLOADING
+  DELIVERED
+  PARTIALLY_DELIVERED
+  FAILED
+  CANCELLED
+}
+
+/// Heavy and commercial cargo vehicle classifications for inter-city bulk haulage.
+enum VehicleCategory {
+  LIGHT_PICKUP_1T
+  MEDIUM_TRUCK_ISUZU_5T
+  HEAVY_TRUCK_15T
+  HEAVY_TRUCK_30T
+  REEFER_VAN_COLD_CHAIN
+  REEFER_TRUCK_COLD_CHAIN
+}
+
+/// Perishable and bulk cargo handling requirements.
+enum CargoHandlingRequirement {
+  STANDARD_DRY
+  VENTILATED_CRATE
+  COLD_CHAIN_REFRIGERATED
+  FRAGILE_PERISHABLE
+  BULK_GRAIN_SACK
+}
+
+/// Transportation cost allocation strategies for consolidated shipments.
+enum AllocationStrategy {
+  WEIGHT_PROPORTIONAL
+  VOLUME_PROPORTIONAL
+  HYBRID
 }
 
 /// Verification state for accounts that require manual review.
@@ -75,6 +128,8 @@ enum OrderStatus {
   READY_FOR_PICKUP
   IN_TRANSIT
   DELIVERED
+  PARTIALLY_DELIVERED
+  DISPUTED
   CANCELLED
   REFUNDED
 }
@@ -275,9 +330,13 @@ model User {
   farmerFollowers   SavedFarmer[]         @relation("FarmerFollowers")
   productFavorites  ProductFavorite[]     @relation("BuyerFavorites")
   supportTickets    SupportTicket[]       @relation("BuyerTickets")
+  farmerWithdrawals FarmerWithdrawal[]    @relation("FarmerWithdrawals")
   buyerConversations   Conversation[]    @relation("BuyerConversations")
   farmerConversations  Conversation[]    @relation("FarmerConversations")
   sentMessages         ChatMessage[]     @relation("UserSentMessages")
+  reportedIncidents    ShipmentIncident[] @relation("UserReportedIncidents")
+  assignedShipments    Shipment[]         @relation("ShipmentWorker")
+  workerSettlements    TransportSettlement[] @relation("WorkerSettlements")
 
   @@index([role])
   @@index([phone])
@@ -316,6 +375,11 @@ model FarmerProfile {
   farmLatitude       Float
   farmLongitude      Float
   marketId           String?
+  region             String?
+  woreda             String?
+  specialties        String[]           @default([])
+  notificationPreferences Json?
+  defaultPayoutConfig     Json?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
@@ -350,6 +414,9 @@ model DeliveryWorkerProfile {
   vehicleType        VehicleType
   vehiclePlate       String?
   vehicleCapacityKg  Float?
+  usableCargoVolumeM3 Float?
+  hasRefrigeration   Boolean            @default(false)
+  operatingCities    String[]           @default([])
   availability       WorkerAvailability @default(OFFLINE)
   verificationStatus     VerificationStatus @default(PENDING)
   verificationNote       String?
@@ -493,6 +560,10 @@ model ProductListing {
   pickupLatitude  Float
   pickupLongitude Float
   intercityEligible Boolean    @default(false)
+  minBulkOrderQty       Decimal?                  @db.Decimal(14, 3)
+  reservedQuantity      Decimal                   @default(0) @db.Decimal(14, 3)
+  cargoVolumePerUnitM3  Float?
+  handlingRequirement   CargoHandlingRequirement  @default(STANDARD_DRY)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -615,11 +686,19 @@ model Order {
   paymentMethod       PaymentMethod
   paymentStatus       PaymentStatus  @default(PENDING)
   buyerNotes          String?
-  cancellationReason  String?
-  confirmedAt         DateTime?
-  cancelledAt         DateTime?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  fulfillmentType       FulfillmentType @default(LOCAL_DELIVERY)
+  transportFee          Decimal         @db.Decimal(14, 4) @default(0)
+  loadingFee            Decimal         @db.Decimal(14, 4) @default(0)
+  logisticsCommission   Decimal         @db.Decimal(14, 4) @default(0)
+  deliveryOtp           String?
+  deliveryOtpExpiresAt  DateTime?
+  deliveryOtpAttempts   Int             @default(0)
+  reservationExpiresAt  DateTime?
+  cancellationReason    String?
+  confirmedAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
 
   buyer               User            @relation("BuyerOrders", fields: [buyerId], references: [id])
   intercityRoute      IntercityRoute? @relation(fields: [intercityRouteId], references: [id])
@@ -629,6 +708,9 @@ model Order {
   adminApproval       AdminApproval?
   disputes            Dispute[]
   supportTickets      SupportTicket[]
+  quotationSnapshot   QuotationSnapshot?
+  shipmentOrders      ShipmentOrder[]
+  settlements         TransportSettlement[]
 
   @@index([buyerId])
   @@index([status])
@@ -813,6 +895,8 @@ model Review {
   targetUserId String?
   rating       Int
   comment      String?
+  reply        String?
+  repliedAt    DateTime?
   isVerified   Boolean  @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -1118,4 +1202,362 @@ model ChatMessage {
   @@index([conversationId, createdAt])
   @@index([senderId])
   @@map("chat_messages")
+}
+
+// ============================================================
+// ------------  INTER-CITY BULK LOGISTICS & FREIGHT ----------
+// ============================================================
+
+/// Fixed-price transportation rate policy configured by administrators.
+model TransportRate {
+  id                    String          @id @default(uuid())
+  name                  String
+  description           String?
+  originCityId          String?
+  destinationCityId     String?
+  originCityName        String?
+  destinationCityName   String?
+  minDistanceKm         Float           @default(0)
+  maxDistanceKm         Float?
+  vehicleCategory       VehicleCategory
+  basePickupFee         Decimal         @db.Decimal(14, 4)
+  ratePerKm             Decimal         @db.Decimal(14, 4)
+  ratePerKg             Decimal         @default(0) @db.Decimal(14, 4)
+  ratePerM3             Decimal         @default(0) @db.Decimal(14, 4)
+  additionalPickupFee   Decimal         @default(100) @db.Decimal(14, 4)
+  loadingUnloadingFee   Decimal         @default(150) @db.Decimal(14, 4)
+  coldChainMultiplier   Float           @default(1.3)
+  pricingPolicyVersion  String          @default("V1-FIXED")
+  isActive              Boolean         @default(true)
+  effectiveFrom         DateTime        @default(now())
+  effectiveTo           DateTime?
+  version               Int             @default(1)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  versions              TransportRateVersion[]
+
+  @@index([vehicleCategory, isActive])
+  @@index([originCityId, destinationCityId])
+  @@index([originCityName, destinationCityName])
+  @@map("transport_rates")
+}
+
+/// Immutable historical version log whenever an administrator modifies a rate policy.
+model TransportRateVersion {
+  id           String        @id @default(uuid())
+  rateId       String
+  version      Int
+  snapshot     Json
+  changedById  String?
+  changeReason String?
+  createdAt    DateTime      @default(now())
+
+  rate         TransportRate @relation(fields: [rateId], references: [id], onDelete: Cascade)
+
+  @@unique([rateId, version])
+  @@index([rateId])
+  @@map("transport_rate_versions")
+}
+
+/// Admin-governed platform logistics thresholds and V1 fixed-price policy configuration.
+model LogisticsPolicy {
+  id                               String             @id @default(uuid())
+  name                             String             @unique @default("DEFAULT")
+  intercityDistanceThresholdKm     Float              @default(100)
+  adminApprovalWeightThresholdKg   Float              @default(10000)
+  adminApprovalOrderValueThreshold Decimal            @default(250000) @db.Decimal(14, 4)
+  platformLogisticsCommissionPct   Float              @default(5)
+  quotationExpiryMinutes           Int                @default(30)
+  reservationExpiryMinutes         Int                @default(30)
+  otpMaxAttempts                   Int                @default(5)
+  defaultAllocationStrategy        AllocationStrategy @default(WEIGHT_PROPORTIONAL)
+  enableConsolidatedIntercity      Boolean            @default(true)
+  isActive                         Boolean            @default(true)
+  updatedById                      String?
+  createdAt                        DateTime           @default(now())
+  updatedAt                        DateTime           @updatedAt
+
+  @@map("logistics_policies")
+}
+
+/// Immutable snapshot of the exact quotation locked when buyer confirms the order.
+model QuotationSnapshot {
+  id                    String                    @id @default(uuid())
+  orderId               String                    @unique
+  rateVersionId         String?
+  originCity            String
+  destinationCity       String
+  originLat             Float?
+  originLng             Float?
+  destinationLat        Float?
+  destinationLng        Float?
+  distanceKm            Float
+  cargoWeightKg         Float                     @default(0)
+  cargoVolumeM3         Float                     @default(0)
+  handlingRequirement   CargoHandlingRequirement  @default(STANDARD_DRY)
+  vehicleCategory       VehicleCategory
+  productSubtotal       Decimal                   @default(0) @db.Decimal(14, 4)
+  baseFee               Decimal                   @db.Decimal(14, 4)
+  distanceCharge        Decimal                   @db.Decimal(14, 4)
+  weightCharge          Decimal                   @db.Decimal(14, 4)
+  volumeCharge          Decimal                   @db.Decimal(14, 4)
+  multiStopSurcharge    Decimal                   @db.Decimal(14, 4)
+  handlingSurcharge     Decimal                   @db.Decimal(14, 4)
+  commissionAmount      Decimal                   @default(0) @db.Decimal(14, 4)
+  totalTransportCost    Decimal                   @db.Decimal(14, 4)
+  finalPayableAmount    Decimal                   @default(0) @db.Decimal(14, 4)
+  breakdown             Json?
+  pricingPolicyVersion  String                    @default("V1-FIXED")
+  expiresAt             DateTime
+  createdAt             DateTime                  @default(now())
+
+  order                 Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("quotation_snapshots")
+}
+
+/// Physical freight shipment transporting one or more buyer orders.
+model Shipment {
+  id                    String                    @id @default(uuid())
+  trackingNumber        String                    @unique
+  originCityId          String?
+  destinationCityId     String?
+  originCityName        String?
+  destinationCityName   String?
+  originMarketId        String?
+  destinationMarketId   String?
+  requiredCategory      VehicleCategory
+  requiresColdChain     Boolean                   @default(false)
+  allocationStrategy    AllocationStrategy        @default(WEIGHT_PROPORTIONAL)
+  totalCargoWeightKg    Float
+  totalCargoVolumeM3    Float
+  totalTransportCost    Decimal                   @db.Decimal(14, 4)
+  status                ShipmentStatus            @default(REQUESTED)
+  scheduledPickupDate   DateTime?
+  actualPickupDate      DateTime?
+  estimatedArrivalDate  DateTime?
+  actualDeliveryDate    DateTime?
+  assignedWorkerId      String?
+  notes                 String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  worker                User?                     @relation("ShipmentWorker", fields: [assignedWorkerId], references: [id], onDelete: SetNull)
+  shipmentOrders        ShipmentOrder[]
+  pickups               ShipmentPickup[]
+  events                ShipmentEvent[]
+  incidents             ShipmentIncident[]
+  settlements           TransportSettlement[]
+
+  @@index([status])
+  @@index([assignedWorkerId])
+  @@map("shipments")
+}
+
+/// Links an Order to a physical Shipment with transparent cost allocation.
+model ShipmentOrder {
+  id                     String                @id @default(uuid())
+  shipmentId             String
+  orderId                String
+  allocatedTransportCost Decimal               @db.Decimal(14, 4)
+  originalTransportCost  Decimal?              @db.Decimal(14, 4)
+  adjustmentAmount       Decimal               @default(0) @db.Decimal(14, 4)
+  cargoWeightKg          Float
+  cargoVolumeM3          Float?
+  deliverySequence       Int                   @default(1)
+  consolidationApproved  Boolean               @default(true)
+  status                 String                @default("SCHEDULED")
+  createdAt              DateTime              @default(now())
+
+  shipment               Shipment              @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  order                  Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deliveryConfirmation   DeliveryConfirmation?
+
+  @@unique([shipmentId, orderId])
+  @@index([orderId])
+  @@map("shipment_orders")
+}
+
+/// Farmer gate collection event for a shipment.
+model ShipmentPickup {
+  id                    String    @id @default(uuid())
+  shipmentId            String
+  orderId               String?
+  farmerId              String
+  pickupSequence        Int       @default(1)
+  pickupLatitude        Float
+  pickupLongitude       Float
+  pickupAddress         String
+  scheduledTime         DateTime?
+  actualArrivalTime     DateTime?
+  collectedAt           DateTime?
+  collectedQuantityKg   Float
+  packageCount          Int?
+  cargoCondition        String    @default("GOOD")
+  photoEvidenceUrl      String?
+  notes                 String?
+  farmerConfirmed       Boolean   @default(false)
+  farmerConfirmedAt     DateTime?
+  status                String    @default("PENDING")
+  createdAt             DateTime  @default(now())
+
+  shipment              Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId])
+  @@index([farmerId])
+  @@index([orderId])
+  @@map("shipment_pickups")
+}
+
+/// Immutable milestone audit event for a shipment.
+model ShipmentEvent {
+  id          String         @id @default(uuid())
+  shipmentId  String
+  status      ShipmentStatus
+  title       String
+  description String?
+  latitude    Float?
+  longitude   Float?
+  actorId     String?
+  occurredAt  DateTime       @default(now())
+
+  shipment    Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId])
+  @@map("shipment_events")
+}
+
+/// Operational incident reported during cargo pickup, loading, or inter-city transit.
+model ShipmentIncident {
+  id                  String   @id @default(uuid())
+  shipmentId          String
+  reportedById        String
+  type                String
+  severity            String   @default("MEDIUM")
+  title               String
+  description         String?
+  latitude            Float?
+  longitude           Float?
+  estimatedDelayHours Float?
+  photoEvidenceUrl    String?
+  status              String   @default("OPEN")
+  resolutionNotes     String?
+  resolvedById        String?
+  resolvedAt          DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  shipment            Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  reportedBy          User     @relation("UserReportedIncidents", fields: [reportedById], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId])
+  @@index([status])
+  @@map("shipment_incidents")
+}
+
+/// Separated financial settlement ledger between Produce (Farmer), Freight (Carrier), and Platform Commission.
+model TransportSettlement {
+  id                 String                    @id @default(uuid())
+  shipmentId         String
+  orderId            String?
+  workerId           String?
+  farmerId           String?
+  produceAmount      Decimal                   @default(0) @db.Decimal(14, 4)
+  transportAmount    Decimal                   @default(0) @db.Decimal(14, 4)
+  loadingFeeAmount   Decimal                   @default(0) @db.Decimal(14, 4)
+  platformCommission Decimal                   @default(0) @db.Decimal(14, 4)
+  adjustmentAmount   Decimal                   @default(0) @db.Decimal(14, 4)
+  netCarrierPayout   Decimal                   @default(0) @db.Decimal(14, 4)
+  netFarmerPayout    Decimal                   @default(0) @db.Decimal(14, 4)
+  status             String                    @default("PENDING_DELIVERY")
+  settledAt          DateTime?
+  reference          String?
+  notes              String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  shipment           Shipment                  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  order              Order?                    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  worker             User?                     @relation("WorkerSettlements", fields: [workerId], references: [id], onDelete: SetNull)
+
+  @@index([shipmentId])
+  @@index([orderId])
+  @@index([workerId])
+  @@index([status])
+  @@map("transport_settlements")
+}
+
+/// Buyer delivery offloading verification receipt.
+model DeliveryConfirmation {
+  id                   String        @id @default(uuid())
+  shipmentOrderId      String        @unique
+  dispatchedQuantityKg Float
+  receivedQuantityKg   Float
+  shortageQuantityKg   Float         @default(0)
+  cargoCondition       String        @default("SATISFACTORY")
+  verifiedWithOtp      Boolean       @default(true)
+  confirmedAt          DateTime      @default(now())
+  buyerNotes           String?
+  hasDispute           Boolean       @default(false)
+  disputeId            String?
+  resolutionStatus     String        @default("NONE")
+  photoEvidenceUrl     String?
+
+  shipmentOrder        ShipmentOrder @relation(fields: [shipmentOrderId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_confirmations")
+}
+
+// ============================================================
+// ------------  SUPERADMIN GOVERNANCE & WITHDRAWALS  ---------
+// ============================================================
+
+/// Persistent platform-wide settings, notification controls, and financial limits.
+model PlatformSettings {
+  id                              String   @id @default("default")
+  platformName                    String   @default("AgriMarket Ethiopia")
+  tagline                         String   @default("Farmers · Buyers · Better Tomorrow")
+  currency                        String   @default("ETB")
+  supportedLanguages              String[] @default(["English", "Amharic", "Oromiffa"])
+  supportContact                  String   @default("+251 911 22 33 44")
+  supportEmail                    String   @default("support@agrimarket.et")
+  maintenanceMode                 Boolean  @default(false)
+  requireFarmerVerification       Boolean  @default(true)
+  requireDriverInspection         Boolean  @default(true)
+  autoCancelUnpaidOrdersMinutes   Int      @default(120)
+  defaultServiceRadiusKm          Float    @default(35)
+  smsEnabled                      Boolean  @default(true)
+  inAppEnabled                    Boolean  @default(true)
+  emailEnabled                    Boolean  @default(true)
+  localMaxOrderValue              Decimal  @default(50000) @db.Decimal(14, 4)
+  intercityMaxOrderValue          Decimal  @default(500000) @db.Decimal(14, 4)
+  adminApprovalThreshold          Decimal  @default(25000) @db.Decimal(14, 4)
+  dailyCodLimitPerWorker          Decimal  @default(15000) @db.Decimal(14, 4)
+  maxListingsPerUnverifiedFarmer  Int      @default(5)
+  updatedById                     String?
+  createdAt                       DateTime @default(now())
+  updatedAt                       DateTime @updatedAt
+
+  @@map("platform_settings")
+}
+
+/// Persistent withdrawal & payout ledger for farmers (replaces JSON array storage).
+model FarmerWithdrawal {
+  id            String    @id @default(uuid())
+  farmerId      String
+  reference     String    @unique
+  amount        Decimal   @db.Decimal(14, 4)
+  destination   String
+  accountNumber String?
+  status        String    @default("COMPLETED")
+  notes         String?
+  requestedAt   DateTime  @default(now())
+  processedAt   DateTime?
+
+  farmer        User      @relation("FarmerWithdrawals", fields: [farmerId], references: [id], onDelete: Cascade)
+
+  @@index([farmerId, status])
+  @@map("farmer_withdrawals")
 }

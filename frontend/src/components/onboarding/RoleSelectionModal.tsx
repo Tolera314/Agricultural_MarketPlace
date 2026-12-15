@@ -100,8 +100,8 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
           </div>
         )}
 
-        {/* 3 Role Cards Grid */}
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* Role Cards Grid */}
+        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5">
           
           {/* Farmer Card */}
           <div className="bg-white dark:bg-[#0B1E15] border border-[#DEECE2] dark:border-[#1E4D3B] rounded-2xl p-6 shadow-sm hover:shadow-lg hover:border-emerald-500 transition-all flex flex-col justify-between text-center group">

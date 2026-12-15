@@ -61,79 +61,14 @@ export default function ProductDetailPage() {
         if (isMounted && res?.data) {
           setProductData(res.data);
         } else {
-          throw new Error('Product not found');
+          setProductData(null);
+          setError('Product listing was not found or is currently inactive.');
         }
       } catch (err: any) {
-        console.warn('API fetch failed, falling back to local listing data:', err);
-        // Fallback for offline/demo resilience
-        const fallback = {
-          id: productId,
-          name: productId.includes('coffee')
-            ? 'Single-Origin Yirgacheffe Washed Coffee'
-            : productId.includes('potatoes')
-            ? 'Highland Yellow Potatoes'
-            : productId.includes('lettuce')
-            ? 'Crisp Hydroponic Romaine Lettuce'
-            : productId.includes('maize')
-            ? 'White Maize Grain'
-            : productId.includes('greenbeans')
-            ? 'Tender French Green Beans'
-            : 'Vine-Ripened Organic Red Tomatoes',
-          cropName: 'Tomatoes',
-          categoryName: 'Vegetables',
-          description:
-            'Hand-selected and harvested at peak morning freshness from pesticide-free highland fields. Kept in well-ventilated farm storage for maximum crispness and shelf life.',
-          pricePerUnit: 60,
-          unit: 'kg',
-          stockQuantity: 250,
-          minOrderQty: 1,
-          qualityGrade: 'A',
-          originCity: 'Debre Zeit',
-          distanceKm: 1.2,
-          distanceDisplay: '1.2 km',
-          rating: 4.8,
-          reviewsCount: 124,
-          imageUrl: productId.includes('coffee')
-            ? '/images/prod_coffee.jpg'
-            : productId.includes('potatoes')
-            ? '/images/prod_potatoes.jpg'
-            : productId.includes('lettuce')
-            ? '/images/prod_lettuce.jpg'
-            : productId.includes('maize')
-            ? '/images/prod_maize.jpg'
-            : productId.includes('greenbeans')
-            ? '/images/prod_green_beans.jpg'
-            : '/images/prod_tomatoes.jpg',
-          farmer: {
-            id: 'farmer-abebe-uuid',
-            name: 'Abebe Tadesse',
-            farmName: 'Abebe Tadesse Farm',
-            locationName: 'Addis Ababa',
-            avatarUrl: '/images/avatar_abebe_hd.jpg',
-            rating: 4.8,
-            reviewsCount: 124,
-            distanceKm: 1.2,
-          },
-          otherProductsFromFarmer: [
-            {
-              id: 'prod-onions-1',
-              name: 'Red Onions',
-              pricePerUnit: 75,
-              unit: 'kg',
-              distanceKm: 1.2,
-              imageUrl: '/images/prod_tomatoes.jpg',
-            },
-            {
-              id: 'prod-greenbeans-1',
-              name: 'Tender Green Beans',
-              pricePerUnit: 80,
-              unit: 'kg',
-              distanceKm: 1.2,
-              imageUrl: '/images/prod_green_beans.jpg',
-            },
-          ],
-        };
-        if (isMounted) setProductData(fallback);
+        if (isMounted) {
+          setProductData(null);
+          setError(err?.message || 'Unable to load product details from marketplace server.');
+        }
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -411,6 +346,27 @@ export default function ProductDetailPage() {
                   </Link>
                 </div>
               )}
+            </div>
+
+            {/* Inter-City Bulk Eligibility & Origin Info */}
+            <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#075C3B] dark:text-[#34D399]">
+                  {(productData as any).intercityEligible
+                    ? '✓ Inter-City Commercial Freight Supported'
+                    : 'Local Delivery Corridor Only'}
+                </span>
+                <span className="font-semibold text-[#638275] dark:text-[#7A9C8D]">
+                  Origin: {(productData as any).originCity || productData.farmer?.locationName || 'Ethiopia'}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#4C725E] dark:text-[#90B8A3]">
+                Available Stock: <strong>{(productData as any).availableStock ?? productData.stockQuantity} {productData.unit}</strong>
+                {(productData as any).minBulkOrderQty
+                  ? ` · Min Inter-City Bulk Order: ${(productData as any).minBulkOrderQty} ${productData.unit}`
+                  : ''}
+                {(productData as any).handlingRequirement === 'COLD_CHAIN_REFRIGERATED' ? ' · ❄️ Cold-Chain Reefer Required' : ''}
+              </div>
             </div>
 
             {/* Quantity Selector & Purchase Actions */}

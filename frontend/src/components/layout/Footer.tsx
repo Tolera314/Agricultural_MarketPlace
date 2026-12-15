@@ -127,9 +127,12 @@ export const Footer: React.FC<FooterProps> = ({
               <li>
                 <Link
                   href="/dashboard/worker"
-                  className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
+                  className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors flex items-center gap-1.5"
                 >
-                  Delivery Worker
+                  <span>Delivery &amp; Freight Worker</span>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    LOCAL &amp; INTER-CITY
+                  </span>
                 </Link>
               </li>
               <li>

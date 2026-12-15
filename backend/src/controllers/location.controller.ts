@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
+import { AuditAction } from '@prisma/client';
 import prisma from '../config/prisma.js';
+import { sanitizeActorId } from '../middleware/requireAuth.js';
 
 // Valid coordinate boundaries
 const MIN_LAT = -90;
@@ -166,8 +168,14 @@ export async function shareLocation(req: Request, res: Response, next: NextFunct
           ? {
               availability: updatedWorkerProfile.availability,
               lastLocationAt: updatedWorkerProfile.lastLocationAt,
+              locationAgeSeconds: 0,
+              isLocationRecent: true,
+              stalenessStatus: 'RECENT',
             }
           : undefined,
+        locationAgeSeconds: 0,
+        isLocationRecent: true,
+        stalenessStatus: 'RECENT',
       },
     });
   } catch (err) {
@@ -216,12 +224,37 @@ export async function getMyLatestLocation(req: Request, res: Response, next: Nex
       },
     });
 
+    // ── Location Staleness Verification (WORKER_LOCATION_MAX_AGE_SECONDS) ──
+    const maxAgeSeconds = parseInt(process.env.WORKER_LOCATION_MAX_AGE_SECONDS || '300', 10);
+    const workerProfile = user?.deliveryProfile;
+    const refTimestamp = workerProfile?.lastLocationAt || latest?.capturedAt;
+
+    let locationAgeSeconds: number | null = null;
+    let isLocationRecent = false;
+
+    if (refTimestamp) {
+      locationAgeSeconds = Math.max(0, Math.floor((Date.now() - new Date(refTimestamp).getTime()) / 1000));
+      isLocationRecent = locationAgeSeconds <= maxAgeSeconds;
+    }
+
     return res.json({
       success: true,
       data: {
         latestRecord: latest,
-        deliveryProfileLocation: user?.deliveryProfile || null,
-        hasConsented: Boolean(latest || user?.deliveryProfile?.locationConsentGranted),
+        deliveryProfileLocation: workerProfile
+          ? {
+              ...workerProfile,
+              locationAgeSeconds,
+              isLocationRecent,
+              maxAgeSecondsThreshold: maxAgeSeconds,
+              stalenessStatus: isLocationRecent ? 'RECENT' : 'OUTDATED',
+            }
+          : null,
+        locationAgeSeconds,
+        isLocationRecent,
+        maxAgeSecondsThreshold: maxAgeSeconds,
+        stalenessStatus: isLocationRecent ? 'RECENT' : 'OUTDATED',
+        hasConsented: Boolean(latest || workerProfile?.locationConsentGranted),
       },
     });
   } catch (err) {
@@ -375,9 +408,29 @@ export async function deleteLocationRecordAdmin(req: Request, res: Response, nex
     if (!id) {
       return res.status(400).json({ success: false, error: { message: 'Record ID is required.' } });
     }
-    await prisma.userLocationRecord.delete({
-      where: { id },
+    const existing = await prisma.userLocationRecord.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: { message: 'Location record not found.' } });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.userLocationRecord.delete({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          actorId: sanitizeActorId(req.auth?.sub),
+          action: AuditAction.DELETE,
+          entityType: 'UserLocationRecord',
+          entityId: id,
+          previousValue: {
+            userId: existing.userId,
+            consentPurpose: existing.consentPurpose,
+            capturedAt: existing.capturedAt,
+          },
+          reason: 'Administrative GPS privacy record purge',
+        },
+      });
     });
+
     return res.json({ success: true, message: 'Location record deleted.' });
   } catch (err) {
     next(err);

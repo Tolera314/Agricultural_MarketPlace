@@ -19,6 +19,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
+import { logisticsApi } from '@/lib/logisticsApi';
+import { useDashboardSidebar } from '@/context/SidebarContext';
 
 interface FarmerOrder {
   id: string;
@@ -29,115 +31,73 @@ interface FarmerOrder {
   deliveryLocation: string;
   quantity: string;
   totalPrice: string;
-  status: 'PENDING' | 'PREPARING' | 'READY_FOR_PICKUP' | 'IN_TRANSIT' | 'DELIVERED';
+  status: string;
+  tradeType?: string;
+  originCity?: string | null;
+  destinationCity?: string | null;
+  shipmentTrackingNumber?: string | null;
+  shipmentStatus?: string | null;
   date: string;
   image: string;
 }
 
-const INITIAL_ORDERS: FarmerOrder[] = [
-  {
-    id: 'ord-101',
-    orderNumber: '#AG-8821',
-    product: 'Organic Tomatoes',
-    buyer: 'Addis Ababa Fresh Market',
-    buyerPhone: '+251 911 234 567',
-    deliveryLocation: 'Bole, Addis Ababa',
-    quantity: '30 kg',
-    totalPrice: 'ETB 1,200',
-    status: 'PREPARING',
-    date: 'Today, 09:30 AM',
-    image: '/images/prod_tomatoes.jpg',
-  },
-  {
-    id: 'ord-102',
-    orderNumber: '#AG-8819',
-    product: 'Red Onions',
-    buyer: 'Lideta Food Hub',
-    buyerPhone: '+251 922 456 789',
-    deliveryLocation: 'Lideta, Addis Ababa',
-    quantity: '50 kg',
-    totalPrice: 'ETB 1,250',
-    status: 'READY_FOR_PICKUP',
-    date: 'Today, 08:15 AM',
-    image: '/images/cat_vegetables.jpg',
-  },
-  {
-    id: 'ord-103',
-    orderNumber: '#AG-8812',
-    product: 'Arabica Sidama Coffee',
-    buyer: 'Abyssinia Roasters',
-    buyerPhone: '+251 933 789 012',
-    deliveryLocation: 'Kazanchis, Addis Ababa',
-    quantity: '15 kg',
-    totalPrice: 'ETB 4,200',
-    status: 'IN_TRANSIT',
-    date: 'Yesterday',
-    image: '/images/prod_coffee.jpg',
-  },
-  {
-    id: 'ord-104',
-    orderNumber: '#AG-8805',
-    product: 'Navel Sweet Oranges',
-    buyer: 'Hawassa Fruit Mart',
-    buyerPhone: '+251 944 112 233',
-    deliveryLocation: 'Hawassa Central',
-    quantity: '60 kg',
-    totalPrice: 'ETB 1,320',
-    status: 'DELIVERED',
-    date: 'Oct 24, 2026',
-    image: '/images/prod_orange.jpg',
-  },
-  {
-    id: 'ord-105',
-    orderNumber: '#AG-8798',
-    product: 'Yellow Maize',
-    buyer: 'Sebeta Mills',
-    buyerPhone: '+251 915 678 901',
-    deliveryLocation: 'Sebeta Industrial',
-    quantity: '100 kg',
-    totalPrice: 'ETB 1,200',
-    status: 'PENDING',
-    date: 'Oct 23, 2026',
-    image: '/images/prod_maize.jpg',
-  },
-];
-
-export default function (props: any) {
-  const onOpenSidebar = props?.onOpenSidebar;
-  const [orders, setOrders] = useState<FarmerOrder[]>(INITIAL_ORDERS);
+export default function FarmerOrdersPage(props: any) {
+  const { openSidebar } = useDashboardSidebar();
+  const onOpenSidebar = props?.onOpenSidebar || openSidebar;
+  const [orders, setOrders] = useState<FarmerOrder[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<FarmerOrder | null>(null);
 
-  useEffect(() => {
-    async function loadOrders() {
-      try {
-        const res = await farmerApi.getOrders();
-        if (res && res.data && Array.isArray(res.data) && res.data.length > 0) {
-          const mapped = res.data.map((o: any) => ({
-            id: o.id,
-            orderNumber: o.orderNumber,
-            product: o.productName,
-            buyer: o.buyerName,
-            buyerPhone: o.buyerPhone || '+251 911 000 000',
-            deliveryLocation: o.deliveryAddress,
-            quantity: `${o.quantity} ${o.unit}`,
-            totalPrice: `ETB ${Number(o.totalPrice).toLocaleString()}`,
-            status: o.status,
-            date: new Date(o.createdAt).toLocaleDateString(),
-            image: '/images/prod_tomatoes.jpg',
-          }));
-          setOrders(mapped);
-        }
-      } catch (err) {
-        console.warn('Failed to load live farmer orders, using initial view:', err);
+  const loadOrders = async () => {
+    setLoadingOrders(true);
+    setOrdersError(null);
+    try {
+      const res = await farmerApi.getOrders();
+      if (res && res.data && Array.isArray(res.data)) {
+        const mapped = res.data.map((o: any) => ({
+          id: o.id,
+          orderNumber: o.orderNumber,
+          product: o.productName,
+          buyer: o.buyerName,
+          buyerPhone: o.buyerPhone || 'Not provided',
+          deliveryLocation: o.deliveryAddress,
+          quantity: `${o.quantity} ${o.unit}`,
+          totalPrice: `ETB ${Number(o.totalPrice).toLocaleString()}`,
+          status: o.status,
+          tradeType: o.tradeType || 'LOCAL',
+          originCity: o.originCity,
+          destinationCity: o.destinationCity,
+          shipmentTrackingNumber: o.shipmentTrackingNumber,
+          shipmentStatus: o.shipmentStatus,
+          date: new Date(o.createdAt).toLocaleDateString(),
+          image: '/images/prod_tomatoes.jpg',
+        }));
+        setOrders(mapped);
+      } else {
+        setOrders([]);
       }
+    } catch (err: any) {
+      setOrders([]);
+      setOrdersError(err?.message || 'Unable to load customer orders from database.');
+    } finally {
+      setLoadingOrders(false);
     }
+  };
+
+  useEffect(() => {
     loadOrders();
   }, []);
 
   const filteredOrders = orders.filter((o) => {
-    const matchesStatus = statusFilter === 'ALL' || o.status === statusFilter;
+    const matchesStatus =
+      statusFilter === 'ALL'
+        ? true
+        : statusFilter === 'INTERCITY'
+        ? o.tradeType === 'INTERCITY'
+        : o.status === statusFilter;
     const matchesSearch =
       o.product.toLowerCase().includes(search.toLowerCase()) ||
       o.buyer.toLowerCase().includes(search.toLowerCase()) ||
@@ -145,7 +105,16 @@ export default function (props: any) {
     return matchesStatus && matchesSearch;
   });
 
-  const updateOrderStatus = async (id: string, newStatus: FarmerOrder['status']) => {
+  const confirmAvailability = async (id: string) => {
+    try {
+      await logisticsApi.confirmFarmerAvailability(id);
+      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'READY_FOR_PICKUP' } : o)));
+    } catch (err: any) {
+      console.warn('Confirm availability warning:', err?.message);
+    }
+  };
+
+  const updateOrderStatus = async (id: string, newStatus: string) => {
     setOrders((prev) =>
       prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o))
     );
@@ -159,18 +128,26 @@ export default function (props: any) {
     }
   };
 
-  const getStatusBadge = (status: FarmerOrder['status']) => {
+  const getStatusBadge = (status: string) => {
     switch (status) {
       case 'PENDING':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">Pending Acceptance</span>;
+      case 'PENDING_APPROVAL':
+      case 'PENDING_PAYMENT':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">{status.replace(/_/g, ' ')}</span>;
+      case 'CONFIRMED':
       case 'PREPARING':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">Harvesting / Packing</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300">{status === 'CONFIRMED' ? 'Confirmed' : 'Harvesting / Packing'}</span>;
       case 'READY_FOR_PICKUP':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">Ready for Courier</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300">Ready for Pickup</span>;
       case 'IN_TRANSIT':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-300">On the Way</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-100 text-cyan-800 dark:bg-cyan-900/30 dark:text-cyan-300">In Transit</span>;
       case 'DELIVERED':
-        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">Completed & Paid</span>;
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300">Completed &amp; Paid</span>;
+      case 'PARTIALLY_DELIVERED':
+      case 'DISPUTED':
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300">{status.replace(/_/g, ' ')}</span>;
+      default:
+        return <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-700 dark:bg-white/10 dark:text-gray-300">{status.replace(/_/g, ' ')}</span>;
     }
   };
 
@@ -209,6 +186,14 @@ export default function (props: any) {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        {ordersError && (
+          <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+            <span className="font-semibold">{ordersError}</span>
+            <button onClick={loadOrders} className="underline font-bold cursor-pointer shrink-0">
+              Retry
+            </button>
+          </div>
+        )}
         {/* Filter bar */}
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 p-4 flex flex-col sm:flex-row gap-3 items-center justify-between shadow-xs">
           <div className="relative w-full sm:w-72">
@@ -224,7 +209,7 @@ export default function (props: any) {
 
           {/* Status Pills */}
           <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-            {['ALL', 'PENDING', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'].map((st) => (
+            {['ALL', 'INTERCITY', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -234,7 +219,7 @@ export default function (props: any) {
                     : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-white/10'
                 }`}
               >
-                {st === 'ALL' ? 'All Orders' : st.replace(/_/g, ' ')}
+                {st === 'ALL' ? 'All Orders' : st === 'INTERCITY' ? 'Inter-City Bulk' : st.replace(/_/g, ' ')}
               </button>
             ))}
           </div>
@@ -278,11 +263,17 @@ export default function (props: any) {
                             />
                           </div>
                           <div>
-                            <div className="font-bold text-gray-800 dark:text-white">
-                              {ord.product}
+                            <div className="font-bold text-gray-800 dark:text-white flex items-center gap-1.5">
+                              <span>{ord.product}</span>
+                              {ord.tradeType === 'INTERCITY' && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 text-[9px] font-black">
+                                  INTER-CITY
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-gray-400">
                               {ord.orderNumber} · {ord.date}
+                              {ord.shipmentTrackingNumber ? ` · #${ord.shipmentTrackingNumber}` : ''}
                             </div>
                           </div>
                         </div>
@@ -307,10 +298,18 @@ export default function (props: any) {
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {ord.status === 'PENDING' && (
+                          {ord.status === 'CONFIRMED' && ord.tradeType === 'INTERCITY' && (
+                            <button
+                              onClick={() => confirmAvailability(ord.id)}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors cursor-pointer"
+                            >
+                              Confirm Availability
+                            </button>
+                          )}
+                          {(ord.status === 'PENDING' || (ord.status === 'CONFIRMED' && ord.tradeType !== 'INTERCITY')) && (
                             <button
                               onClick={() => updateOrderStatus(ord.id, 'PREPARING')}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition-colors"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition-colors cursor-pointer"
                             >
                               Accept
                             </button>

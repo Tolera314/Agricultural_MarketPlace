@@ -124,7 +124,6 @@ export function CodReconciliationModal({
                   return (
                     <label
                       key={rec.id}
-                      onClick={() => toggleSelect(rec.id)}
                       className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-colors text-xs ${
                         checked
                           ? 'bg-emerald-50/80 dark:bg-[#133A27] border-emerald-300 dark:border-emerald-700'
@@ -135,7 +134,7 @@ export function CodReconciliationModal({
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => {}}
+                          onChange={() => toggleSelect(rec.id)}
                           className="accent-[#075C3B] rounded"
                         />
                         <div>

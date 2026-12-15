@@ -4,6 +4,9 @@
  * Implements fallback mock logging for local development when credentials are not supplied.
  */
 
+import prisma from '../config/prisma.js';
+import { getPlatformSettings } from './governance.service.js';
+
 interface SendEmailParams {
   to: string;
   name?: string;
@@ -64,42 +67,53 @@ export class NotificationService {
       return { success: true, messageId: `mock-brevo-${Date.now()}`, mocked: true };
     }
 
-    try {
-      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': apiKey,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          sender: {
-            name: senderName,
-            email: senderEmail,
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': apiKey,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
           },
-          to: [
-            {
-              email: to,
-              name: name || to,
+          body: JSON.stringify({
+            sender: {
+              name: senderName,
+              email: senderEmail,
             },
-          ],
-          subject,
-          htmlContent,
-        }),
-      });
+            to: [
+              {
+                email: to,
+                name: name || to,
+              },
+            ],
+            subject,
+            htmlContent,
+          }),
+        });
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        console.error('[Brevo Error]', response.status, data);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (response.status >= 500 && attempt === 1) {
+            await new Promise((r) => setTimeout(r, 250));
+            continue;
+          }
+          console.error('[Brevo Error]', response.status, data);
+          return { success: false, mocked: false };
+        }
+
+        console.log(`[Brevo Email Sent] To: ${to}, Sender: ${senderEmail}, MessageId: ${(data as any)?.messageId}`);
+        return { success: true, messageId: (data as any)?.messageId, mocked: false };
+      } catch (err) {
+        if (attempt === 1) {
+          await new Promise((r) => setTimeout(r, 250));
+          continue;
+        }
+        console.error('[Brevo Exception]', err);
         return { success: false, mocked: false };
       }
-
-      console.log(`[Brevo Email Sent] To: ${to}, Sender: ${senderEmail}, MessageId: ${(data as any)?.messageId}`);
-      return { success: true, messageId: (data as any)?.messageId, mocked: false };
-    } catch (err) {
-      console.error('[Brevo Exception]', err);
-      return { success: false, mocked: false };
     }
+    return { success: false, mocked: false };
   }
 
   /**
@@ -119,33 +133,44 @@ export class NotificationService {
       return { success: true, mocked: true };
     }
 
-    try {
-      // Geez SMS Ethiopian API integration
-      if (this.geezSmsToken) {
-        const response = await fetch('https://api.geezsms.com/api/v1/sms/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            token: this.geezSmsToken,
-            phone: cleanPhone,
-            msg: message,
-            shortcode_id: this.geezSmsSenderId,
-          }),
-        });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        // Geez SMS Ethiopian API integration
+        if (this.geezSmsToken) {
+          const response = await fetch('https://api.geezsms.com/api/v1/sms/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              token: this.geezSmsToken,
+              phone: cleanPhone,
+              msg: message,
+              shortcode_id: this.geezSmsSenderId,
+            }),
+          });
 
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          console.error('[Geez SMS Error]', data);
-          return { success: false, mocked: false };
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            if (response.status >= 500 && attempt === 1) {
+              await new Promise((r) => setTimeout(r, 250));
+              continue;
+            }
+            console.error('[Geez SMS Error]', data);
+            return { success: false, mocked: false };
+          }
+          return { success: true, mocked: false };
         }
-        return { success: true, mocked: false };
-      }
 
-      return { success: true, mocked: false };
-    } catch (err) {
-      console.error('[SMS Exception]', err);
-      return { success: false, mocked: false };
+        return { success: true, mocked: false };
+      } catch (err) {
+        if (attempt === 1) {
+          await new Promise((r) => setTimeout(r, 250));
+          continue;
+        }
+        console.error('[SMS Exception]', err);
+        return { success: false, mocked: false };
+      }
     }
+    return { success: false, mocked: false };
   }
 
   /**
@@ -294,6 +319,7 @@ export class NotificationService {
    * Send Admin Verification Status Update (Approved or Changes Requested)
    */
   public static async sendVerificationStatusNotification(params: {
+    userId?: string;
     phone: string;
     email?: string | null;
     fullName: string;
@@ -301,16 +327,43 @@ export class NotificationService {
     status: 'VERIFIED' | 'REJECTED';
     reason?: string | null;
   }): Promise<void> {
-    const { phone, email, fullName, role, status, reason } = params;
+    const { userId, phone, email, fullName, role, status, reason } = params;
     const frontendUrl = this.frontendUrl;
     const roleTitle = role === 'FARMER' ? 'Farmer' : 'Delivery Courier';
     const roleSlug = role === 'FARMER' ? 'farmer' : 'worker';
+    const settings = await getPlatformSettings().catch(() => null);
+    const inAppOk = settings ? settings.notifications.inAppEnabled : true;
+    const smsOk = settings ? settings.notifications.smsEnabled : true;
+    const emailOk = settings ? settings.notifications.emailEnabled : true;
+
+    if (userId && inAppOk) {
+      await prisma.notification
+        .create({
+          data: {
+            userId,
+            title:
+              status === 'VERIFIED'
+                ? `${roleTitle} Account Verified`
+                : `${roleTitle} Verification Update Required`,
+            message:
+              status === 'VERIFIED'
+                ? `Congratulations ${fullName}! Your ${roleTitle} account has been approved by administrators.`
+                : `Your ${roleTitle} application requires updates: ${reason || 'Please review your submitted documents.'}`,
+            type: `VERIFICATION_${status}`,
+            channel: 'IN_APP',
+            status: 'SENT',
+            sentAt: new Date(),
+            metadata: { role, status, reason: reason || null },
+          },
+        })
+        .catch(() => {});
+    }
 
     if (status === 'VERIFIED') {
       const smsMessage = `AgriMarket: Congratulations ${fullName}! Your ${roleTitle} application has been APPROVED. You can now start ${role === 'FARMER' ? 'selling produce' : 'accepting delivery orders'} at ${frontendUrl}/dashboard/${roleSlug}`;
-      await this.sendSMS({ phone, message: smsMessage });
+      if (smsOk && phone) await this.sendSMS({ phone, message: smsMessage });
 
-      if (email && email.trim().length > 0) {
+      if (emailOk && email && email.trim().length > 0) {
         await this.sendEmail({
           to: email.trim(),
           name: fullName,
@@ -332,9 +385,9 @@ export class NotificationService {
       // REJECTED / CHANGES REQUESTED
       const note = reason ? `Reason: "${reason}".` : 'Please check your submitted documents.';
       const smsMessage = `AgriMarket: Hello ${fullName}, your ${roleTitle} application requires updates. ${note} Review at: ${frontendUrl}/dashboard/${roleSlug}/verification-status`;
-      await this.sendSMS({ phone, message: smsMessage });
+      if (smsOk && phone) await this.sendSMS({ phone, message: smsMessage });
 
-      if (email && email.trim().length > 0) {
+      if (emailOk && email && email.trim().length > 0) {
         await this.sendEmail({
           to: email.trim(),
           name: fullName,
@@ -446,5 +499,85 @@ export class NotificationService {
     // SMS Notice
     const message = `AgriMarket Security: Your account password was successfully reset. If this was not you, please contact support immediately.`;
     await this.sendSMS({ phone, message });
+  }
+
+  /**
+   * Non-blocking Inter-City Logistics & Freight Event Notification.
+   * Persists IN_APP Notification record + dispatches optional SMS/Email without blocking business transactions.
+   */
+  public static async notifyUserLogisticsEvent(params: {
+    userId: string;
+    title: string;
+    message: string;
+    type: string;
+    metadata?: Record<string, any>;
+    sendSms?: boolean;
+    sendEmail?: boolean;
+  }): Promise<void> {
+    try {
+      const [user, settings] = await Promise.all([
+        prisma.user.findUnique({
+          where: { id: params.userId },
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
+            email: true,
+            farmerProfile: { select: { notificationPreferences: true } },
+          },
+        }),
+        getPlatformSettings().catch(() => null),
+      ]);
+      if (!user) return;
+
+      const inAppEnabled = settings ? settings.notifications.inAppEnabled : true;
+      const smsEnabled = settings ? settings.notifications.smsEnabled : true;
+      const emailEnabled = settings ? settings.notifications.emailEnabled : true;
+
+      const farmerPrefs = (user.farmerProfile?.notificationPreferences as Record<string, any> | null) || null;
+      const isOrderType = params.type.includes('ORDER');
+      const isCourierType = params.type.includes('DELIVERY') || params.type.includes('COURIER') || params.type.includes('SHIPMENT');
+      const userAllowsSms =
+        !farmerPrefs ||
+        ((!isOrderType || farmerPrefs.smsOnNewOrder !== false) &&
+          (!isCourierType || farmerPrefs.courierArrivalNotice !== false));
+
+      if (inAppEnabled) {
+        await prisma.notification.create({
+          data: {
+            userId: user.id,
+            title: params.title,
+            message: params.message,
+            type: params.type,
+            channel: 'IN_APP',
+            status: 'SENT',
+            sentAt: new Date(),
+            metadata: (params.metadata || {}) as any,
+          },
+        });
+      }
+
+      if (params.sendSms && smsEnabled && userAllowsSms && user.phone) {
+        this.sendSMS({
+          phone: user.phone,
+          message: `AgriMarket: ${params.message}`,
+        }).catch(() => {});
+      }
+
+      if (params.sendEmail && emailEnabled && user.email) {
+        this.sendEmail({
+          to: user.email,
+          name: user.fullName,
+          subject: `AgriMarket Logistics: ${params.title}`,
+          htmlContent: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #E5E7EB; border-radius: 12px;">
+            <h2 style="color: #075C3B; margin-top: 0;">${params.title}</h2>
+            <p style="color: #374151; font-size: 14px; line-height: 1.6;">${params.message}</p>
+            <p style="color: #6B7280; font-size: 12px; margin-top: 16px;">Log in to your AgriMarket dashboard for live shipment tracking and audit details.</p>
+          </div>`,
+        }).catch(() => {});
+      }
+    } catch (err: any) {
+      console.warn('[NotificationService] Logistics notification skipped:', err?.message || err);
+    }
   }
 }

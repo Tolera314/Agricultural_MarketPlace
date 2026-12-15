@@ -43,7 +43,8 @@ function SelectRoleContent() {
         if (status.onboardingStatus === 'COMPLETED') {
           if (status.role === 'FARMER') router.replace('/dashboard/farmer');
           else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'ADMIN' || status.role === 'SUPERADMIN') router.replace('/dashboard/admin');
+          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
+          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
           else router.replace('/dashboard/buyer');
           return;
         }
@@ -79,7 +80,9 @@ function SelectRoleContent() {
     try {
       await onboardingApi.selectRole(role);
     } catch (err: any) {
-      console.warn('selectRole warning (continuing with navigation):', err?.message);
+      setErrorMessage(err?.message || 'Unable to assign your selected role. Please sign in again and retry.');
+      setSubmittingRole(null);
+      return;
     }
 
     if (role === 'BUYER') {
@@ -196,7 +199,7 @@ function SelectRoleContent() {
         {/* ------------------------------------------------------------ */}
         {/* 3 ROLE CARDS (Clean Vector Icons, No Images, Fits Viewport)   */}
         {/* ------------------------------------------------------------ */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
           
           {/* CARD 1: Farmer */}
           <div className="bg-white dark:bg-[#0A1A12] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-sm hover:shadow-xl hover:border-emerald-400 dark:hover:border-emerald-600 transition-all duration-200 flex flex-col justify-between text-center group">
@@ -251,7 +254,7 @@ function SelectRoleContent() {
                   Delivery Worker
                 </h2>
                 <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                  Accept farm dispatch jobs, earn per trip, and track live delivery routes.
+                  Deliver locally or haul inter-city bulk freight with a pickup/truck based on your verified max kg &amp; vehicle specs.
                 </p>
               </div>
             </div>

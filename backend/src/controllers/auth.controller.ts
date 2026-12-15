@@ -13,39 +13,67 @@ import {
   verifyPasswordResetCode,
   resetPasswordWithCode,
   getUserById,
+  createSession,
   type RegisterInput,
 } from "../services/auth.service.js";
+import { requireAuth as _unusedRequireAuth, getJwtSecret } from "../middleware/requireAuth.js";
 import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
 import { replaceCloudinaryAsset, deleteFromCloudinary, validateFileBuffer } from "../services/cloudinary.service.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const JWT_SECRET = process.env.JWT_SECRET || "changeme_dev_secret";
 export const REFRESH_COOKIE_NAME = "agrimarket_refresh";
+
+function clearAuthCookies(res: Response, req?: Request) {
+  const secureCookie = resolveCookieSecurity(req);
+  const baseClearOpts = {
+    httpOnly: true,
+    secure: secureCookie,
+    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    path: "/",
+  };
+  res.clearCookie(REFRESH_COOKIE_NAME, baseClearOpts);
+  res.clearCookie("accessToken", baseClearOpts);
+}
 
 /**
  * Production-ready secure cookie options for rotating refresh token
  */
-export function getRefreshCookieOptions(expires?: Date) {
+export function resolveCookieSecurity(req?: Request): boolean {
   const isProduction = process.env.NODE_ENV === "production";
+  if (!isProduction) return false;
+  if (req) {
+    if (req.secure || req.headers["x-forwarded-proto"] === "https") return true;
+    const host = String(req.headers.host || "");
+    if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) return false;
+  }
+  const frontendUrl = (process.env.FRONTEND_URL || "").trim().toLowerCase();
+  if (frontendUrl.startsWith("http://localhost") || frontendUrl.startsWith("http://127.0.0.1")) {
+    return false;
+  }
+  return true;
+}
+
+export function getRefreshCookieOptions(expires?: Date, persistent = Boolean(expires), req?: Request) {
+  const secureCookie = resolveCookieSecurity(req);
   return {
     httpOnly: true,
-    secure: isProduction,
-    sameSite: (isProduction ? "none" : "lax") as "none" | "lax",
+    secure: secureCookie,
+    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
     path: "/",
-    ...(expires ? { expires } : { maxAge: 7 * 24 * 60 * 60 * 1000 }),
+    ...(persistent ? (expires ? { expires } : { maxAge: 7 * 24 * 60 * 60 * 1000 }) : {}),
   };
 }
 
 /**
  * Secure cookie options for access token (SSR & middleware access)
  */
-export function getAccessCookieOptions(expires?: Date) {
-  const isProduction = process.env.NODE_ENV === "production";
+export function getAccessCookieOptions(expires?: Date, req?: Request) {
+  const secureCookie = resolveCookieSecurity(req);
   return {
     httpOnly: true,
-    secure: isProduction,
-    sameSite: (isProduction ? "none" : "lax") as "none" | "lax",
+    secure: secureCookie,
+    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
     path: "/",
     ...(expires ? { expires } : { maxAge: 15 * 60 * 1000 }), // 15 minutes
   };
@@ -122,9 +150,12 @@ export async function handleRegister(req: Request, res: Response, next: NextFunc
     const meta = extractRequestMeta(req);
     const result = await registerUser(payload, meta);
 
-    // Set secure HttpOnly refresh token cookie
+    // Set secure HttpOnly refresh token and access token cookies
     if (result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt, true, req));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
     }
 
     return res.status(201).json({
@@ -194,13 +225,17 @@ export async function handleLogin(req: Request, res: Response, next: NextFunctio
     }
 
     const meta = extractRequestMeta(req);
-    const result = await loginUser(loginIdentifier, password, meta);
+    const result = await loginUser(loginIdentifier, password, meta, Boolean(rememberMe));
 
-    // Set secure HttpOnly cookie for refresh token and access token
-    const cookieOptions = getRefreshCookieOptions(rememberMe ? result.expiresAt : undefined);
+    // Set secure HttpOnly cookie for refresh token (persistent only when rememberMe=true) and short-lived access token
+    const cookieOptions = getRefreshCookieOptions(
+      rememberMe ? result.expiresAt : undefined,
+      Boolean(rememberMe),
+      req
+    );
     res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, cookieOptions);
     if (result.accessToken) {
-      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
     }
 
     return res.status(200).json({
@@ -209,6 +244,7 @@ export async function handleLogin(req: Request, res: Response, next: NextFunctio
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        rememberMe: Boolean(rememberMe),
         user: result.user,
       },
     });
@@ -256,10 +292,14 @@ export async function handleRefreshToken(req: Request, res: Response, next: Next
     const meta = extractRequestMeta(req);
     const result = await rotateRefreshToken(rawRefreshToken, meta);
 
-    // Update HttpOnly cookie with new rotated refresh token and new access token
-    res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+    // Update HttpOnly cookie with new rotated refresh token (preserving rememberMe policy) and new access token
+    res.cookie(
+      REFRESH_COOKIE_NAME,
+      result.refreshToken,
+      getRefreshCookieOptions(result.isPersistent ? result.expiresAt : undefined, result.isPersistent, req)
+    );
     if (result.accessToken) {
-      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
     }
 
     return res.status(200).json({
@@ -267,12 +307,13 @@ export async function handleRefreshToken(req: Request, res: Response, next: Next
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        rememberMe: result.isPersistent,
         user: result.user,
       },
     });
   } catch (error: any) {
-    // If refresh fails, clear the invalid cookie
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
+    // If refresh fails, clear invalid session cookies
+    clearAuthCookies(res, req);
 
     if (error.status) {
       return res.status(error.status).json({
@@ -296,16 +337,14 @@ export async function handleLogout(req: Request, res: Response, next: NextFuncti
       await revokeRefreshToken(rawRefreshToken);
     }
 
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
-    res.clearCookie("accessToken", { path: "/" });
+    clearAuthCookies(res, req);
 
     return res.status(200).json({
       success: true,
       message: "Logged out successfully.",
     });
   } catch (error: any) {
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
-    res.clearCookie("accessToken", { path: "/" });
+    clearAuthCookies(res, req);
     return next(error);
   }
 }
@@ -325,7 +364,7 @@ export async function handleLogoutAll(req: Request, res: Response, next: NextFun
     }
 
     await revokeAllUserSessions(userId);
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
+    clearAuthCookies(res, req);
 
     return res.status(200).json({
       success: true,
@@ -361,7 +400,10 @@ export async function handleVerifyOTP(req: Request, res: Response, next: NextFun
     const result = await verifyOTPUser(identifier.trim(), otpCode.trim(), meta);
 
     if (result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions());
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt, true, req));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
     }
 
     return res.status(200).json({
@@ -370,6 +412,7 @@ export async function handleVerifyOTP(req: Request, res: Response, next: NextFun
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        rememberMe: true,
         user: result.user,
       },
     });
@@ -505,8 +548,8 @@ export async function handleResetPassword(req: Request, res: Response, next: Nex
 
     const result = await resetPasswordWithCode(identifier.trim(), code.trim(), newPassword);
 
-    // Clear refresh cookie since all sessions are revoked on password change
-    res.clearCookie(REFRESH_COOKIE_NAME, { path: "/" });
+    // Clear session cookies since all sessions are revoked on password change
+    clearAuthCookies(res, req);
 
     return res.status(200).json({
       success: true,
@@ -563,6 +606,15 @@ export async function handleGetMe(req: Request, res: Response, next: NextFunctio
  */
 export async function handleDemoWorkerAuth(req: Request, res: Response, next: NextFunction) {
   try {
+    if (process.env.NODE_ENV === "production" || process.env.ENABLE_DEMO_AUTH !== "true") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "DEMO_AUTH_DISABLED",
+          message: "Demo worker authentication is disabled in this environment.",
+        },
+      });
+    }
     const demoPhone = "+251911234567";
     let worker = await prisma.user.findUnique({
       where: { phone: demoPhone },
@@ -618,18 +670,23 @@ export async function handleDemoWorkerAuth(req: Request, res: Response, next: Ne
       (worker as any).deliveryProfile = profile;
     }
 
-    const token = jwt.sign(
-      { sub: worker.id, role: worker.role, tokenVersion: worker.tokenVersion },
-      JWT_SECRET,
-      { expiresIn: "7d" }
+    const meta = extractRequestMeta(req);
+    const session = await createSession(
+      { id: worker.id, role: worker.role, tokenVersion: worker.tokenVersion },
+      meta,
+      { rememberMe: false }
     );
+
+    res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, getRefreshCookieOptions(undefined, false, req));
+    res.cookie("accessToken", session.accessToken, getAccessCookieOptions(undefined, req));
 
     return res.json({
       success: true,
       message: "Demo delivery worker authenticated successfully.",
       data: {
-        token,
-        accessToken: token,
+        token: session.accessToken,
+        accessToken: session.accessToken,
+        rememberMe: false,
         user: {
           id: worker.id,
           fullName: worker.fullName,
@@ -637,6 +694,7 @@ export async function handleDemoWorkerAuth(req: Request, res: Response, next: Ne
           email: worker.email,
           role: worker.role,
           isVerified: worker.isVerified,
+          onboardingStatus: worker.onboardingStatus,
         },
         profile: worker.deliveryProfile,
       },
@@ -670,10 +728,10 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
 
     // Set secure HttpOnly cookies for refresh token and access token
     if (result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt, true, req));
     }
     if (result.accessToken) {
-      res.cookie("accessToken", result.accessToken, getAccessCookieOptions());
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
     }
 
     const redirectUrl = result.isNewUser
@@ -687,6 +745,7 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        rememberMe: true,
         user: result.user,
         redirectUrl,
       },
@@ -744,7 +803,10 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
     const result = await linkGoogleAccount(credential.trim(), password, meta, redirectUri);
 
     if (result.refreshToken) {
-      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt));
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt, true, req));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
     }
 
     return res.status(200).json({
@@ -753,6 +815,7 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        rememberMe: true,
         user: result.user,
         redirectUrl: result.user.onboardingStatus === "COMPLETED" ? "/dashboard" : "/onboarding/select-role",
       },

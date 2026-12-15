@@ -18,6 +18,7 @@ import {
   decideIntercityApproval,
   getMarketsAndCities,
   getTransactions,
+  decideCashReconciliation,
   getReports,
   getSettings,
   updatePricingRule,
@@ -63,6 +64,7 @@ router.get('/markets', getMarketsAndCities);
 
 // Financial Ledger & COD Reconciliation
 router.get('/transactions', getTransactions);
+router.patch('/transactions/reconciliations/:id', decideCashReconciliation);
 
 // Operational & Financial Reports
 router.get('/reports', getReports);

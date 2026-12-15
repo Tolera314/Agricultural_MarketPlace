@@ -4,11 +4,23 @@ import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import prisma from "../config/prisma.js";
 import { NotificationService } from "./notification.service.js";
+import { getJwtSecret } from "../middleware/requireAuth.js";
 
 const SALT_ROUNDS = 12;
-const JWT_SECRET = process.env.JWT_SECRET || "changeme_dev_secret";
-const ACCESS_TOKEN_EXPIRES_IN = "15m";
-const REFRESH_TOKEN_DAYS = 7;
+export const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
+export const STANDARD_SESSION_HOURS = Math.max(1, Number(process.env.STANDARD_SESSION_HOURS) || 24);
+export const REMEMBER_ME_REFRESH_DAYS = Math.max(1, Number(process.env.REFRESH_TOKEN_DAYS) || 30);
+
+/**
+ * Issue a short-lived, cryptographically signed JWT carrying role & revocation version.
+ */
+export function signAccessToken(user: { id: string; role: string; tokenVersion: number }): string {
+  return jwt.sign(
+    { sub: user.id, role: user.role, tokenVersion: user.tokenVersion },
+    getJwtSecret(),
+    { expiresIn: ACCESS_TOKEN_EXPIRES_IN } as jwt.SignOptions
+  );
+}
 
 /**
  * Password Policy Enforcement:
@@ -87,25 +99,35 @@ export interface RegisterInput {
 }
 
 /**
- * Issue new access token (15m) + cryptographic refresh token family (7d)
+ * Issue new short-lived access token (15m) + cryptographic refresh token family
+ * - rememberMe=true: persistent 30-day session (configurable via REFRESH_TOKEN_DAYS)
+ * - rememberMe=false: 24-hour standard session paired with browser session cookie
  */
 export async function createSession(
   user: { id: string; role: string; tokenVersion: number },
   meta: RequestMetadata = {},
-  family?: string
+  familyOrOptions?: string | { family?: string; rememberMe?: boolean }
 ) {
+  const opts =
+    typeof familyOrOptions === "string"
+      ? { family: familyOrOptions, rememberMe: true }
+      : {
+          family: familyOrOptions?.family,
+          rememberMe: familyOrOptions?.rememberMe !== undefined ? familyOrOptions.rememberMe : true,
+        };
+
   // 1. Short-lived Access Token
-  const accessToken = jwt.sign(
-    { sub: user.id, role: user.role, tokenVersion: user.tokenVersion },
-    JWT_SECRET,
-    { expiresIn: ACCESS_TOKEN_EXPIRES_IN }
-  );
+  const accessToken = signAccessToken(user);
 
   // 2. Cryptographically secure 64-character Refresh Token
   const rawRefreshToken = crypto.randomBytes(32).toString("hex");
   const tokenHash = hashToken(rawRefreshToken);
-  const tokenFamily = family || crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000);
+  const tokenFamily = opts.family || crypto.randomUUID();
+  const isPersistent = Boolean(opts.rememberMe);
+  const ttlMs = isPersistent
+    ? REMEMBER_ME_REFRESH_DAYS * 24 * 60 * 60 * 1000
+    : STANDARD_SESSION_HOURS * 60 * 60 * 1000;
+  const expiresAt = new Date(Date.now() + ttlMs);
 
   // 3. Store refresh token in database
   await prisma.refreshToken.create({
@@ -123,6 +145,7 @@ export async function createSession(
     accessToken,
     refreshToken: rawRefreshToken,
     expiresAt,
+    isPersistent,
   };
 }
 
@@ -134,7 +157,7 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
 
   const existingToken = await prisma.refreshToken.findUnique({
     where: { tokenHash },
-    include: { user: true },
+    include: { user: { include: { userProfile: { select: { avatarUrl: true } } } } },
   });
 
   if (!existingToken) {
@@ -174,23 +197,28 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
     throw err;
   }
 
+  // Preserve original persistence policy (rememberMe vs session-only) across rotations
+  const originalSpanMs = existingToken.expiresAt.getTime() - existingToken.createdAt.getTime();
+  const isPersistent = originalSpanMs > 25 * 60 * 60 * 1000;
+
   // Invalidate consumed token
   await prisma.refreshToken.update({
     where: { id: existingToken.id },
     data: { isRevoked: true },
   });
 
-  // Issue new rotated pair maintaining the same family
+  // Issue new rotated pair maintaining the same family & persistence mode
   const session = await createSession(
     { id: user.id, role: user.role, tokenVersion: user.tokenVersion },
     meta,
-    existingToken.family
+    { family: existingToken.family, rememberMe: isPersistent }
   );
 
   return {
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
+    isPersistent: session.isPersistent,
     user: {
       id: user.id,
       fullName: user.fullName,
@@ -199,6 +227,7 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
       role: user.role,
       isVerified: user.isVerified,
       onboardingStatus: user.onboardingStatus,
+      avatarUrl: (user as any).userProfile?.avatarUrl ?? null,
     },
   };
 }
@@ -496,13 +525,21 @@ export async function resendOTPUser(identifier: string) {
 /**
  * Sign in using Phone Number OR Email Address
  */
-export async function loginUser(identifier: string, password: string, meta: RequestMetadata = {}) {
+export async function loginUser(
+  identifier: string,
+  password: string,
+  meta: RequestMetadata = {},
+  rememberMe = false
+) {
   const resolved = resolveUserIdentifier(identifier);
 
   const user = await prisma.user.findFirst({
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   // Constant-time comparison prevention of timing attacks
@@ -525,12 +562,13 @@ export async function loginUser(identifier: string, password: string, meta: Requ
     throw err;
   }
 
-  const session = await createSession(user, meta);
+  const session = await createSession(user, meta, { rememberMe });
 
   return {
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
+    isPersistent: session.isPersistent,
     token: session.accessToken,
     user: {
       id: user.id,
@@ -540,6 +578,7 @@ export async function loginUser(identifier: string, password: string, meta: Requ
       role: user.role,
       isVerified: user.isVerified,
       onboardingStatus: (user as any).onboardingStatus || "PENDING_ROLE",
+      avatarUrl: (user as any).userProfile?.avatarUrl ?? null,
     },
   };
 }
@@ -563,6 +602,9 @@ export async function forgotPassword(identifier: string) {
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   if (!user || !user.isActive) {
@@ -621,6 +663,9 @@ export async function verifyPasswordResetCode(identifier: string, code: string) 
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   if (!user) {
@@ -672,6 +717,9 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
     where: resolved.isEmail
       ? { email: resolved.value }
       : { phone: resolved.value },
+    include: {
+      userProfile: { select: { avatarUrl: true } },
+    },
   });
 
   if (!user) {
@@ -747,6 +795,7 @@ export async function getUserById(userId: string) {
       isVerified: true,
       onboardingStatus: true,
       createdAt: true,
+      userProfile: { select: { avatarUrl: true } },
     },
   });
 
@@ -756,7 +805,18 @@ export async function getUserById(userId: string) {
     throw err;
   }
 
-  return user;
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    phone: user.phone,
+    email: user.email,
+    role: user.role,
+    isActive: user.isActive,
+    isVerified: user.isVerified,
+    onboardingStatus: user.onboardingStatus,
+    createdAt: user.createdAt,
+    avatarUrl: user.userProfile?.avatarUrl ?? null,
+  };
 }
 
 let googleOAuthClient: OAuth2Client | null = null;

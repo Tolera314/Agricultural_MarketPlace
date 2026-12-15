@@ -1,31 +1,12 @@
 'use client';
 
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
-const API = API_BASE_URL;
-
-function getToken(): string | null {
-  return getAccessToken();
-}
-
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getToken();
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...((options.headers as Record<string, string>) ?? {}),
-  };
-
   let res: Response;
   try {
-    res = await fetch(`${API}${path}`, {
-      ...options,
-      credentials: 'include',
-      headers,
-    });
+    res = await authFetch(path, options);
   } catch (netErr: any) {
     throw new ApiClientError({
       code: 'NETWORK_ERROR',
@@ -47,7 +28,8 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   return {
     success: true,
     data: parsed.data,
-    ...(typeof parsed.data === 'object' && parsed.data !== null ? parsed.data : {}),
+    ...(parsed.meta !== undefined ? { meta: parsed.meta } : {}),
+    ...(typeof parsed.data === 'object' && parsed.data !== null && !Array.isArray(parsed.data) ? parsed.data : {}),
   } as T;
 }
 
@@ -85,6 +67,7 @@ export const buyerApi = {
     maxPrice?: number;
     lat?: number;
     lng?: number;
+    limit?: number;
   }) => {
     const q = new URLSearchParams();
     if (params?.search) q.set('search', params.search);
@@ -94,6 +77,7 @@ export const buyerApi = {
     if (params?.maxPrice !== undefined) q.set('maxPrice', String(params.maxPrice));
     if (params?.lat !== undefined) q.set('lat', String(params.lat));
     if (params?.lng !== undefined) q.set('lng', String(params.lng));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
     const qs = q.toString() ? `?${q.toString()}` : '';
     return apiFetch<any>(`/api/buyer/products${qs}`);
   },
@@ -108,10 +92,18 @@ export const buyerApi = {
 
   getCategories: () => apiFetch<any>('/api/buyer/categories'),
 
-  calculateCheckout: (items: { listingId: string; quantity: number }[], deliveryAddressId?: string) =>
+  calculateCheckout: (
+    items: { listingId: string; quantity: number }[],
+    deliveryAddressId?: string,
+    destinationInfo?: { destinationCity?: string; destinationLat?: number; destinationLng?: number }
+  ) =>
     apiFetch<any>('/api/buyer/checkout/calculate', {
       method: 'POST',
-      body: JSON.stringify({ items, deliveryAddressId }),
+      body: JSON.stringify({
+        items,
+        deliveryAddressId,
+        ...(destinationInfo || {}),
+      }),
     }),
 
   createOrder: (data: {
@@ -122,6 +114,9 @@ export const buyerApi = {
     paymentMethod: string;
     idempotencyKey?: string;
     buyerNotes?: string;
+    deliveryAddressId?: string;
+    destinationCity?: string;
+    quotationToken?: string;
   }) =>
     apiFetch<any>('/api/buyer/orders', {
       method: 'POST',

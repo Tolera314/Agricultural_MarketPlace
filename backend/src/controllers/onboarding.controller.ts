@@ -1,14 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
 import prisma from '../config/prisma.js';
 import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
 import { uploadToCloudinary, validateFileBuffer, inMemoryAssetStore } from '../services/cloudinary.service.js';
 import { VerificationStatus, AuditAction, VehicleType, Prisma } from '@prisma/client';
 import { NotificationService } from '../services/notification.service.js';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
+import { signAccessToken } from '../services/auth.service.js';
+import { getAccessCookieOptions } from './auth.controller.js';
 
 /**
  * 1. GET /api/onboarding/status
@@ -77,6 +75,9 @@ export async function getOnboardingStatus(req: Request, res: Response, next: Nex
               vehicleType: user.deliveryProfile.vehicleType,
               vehiclePlate: user.deliveryProfile.vehiclePlate,
               vehicleCapacityKg: user.deliveryProfile.vehicleCapacityKg,
+              usableCargoVolumeM3: user.deliveryProfile.usableCargoVolumeM3,
+              hasRefrigeration: user.deliveryProfile.hasRefrigeration,
+              operatingCities: user.deliveryProfile.operatingCities,
               availability: user.deliveryProfile.availability,
               verificationStatus: user.deliveryProfile.verificationStatus,
               verificationNote: (user.deliveryProfile as any).verificationNote || null,
@@ -122,7 +123,7 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
         success: false,
         error: {
           field: 'role',
-          message: 'Please choose a valid account role: Customer (Buyer), Farmer (Seller), or Delivery Courier.',
+          message: 'Please choose a valid account role: Buyer, Farmer, or Delivery Worker.',
         },
       });
     }
@@ -135,8 +136,12 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       });
     }
 
-    // Protection: Prevent switching if already fully completed with verified profile
-    if ((user as any).onboardingStatus === 'COMPLETED' && user.role !== 'BUYER' && user.role !== role) {
+    // Protection: Prevent arbitrary role switching if already verified (except Buyer -> any)
+    if (
+      (user as any).onboardingStatus === 'COMPLETED' &&
+      user.role !== 'BUYER' &&
+      user.role !== role
+    ) {
       return res.status(403).json({
         success: false,
         error: {
@@ -180,17 +185,19 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       });
     }
 
-    // Refresh JWT with the newly assigned role
-    const token = jwt.sign(
-      { sub: updatedUser.id, role: updatedUser.role },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
+    // Issue a short-lived revocable access JWT with the updated role & tokenVersion, and sync HttpOnly cookie
+    const token = signAccessToken({
+      id: updatedUser.id,
+      role: updatedUser.role,
+      tokenVersion: updatedUser.tokenVersion,
+    });
+    res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
     return res.json({
       success: true,
       message: `Role assigned successfully as ${role}.`,
       data: {
+        accessToken: token,
         token,
         user: {
           id: updatedUser.id,
@@ -686,17 +693,19 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       return { user, profile };
     });
 
-    // Refresh JWT with the newly updated FARMER role
-    const token = jwt.sign(
-      { sub: result.user.id, role: result.user.role },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
+    // Issue a short-lived revocable access JWT with updated FARMER role & tokenVersion, and sync cookie
+    const token = signAccessToken({
+      id: result.user.id,
+      role: result.user.role,
+      tokenVersion: result.user.tokenVersion,
+    });
+    res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
     return res.status(200).json({
       success: true,
       message: 'Farmer verification application submitted successfully. Administrator review is pending.',
       data: {
+        accessToken: token,
         token,
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
@@ -735,7 +744,10 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
       vehicleType,
       vehiclePlate,
       vehicleCapacityKg,
+      usableCargoVolumeM3,
+      hasRefrigeration,
       operatingCity,
+      operatingCities,
       deliveryZoneId,
       identityType,
       identityNumber,
@@ -812,6 +824,24 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
     const parsedCap = typeof vehicleCapacityKg === 'number' ? vehicleCapacityKg : parseFloat(String(vehicleCapacityKg || ''));
     const capacityKg = isNaN(parsedCap) || parsedCap <= 0 ? (isMotorized ? 150 : 25) : parsedCap;
 
+    const isTruckIntercity = ['PICKUP_TRUCK', 'TRUCK'].includes(vehicleType);
+    const parsedVolume =
+      typeof usableCargoVolumeM3 === 'number'
+        ? usableCargoVolumeM3
+        : parseFloat(String(usableCargoVolumeM3 || ''));
+    const volumeM3 =
+      !isNaN(parsedVolume) && parsedVolume > 0
+        ? parsedVolume
+        : isTruckIntercity
+        ? Math.max(1, Number((capacityKg / 180).toFixed(2)))
+        : null;
+    const coldChainReady = isTruckIntercity ? Boolean(hasRefrigeration) : false;
+    const normalizedOperatingCities = Array.isArray(operatingCities)
+      ? operatingCities.filter((c: any) => typeof c === 'string' && c.trim()).map((c: string) => c.trim())
+      : typeof operatingCity === 'string' && operatingCity.trim()
+      ? [operatingCity.trim()]
+      : ['Addis Ababa'];
+
     // Safe foreign key lookup for deliveryZoneId (prevents foreign key constraint crash)
     let validDeliveryZoneId: string | null = null;
     if (deliveryZoneId && typeof deliveryZoneId === 'string' && deliveryZoneId.trim() !== '') {
@@ -868,6 +898,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
             vehicleType: vehicleType as VehicleType,
             vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
             vehicleCapacityKg: capacityKg,
+            usableCargoVolumeM3: volumeM3,
+            hasRefrigeration: coldChainReady,
+            operatingCities: normalizedOperatingCities,
             verificationStatus: VerificationStatus.PENDING,
             verificationNote: 'Pending administrator fleet compliance review.',
             verificationDocuments: verificationDocs as any,
@@ -879,6 +912,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
             vehicleType: vehicleType as VehicleType,
             vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
             vehicleCapacityKg: capacityKg,
+            usableCargoVolumeM3: volumeM3,
+            hasRefrigeration: coldChainReady,
+            operatingCities: normalizedOperatingCities,
             verificationStatus: VerificationStatus.PENDING,
             verificationNote: 'Resubmitted — pending administrator fleet compliance review.',
             verificationDocuments: verificationDocs as any,
@@ -897,6 +933,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
               vehicleType: vehicleType as VehicleType,
               vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
               vehicleCapacityKg: capacityKg,
+              usableCargoVolumeM3: volumeM3,
+              hasRefrigeration: coldChainReady,
+              operatingCities: normalizedOperatingCities,
               verificationStatus: VerificationStatus.PENDING,
               verificationNote: 'Pending administrator fleet compliance review.',
               verificationDocuments: verificationDocs as any,
@@ -908,6 +947,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
               vehicleType: vehicleType as VehicleType,
               vehiclePlate: vehiclePlate ? vehiclePlate.trim().toUpperCase() : null,
               vehicleCapacityKg: capacityKg,
+              usableCargoVolumeM3: volumeM3,
+              hasRefrigeration: coldChainReady,
+              operatingCities: normalizedOperatingCities,
               verificationStatus: VerificationStatus.PENDING,
               verificationNote: 'Resubmitted — pending administrator fleet compliance review.',
               verificationDocuments: verificationDocs as any,
@@ -939,17 +981,19 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
       return { user, profile };
     });
 
-    // Refresh JWT with the newly updated DELIVERY_WORKER role
-    const token = jwt.sign(
-      { sub: result.user.id, role: result.user.role },
-      JWT_SECRET,
-      { expiresIn: JWT_EXPIRES_IN } as any
-    );
+    // Issue a short-lived revocable access JWT with updated DELIVERY_WORKER role & tokenVersion, and sync cookie
+    const token = signAccessToken({
+      id: result.user.id,
+      role: result.user.role,
+      tokenVersion: result.user.tokenVersion,
+    });
+    res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
     return res.status(200).json({
       success: true,
       message: 'Delivery Worker application submitted successfully. Administrator review is pending.',
       data: {
+        accessToken: token,
         token,
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
