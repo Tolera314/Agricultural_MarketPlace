@@ -51,6 +51,8 @@ export interface JobSummary {
   product: string;
   quantityKg: number | null;
   deliveryFee: string | null;
+  estimatedDistanceKm?: number | null;
+  farmerName?: string | null;
 }
 
 export interface ActivityItem {

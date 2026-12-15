@@ -1296,17 +1296,21 @@ function BuyerDashboardContent(props: any) {
 
                   <div className="space-y-3">
                     {(postgisFarmers && postgisFarmers.length > 0
-                      ? postgisFarmers.slice(0, 4).map((pf) => ({
-                          id: pf.farmerId,
-                          name: pf.farmName || pf.fullName,
-                          locationSubtitle: `${pf.straightLineDistanceKm} km straight-line • ${pf.farmLocation || 'Verified Farm'}`,
-                          distanceKm: pf.straightLineDistanceKm,
-                          distanceDisplay: `${pf.straightLineDistanceKm} km`,
-                          productsSummary: `${pf.activeProductCount} active listing(s)`,
-                          rating: 4.9,
-                          reviewsCount: 1,
-                          priceRangeDisplay: 'Direct Farm Pricing',
-                        }))
+                      ? postgisFarmers.slice(0, 4).map((pf) => {
+                          const matched = nearbyFarmers.find((nf) => nf.id === pf.farmerId);
+                          return {
+                            id: pf.farmerId,
+                            name: pf.farmName || pf.fullName,
+                            locationSubtitle: `${pf.straightLineDistanceKm} km straight-line • ${pf.farmLocation || matched?.locationName || 'Verified Farm'}`,
+                            distanceKm: pf.straightLineDistanceKm,
+                            distanceDisplay: `${pf.straightLineDistanceKm} km`,
+                            productsSummary: matched?.productsSummary || `${pf.activeProductCount} active listing(s)`,
+                            rating: matched?.rating ?? 0,
+                            reviewsCount: matched?.reviewsCount ?? 0,
+                            priceRangeDisplay: matched?.priceRangeDisplay || 'Direct Farm Pricing',
+                            avatarUrl: matched?.avatarUrl ?? null,
+                          };
+                        })
                       : nearbyFarmers.slice(0, 3)
                     ).map((farmer) => (
                       <div
@@ -1314,26 +1318,27 @@ function BuyerDashboardContent(props: any) {
                         className="bg-white dark:bg-[#0D221A] p-4 rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between gap-4 shadow-xs hover:border-[#075C3B]/40 transition-colors"
                       >
                         <div className="flex items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-full overflow-hidden border border-[#E5EDE7] dark:border-[#132A20] relative shrink-0">
-                            <Image
-                              src={farmer.avatarUrl || '/images/avatar_abebe_hd.jpg'}
-                              alt={farmer.name}
-                              width={48}
-                              height={48}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
+                          <UserAvatar
+                            src={farmer.avatarUrl}
+                            name={farmer.name}
+                            size="lg"
+                            className="border border-[#E5EDE7] dark:border-[#132A20] shrink-0"
+                          />
                           <div className="space-y-1">
                             <div className="font-bold text-xs text-[#1E2923] dark:text-white">
                               {farmer.name}
                             </div>
                             <div className="flex items-center gap-2 text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                              <span>{farmer.locationSubtitle || `${farmer.distanceKm} km • Addis Ababa`}</span>
-                              <span>•</span>
-                              <div className="flex items-center text-amber-500 font-semibold">
-                                <Star className="w-3 h-3 fill-current mr-0.5" />
-                                <span>{farmer.rating} ({farmer.reviewsCount})</span>
-                              </div>
+                              <span>{farmer.locationSubtitle || `${farmer.distanceKm} km`}</span>
+                              {farmer.reviewsCount > 0 && (
+                                <>
+                                  <span>•</span>
+                                  <div className="flex items-center text-amber-500 font-semibold">
+                                    <Star className="w-3 h-3 fill-current mr-0.5" />
+                                    <span>{farmer.rating} ({farmer.reviewsCount})</span>
+                                  </div>
+                                </>
+                              )}
                             </div>
                             <div className="flex items-center gap-2">
                               {/* Pill Badge */}
@@ -1345,7 +1350,7 @@ function BuyerDashboardContent(props: any) {
                               </span>
                             </div>
                             <div className="text-[11px] font-bold text-[#075C3B] dark:text-[#34D399]">
-                              {farmer.priceRangeDisplay || 'ETB 50 - 80 /kg'}
+                              {farmer.priceRangeDisplay || 'Price on listing'}
                             </div>
                           </div>
                         </div>
@@ -1880,15 +1885,12 @@ function BuyerDashboardContent(props: any) {
                     className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
                   >
                     <div className="flex items-center gap-3.5">
-                      <div className="w-14 h-14 rounded-full overflow-hidden border border-[#E5EDE7] relative shrink-0">
-                        <Image
-                          src={farmer.avatarUrl || '/images/avatar_abebe_hd.jpg'}
-                          alt={farmer.name}
-                          width={56}
-                          height={56}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
+                      <UserAvatar
+                        src={farmer.avatarUrl}
+                        name={farmer.name}
+                        size="lg"
+                        className="border border-[#E5EDE7] dark:border-[#132A20] shrink-0"
+                      />
                       <div>
                         <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
                           {farmer.name}

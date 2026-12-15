@@ -585,6 +585,23 @@ async function runBuyerTests() {
         '14. Enforces RBAC: Rejects unauthenticated (401) and incorrect role (403) from buyer order creation'
       );
     }
+
+    // 15. Public marketplace overview returns live database stats & listings without hardcoded mock values
+    {
+      const res = await makeRequest(server, 'GET', '/api/buyer/public-overview');
+      const data = res.body?.data;
+      assert(
+        res.status === 200 &&
+          typeof data?.stats?.verifiedFarmersCount === 'number' &&
+          data.stats.verifiedFarmersCount >= 3 &&
+          typeof data?.stats?.totalProductsCount === 'number' &&
+          data.stats.totalProductsCount >= 3 &&
+          Array.isArray(data?.cities) &&
+          Array.isArray(data?.testimonials),
+        '15. Public overview returns live PostgreSQL marketplace counts, cities, and reviews',
+        JSON.stringify(data?.stats)
+      );
+    }
   } finally {
     server.close();
     try {

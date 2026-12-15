@@ -3,13 +3,17 @@
 import React from 'react';
 import { Users, ShoppingBag, Building2, CheckCircle2, ArrowRight, Sprout } from 'lucide-react';
 
+import { PublicMarketplaceOverview } from '@/types';
+
 const statsFarmBg = '/images/stats_farm_bg_clean.jpg';
 
 interface CommunityImpactProps {
+  stats?: PublicMarketplaceOverview['stats'] | null;
+  loading?: boolean;
   onLearnMore?: () => void;
 }
 
-export const CommunityImpact: React.FC<CommunityImpactProps> = ({ onLearnMore }) => {
+export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading = false, onLearnMore }) => {
   return (
     <section id="about" className="py-10 sm:py-14 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
       <div className="rounded-2xl sm:rounded-3xl overflow-hidden border border-[#D5E3DB] dark:border-[#1E3A2F] shadow-sm grid grid-cols-1 lg:grid-cols-12 min-h-[260px] transition-colors">
@@ -39,10 +43,10 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ onLearnMore })
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    12,500+
+                    {stats ? stats.verifiedFarmersCount.toLocaleString() : loading ? '...' : '0'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
-                    Farmers
+                    Verified Farmers
                   </div>
                 </div>
               </div>
@@ -54,7 +58,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ onLearnMore })
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    5,200+
+                    {stats ? stats.activeBuyersCount.toLocaleString() : loading ? '...' : '0'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
                     Buyers
@@ -69,7 +73,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ onLearnMore })
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    120+
+                    {stats ? stats.activeCitiesCount.toLocaleString() : loading ? '...' : '0'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
                     Cities &amp; Towns
@@ -84,10 +88,18 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ onLearnMore })
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    98%
+                    {stats
+                      ? stats.deliverySuccessRatePct !== null
+                        ? `${stats.deliverySuccessRatePct}%`
+                        : stats.totalProductsCount.toLocaleString()
+                      : loading
+                      ? '...'
+                      : '—'}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
-                    Delivery Rate
+                    {stats?.deliverySuccessRatePct !== null && stats?.deliverySuccessRatePct !== undefined
+                      ? 'Delivery Rate'
+                      : 'Active Listings'}
                   </div>
                 </div>
               </div>

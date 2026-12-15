@@ -3,10 +3,12 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Sparkles, TrendingUp, Sprout } from 'lucide-react';
-import { MarketLocation } from '@/types';
+import { MarketLocation, PublicMarketplaceOverview } from '@/types';
 
 interface HeroProps {
-  currentLocation: MarketLocation;
+  currentLocation?: MarketLocation | null;
+  featuredMarketPrice?: PublicMarketplaceOverview['featuredMarketPrice'] | null;
+  overviewLoading?: boolean;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   onSelectSuggestion: (categoryOrTag: string) => void;
@@ -16,6 +18,8 @@ interface HeroProps {
 
 export const Hero: React.FC<HeroProps> = ({
   currentLocation,
+  featuredMarketPrice,
+  overviewLoading = false,
   onSelectSuggestion,
   onExploreClick,
   onStartSellingClick,
@@ -27,9 +31,20 @@ export const Hero: React.FC<HeroProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  const displayCity = featuredMarketPrice?.cityName || currentLocation?.name || 'Ethiopia Marketplace';
+  const formattedPriceRange = featuredMarketPrice
+    ? featuredMarketPrice.minPrice === featuredMarketPrice.maxPrice
+      ? `ETB ${featuredMarketPrice.minPrice.toLocaleString()}`
+      : `ETB ${featuredMarketPrice.minPrice.toLocaleString()} – ${featuredMarketPrice.maxPrice.toLocaleString()}`
+    : null;
+
   const handleMarketCardClick = () => {
-    showToast(`Tomato ETB 18–22/kg · High demand in ${currentLocation.name}`);
-    onSelectSuggestion('Tomato');
+    if (featuredMarketPrice) {
+      showToast(`${featuredMarketPrice.productName} · ${formattedPriceRange}/${featuredMarketPrice.unit} in ${displayCity}`);
+      onSelectSuggestion(featuredMarketPrice.productName);
+    } else {
+      showToast(`Live marketplace · ${displayCity}`);
+    }
     onExploreClick();
   };
 
@@ -248,22 +263,44 @@ export const Hero: React.FC<HeroProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {/* Replaced emoji with clean stylized icon badge */}
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-red-500 to-rose-600 flex items-center justify-center text-white shadow-sm flex-shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-white shadow-sm flex-shrink-0">
                       <Sprout className="w-5 h-5" />
                     </div>
-                    <div>
-                      <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Tomato</div>
-                      <div className="text-sm sm:text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
-                        ETB 18 – 22 <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">/kg</span>
-                      </div>
+                    <div className="min-w-0">
+                      {overviewLoading && !featuredMarketPrice ? (
+                        <div className="space-y-1.5 animate-pulse">
+                          <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded" />
+                          <div className="h-4 w-28 bg-gray-200 dark:bg-gray-700 rounded" />
+                        </div>
+                      ) : featuredMarketPrice ? (
+                        <>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium truncate">
+                            {featuredMarketPrice.productName}
+                          </div>
+                          <div className="text-sm sm:text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
+                            {formattedPriceRange}{' '}
+                            <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
+                              /{featuredMarketPrice.unit}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
+                          <div className="text-sm font-extrabold text-[#111827] dark:text-white">
+                            Farm Gate Pricing
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md">
-                    <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                    <span>6%</span>
-                  </div>
+                  {featuredMarketPrice && (
+                    <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md shrink-0">
+                      <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
+                      <span>{featuredMarketPrice.listingsCount} live</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -277,10 +314,12 @@ export const Hero: React.FC<HeroProps> = ({
               tabIndex={0}
               onClick={handleMarketCardClick}
               onKeyDown={(e) => e.key === 'Enter' && handleMarketCardClick()}
-              aria-label="Tomato market price details"
+              aria-label="Live market price details"
             >
               <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">Market Price (Today)</span>
+                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  {featuredMarketPrice ? 'Market Price (Live)' : 'Direct Harvest Catalog'}
+                </span>
                 <div className="flex items-end gap-1 h-3.5" aria-hidden="true">
                   <span className="signal-bar h-1.5" />
                   <span className="signal-bar h-2.5" />
@@ -289,27 +328,49 @@ export const Hero: React.FC<HeroProps> = ({
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  {/* Replaced emoji with clean stylized icon badge */}
-                  <div className="w-11 h-11 rounded-full bg-gradient-to-br from-red-500 to-rose-600 flex items-center justify-center text-white shadow-sm flex-shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-full bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-white shadow-sm flex-shrink-0">
                     <Sprout className="w-5 h-5" />
                   </div>
-                  <div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Tomato</div>
-                    <div className="text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
-                      ETB 18 – 22 <span className="text-xs font-normal text-gray-500 dark:text-gray-400">/kg</span>
-                    </div>
+                  <div className="min-w-0">
+                    {overviewLoading && !featuredMarketPrice ? (
+                      <div className="space-y-1.5 animate-pulse">
+                        <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded" />
+                        <div className="h-4 w-28 bg-gray-200 dark:bg-gray-700 rounded" />
+                      </div>
+                    ) : featuredMarketPrice ? (
+                      <>
+                        <div className="text-xs text-gray-500 dark:text-gray-400 font-medium truncate">
+                          {featuredMarketPrice.productName}
+                        </div>
+                        <div className="text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
+                          {formattedPriceRange}{' '}
+                          <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
+                            /{featuredMarketPrice.unit}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
+                        <div className="text-sm font-extrabold text-[#111827] dark:text-white">
+                          Explore Farm Listings
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
-                <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md">
-                  <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                  <span>6%</span>
-                </div>
+                {featuredMarketPrice && (
+                  <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md shrink-0">
+                    <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
+                    <span>{featuredMarketPrice.listingsCount} live</span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
-                <span>{currentLocation.name}</span>
-                <span className="text-[#0F7638] dark:text-[#34D399] font-semibold hover:underline">View Trend →</span>
+                <span>{displayCity}</span>
+                <span className="text-[#0F7638] dark:text-[#34D399] font-semibold hover:underline">Explore →</span>
               </div>
             </div>
           </div>
