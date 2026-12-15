@@ -307,6 +307,10 @@ export function subscribeToAuth(callback: (state: AuthState) => void): () => voi
  * Perform silent refresh using HttpOnly cookie `agrimarket_refresh`
  */
 export async function refreshSession(): Promise<string | null> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return null;
+  }
+
   // Deduplicate concurrent refresh calls
   if (refreshPromise) {
     return refreshPromise;
@@ -354,6 +358,13 @@ export async function refreshSession(): Promise<string | null> {
   return refreshPromise;
 }
 
+function hasBrowserSessionHint(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    (document.cookie.includes('agrimarket_session=1') || document.cookie.includes('accessToken='))
+  );
+}
+
 /**
  * Restore user session on app load / page reload
  */
@@ -372,15 +383,23 @@ export async function restoreSession(): Promise<AuthUser | null> {
     notifyListeners(true);
 
     // Initialize from cached user profile only if a session indicator exists
-    const hasCookieHint =
-      typeof document !== 'undefined' &&
-      (document.cookie.includes('agrimarket_session=1') || document.cookie.includes('accessToken='));
+    const hasCookieHint = hasBrowserSessionHint();
     const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
     const isProtectedRoute = currentPath.startsWith('/dashboard') || currentPath.startsWith('/onboarding');
 
     if (!hasCookieHint && !isProtectedRoute) {
       // Stale localStorage profile with no session cookie on a public page: clean up without firing 401 /refresh
       clearClientSessionState();
+      return null;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (hasCookieHint && !memoryUser) {
+        const cached = getCachedUserProfile();
+        if (cached) memoryUser = cached;
+      }
+      authInitialized = true;
+      notifyListeners(false);
       return null;
     }
 
@@ -439,7 +458,7 @@ export async function restoreSession(): Promise<AuthUser | null> {
 export async function authFetch(path: string, options: RequestInit = {}): Promise<Response> {
   let token = getAccessToken();
 
-  if (!token) {
+  if (!token && hasBrowserSessionHint()) {
     token = await refreshSession();
   }
 

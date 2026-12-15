@@ -210,6 +210,7 @@ export const Hero: React.FC<HeroProps> = ({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
               <Link
                 href="/signup"
+                prefetch={false}
                 className="inline-flex items-center justify-center gap-2 bg-[#0F7638] hover:bg-[#0B5C2B] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-xs sm:text-base px-6 sm:px-7 py-3 sm:py-3.5 rounded-full shadow-lg shadow-emerald-900/20 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
                 aria-label="Get started on AgriMarket"
               >
