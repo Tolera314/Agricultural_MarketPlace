@@ -6,6 +6,7 @@ import { useRouter, useParams, usePathname, useSearchParams } from 'next/navigat
 import { useAuth } from '@/context/AuthContext';
 import { WorkerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { AgriMarketLogo } from '@/components/brand/AgriMarketLogo';
 import {
   LayoutDashboard,
   Package,
@@ -55,6 +56,7 @@ import { ActiveDeliverySection } from '@/components/worker/ActiveDeliverySection
 import { CodReconciliationModal } from '@/components/worker/CodReconciliationModal';
 import { ReportIncidentModal } from '@/components/worker/ReportIncidentModal';
 import { IntercityFreightSection } from '@/components/worker/IntercityFreightSection';
+import { SupportAssistant } from '@/components/support/SupportAssistant';
 import { workerApi } from '@/lib/workerApi';
 import { getAccessToken, logout } from '@/lib/auth';
 import { flushOfflineQueue, getOfflineQueue } from '@/lib/offlineQueue';
@@ -735,39 +737,11 @@ function EditVehicleModal({
 // ─── Modal: Contact Support ───────────────────────────────────
 
 function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [subject, setSubject] = useState('Driver Support Request');
-  const [msg, setMsg] = useState('');
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-
   if (!open) return null;
-
-  const handleSubmitSupport = async () => {
-    if (!msg.trim() || sending) return;
-    setSending(true);
-    setSendError(null);
-    try {
-      await workerApi.submitSupportTicket({
-        subject: subject.trim() || 'Driver Support Request',
-        message: msg.trim(),
-      });
-      setSent(true);
-      setMsg('');
-      setTimeout(() => {
-        setSent(false);
-        onClose();
-      }, 1600);
-    } catch (err: any) {
-      setSendError(err?.message || 'Failed to submit support ticket.');
-    } finally {
-      setSending(false);
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] flex flex-col">
+      <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] flex flex-col">
         <div className="px-6 py-4 bg-[#083827] dark:bg-[#062419] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Headphones className="w-5 h-5 text-emerald-400" />
@@ -778,64 +752,21 @@ function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => 
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="bg-[#EBF7F0] dark:bg-[#133A27] p-3 rounded-2xl text-xs text-[#075C3B] dark:text-[#34D399] space-y-1">
+        <div className="p-5">
+          <div className="bg-[#EBF7F0] dark:bg-[#133A27] p-3 rounded-2xl text-xs text-[#075C3B] dark:text-[#34D399] space-y-1 mb-3">
             <p className="font-bold flex items-center gap-1.5">
               <PhoneCall className="w-3.5 h-3.5" />
               AgriMarket Dispatch Operations Desk
             </p>
             <p className="text-[11px] text-[#4F7360] dark:text-[#88B8A0]">Tickets are routed directly to operations administrators.</p>
           </div>
-
-          <div>
-            <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Subject</label>
-            <input
-              type="text"
-              value={subject}
-              onChange={e => setSubject(e.target.value)}
-              className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl px-3 py-2 text-[#0B3322] dark:text-[#EEFAF3] focus:outline-none focus:border-[#075C3B]"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3] block mb-1">Message / Issue Details</label>
-            <textarea
-              rows={3}
-              value={msg}
-              onChange={e => setMsg(e.target.value)}
-              placeholder="E.g., Traffic delay on Bole road, or customer not answering..."
-              className="w-full text-xs font-medium bg-[#F2F7F4] dark:bg-[#12281E] border border-[#D7E6DD] dark:border-[#1E4130] rounded-xl p-3 text-[#0B3322] dark:text-[#EEFAF3] placeholder-[#8EA89B] dark:placeholder-[#4E7361] focus:outline-none focus:border-[#075C3B]"
-            />
-          </div>
-
-          {sendError && (
-            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 p-2 rounded-lg">
-              {sendError}
-            </p>
-          )}
-
-          {sent && (
-            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 p-2 rounded-lg text-center">
-              Support ticket recorded! Operations team has been notified.
-            </p>
-          )}
-        </div>
-
-        <div className="p-4 border-t border-[#E3EDE6] dark:border-[#1E4130] flex gap-2 bg-slate-50 dark:bg-[#0A1812]">
-          <button
-            onClick={onClose}
-            className="flex-1 py-2 rounded-xl border border-[#D5E2DA] dark:border-[#1E4130] text-xs font-bold text-[#375747] dark:text-[#88B8A0] hover:bg-white dark:hover:bg-[#12281E] transition-colors cursor-pointer"
-          >
-            Close
-          </button>
-          <button
-            disabled={sending || !msg.trim()}
-            onClick={handleSubmitSupport}
-            className="flex-1 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>{sending ? 'Sending...' : 'Submit Ticket'}</span>
-          </button>
+          <SupportAssistant
+            role="driver"
+            onSubmitTicket={async ({ subject, message }) => {
+              await workerApi.submitSupportTicket({ subject, message });
+            }}
+            maxHeightClass="max-h-72"
+          />
         </div>
       </div>
     </div>
@@ -2321,21 +2252,7 @@ function WorkerDashboardContent(props: any) {
     <div className="flex flex-col h-full bg-[#003D31] text-white">
       {/* Brand Header */}
       <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
-              <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
-              <path d="M16 26C16 26 9 24 7 18C5 12 11 9 11 9C11 9 13 16 17 21C17.5 21.6 18 22.2 18 22.2" fill="#059669" />
-              <path d="M20 26C20 26 27 24 29 18C31 12 25 9 25 9C25 9 23 16 19 21C18.5 21.6 18 22.2 18 22.2" fill="#34D399" />
-            </svg>
-          </div>
-          <div>
-            <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
-            <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Delivery Worker Hub
-            </p>
-          </div>
-        </Link>
+        <AgriMarketLogo href="/" subtitle="Delivery Worker Hub" />
       </div>
 
       {/* Navigation Items (All 9 sections from delivery.md) */}

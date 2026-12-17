@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AgriMarketLogo } from '@/components/brand/AgriMarketLogo';
 import {
   LayoutDashboard,
   Package,
@@ -16,12 +17,10 @@ import {
   Headphones,
   LogOut,
   X,
-  Send,
-  Loader2,
-  CheckCircle2,
 } from 'lucide-react';
 import { logout } from '@/lib/auth';
 import { farmerApi } from '@/lib/farmerApi';
+import { SupportAssistant } from '@/components/support/SupportAssistant';
 
 export interface FarmerNavItem {
   id: string;
@@ -57,54 +56,12 @@ export default function FarmerSidebar({
 }: FarmerSidebarProps) {
   const pathname = usePathname();
   const [supportOpen, setSupportOpen] = useState(false);
-  const [supportSubject, setSupportSubject] = useState('Farmer Support Inquiry');
-  const [supportMessage, setSupportMessage] = useState('');
-  const [supportSending, setSupportSending] = useState(false);
-  const [supportError, setSupportError] = useState<string | null>(null);
-  const [supportSuccess, setSupportSuccess] = useState(false);
-
-  const handleSubmitSupport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supportMessage.trim() || supportSending) return;
-    setSupportSending(true);
-    setSupportError(null);
-    try {
-      await farmerApi.submitSupportTicket({
-        subject: supportSubject.trim() || 'Farmer Support Inquiry',
-        message: supportMessage.trim(),
-      });
-      setSupportSuccess(true);
-      setSupportMessage('');
-      setTimeout(() => {
-        setSupportSuccess(false);
-        setSupportOpen(false);
-      }, 1500);
-    } catch (err: any) {
-      setSupportError(err?.message || 'Failed to submit support request.');
-    } finally {
-      setSupportSending(false);
-    }
-  };
 
   const SidebarBody = () => (
     <div className="flex flex-col h-full bg-[#003D31] text-white">
       {/* Brand Header */}
       <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
-              <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
-              <path d="M16 26C16 26 9 24 7 18C5 12 11 9 11 9C11 9 13 16 17 21C17.5 21.6 18 22.2 18 22.2" fill="#059669" />
-              <path d="M20 26C20 26 27 24 29 18C31 12 25 9 25 9C25 9 23 16 19 21C18.5 21.6 18 22.2 18 22.2" fill="#34D399" />
-            </svg>
-          </div>
-          <div>
-            <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
-            <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Farmer Portal
-            </p>
-          </div>
-        </Link>
+        <AgriMarketLogo href="/" subtitle="Farmer Portal" />
         {onClose && (
           <button
             onClick={onClose}
@@ -156,8 +113,6 @@ export default function FarmerSidebar({
             type="button"
             onClick={() => {
               if (onClose) onClose();
-              setSupportError(null);
-              setSupportSuccess(false);
               setSupportOpen(true);
             }}
             className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
@@ -218,55 +173,16 @@ export default function FarmerSidebar({
               </button>
             </div>
 
-            <form onSubmit={handleSubmitSupport} className="p-5 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-bold mb-1">Topic / Subject</label>
-                <input
-                  required
-                  value={supportSubject}
-                  onChange={(e) => setSupportSubject(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] bg-[#F4F8F6] dark:bg-[#12281E]"
-                />
-              </div>
-              <div>
-                <label className="block font-bold mb-1">How can our team help you?</label>
-                <textarea
-                  required
-                  rows={4}
-                  value={supportMessage}
-                  onChange={(e) => setSupportMessage(e.target.value)}
-                  placeholder="Describe payout, listing, order, or verification questions..."
-                  className="w-full p-3 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] bg-[#F4F8F6] dark:bg-[#12281E]"
-                />
-              </div>
-              {supportError && (
-                <p className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-semibold">
-                  {supportError}
-                </p>
-              )}
-              {supportSuccess && (
-                <p className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" /> Support ticket submitted! Our ops team will reply.
-                </p>
-              )}
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setSupportOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={supportSending || !supportMessage.trim()}
-                  className="px-4 py-2 rounded-xl bg-[#027A5B] hover:bg-[#038C68] disabled:opacity-60 text-white font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  {supportSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  <span>{supportSending ? 'Sending...' : 'Submit Ticket'}</span>
-                </button>
-              </div>
-            </form>
+            <div className="p-5 text-xs">
+              <SupportAssistant
+                role="farmer"
+                title="Farmer Support Desk"
+                onSubmitTicket={async ({ subject, message }) => {
+                  await farmerApi.submitSupportTicket({ subject, message });
+                }}
+                maxHeightClass="max-h-64"
+              />
+            </div>
           </div>
         </div>
       )}
