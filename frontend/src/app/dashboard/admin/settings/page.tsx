@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Settings,
   Shield,
@@ -10,11 +10,33 @@ import {
   Percent,
   Truck,
   Building,
+  User,
+  KeyRound,
+  Languages,
+  LogOut,
+  Camera,
+  Loader2,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { restoreSession } from '@/lib/auth';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+import { validatePasswordStrength } from '@/lib/auth';
+
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: 'Administrator',
+  SUPERADMIN: 'Super Administrator',
+  FARMER: 'Farmer',
+  BUYER: 'Buyer',
+  DELIVERY_WORKER: 'Delivery Worker',
+};
 
 export default function AdminSettingsPage() {
+  const { user, logoutAll } = useAuth();
+  const { language, setLanguage, t, options } = useLanguage();
+
   const [data, setData] = useState<{ pricingRules: any[]; platform: any }>({
     pricingRules: [],
     platform: {},
@@ -24,6 +46,29 @@ export default function AdminSettingsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [ruleDialog, setRuleDialog] = useState<{ ruleId: string; currentValue: number; isActive: boolean } | null>(null);
+
+  // Profile form state
+  const [profileForm, setProfileForm] = useState({ fullName: '', phone: '', email: '' });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  // Password form state
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setProfileForm({
+        fullName: user.fullName || '',
+        phone: user.phone || '',
+        email: user.email || '',
+      });
+      setAvatarUrl((user as any).avatarUrl || null);
+    }
+  }, [user]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -75,16 +120,112 @@ export default function AdminSettingsPage() {
     }
   };
 
+  // ─── Profile update ─────────────────────────────────────────
+  const handleSaveProfile = async () => {
+    setErrorMessage(null);
+    setActionMessage(null);
+    if (profileForm.fullName.trim().length < 2) {
+      setErrorMessage('Full name must be at least 2 characters.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const res = await adminApi.updateProfile({
+        fullName: profileForm.fullName.trim(),
+        phone: profileForm.phone.trim() || null,
+        email: profileForm.email.trim() || null,
+      });
+      const updated = (res as any)?.user;
+      if (updated) {
+        setProfileForm({
+          fullName: updated.fullName || profileForm.fullName,
+          phone: updated.phone || '',
+          email: updated.email || '',
+        });
+      }
+      await restoreSession().catch(() => {});
+      setActionMessage('Administrator profile updated successfully.');
+      setTimeout(() => setActionMessage(null), 3000);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to update profile.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    setErrorMessage(null);
+    try {
+      const res = await adminApi.uploadAvatar(file);
+      const url = (res as any)?.avatarUrl;
+      if (url) setAvatarUrl(url);
+      await restoreSession().catch(() => {});
+      setActionMessage('Profile photo updated successfully.');
+      setTimeout(() => setActionMessage(null), 3000);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to upload profile photo.');
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  // ─── Password change ────────────────────────────────────────
+  const handleChangePassword = async () => {
+    setErrorMessage(null);
+    setActionMessage(null);
+    if (!pwForm.currentPassword || !pwForm.newPassword) {
+      setErrorMessage('Please enter both your current and new password.');
+      return;
+    }
+    const strength = validatePasswordStrength(pwForm.newPassword);
+    if (!strength.valid) {
+      setErrorMessage('New password must be at least 8 characters and include an uppercase letter, a number, and a symbol.');
+      return;
+    }
+    if (pwForm.newPassword !== pwForm.confirmPassword) {
+      setErrorMessage('New password and confirmation do not match.');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      await adminApi.changePassword(pwForm.currentPassword, pwForm.newPassword);
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+      setActionMessage('Password updated. For your security, please sign in again.');
+      setTimeout(() => {
+        setActionMessage(null);
+        window.location.href = '/login';
+      }, 1800);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to change password.');
+      setPwSaving(false);
+    }
+  };
+
+  const handleSignOutAll = async () => {
+    setSigningOutAll(true);
+    try {
+      await logoutAll();
+    } catch {
+      // logoutAll handles errors internally
+    } finally {
+      setSigningOutAll(false);
+    }
+  };
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display">
-            Platform Settings & Governance Rules
+            {t('admin.settings.title', 'Admin Profile, Security & Platform Settings')}
           </h1>
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-            Configure authorized commissions, delivery policies, and operational safeguards.
+            {t('admin.settings.subtitle', 'Manage your administrator account, active sessions, language preference, and operational fee policies')}
           </p>
         </div>
 
@@ -93,7 +234,7 @@ export default function AdminSettingsPage() {
           className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-xs font-semibold text-[#142E24] dark:text-[#E2EAE5] hover:border-[#10B981] transition-all"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
+          <span>{t('common.refresh', 'Refresh')}</span>
         </button>
       </div>
 
@@ -107,15 +248,195 @@ export default function AdminSettingsPage() {
       {errorMessage && (
         <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 rounded-xl flex items-center justify-between gap-2">
           <span>{errorMessage}</span>
-          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
+          <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">{t('common.dismiss', 'Dismiss')}</button>
         </div>
       )}
 
-      {/* SECTION 1: Platform Pricing Rules */}
+      {/* SECTION 0: Administrator Profile & Account */}
+      <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm space-y-5">
+        <h2 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
+          <User className="w-4 h-4 text-emerald-600" />
+          <span>{t('admin.settings.profileTitle', 'Administrator Profile & Account')}</span>
+        </h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {t('admin.settings.profileSub', 'Update permitted personal contact fields. Role privileges are strictly server-controlled.')}
+        </p>
+
+        <div className="flex items-center gap-5">
+          <div className="relative shrink-0">
+            <UserAvatar name={profileForm.fullName || user?.fullName} src={avatarUrl} size="xl" />
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={uploadingAvatar}
+              className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[#059669] text-white flex items-center justify-center border-2 border-white dark:border-[#0A2218] hover:bg-[#047857] transition-colors cursor-pointer disabled:opacity-50"
+              title="Upload profile photo"
+            >
+              {uploadingAvatar ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+            </button>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={handleAvatarUpload}
+            />
+          </div>
+          <div className="text-xs space-y-1">
+            <p className="font-bold text-sm text-[#142E24] dark:text-[#E6F0EB]">{profileForm.fullName || 'Administrator'}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wide">
+                {ROLE_LABELS[user?.role || ''] || user?.role || 'Staff'}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 dark:bg-white/10 dark:text-gray-300 text-[10px] font-bold">
+                {user?.isVerified ? 'Verified Account' : 'Active Account'}
+              </span>
+            </div>
+            {user?.createdAt && (
+              <p className="text-[11px] text-gray-400">
+                Member since {new Date(user.createdAt).toLocaleDateString()}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">Full Name</label>
+            <input
+              type="text"
+              value={profileForm.fullName}
+              onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
+              className="w-full px-3 py-2 text-xs bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">Phone Number</label>
+            <input
+              type="text"
+              value={profileForm.phone}
+              onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
+              placeholder="+251 9XX XXX XXX"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">Email Address</label>
+            <input
+              type="email"
+              value={profileForm.email}
+              onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+              className="w-full px-3 py-2 text-xs bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="flex justify-end">
+          <button
+            onClick={handleSaveProfile}
+            disabled={profileSaving}
+            className="flex items-center gap-2 px-4 py-2 bg-[#059669] hover:bg-[#047857] text-white rounded-xl text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {profileSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            <span>{profileSaving ? t('common.saving', 'Saving...') : t('common.save', 'Save Changes')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* SECTION 1: Security & Sessions */}
+      <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm space-y-5">
+        <h2 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
+          <Shield className="w-4 h-4 text-emerald-600" />
+          <span>{t('admin.settings.securityTitle', 'Security & Active Sessions')}</span>
+        </h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {t('admin.settings.securitySub', 'Change your password or revoke active login sessions across devices')}
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">Current Password</label>
+            <input
+              type="password"
+              value={pwForm.currentPassword}
+              onChange={(e) => setPwForm((p) => ({ ...p, currentPassword: e.target.value }))}
+              autoComplete="current-password"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">New Password</label>
+            <input
+              type="password"
+              value={pwForm.newPassword}
+              onChange={(e) => setPwForm((p) => ({ ...p, newPassword: e.target.value }))}
+              autoComplete="new-password"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">Confirm New Password</label>
+            <input
+              type="password"
+              value={pwForm.confirmPassword}
+              onChange={(e) => setPwForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+              autoComplete="new-password"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+        </div>
+        <p className="text-[10px] text-gray-400">Min. 8 characters with uppercase, number, and symbol.</p>
+
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
+          <button
+            onClick={handleChangePassword}
+            disabled={pwSaving}
+            className="flex items-center gap-2 px-4 py-2 bg-[#142E24] dark:bg-[#E6F0EB] text-white dark:text-[#0B1512] rounded-xl text-xs font-bold transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {pwSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
+            <span>{pwSaving ? 'Updating...' : 'Change Password'}</span>
+          </button>
+
+          <button
+            onClick={handleSignOutAll}
+            disabled={signingOutAll}
+            className="flex items-center gap-2 px-4 py-2 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-xs font-bold hover:bg-rose-100 transition-colors disabled:opacity-50 cursor-pointer"
+          >
+            {signingOutAll ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
+            <span>Sign Out All Devices</span>
+          </button>
+        </div>
+      </div>
+
+      {/* SECTION 2: Dashboard Language */}
+      <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm space-y-4">
+        <h2 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
+          <Languages className="w-4 h-4 text-emerald-600" />
+          <span>{t('admin.settings.languageTitle', 'Dashboard Language Preference')}</span>
+        </h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {t('admin.settings.languageSub', 'Select the language for your Admin dashboard navigation, headings, and alerts')}
+        </p>
+        <div className="max-w-xs">
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            className="w-full px-3.5 py-2.5 text-xs font-semibold bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none cursor-pointer"
+          >
+            {options.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.flag} {opt.nativeLabel} ({opt.label})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* SECTION 3: Platform Pricing Rules */}
       <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm space-y-4">
         <h2 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
           <Percent className="w-4 h-4 text-emerald-600" />
-          <span>Commission & Logistics Fee Rules</span>
+          <span>{t('admin.settings.feeRulesTitle', 'Commission & Logistics Fee Rules')}</span>
         </h2>
         <p className="text-xs text-gray-500 dark:text-gray-400">
           Platform fees are applied strictly at checkout computation. Farmer product prices are never overridden.
@@ -150,11 +471,11 @@ export default function AdminSettingsPage() {
         </div>
       </div>
 
-      {/* SECTION 2: Platform Identity Metadata */}
+      {/* SECTION 4: Platform Identity Metadata */}
       <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm space-y-4">
         <h2 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
           <Building className="w-4 h-4 text-emerald-600" />
-          <span>Platform General Information</span>
+          <span>{t('admin.settings.generalTitle', 'Platform General Information')}</span>
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">

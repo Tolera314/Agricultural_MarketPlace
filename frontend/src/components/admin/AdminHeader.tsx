@@ -8,6 +8,7 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface AdminHeaderProps {
   onSearch?: (query: string) => void;
@@ -17,6 +18,7 @@ interface AdminHeaderProps {
 export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
   const router = useRouter();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const cached = getCachedUserProfile();
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Administrator');
   const [adminRole, setAdminRole] = useState(() => {
@@ -76,7 +78,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
           <input
             type="text"
-            placeholder="Search orders, farmers, buyers, products..."
+            placeholder={t('admin.header.searchPlaceholder', 'Search farmers, orders, products...')}
             value={searchVal}
             onChange={handleSearchChange}
             onFocus={() => setSearchFocused(true)}
@@ -114,7 +116,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
       <div className="flex items-center gap-5">
         {/* Operational Reports / Alerts Link */}
         <button
-          title="Open Operational Reports & Alerts"
+          title={t('admin.header.alertsTitle', 'System Alerts')}
           onClick={() => router.push('/dashboard/admin/reports')}
           className="relative p-2 text-gray-500 dark:text-gray-400 hover:text-[#064E3B] dark:hover:text-[#34D399] transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
         >
@@ -157,14 +159,14 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
                 className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2"
               >
                 <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                Settings & Security
+                {t('admin.nav.settings', 'Settings')} & Security
               </button>
               <button
                 onClick={handleLogout}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 flex items-center gap-2"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Sign Out
+                {t('common.signOut', 'Sign Out')}
               </button>
             </div>
           )}
