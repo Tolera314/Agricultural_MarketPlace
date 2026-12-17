@@ -1,7 +1,85 @@
 import type { UploadApiResponse, UploadApiOptions } from 'cloudinary';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import cloudinary, { isCloudinaryConfigured, configureCloudinary } from '../config/cloudinary.js';
 import { FileUploadError } from '../utils/errors.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOADS_ROOT = path.resolve(__dirname, '../../uploads');
+
+function resolveSubdirForFolder(folder: string): string {
+  if (folder.includes('product')) return 'products';
+  if (folder.includes('avatar')) return 'avatars';
+  return 'documents';
+}
+
+function resolvePublicFallbackUrl(folder: string, filename: string): string {
+  if (folder.includes('product')) return `/api/farmer/products/images/${filename}`;
+  if (folder.includes('avatar')) return `/api/auth/avatars/${filename}`;
+  return `/api/onboarding/documents/${filename}`;
+}
+
+function persistLocalFallbackAsset(folder: string, filename: string, buffer: Buffer): void {
+  try {
+    const subdir = resolveSubdirForFolder(folder);
+    const targetDir = path.join(UPLOADS_ROOT, subdir);
+    if (!fs.existsSync(targetDir)) {
+      fs.mkdirSync(targetDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(targetDir, path.basename(filename)), buffer);
+  } catch (err) {
+    console.warn('[Local Asset Fallback Warning] Failed to persist file to disk:', err);
+  }
+}
+
+export function readLocalFallbackAsset(
+  filename: string,
+  candidateSubdirs: string[] = ['documents', 'verification_docs', 'products', 'avatars']
+): { buffer: Buffer; mime: string; bytes: number } | null {
+  const safeName = path.basename(filename);
+  const nameWithoutExt = safeName.replace(/\.[^/.]+$/, '');
+
+  for (const subdir of candidateSubdirs) {
+    const dirPath = path.join(UPLOADS_ROOT, subdir);
+    if (!fs.existsSync(dirPath)) continue;
+
+    // Exact match first, then prefix match if stored without extension or alternate ext
+    const exactPath = path.join(dirPath, safeName);
+    let resolvedFilePath: string | null = fs.existsSync(exactPath) ? exactPath : null;
+
+    if (!resolvedFilePath && nameWithoutExt) {
+      try {
+        const entries = fs.readdirSync(dirPath);
+        const match = entries.find((e) => e.replace(/\.[^/.]+$/, '') === nameWithoutExt);
+        if (match) {
+          resolvedFilePath = path.join(dirPath, match);
+        }
+      } catch {
+        // ignore read dir error
+      }
+    }
+
+    if (resolvedFilePath && fs.existsSync(resolvedFilePath)) {
+      const buffer = fs.readFileSync(resolvedFilePath);
+      const detected = detectMimeFromBuffer(buffer);
+      const ext = path.extname(resolvedFilePath).toLowerCase();
+      const mime =
+        detected ||
+        (ext === '.pdf'
+          ? 'application/pdf'
+          : ext === '.png'
+          ? 'image/png'
+          : ext === '.webp'
+          ? 'image/webp'
+          : 'image/jpeg');
+      return { buffer, mime, bytes: buffer.length };
+    }
+  }
+  return null;
+}
 
 export interface UploadedAssetResult {
   publicId: string;
@@ -172,16 +250,18 @@ export async function uploadToCloudinary(
         uploadOptions,
         (error?: any, result?: UploadApiResponse) => {
           if (error || !result) {
-            console.warn('[Cloudinary Warning] Upload failed, falling back to memory buffer:', error?.message);
+            console.warn('[Cloudinary Warning] Upload failed, falling back to durable local storage:', error?.message);
+            const filename = `${safeId}.${format}`;
             inMemoryAssetStore.set(fullPublicId, {
               buffer,
               mime: detectedMime || 'application/octet-stream',
               bytes: buffer.length,
               createdAt: new Date().toISOString(),
             });
+            persistLocalFallbackAsset(options.folder, filename, buffer);
             return resolve({
               publicId: fullPublicId,
-              secureUrl: `/api/onboarding/documents/${safeId}.${format}`,
+              secureUrl: resolvePublicFallbackUrl(options.folder, filename),
               format,
               bytes: buffer.length,
               resourceType: options.resourceType || (isPdf ? 'raw' : 'image'),
@@ -204,17 +284,19 @@ export async function uploadToCloudinary(
     });
   }
 
-  // 2. Resilient In-Memory Buffer Fallback (for CI, test, or environments without live cloud credentials)
+  // 2. Durable local storage + in-memory cache fallback (for dev or environments without Cloudinary credentials)
+  const filename = `${safeId}.${format}`;
   inMemoryAssetStore.set(fullPublicId, {
     buffer,
     mime: detectedMime || 'application/octet-stream',
     bytes: buffer.length,
     createdAt: new Date().toISOString(),
   });
+  persistLocalFallbackAsset(options.folder, filename, buffer);
 
   return {
     publicId: fullPublicId,
-    secureUrl: `/api/onboarding/documents/${safeId}.${format}`,
+    secureUrl: resolvePublicFallbackUrl(options.folder, filename),
     format,
     bytes: buffer.length,
     resourceType: options.resourceType || (isPdf ? 'raw' : 'image'),

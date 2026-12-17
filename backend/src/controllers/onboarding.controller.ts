@@ -2,7 +2,12 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import prisma from '../config/prisma.js';
 import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
-import { uploadToCloudinary, validateFileBuffer, inMemoryAssetStore } from '../services/cloudinary.service.js';
+import {
+  uploadToCloudinary,
+  validateFileBuffer,
+  inMemoryAssetStore,
+  readLocalFallbackAsset,
+} from '../services/cloudinary.service.js';
 import { VerificationStatus, AuditAction, VehicleType, Prisma } from '@prisma/client';
 import { NotificationService } from '../services/notification.service.js';
 import { signAccessToken } from '../services/auth.service.js';
@@ -335,6 +340,31 @@ export async function uploadDocument(req: Request, res: Response, next: NextFunc
       tags: ['verification_doc', `user_${userId}`],
     });
 
+    // Persist the document bytes durably in the database so verification
+    // documents survive restarts, redeploys, and multi-instance deployments.
+    try {
+      await prisma.documentAsset.upsert({
+        where: { filename },
+        update: {
+          publicId: uploaded.publicId,
+          mime: detectedMime,
+          sizeBytes: req.file.buffer.length,
+          data: new Uint8Array(req.file.buffer),
+          ownerId: userId,
+        },
+        create: {
+          filename,
+          publicId: uploaded.publicId,
+          mime: detectedMime,
+          sizeBytes: req.file.buffer.length,
+          data: new Uint8Array(req.file.buffer),
+          ownerId: userId,
+        },
+      });
+    } catch (dbErr: any) {
+      console.warn('[DocumentAsset Persistence Warning] Failed to store document in database:', dbErr?.message);
+    }
+
     const documentUrl = `/api/onboarding/documents/${filename}`;
 
     return res.status(201).json({
@@ -459,17 +489,48 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
     const isPdf = filename.toLowerCase().endsWith('.pdf');
     const filenameWithoutExt = filename.replace(/\.[^/.]+$/, '');
     const publicId = `agrimarket/documents/${filenameWithoutExt}`;
+    const safeDownloadName = filename.replace(/[^\w.\-]/g, '_');
+    const disposition = req.query.download === '1' || req.query.download === 'true' ? 'attachment' : 'inline';
+
+    // 0. Durable database-backed asset store (survives restarts & redeploys)
+    try {
+      const dbAsset = await prisma.documentAsset.findUnique({ where: { filename } });
+      if (dbAsset) {
+        const buffer = Buffer.from(dbAsset.data);
+        res.setHeader('Content-Type', dbAsset.mime || 'application/octet-stream');
+        res.setHeader('Content-Length', buffer.length);
+        res.setHeader('Content-Disposition', `${disposition}; filename="${safeDownloadName}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        return res.end(buffer);
+      }
+    } catch (dbErr: any) {
+      console.warn('[DocumentAsset Lookup Warning]:', dbErr?.message);
+    }
 
     // 1. If stored in resilient in-memory buffer, serve directly
     const memoryAsset = inMemoryAssetStore.get(publicId);
     if (memoryAsset) {
       res.setHeader('Content-Type', memoryAsset.mime);
       res.setHeader('Content-Length', memoryAsset.bytes);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Content-Disposition', `${disposition}; filename="${safeDownloadName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
       return res.end(memoryAsset.buffer);
     }
 
-    // 2. If Cloudinary is configured, redirect to the CDN asset URL
+    // 2. Durable local disk fallback storage (survives backend restarts when Cloudinary is unconfigured)
+    const localAsset = readLocalFallbackAsset(filename, ['documents', 'verification_docs']);
+    if (localAsset) {
+      res.setHeader('Content-Type', localAsset.mime);
+      res.setHeader('Content-Length', localAsset.bytes);
+      res.setHeader('Content-Disposition', `${disposition}; filename="${safeDownloadName}"`);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
+      return res.end(localAsset.buffer);
+    }
+
+    // 3. If Cloudinary is configured, redirect to the CDN asset URL
     if (isCloudinaryConfigured()) {
       const redirectUrl = cloudinary.url(publicId, {
         secure: true,
@@ -506,8 +567,10 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       farmName,
       farmDescription,
       region,
+      zone,
       woreda,
       kebele,
+      farmAddress,
       farmLatitude,
       farmLongitude,
       farmSizeHectares,
@@ -522,6 +585,7 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       faydaDocUrl,
       landCertificateUrl,
       consentedToTerms,
+      termsVersion,
     } = req.body;
 
     // Clear validation checks with helpful user messages
@@ -578,6 +642,13 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       }
     }
 
+    const acceptedAt = new Date();
+    const acceptedTermsVersion =
+      typeof termsVersion === 'string' && termsVersion.trim() ? termsVersion.trim() : '2026.1';
+    const normalizedCategories = Array.isArray(categories)
+      ? categories.map((c: any) => String(c).trim()).filter(Boolean)
+      : ['vegetables'];
+
     const verificationDocs = {
       identityType,
       identityNumber: identityNumber.trim(),
@@ -586,12 +657,16 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       faydaDocUrl: faydaDocUrl || null,
       landCertificateUrl: landCertificateUrl || null,
       region: region || 'Oromia',
+      zone: zone || null,
       woreda: woreda || 'Local Woreda',
       kebele: kebele || 'Local Kebele',
-      categories: categories || ['vegetables'],
+      farmAddress: farmAddress || null,
+      categories: normalizedCategories,
       expectedProducts: expectedProducts || 'Fresh agricultural produce',
       preferredMarket: marketId || null,
-      submittedAt: new Date().toISOString(),
+      termsVersion: acceptedTermsVersion,
+      termsAcceptedAt: acceptedAt.toISOString(),
+      submittedAt: acceptedAt.toISOString(),
     };
 
     // Atomic transaction
@@ -606,6 +681,25 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
         },
       });
 
+      const sharedProfileData = {
+        farmName: farmName.trim(),
+        farmDescription: farmDescription ? farmDescription.trim() : null,
+        farmSizeHectares: sizeHectares,
+        isOrganic: Boolean(isOrganic),
+        region: region ? String(region).trim() : null,
+        zone: zone ? String(zone).trim() : null,
+        woreda: woreda ? String(woreda).trim() : null,
+        kebele: kebele ? String(kebele).trim() : null,
+        farmAddress: farmAddress ? String(farmAddress).trim() : null,
+        productCategories: normalizedCategories,
+        termsVersion: acceptedTermsVersion,
+        termsAcceptedAt: acceptedAt,
+        verificationStatus: VerificationStatus.PENDING,
+        verificationDocuments: verificationDocs as any,
+        farmLatitude: lat,
+        farmLongitude: lon,
+      };
+
       // 2. Upsert FarmerProfile with foreign key resilience
       let profile;
       try {
@@ -613,28 +707,14 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
           where: { userId },
           create: {
             userId,
-            farmName: farmName.trim(),
-            farmDescription: farmDescription ? farmDescription.trim() : null,
-            farmSizeHectares: sizeHectares,
-            isOrganic: Boolean(isOrganic),
+            ...sharedProfileData,
             certifications: isOrganic ? ['Organic Certified'] : [],
-            verificationStatus: VerificationStatus.PENDING,
             verificationNote: 'Pending administrator document verification.',
-            verificationDocuments: verificationDocs as any,
-            farmLatitude: lat,
-            farmLongitude: lon,
             marketId: validMarketId,
           },
           update: {
-            farmName: farmName.trim(),
-            farmDescription: farmDescription ? farmDescription.trim() : null,
-            farmSizeHectares: sizeHectares,
-            isOrganic: Boolean(isOrganic),
-            verificationStatus: VerificationStatus.PENDING,
+            ...sharedProfileData,
             verificationNote: 'Resubmitted — pending administrator review.',
-            verificationDocuments: verificationDocs as any,
-            farmLatitude: lat,
-            farmLongitude: lon,
             marketId: validMarketId,
           },
         });
@@ -645,28 +725,14 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
             where: { userId },
             create: {
               userId,
-              farmName: farmName.trim(),
-              farmDescription: farmDescription ? farmDescription.trim() : null,
-              farmSizeHectares: sizeHectares,
-              isOrganic: Boolean(isOrganic),
+              ...sharedProfileData,
               certifications: isOrganic ? ['Organic Certified'] : [],
-              verificationStatus: VerificationStatus.PENDING,
               verificationNote: 'Pending administrator document verification.',
-              verificationDocuments: verificationDocs as any,
-              farmLatitude: lat,
-              farmLongitude: lon,
               marketId: null,
             },
             update: {
-              farmName: farmName.trim(),
-              farmDescription: farmDescription ? farmDescription.trim() : null,
-              farmSizeHectares: sizeHectares,
-              isOrganic: Boolean(isOrganic),
-              verificationStatus: VerificationStatus.PENDING,
+              ...sharedProfileData,
               verificationNote: 'Resubmitted — pending administrator review.',
-              verificationDocuments: verificationDocs as any,
-              farmLatitude: lat,
-              farmLongitude: lon,
               marketId: null,
             },
           });

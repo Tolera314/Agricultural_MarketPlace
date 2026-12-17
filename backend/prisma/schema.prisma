@@ -105,6 +105,7 @@ enum QualityGrade {
 
 /// Lifecycle state of a product listing.
 enum ListingStatus {
+  DRAFT
   ACTIVE
   PAUSED
   OUT_OF_STOCK
@@ -337,6 +338,7 @@ model User {
   reportedIncidents    ShipmentIncident[] @relation("UserReportedIncidents")
   assignedShipments    Shipment[]         @relation("ShipmentWorker")
   workerSettlements    TransportSettlement[] @relation("WorkerSettlements")
+  documentAssets       DocumentAsset[]
 
   @@index([role])
   @@index([phone])
@@ -367,11 +369,17 @@ model FarmerProfile {
   farmName           String
   farmDescription    String?
   farmSizeHectares   Float?
+  zone               String?
+  kebele             String?
+  farmAddress        String?
+  productCategories  String[]           @default([])
   isOrganic          Boolean            @default(false)
   certifications     String[]
   verificationStatus VerificationStatus @default(PENDING)
   verificationNote   String?
   verificationDocuments Json?
+  termsVersion       String?
+  termsAcceptedAt    DateTime?
   farmLatitude       Float
   farmLongitude      Float
   marketId           String?
@@ -889,17 +897,18 @@ model AdminApproval {
 
 /// A buyer's review for a product listing or platform user.
 model Review {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   reviewerId   String
   listingId    String?
   targetUserId String?
+  orderId      String?
   rating       Int
   comment      String?
   reply        String?
   repliedAt    DateTime?
-  isVerified   Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isVerified   Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   reviewer     User            @relation("ReviewerReviews", fields: [reviewerId], references: [id])
   targetUser   User?           @relation("TargetReviews", fields: [targetUserId], references: [id])
@@ -1146,16 +1155,19 @@ model ProductFavorite {
 
 /// Support tickets and order issue reports raised by the buyer.
 model SupportTicket {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   buyerId     String
+  senderRole  String?   @default("BUYER")
   orderId     String?
   subject     String
   message     String
-  category    String   @default("ORDER_ISSUE")
-  status      String   @default("OPEN")
+  category    String    @default("ORDER_ISSUE")
+  status      String    @default("OPEN")
   reply       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  repliedById String?
+  repliedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   buyer       User     @relation("BuyerTickets", fields: [buyerId], references: [id], onDelete: Cascade)
   order       Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
@@ -1560,4 +1572,23 @@ model FarmerWithdrawal {
 
   @@index([farmerId, status])
   @@map("farmer_withdrawals")
+}
+
+/// Durable binary store for sensitive onboarding/verification documents.
+/// Guarantees documents remain accessible across backend restarts, redeploys,
+/// and multi-instance deployments sharing the same database.
+model DocumentAsset {
+  id          String   @id @default(uuid())
+  filename    String   @unique
+  publicId    String?
+  mime        String
+  sizeBytes   Int
+  data        Bytes
+  ownerId     String?
+  createdAt   DateTime @default(now())
+
+  owner       User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId])
+  @@map("document_assets")
 }
