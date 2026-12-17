@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { AgriMarketLogo } from '@/components/brand/AgriMarketLogo';
 import {
   LayoutDashboard,
   Users,
@@ -51,21 +52,7 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
     <div className="flex flex-col h-full bg-[#003D31] text-white select-none">
       {/* Brand Header */}
       <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
-              <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
-              <path d="M16 26C16 26 9 24 7 18C5 12 11 9 11 9C11 9 13 16 17 21C17.5 21.6 18 22.2 18 22.2" fill="#059669" />
-              <path d="M20 26C20 26 27 24 29 18C31 12 25 9 25 9C25 9 23 16 19 21C18.5 21.6 18 22.2 18 22.2" fill="#34D399" />
-            </svg>
-          </div>
-          <div>
-            <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
-            <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Farmers - Buyers - Better Tomorrow
-            </p>
-          </div>
-        </Link>
+        <AgriMarketLogo href="/" subtitle="Farmers - Buyers - Better Tomorrow" />
         {onClose && (
           <button
             onClick={onClose}

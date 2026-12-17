@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Mail, Phone, MapPin, ArrowUpRight } from 'lucide-react';
+import { AgriMarketLogo } from '@/components/brand/AgriMarketLogo';
 
 interface FooterProps {
   onScrollTo?: (sectionId: string) => void;
@@ -25,17 +26,7 @@ export const Footer: React.FC<FooterProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-8 lg:gap-10 pb-10 border-b border-[#EDF3EF] dark:border-[#1A3329]">
           {/* Col 1: Brand & Subtitle (spans 2 columns on lg) */}
           <div className="lg:col-span-2 space-y-3.5">
-            <div className="flex items-center gap-2.5">
-              {/* Three Leaf Emblem */}
-              <div className="w-8 h-8 rounded-lg bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#2E7D32] dark:text-[#34D399]">
-                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M17 8C8 10 5.9 16.17 3.82 21.34L5.71 22l1-2.3A4.49 4.49 0 0 0 8 20C19 20 22 3 22 3c-1 2-8 2-8 2s-3-2-7 0a6.56 6.56 0 0 0-4 4c5 0 8 3 8 3s-3.5 1-6 2c2 1 4 1 6 0 2-1 4-2 6-6Z" />
-                </svg>
-              </div>
-              <span className="text-xl font-extrabold tracking-tight text-[#11382B] dark:text-[#E6F4ED]">
-                AgriMarket
-              </span>
-            </div>
+            <AgriMarketLogo variant="footer" />
             <p className="text-xs text-[#2E7D32] dark:text-[#34D399] font-bold tracking-wide uppercase">
               Farmers • Buyers • Better Tomorrow
             </p>

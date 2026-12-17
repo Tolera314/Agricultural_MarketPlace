@@ -15,6 +15,7 @@ import {
   Sprout,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { AgriMarketLogo } from '@/components/brand/AgriMarketLogo';
 import { setAccessToken, setCurrentUser, getDashboardRouteForUser } from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
 
@@ -374,24 +375,7 @@ export default function VerifyOtpPage() {
       {/* Header */}
       <header className="sticky top-0 z-50 w-full bg-white/95 dark:bg-[#0A1812]/95 backdrop-blur-md border-b border-[#E8EFEA] dark:border-[#1A3326]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 group">
-            <div className="w-8 h-8 flex items-center justify-center shrink-0">
-              <svg className="w-7 h-7" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
-                <path d="M16 26C16 26 9 24 7 18C5 12 11 9 11 9C11 9 13 16 17 21C17.5 21.6 18 22.2 18 22.2" fill="#059669" />
-                <path d="M20 26C20 26 27 24 29 18C31 12 25 9 25 9C25 9 23 16 19 21C18.5 21.6 18 22.2 18 22.2" fill="#34D399" />
-                <path d="M18 25V30" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" />
-              </svg>
-            </div>
-            <div className="flex flex-col">
-              <span className="font-extrabold text-lg text-[#075C3B] dark:text-[#34D399] tracking-tight leading-none">
-                AgriMarket
-              </span>
-              <span className="text-[9px] text-[#476C57] dark:text-[#88B8A0] font-semibold tracking-wider uppercase mt-0.5">
-                Farmers · Buyers · Better Tomorrow
-              </span>
-            </div>
-          </Link>
+          <AgriMarketLogo variant="auth" />
           <ThemeToggle />
         </div>
       </header>
