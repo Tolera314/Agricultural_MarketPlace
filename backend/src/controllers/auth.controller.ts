@@ -14,6 +14,8 @@ import {
   resetPasswordWithCode,
   getUserById,
   createSession,
+  updateUserProfile,
+  changeUserPassword,
   type RegisterInput,
 } from "../services/auth.service.js";
 import { requireAuth as _unusedRequireAuth, getJwtSecret } from "../middleware/requireAuth.js";
@@ -959,6 +961,72 @@ export async function handleDeleteAvatar(req: Request, res: Response, next: Next
       message: "Avatar removed successfully.",
     });
   } catch (error: any) {
+    return next(error);
+  }
+}
+
+/**
+ * PUT /api/auth/profile — update permitted self-service profile fields.
+ */
+export async function handleUpdateProfile(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { field: "auth", message: "Authentication required." },
+      });
+    }
+
+    const { fullName, phone, email } = req.body || {};
+    const updated = await updateUserProfile(userId, { fullName, phone, email });
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully.",
+      data: { user: updated },
+    });
+  } catch (error: any) {
+    if (error.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: { field: error.field, message: error.message },
+      });
+    }
+    return next(error);
+  }
+}
+
+/**
+ * PUT /api/auth/password — change password for the authenticated user.
+ */
+export async function handleChangePassword(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { field: "auth", message: "Authentication required." },
+      });
+    }
+
+    const { currentPassword, newPassword } = req.body || {};
+    const result = await changeUserPassword(userId, currentPassword, newPassword);
+
+    // Clear auth cookies since all sessions were revoked
+    clearAuthCookies(res, req);
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+    });
+  } catch (error: any) {
+    if (error.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: { field: error.field, message: error.message },
+      });
+    }
     return next(error);
   }
 }

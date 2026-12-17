@@ -1189,3 +1189,191 @@ export async function linkGoogleAccount(credential: string, password: string, me
     expiresAt: session.expiresAt,
   };
 }
+
+/**
+ * Update permitted self-service profile fields for any authenticated role.
+ * Role, verification status, and admin privileges are never mutable here.
+ */
+export async function updateUserProfile(
+  userId: string,
+  input: { fullName?: string; phone?: string | null; email?: string | null }
+) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.isActive) {
+    const err = new Error("User not found or account deactivated.");
+    (err as any).status = 404;
+    throw err;
+  }
+
+  const data: { fullName?: string; phone?: string | null; email?: string | null } = {};
+
+  if (input.fullName !== undefined) {
+    const name = String(input.fullName || "").trim();
+    if (name.length < 2 || name.length > 120) {
+      const err = new Error("Full name must be between 2 and 120 characters.");
+      (err as any).status = 400;
+      (err as any).field = "fullName";
+      throw err;
+    }
+    data.fullName = name;
+  }
+
+  if (input.phone !== undefined) {
+    if (input.phone === null || String(input.phone).trim() === "") {
+      data.phone = null;
+    } else {
+      try {
+        const normalized = normalizeEthiopianPhone(String(input.phone));
+        const conflict = await prisma.user.findFirst({
+          where: { phone: normalized, id: { not: userId } },
+          select: { id: true },
+        });
+        if (conflict) {
+          const err = new Error("This phone number is already registered to another account.");
+          (err as any).status = 409;
+          (err as any).field = "phone";
+          throw err;
+        }
+        data.phone = normalized;
+      } catch (e: any) {
+        if (e.status) throw e;
+        const err = new Error("Please enter a valid Ethiopian phone number (e.g. +251 9XX XXX XXX).");
+        (err as any).status = 400;
+        (err as any).field = "phone";
+        throw err;
+      }
+    }
+  }
+
+  if (input.email !== undefined) {
+    if (input.email === null || String(input.email).trim() === "") {
+      data.email = null;
+    } else {
+      const email = String(input.email).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) {
+        const err = new Error("Please enter a valid email address.");
+        (err as any).status = 400;
+        (err as any).field = "email";
+        throw err;
+      }
+      const conflict = await prisma.user.findFirst({
+        where: { email, id: { not: userId } },
+        select: { id: true },
+      });
+      if (conflict) {
+        const err = new Error("This email address is already registered to another account.");
+        (err as any).status = 409;
+        (err as any).field = "email";
+        throw err;
+      }
+      data.email = email;
+    }
+  }
+
+  if (Object.keys(data).length === 0) {
+    const err = new Error("No permitted profile fields were provided to update.");
+    (err as any).status = 400;
+    throw err;
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: userId },
+    data,
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      email: true,
+      role: true,
+      isActive: true,
+      isVerified: true,
+      onboardingStatus: true,
+      createdAt: true,
+      userProfile: { select: { avatarUrl: true } },
+    },
+  });
+
+  return {
+    id: updated.id,
+    fullName: updated.fullName,
+    phone: updated.phone,
+    email: updated.email,
+    role: updated.role,
+    isActive: updated.isActive,
+    isVerified: updated.isVerified,
+    onboardingStatus: updated.onboardingStatus,
+    createdAt: updated.createdAt,
+    avatarUrl: updated.userProfile?.avatarUrl ?? null,
+  };
+}
+
+/**
+ * Change the authenticated user's password after verifying the current one.
+ * Revokes all refresh sessions and bumps tokenVersion for security.
+ */
+export async function changeUserPassword(userId: string, currentPassword: string, newPassword: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !user.isActive) {
+    const err = new Error("User not found or account deactivated.");
+    (err as any).status = 404;
+    throw err;
+  }
+
+  if (!user.passwordHash) {
+    const err = new Error("This account does not use a password (e.g. Google sign-in only). Use account linking instead.");
+    (err as any).status = 400;
+    (err as any).field = "currentPassword";
+    throw err;
+  }
+
+  if (!currentPassword || typeof currentPassword !== "string") {
+    const err = new Error("Current password is required.");
+    (err as any).status = 400;
+    (err as any).field = "currentPassword";
+    throw err;
+  }
+
+  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+  if (!valid) {
+    const err = new Error("The current password you entered is incorrect.");
+    (err as any).status = 401;
+    (err as any).field = "currentPassword";
+    throw err;
+  }
+
+  const strength = validatePasswordStrength(newPassword);
+  if (!strength.valid) {
+    const err = new Error(strength.message || "New password does not meet the security requirements.");
+    (err as any).status = 400;
+    (err as any).field = "newPassword";
+    throw err;
+  }
+
+  if (currentPassword === newPassword) {
+    const err = new Error("New password must be different from your current password.");
+    (err as any).status = 400;
+    (err as any).field = "newPassword";
+    throw err;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+
+  await prisma.$transaction([
+    prisma.refreshToken.updateMany({
+      where: { userId, isRevoked: false },
+      data: { isRevoked: true },
+    }),
+    prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+    }),
+  ]);
+
+  await NotificationService.sendPasswordResetSuccessNotification({
+    phone: user.phone || "",
+    email: user.email,
+    fullName: user.fullName,
+  }).catch(() => {});
+
+  return { success: true, message: "Password updated successfully. Please sign in again with your new password." };
+}

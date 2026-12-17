@@ -183,6 +183,26 @@ export const adminApi = {
       body: JSON.stringify({ value, isActive }),
     }),
 
+  // Account profile & security (self-service, any authenticated role)
+  updateProfile: (data: { fullName?: string; phone?: string | null; email?: string | null }) =>
+    fetchAdmin<{ user: any }>('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    fetchAdmin<{ message: string }>('/api/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  uploadAvatar: (file: File) => {
+    const fd = new FormData();
+    fd.append('avatar', file);
+    return fetchAdmin<{ avatarUrl: string }>('/api/auth/profile/avatar', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+
   // Audit Logs
   getAuditLogs: (params?: { limit?: number; entityType?: string }) => {
     const q = buildQueryString(params);

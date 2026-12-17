@@ -16,6 +16,8 @@ import {
   handleGoogleLink,
   handleUploadAvatar,
   handleDeleteAvatar,
+  handleUpdateProfile,
+  handleChangePassword,
 } from "../controllers/auth.controller.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { handleSingleUpload, uploadMemoryImage } from "../middleware/upload.js";
@@ -55,5 +57,7 @@ router.post("/google/link", authRateLimiter, handleGoogleLink);
 // Cloudinary Avatar Profile Management
 router.post("/profile/avatar", requireAuth, handleSingleUpload("avatar", uploadMemoryImage), handleUploadAvatar);
 router.delete("/profile/avatar", requireAuth, handleDeleteAvatar);
+router.put("/profile", requireAuth, handleUpdateProfile);
+router.put("/password", requireAuth, handleChangePassword);
 
 export default router;
