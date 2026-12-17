@@ -57,8 +57,10 @@ export function FarmerOnboardingForm() {
     farmName: '',
     farmDescription: '',
     region: 'Oromia',
+    zone: '',
     woreda: '',
     kebele: '',
+    farmAddress: '',
     farmLatitude: 9.0222,
     farmLongitude: 38.7468,
     farmSizeHectares: '2.5',
@@ -382,8 +384,10 @@ export function FarmerOnboardingForm() {
         farmName: formData.farmName.trim(),
         farmDescription: formData.farmDescription.trim() || undefined,
         region: formData.region,
+        zone: (formData as any).zone?.trim?.() || undefined,
         woreda: formData.woreda.trim(),
         kebele: formData.kebele.trim(),
+        farmAddress: (formData as any).farmAddress?.trim?.() || undefined,
         farmLatitude: formData.farmLatitude,
         farmLongitude: formData.farmLongitude,
         farmSizeHectares: formData.farmSizeHectares,
@@ -398,6 +402,7 @@ export function FarmerOnboardingForm() {
         faydaDocUrl: formData.faydaDocUrl || undefined,
         landCertificateUrl: formData.landCertificateUrl || undefined,
         consentedToTerms: formData.consentedToTerms,
+        termsVersion: '2026.1',
       });
 
       // Synchronously update local user cache so RouteGuard recognizes the role and status immediately
@@ -776,6 +781,33 @@ export function FarmerOnboardingForm() {
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                    Zone / Sub-Region
+                  </label>
+                  <input
+                    type="text"
+                    value={(formData as any).zone || ''}
+                    onChange={(e) => setFormData({ ...formData, zone: e.target.value } as any)}
+                    placeholder="e.g. East Shewa Zone"
+                    className="w-full px-4 py-2.5 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                    Farm Street / Landmark Address
+                  </label>
+                  <input
+                    type="text"
+                    value={(formData as any).farmAddress || ''}
+                    onChange={(e) => setFormData({ ...formData, farmAddress: e.target.value } as any)}
+                    placeholder="e.g. Mojo-Ziway Highway KM 14"
+                    className="w-full px-4 py-2.5 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
+                  />
+                </div>
+              </div>
+
               {/* Automated Real GPS Geolocation Card (No Manual Input Required) */}
               <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50/50 via-gray-50/50 to-white dark:from-[#0E261D]/40 dark:via-white/5 dark:to-[#07130D] border border-emerald-200/80 dark:border-emerald-800/60 shadow-sm space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1094,27 +1126,70 @@ export function FarmerOnboardingForm() {
                 </div>
               </div>
 
-              {/* Legal Consent Checkbox */}
-              <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 space-y-2">
-                <label className="flex items-start gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={formData.consentedToTerms}
-                    onChange={(e) => setFormData({ ...formData, consentedToTerms: e.target.checked })}
-                    className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <div className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
-                    <span className="font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                      Declaration & Terms Confirmation <span className="text-rose-500">*</span>
-                    </span>
-                    <p className="mt-0.5 text-gray-500 dark:text-gray-400">
-                      I hereby certify that all information submitted is true and accurate. I agree to comply with AgriMarket quality standards, fair pricing rules, and seller policies.
+              {/* Formal Farmer Declaration and Terms & Conditions (Version 2026.1) */}
+              <div className="rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 overflow-hidden">
+                <div className="px-4 py-3 bg-emerald-50/80 dark:bg-emerald-950/30 border-b border-gray-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#11261D] dark:text-[#E8F5EF]">
+                      AgriMarket Ethiopia — Farmer Seller Declaration &amp; Terms of Participation
+                    </h3>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                      Platform Seller Agreement · Version 2026.1 · Effective {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}
                     </p>
                   </div>
-                </label>
-                {errors.consentedToTerms && (
-                  <p className="text-[11px] text-rose-600 font-semibold pl-7">{errors.consentedToTerms}</p>
-                )}
+                  <a
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Platform Terms</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto p-4 space-y-2.5 text-[11px] text-gray-600 dark:text-gray-300 leading-relaxed bg-white/60 dark:bg-[#0B1B14]">
+                  <p><strong>1. Accuracy of Registration Information:</strong> I certify that all personal identity details (Kebele ID, Fayda ID, or Passport), contact numbers, farm location coordinates, and land documentation submitted are truthful, current, and unaltered.</p>
+                  <p><strong>2. Ownership &amp; Authority to Sell:</strong> I confirm that I am the lawful producer, leaseholder, cooperative representative, or authorized custodian of all agricultural produce listed under my AgriMarket seller account.</p>
+                  <p><strong>3. Product Descriptions, Pricing &amp; Stock Integrity:</strong> I will maintain accurate produce descriptions, harvest grades, transparent unit pricing in ETB, and real available stock quantities, updating listings promptly when inventory changes.</p>
+                  <p><strong>4. Product Quality &amp; Food Safety:</strong> Listed agricultural produce must be clean, properly sorted, safe for consumption or commercial handling, accurately labeled if organic, and free from undeclared spoilage or adulteration.</p>
+                  <p><strong>5. Honest Representation:</strong> I will not publish misleading photographs, misstate crop origin/variety/weight, or manipulate ratings, reviews, or order quantities.</p>
+                  <p><strong>6. Order Fulfillment Responsibilities:</strong> Upon accepting or confirming an order, I agree to harvest, weigh, pack, and mark orders Ready for Pickup within the agreed preparation window and honor confirmed pricing.</p>
+                  <p><strong>7. Delivery Coordination:</strong> I will coordinate respectfully with assigned AgriMarket couriers and inter-city logistics hubs, providing accurate farm pickup instructions and timely handover verification.</p>
+                  <p><strong>8. Payments &amp; Applicable Platform Fees:</strong> Payouts, escrow releases, commissions, and withdrawal settlements are governed by AgriMarket&apos;s published pricing rules and payment gateway terms (including Chapa / Telebirr / Cash on Delivery reconciliation where enabled).</p>
+                  <p><strong>9. Prohibited Fraudulent Activities:</strong> Price gouging through deception, fictitious orders, off-platform bypass intended to evade escrow protections, money laundering, or submission of forged documents are strictly prohibited.</p>
+                  <p><strong>10. Account Security:</strong> I am responsible for safeguarding my login credentials and OTP verification codes and for notifying support immediately of suspected unauthorized access.</p>
+                  <p><strong>11. Data Privacy &amp; Document Handling:</strong> Verification documents are stored solely for identity, farm eligibility, dispute resolution, and compliance review under strict administrator access control and audit logging, never sold or exposed to public listings.</p>
+                  <p><strong>12. Ethiopian Regulatory Compliance:</strong> My agricultural trade on AgriMarket must comply with applicable laws and regulations of the Federal Democratic Republic of Ethiopia, including food safety, fair commercial trade, tax, and cooperative standards.</p>
+                  <p><strong>13. Consequences of Violations:</strong> Confirmed breaches may result in listing removal, delayed payouts during investigation, temporary restriction, or account suspension.</p>
+                  <p><strong>14. Dispute Resolution:</strong> Buyer-farmer or delivery disputes must be submitted honestly through AgriMarket&apos;s order dispute and support workflow for evidence-based administrative mediation.</p>
+                  <p><strong>15. Account Suspension or Termination:</strong> AgriMarket reserves the right to suspend or terminate accounts involved in repeated fulfillment failures, safety hazards, or verified fraud, with formal notice recorded in platform audit logs.</p>
+                  <p className="pt-1 text-[10px] text-gray-500 dark:text-gray-400 italic">
+                    Note: This declaration constitutes a standardized platform operational agreement subject to applicable Ethiopian legal and regulatory review.
+                  </p>
+                </div>
+
+                <div className="p-4 border-t border-gray-200 dark:border-white/10 space-y-2">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.consentedToTerms}
+                      onChange={(e) => setFormData({ ...formData, consentedToTerms: e.target.checked })}
+                      className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <div className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
+                      <span className="font-bold text-[#11261D] dark:text-[#E8F5EF]">
+                        16. Declaration of Agreement &amp; Confirmation (v2026.1) <span className="text-rose-500">*</span>
+                      </span>
+                      <p className="mt-0.5 text-gray-500 dark:text-gray-400">
+                        I have read, understood, and agree to be bound by all 15 clauses of the AgriMarket Farmer Declaration and Terms and Conditions, and confirm that my agreement timestamp and version (2026.1) will be recorded upon submission.
+                      </p>
+                    </div>
+                  </label>
+                  {errors.consentedToTerms && (
+                    <p className="text-[11px] text-rose-600 font-semibold pl-7">{errors.consentedToTerms}</p>
+                  )}
+                </div>
               </div>
             </div>
           </div>

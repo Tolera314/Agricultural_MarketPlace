@@ -15,12 +15,14 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { messageApi, ConversationSummary, ChatMessageItem } from '@/lib/messageApi';
+import { getCurrentUser } from '@/lib/auth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useDashboardSidebar } from '@/context/SidebarContext';
 
 export default function FarmerMessagesPage(props: any) {
   const { openSidebar } = useDashboardSidebar();
   const onOpenSidebar = props?.onOpenSidebar || openSidebar;
+  const currentUserId = getCurrentUser()?.id || null;
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
@@ -28,6 +30,7 @@ export default function FarmerMessagesPage(props: any) {
   const [loading, setLoading] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
+  const [messageError, setMessageError] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [mobileShowThread, setMobileShowThread] = useState(false);
@@ -40,6 +43,7 @@ export default function FarmerMessagesPage(props: any) {
 
   const loadConversations = useCallback(async (autoSelectId?: string) => {
     try {
+      setMessageError(null);
       const list = await messageApi.getConversations();
       setConversations(list || []);
 
@@ -48,8 +52,8 @@ export default function FarmerMessagesPage(props: any) {
       } else if (!selectedConversationId && list && list.length > 0) {
         setSelectedConversationId(list[0].id);
       }
-    } catch (err) {
-      console.error('Failed to load farmer conversations:', err);
+    } catch (err: any) {
+      setMessageError(err?.message || 'Unable to load inquiries.');
     } finally {
       setLoading(false);
     }
@@ -116,7 +120,7 @@ export default function FarmerMessagesPage(props: any) {
       setMessages((prev) => prev.map((m) => (m.id === tempMessage.id ? saved : m)));
       loadConversations(selectedConversationId);
     } catch (err: any) {
-      alert(err?.message || 'Failed to send message.');
+      setMessageError(err?.message || 'Failed to send message.');
       setMessages((prev) => prev.filter((m) => m.id !== tempMessage.id));
       setInputText(textToSend);
     } finally {
@@ -281,7 +285,13 @@ export default function FarmerMessagesPage(props: any) {
                       {activePartner.partnerName}
                     </div>
                     <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      {activePartner.partnerRole === 'BUYER' ? 'Registered Buyer' : 'Courier'}
+                      {activePartner.partnerRole === 'BUYER'
+                        ? 'Registered Buyer'
+                        : activePartner.partnerRole === 'DELIVERY_WORKER'
+                        ? 'Delivery Courier'
+                        : activePartner.partnerRole === 'ADMIN' || activePartner.partnerRole === 'SUPERADMIN'
+                        ? 'AgriMarket Support'
+                        : 'Platform Member'}
                       {activePartner.partnerPhone ? ` • ${activePartner.partnerPhone}` : ''}
                     </div>
                   </div>
@@ -299,6 +309,12 @@ export default function FarmerMessagesPage(props: any) {
 
               {/* Messages */}
               <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#FAFBFB] dark:bg-[#0A1A14]">
+                {messageError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                    <span>{messageError}</span>
+                    <button onClick={() => setMessageError(null)} className="underline cursor-pointer">Dismiss</button>
+                  </div>
+                )}
                 {loadingMessages ? (
                   <div className="text-center py-10 text-xs text-gray-400">Loading messages...</div>
                 ) : messages.length === 0 ? (
@@ -311,7 +327,9 @@ export default function FarmerMessagesPage(props: any) {
                   </div>
                 ) : (
                   messages.map((m) => {
-                    const isMe = m.senderId !== activePartner.partnerId;
+                    const isMe = currentUserId
+                      ? m.senderId === currentUserId || m.senderId === 'me'
+                      : m.senderId !== activePartner.partnerId;
                     return (
                       <div
                         key={m.id}

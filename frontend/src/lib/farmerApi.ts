@@ -184,14 +184,26 @@ export const farmerApi = {
     });
   },
 
+  getProfile(): Promise<any> {
+    return apiFetch('/api/farmer/profile');
+  },
+
   updateProfile(data: {
     farmName?: string;
     farmDescription?: string;
     fullName?: string;
+    email?: string;
     phone?: string;
     region?: string;
+    zone?: string;
     woreda?: string;
+    kebele?: string;
+    farmAddress?: string;
+    farmSizeHectares?: number;
+    isOrganic?: boolean;
+    productCategories?: string[];
     specialties?: string[];
+    certifications?: string[];
   }): Promise<any> {
     return apiFetch('/api/farmer/profile', {
       method: 'PUT',

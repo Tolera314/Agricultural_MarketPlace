@@ -32,6 +32,8 @@ interface FarmerOrder {
   quantity: string;
   totalPrice: string;
   status: string;
+  paymentStatus?: string;
+  paymentMethod?: string;
   tradeType?: string;
   originCity?: string | null;
   destinationCity?: string | null;
@@ -67,13 +69,15 @@ export default function FarmerOrdersPage(props: any) {
           quantity: `${o.quantity} ${o.unit}`,
           totalPrice: `ETB ${Number(o.totalPrice).toLocaleString()}`,
           status: o.status,
+          paymentStatus: o.paymentStatus || 'PENDING',
+          paymentMethod: o.paymentMethod || 'TELEBIRR',
           tradeType: o.tradeType || 'LOCAL',
           originCity: o.originCity,
           destinationCity: o.destinationCity,
           shipmentTrackingNumber: o.shipmentTrackingNumber,
           shipmentStatus: o.shipmentStatus,
           date: new Date(o.createdAt).toLocaleDateString(),
-          image: '/images/prod_tomatoes.jpg',
+          image: o.productImage || '/images/prod_tomatoes.jpg',
         }));
         setOrders(mapped);
       } else {
@@ -106,15 +110,22 @@ export default function FarmerOrdersPage(props: any) {
   });
 
   const confirmAvailability = async (id: string) => {
+    setOrdersError(null);
+    const previous = orders.find((o) => o.id === id)?.status;
     try {
       await logisticsApi.confirmFarmerAvailability(id);
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'READY_FOR_PICKUP' } : o)));
     } catch (err: any) {
-      console.warn('Confirm availability warning:', err?.message);
+      if (previous) {
+        setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: previous } : o)));
+      }
+      setOrdersError(err?.message || 'Unable to confirm availability for shipment.');
     }
   };
 
   const updateOrderStatus = async (id: string, newStatus: string) => {
+    setOrdersError(null);
+    const previous = orders.find((o) => o.id === id)?.status;
     setOrders((prev) =>
       prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o))
     );
@@ -124,7 +135,13 @@ export default function FarmerOrdersPage(props: any) {
     try {
       await farmerApi.updateOrderStatus(id, newStatus);
     } catch (err: any) {
-      console.warn('Status update sync error:', err?.message);
+      if (previous) {
+        setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: previous } : o)));
+        if (selectedOrder?.id === id) {
+          setSelectedOrder((prev) => (prev ? { ...prev, status: previous } : null));
+        }
+      }
+      setOrdersError(err?.message || 'Failed to update order status.');
     }
   };
 
@@ -294,7 +311,12 @@ export default function FarmerOrdersPage(props: any) {
                         {ord.totalPrice}
                       </td>
                       <td className="px-4 py-3.5">
-                        {getStatusBadge(ord.status)}
+                        <div className="flex flex-col items-start gap-1">
+                          {getStatusBadge(ord.status)}
+                          <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">
+                            Pay: {ord.paymentStatus === 'COMPLETED' || ord.paymentStatus === 'PAID' ? 'Paid' : ord.paymentStatus || 'Pending'} ({ord.paymentMethod || 'TELEBIRR'})
+                          </span>
+                        </div>
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">

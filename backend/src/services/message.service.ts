@@ -370,6 +370,7 @@ export class MessageService {
         farmerId: conversation.farmerId,
         partnerId: partner.id,
         partnerName: partner.fullName,
+        partnerRole: partner.role,
         partnerPhone: partner.phone,
         partnerAvatarUrl: partner.userProfile?.avatarUrl || null,
         partnerFarmName: isBuyer ? conversation.farmer.farmerProfile?.farmName : undefined,

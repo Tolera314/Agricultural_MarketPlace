@@ -17,16 +17,21 @@ import {
   getFarmerReviews,
   replyFarmerReview,
   updateFarmerProfile,
+  getFarmerProfile,
   getFarmerSettings,
   updateFarmerSettings,
   getFarmerNotifications,
   markFarmerNotificationRead,
   submitFarmerSupportTicket,
+  serveProductImage,
 } from '../controllers/farmer.controller.js';
 
 const router = Router();
 
-// All routes require authentication + FARMER (or ADMIN / SUPERADMIN) role
+// Public product catalog images (uploaded product thumbnails/photos)
+router.get('/products/images/:filename', serveProductImage);
+
+// All remaining routes require authentication + FARMER (or ADMIN / SUPERADMIN) role
 router.use(requireAuth, requireRole('FARMER', 'ADMIN', 'SUPERADMIN'));
 
 router.get('/dashboard', getFarmerDashboard);
@@ -43,6 +48,7 @@ router.post('/withdraw', requestFarmerWithdrawal);
 router.get('/deliveries', getFarmerDeliveries);
 router.get('/reviews', getFarmerReviews);
 router.post('/reviews/:id/reply', replyFarmerReview);
+router.get('/profile', getFarmerProfile);
 router.put('/profile', updateFarmerProfile);
 router.get('/settings', getFarmerSettings);
 router.put('/settings', updateFarmerSettings);

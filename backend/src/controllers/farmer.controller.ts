@@ -3,7 +3,71 @@ import type { Request, Response, NextFunction } from 'express';
 import prisma from '../config/prisma.js';
 import { getPlatformSettings } from '../services/governance.service.js';
 import { NotificationService } from '../services/notification.service.js';
-import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.service.js';
+import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
+import {
+  validateFileBuffer,
+  uploadToCloudinary,
+  inMemoryAssetStore,
+  readLocalFallbackAsset,
+} from '../services/cloudinary.service.js';
+
+function sanitizeListingImageUrl(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/api/farmer/products/images/') ||
+    trimmed.startsWith('/images/')
+  ) {
+    return trimmed;
+  }
+  return null;
+}
+
+function buildSanitizedFarmerProfilePayload(user: any, profile: any) {
+  const docs = (profile?.verificationDocuments as Record<string, any> | null) || {};
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email || '',
+    phone: user.phone,
+    avatarUrl: user.userProfile?.avatarUrl || null,
+    role: user.role,
+    isVerified: Boolean(user.isVerified),
+    onboardingStatus: user.onboardingStatus,
+    createdAt: user.createdAt,
+    farmerProfileId: profile.id,
+    farmName: profile.farmName || '',
+    farmDescription: profile.farmDescription || '',
+    farmSizeHectares: profile.farmSizeHectares != null ? Number(profile.farmSizeHectares) : null,
+    isOrganic: Boolean(profile.isOrganic),
+    certifications: Array.isArray(profile.certifications) ? profile.certifications : [],
+    productCategories:
+      Array.isArray(profile.productCategories) && profile.productCategories.length > 0
+        ? profile.productCategories
+        : Array.isArray(docs.categories)
+        ? docs.categories
+        : [],
+    specialties: Array.isArray(profile.specialties) ? profile.specialties : [],
+    verificationStatus: profile.verificationStatus,
+    verificationNote: profile.verificationNote || null,
+    farmLatitude: profile.farmLatitude ?? null,
+    farmLongitude: profile.farmLongitude ?? null,
+    region: profile.region || docs.region || '',
+    zone: profile.zone || docs.zone || '',
+    woreda: profile.woreda || docs.woreda || '',
+    kebele: profile.kebele || docs.kebele || '',
+    farmAddress: profile.farmAddress || docs.farmAddress || '',
+    termsVersion: profile.termsVersion || docs.termsVersion || null,
+    termsAcceptedAt: profile.termsAcceptedAt || docs.termsAcceptedAt || null,
+    hasVerificationDocs: Boolean(docs.identityDocUrl || docs.faydaDocUrl || docs.landCertificateUrl),
+    market: profile.market
+      ? { id: profile.market.id, name: profile.market.name }
+      : null,
+  };
+}
 
 /**
  * GET /api/farmer/dashboard
@@ -212,7 +276,7 @@ export async function getMyProducts(req: Request, res: Response, next: NextFunct
     const farmerId = req.auth!.sub;
 
     const listings = await prisma.productListing.findMany({
-      where: { farmerId },
+      where: { farmerId, status: { not: 'REMOVED' } },
       include: {
         category: true,
         images: true,
@@ -222,6 +286,7 @@ export async function getMyProducts(req: Request, res: Response, next: NextFunct
 
     const formatted = listings.map((l) => ({
       ...l,
+      imageUrl: l.images?.[0]?.url || null,
       availableStock: Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0)),
     }));
 
@@ -268,15 +333,24 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       });
     }
 
+    const requestedStatusRaw = req.body?.status ? String(req.body.status).toUpperCase() : 'ACTIVE';
+    const ALLOWED_STATUSES = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'DRAFT'];
+    if (!ALLOWED_STATUSES.includes(requestedStatusRaw)) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'status', message: `Invalid listing status. Allowed: ${ALLOWED_STATUSES.join(', ')}` },
+      });
+    }
+
     // Strict Admin Verification or Unverified Quota Enforcement
     if (profile.verificationStatus !== 'VERIFIED') {
-      if (settings.policies.requireFarmerVerification) {
+      if (settings.policies.requireFarmerVerification && requestedStatusRaw !== 'DRAFT') {
         return res.status(403).json({
           success: false,
           error: {
             code: 'VERIFICATION_REQUIRED',
             message:
-              'Account is pending administrator verification. You cannot list or publish products until approved by an administrator.',
+              'Account is pending administrator verification. Only verified farmers can publish public produce listings; save as a draft until approved.',
             verificationStatus: profile.verificationStatus,
           },
         });
@@ -285,12 +359,16 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       const currentListingsCount = await prisma.productListing.count({
         where: { farmerId, status: { not: 'REMOVED' } },
       });
-      if (currentListingsCount >= settings.limits.maxListingsPerUnverifiedFarmer) {
+      const unverifiedCap =
+        settings.policies.requireFarmerVerification
+          ? Math.max(10, settings.limits.maxListingsPerUnverifiedFarmer || 0)
+          : settings.limits.maxListingsPerUnverifiedFarmer;
+      if (currentListingsCount >= unverifiedCap) {
         return res.status(403).json({
           success: false,
           error: {
             code: 'LISTING_LIMIT_EXCEEDED',
-            message: `Unverified farmers may create at most ${settings.limits.maxListingsPerUnverifiedFarmer} product listing(s). Please complete farm verification for unlimited listings.`,
+            message: `Unverified farmers may keep at most ${unverifiedCap} draft/listing record(s). Please complete farm verification for unlimited listings.`,
           },
         });
       }
@@ -345,14 +423,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
         error: { field: 'minOrderQty', message: 'Minimum order quantity must be positive.' },
       });
     }
-    const ALLOWED_STATUSES = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK'];
-    const targetStatus = requestedStatus ? String(requestedStatus).toUpperCase() : 'ACTIVE';
-    if (!ALLOWED_STATUSES.includes(targetStatus)) {
-      return res.status(400).json({
-        success: false,
-        error: { field: 'status', message: `Invalid listing status. Allowed: ${ALLOWED_STATUSES.join(', ')}` },
-      });
-    }
+    const targetStatus = requestedStatusRaw;
 
     // Resolve category by exact id, slug, or name; fallback to first active category
     let resolvedCategoryId: string | undefined;
@@ -379,11 +450,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       resolvedCategoryId = defaultCategory.id;
     }
 
-    const cleanImageUrl =
-      typeof imageUrl === 'string' &&
-      (imageUrl.trim().startsWith('https://') || imageUrl.trim().startsWith('http://'))
-        ? imageUrl.trim()
-        : null;
+    const cleanImageUrl = sanitizeListingImageUrl(imageUrl);
 
     const newListing = await prisma.productListing.create({
       data: {
@@ -473,8 +540,9 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
 
     // If publishing from draft/paused, enforce farmer verification policy
+    const nextStatusUpper = req.body.status ? String(req.body.status).toUpperCase() : undefined;
     if (
-      req.body.status === 'ACTIVE' &&
+      nextStatusUpper === 'ACTIVE' &&
       settings.policies.requireFarmerVerification &&
       existing.farmerProfile.verificationStatus !== 'VERIFIED'
     ) {
@@ -518,11 +586,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       if (matchedCat) nextCategoryId = matchedCat.id;
     }
 
-    const cleanImageUrl =
-      typeof imageUrl === 'string' &&
-      (imageUrl.trim().startsWith('https://') || imageUrl.trim().startsWith('http://'))
-        ? imageUrl.trim()
-        : null;
+    const cleanImageUrl = sanitizeListingImageUrl(imageUrl);
 
     if (pricePerUnit !== undefined) {
       const p = Number(pricePerUnit);
@@ -536,7 +600,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
         return res.status(400).json({ success: false, error: { field: 'stockQuantity', message: 'Stock quantity cannot be negative.' } });
       }
     }
-    if (status !== undefined && !['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED'].includes(String(status))) {
+    if (status !== undefined && !['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED', 'DRAFT'].includes(String(status).toUpperCase())) {
       return res.status(400).json({ success: false, error: { field: 'status', message: 'Invalid listing status.' } });
     }
 
@@ -549,7 +613,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
         ...(pricePerUnit !== undefined && { pricePerUnit: Number(pricePerUnit) }),
         ...(stockQuantity !== undefined && { stockQuantity: Number(stockQuantity) }),
         ...(unit && { unit }),
-        ...(status && { status }),
+        ...(status && { status: String(status).toUpperCase() as any }),
         ...(qualityGrade && { qualityGrade }),
         ...(intercityEligible !== undefined && { intercityEligible: Boolean(intercityEligible) }),
         ...(minBulkOrderQty !== undefined && { minBulkOrderQty: Number(minBulkOrderQty) }),
@@ -684,11 +748,14 @@ export async function getFarmerOrders(req: Request, res: Response, next: NextFun
         orderItemId: item.id,
         orderNumber: `#AGRI-${item.order.id.slice(-6).toUpperCase()}`,
         productName: item.listing.name,
+        productImage: item.listing.images?.[0]?.url || null,
         quantity: Number(item.quantity),
         unit: item.listing.unit,
         pricePerUnit: Number(item.agreedUnitPrice),
         totalPrice: Number(item.subtotal),
         status: item.order.status,
+        paymentStatus: item.order.paymentStatus,
+        paymentMethod: item.order.paymentMethod,
         tradeType: item.order.tradeType,
         fulfillmentType: item.order.fulfillmentType,
         transportFee: Number(item.order.transportFee || 0),
@@ -1173,9 +1240,24 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
       };
     });
 
+    const distribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let ratingSum = 0;
+    for (const item of formatted) {
+      const clamped = Math.min(5, Math.max(1, Math.round(Number(item.rating) || 5)));
+      distribution[clamped] = (distribution[clamped] || 0) + 1;
+      ratingSum += Number(item.rating) || 5;
+    }
+    const averageRating =
+      formatted.length > 0 ? Number((ratingSum / formatted.length).toFixed(2)) : 0;
+
     return res.json({
       success: true,
       count: formatted.length,
+      summary: {
+        averageRating,
+        totalReviews: formatted.length,
+        distribution,
+      },
       data: formatted,
     });
   } catch (error) {
@@ -1185,7 +1267,8 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
 
 /**
  * POST /api/farmer/reviews/:id/reply
- * Submits a public farmer response to a buyer review.
+ * Submits a single public farmer response to a buyer review.
+ * Duplicate replies are strictly rejected on the backend.
  */
 export async function replyFarmerReview(req: Request, res: Response, next: NextFunction) {
   try {
@@ -1195,7 +1278,18 @@ export async function replyFarmerReview(req: Request, res: Response, next: NextF
     const { reply } = req.body;
 
     if (!reviewId || !reply?.trim()) {
-      return res.status(400).json({ success: false, error: { message: 'Review ID and non-empty reply are required.' } });
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Review ID and non-empty reply are required.' },
+      });
+    }
+
+    const cleanReply = reply.trim();
+    if (cleanReply.length > 1500) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'reply', message: 'Reply cannot exceed 1,500 characters.' },
+      });
     }
 
     const review = await prisma.review.findFirst({
@@ -1212,18 +1306,74 @@ export async function replyFarmerReview(req: Request, res: Response, next: NextF
       return res.status(404).json({ success: false, error: { message: 'Review not found or unauthorized.' } });
     }
 
-    await prisma.review.update({
-      where: { id: reviewId },
+    const hasLegacyReply = Boolean(review.comment && review.comment.includes('[Farmer Reply]:'));
+    if ((review.reply && review.reply.trim().length > 0) || hasLegacyReply) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'REPLY_ALREADY_EXISTS',
+          message: 'You have already replied to this review. Only one reply per review is permitted.',
+        },
+      });
+    }
+
+    const repliedAt = new Date();
+    const atomicUpdate = await prisma.review.updateMany({
+      where: {
+        id: reviewId,
+        reply: null,
+      },
       data: {
-        reply: reply.trim(),
-        repliedAt: new Date(),
+        reply: cleanReply,
+        repliedAt,
       },
     });
+
+    if (atomicUpdate.count === 0) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: 'REPLY_ALREADY_EXISTS',
+          message: 'You have already replied to this review. Only one reply per review is permitted.',
+        },
+      });
+    }
 
     return res.json({
       success: true,
       message: 'Reply submitted successfully.',
-      data: { id: reviewId, reply: reply.trim() },
+      data: { id: reviewId, reply: cleanReply, repliedAt },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/farmer/profile
+ * Retrieves the complete authenticated farmer profile without exposing private verification documents.
+ */
+export async function getFarmerProfile(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const [user, profile] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: farmerId },
+        include: { userProfile: { select: { avatarUrl: true } } },
+      }),
+      prisma.farmerProfile.findFirst({
+        where: { userId: farmerId },
+        include: { market: { select: { id: true, name: true } } },
+      }),
+    ]);
+
+    if (!user || !profile) {
+      return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
+    }
+
+    return res.json({
+      success: true,
+      data: buildSanitizedFarmerProfilePayload(user, profile),
     });
   } catch (error) {
     next(error);
@@ -1232,41 +1382,134 @@ export async function replyFarmerReview(req: Request, res: Response, next: NextF
 
 /**
  * PUT /api/farmer/profile
- * Updates the farmer profile, farm name, and location metadata.
+ * Updates allowed farmer identity, farm, location, and product category metadata.
  */
 export async function updateFarmerProfile(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
-    const { farmName, farmDescription, fullName, phone, region, woreda, specialties } = req.body;
+    const {
+      farmName,
+      farmDescription,
+      fullName,
+      email,
+      phone,
+      region,
+      zone,
+      woreda,
+      kebele,
+      farmAddress,
+      farmSizeHectares,
+      isOrganic,
+      productCategories,
+      specialties,
+      certifications,
+      farmLatitude,
+      farmLongitude,
+    } = req.body;
 
     const farmerProfile = await prisma.farmerProfile.findFirst({ where: { userId: farmerId } });
     if (!farmerProfile) {
       return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
     }
 
+    if (fullName !== undefined && (!String(fullName).trim() || String(fullName).trim().length < 2)) {
+      return res.status(400).json({ success: false, error: { field: 'fullName', message: 'Full name must be at least 2 characters.' } });
+    }
+
+    if (farmName !== undefined && (!String(farmName).trim() || String(farmName).trim().length < 2)) {
+      return res.status(400).json({ success: false, error: { field: 'farmName', message: 'Farm name must be at least 2 characters.' } });
+    }
+
+    let cleanEmail: string | null | undefined;
+    if (email !== undefined) {
+      const trimmed = String(email).trim().toLowerCase();
+      if (trimmed) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+          return res.status(400).json({ success: false, error: { field: 'email', message: 'Please enter a valid email address.' } });
+        }
+        const dupEmail = await prisma.user.findFirst({ where: { email: trimmed, id: { not: farmerId } }, select: { id: true } });
+        if (dupEmail) {
+          return res.status(409).json({ success: false, error: { field: 'email', message: 'That email address is already registered to another account.' } });
+        }
+        cleanEmail = trimmed;
+      } else {
+        cleanEmail = null;
+      }
+    }
+
+    let cleanPhone: string | undefined;
+    if (phone !== undefined) {
+      const trimmed = String(phone).trim();
+      if (!/^\+?[\d\s\-()]{8,20}$/.test(trimmed)) {
+        return res.status(400).json({ success: false, error: { field: 'phone', message: 'Please enter a valid phone number.' } });
+      }
+      const dupPhone = await prisma.user.findFirst({ where: { phone: trimmed, id: { not: farmerId } }, select: { id: true } });
+      if (dupPhone) {
+        return res.status(409).json({ success: false, error: { field: 'phone', message: 'That phone number is already associated with another account.' } });
+      }
+      cleanPhone = trimmed;
+    }
+
+    let parsedFarmSize: number | undefined;
+    if (farmSizeHectares !== undefined && farmSizeHectares !== null && farmSizeHectares !== '') {
+      const num = Number(farmSizeHectares);
+      if (!Number.isFinite(num) || num <= 0 || num > 100000) {
+        return res.status(400).json({ success: false, error: { field: 'farmSizeHectares', message: 'Farm size must be a positive number of hectares.' } });
+      }
+      parsedFarmSize = num;
+    }
+
     await prisma.$transaction([
       prisma.user.update({
         where: { id: farmerId },
         data: {
-          fullName: fullName?.trim() || undefined,
-          phone: phone?.trim() || undefined,
+          ...(fullName !== undefined ? { fullName: String(fullName).trim() } : {}),
+          ...(cleanPhone !== undefined ? { phone: cleanPhone } : {}),
+          ...(cleanEmail !== undefined ? { email: cleanEmail } : {}),
         },
       }),
       prisma.farmerProfile.update({
         where: { id: farmerProfile.id },
         data: {
-          farmName: farmName?.trim() || undefined,
-          farmDescription: farmDescription?.trim() || undefined,
+          ...(farmName !== undefined ? { farmName: String(farmName).trim() } : {}),
+          ...(farmDescription !== undefined ? { farmDescription: String(farmDescription).trim() || null } : {}),
           ...(region !== undefined ? { region: String(region).trim() || null } : {}),
+          ...(zone !== undefined ? { zone: String(zone).trim() || null } : {}),
           ...(woreda !== undefined ? { woreda: String(woreda).trim() || null } : {}),
-          ...(Array.isArray(specialties) ? { specialties: specialties.map((s: any) => String(s).trim()).filter(Boolean) } : {}),
+          ...(kebele !== undefined ? { kebele: String(kebele).trim() || null } : {}),
+          ...(farmAddress !== undefined ? { farmAddress: String(farmAddress).trim() || null } : {}),
+          ...(parsedFarmSize !== undefined ? { farmSizeHectares: parsedFarmSize } : {}),
+          ...(isOrganic !== undefined ? { isOrganic: Boolean(isOrganic) } : {}),
+          ...(farmLatitude !== undefined && Number.isFinite(Number(farmLatitude)) ? { farmLatitude: Number(farmLatitude) } : {}),
+          ...(farmLongitude !== undefined && Number.isFinite(Number(farmLongitude)) ? { farmLongitude: Number(farmLongitude) } : {}),
+          ...(Array.isArray(productCategories)
+            ? { productCategories: productCategories.map((c: any) => String(c).trim()).filter(Boolean) }
+            : {}),
+          ...(Array.isArray(specialties)
+            ? { specialties: specialties.map((s: any) => String(s).trim()).filter(Boolean) }
+            : {}),
+          ...(Array.isArray(certifications)
+            ? { certifications: certifications.map((c: any) => String(c).trim()).filter(Boolean) }
+            : {}),
         },
+      }),
+    ]);
+
+    const [updatedUser, updatedProfile] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: farmerId },
+        include: { userProfile: { select: { avatarUrl: true } } },
+      }),
+      prisma.farmerProfile.findFirst({
+        where: { userId: farmerId },
+        include: { market: { select: { id: true, name: true } } },
       }),
     ]);
 
     return res.json({
       success: true,
       message: 'Farm profile updated successfully.',
+      data: buildSanitizedFarmerProfilePayload(updatedUser, updatedProfile),
     });
   } catch (error) {
     next(error);
@@ -1394,6 +1637,53 @@ export async function uploadProductImage(req: Request, res: Response, next: Next
         format: uploaded.format,
         bytes: uploaded.bytes,
       },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/farmer/products/images/:filename
+ * Public read-only endpoint to serve persisted product catalog images from memory, disk, or Cloudinary.
+ */
+export async function serveProductImage(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawFilename = req.params.filename;
+    const filename = Array.isArray(rawFilename) ? rawFilename[0] : rawFilename;
+    if (!filename || typeof filename !== 'string' || filename.includes('..') || filename.includes('/')) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid image filename.' } });
+    }
+
+    const nameWithoutExt = filename.replace(/\.[^/.]+$/, '');
+    const publicId = `agrimarket/products/${nameWithoutExt}`;
+
+    const memoryAsset = inMemoryAssetStore.get(publicId);
+    if (memoryAsset) {
+      res.setHeader('Content-Type', memoryAsset.mime);
+      res.setHeader('Content-Length', memoryAsset.bytes);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.end(memoryAsset.buffer);
+    }
+
+    const localAsset = readLocalFallbackAsset(filename, ['products']);
+    if (localAsset) {
+      res.setHeader('Content-Type', localAsset.mime);
+      res.setHeader('Content-Length', localAsset.bytes);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.end(localAsset.buffer);
+    }
+
+    if (isCloudinaryConfigured()) {
+      const redirectUrl = cloudinary.url(publicId, { secure: true, resource_type: 'image' });
+      return res.redirect(302, redirectUrl);
+    }
+
+    return res.status(404).json({
+      success: false,
+      error: { field: 'filename', message: 'Product image could not be found.' },
     });
   } catch (error) {
     next(error);
