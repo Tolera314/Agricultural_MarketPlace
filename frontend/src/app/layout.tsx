@@ -3,6 +3,7 @@ import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { PwaRegistrar } from '@/components/pwa/PwaRegistrar';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
 
@@ -18,10 +19,12 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
       { url: '/favicon.ico', sizes: 'any' },
       { url: '/icons/icon-192.png', type: 'image/png', sizes: '192x192' },
       { url: '/icons/icon-512.png', type: 'image/png', sizes: '512x512' },
     ],
+    shortcut: ['/favicon.ico'],
     apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
   },
   openGraph: {
@@ -80,11 +83,13 @@ export default function RootLayout({
       <body className="antialiased selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300">
         <ThemeProvider>
           <AuthProvider>
-            <CartProvider>
-              <PwaRegistrar />
-              <PwaInstallPrompt />
-              {children}
-            </CartProvider>
+            <LanguageProvider>
+              <CartProvider>
+                <PwaRegistrar />
+                <PwaInstallPrompt />
+                {children}
+              </CartProvider>
+            </LanguageProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>
