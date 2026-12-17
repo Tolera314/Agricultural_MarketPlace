@@ -29,9 +29,14 @@ import {
 
 /** Optional auth middleware: sets req.auth if valid token present, otherwise proceeds */
 function optionalAuth(req: Request, res: Response, next: NextFunction) {
+  let token: string | null = null;
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
-    const token = header.slice(7);
+    token = header.slice(7);
+  } else if ((req as any).cookies?.accessToken) {
+    token = (req as any).cookies.accessToken;
+  }
+  if (token) {
     try {
       const payload = jwt.verify(token, getJwtSecret()) as any;
       req.auth = payload;

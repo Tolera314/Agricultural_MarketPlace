@@ -69,7 +69,7 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
     }),
     prisma.savedFarmer.count({ where: { buyerId: ctx.userId } }),
     prisma.notification.count({ where: { userId: ctx.userId, readAt: null } }),
-    getNearbyFarmers(lat, lng),
+    getNearbyFarmers(lat, lng, undefined, ctx.userId),
     getCategories(),
   ]);
 
@@ -132,7 +132,8 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
 export async function getNearbyFarmers(
   userLat: number,
   userLng: number,
-  maxRadiusKm?: number
+  maxRadiusKm?: number,
+  viewerId?: string
 ) {
   const settings = await getPlatformSettings();
   const radiusKm =
@@ -143,7 +144,7 @@ export async function getNearbyFarmers(
   const farmers = await prisma.farmerProfile.findMany({
     where: { verificationStatus: 'VERIFIED' },
     include: {
-      user: { select: { id: true, fullName: true } },
+      user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       productListings: {
         where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
         select: { id: true, name: true, pricePerUnit: true },
@@ -155,12 +156,21 @@ export async function getNearbyFarmers(
   if (farmers.length === 0) return [];
 
   const farmerUserIds = farmers.map((f) => f.userId);
-  const ratings = await prisma.review.groupBy({
-    by: ['targetUserId'],
-    where: { targetUserId: { in: farmerUserIds } },
-    _avg: { rating: true },
-    _count: { rating: true },
-  });
+  const [ratings, savedRows] = await Promise.all([
+    prisma.review.groupBy({
+      by: ['targetUserId'],
+      where: { targetUserId: { in: farmerUserIds } },
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    viewerId
+      ? prisma.savedFarmer.findMany({
+          where: { buyerId: viewerId, farmerId: { in: farmerUserIds } },
+          select: { farmerId: true },
+        })
+      : Promise.resolve([] as { farmerId: string }[]),
+  ]);
+  const savedSet = new Set(savedRows.map((s) => s.farmerId));
   const ratingMap = new Map(
     ratings.map((r) => [
       r.targetUserId,
@@ -202,8 +212,8 @@ export async function getNearbyFarmers(
             : minPrice === maxPrice
             ? `ETB ${minPrice} /kg`
             : `ETB ${minPrice} - ${maxPrice} /kg`,
-        isSaved: false,
-        avatarUrl: '/images/avatar_abebe_hd.jpg',
+        isSaved: viewerId ? savedSet.has(f.userId) : false,
+        avatarUrl: f.user.userProfile?.avatarUrl || null,
       };
     })
     .filter((f) => f.distanceKm <= radiusKm)
@@ -219,6 +229,7 @@ export async function searchProducts(options: {
   userLng?: number;
   minPrice?: number;
   maxPrice?: number;
+  viewerId?: string | undefined;
 }) {
   const userLat = options.userLat || 9.0125;
   const userLng = options.userLng || 38.7636;
@@ -283,6 +294,25 @@ export async function searchProducts(options: {
     ])
   );
 
+  // Resolve the viewer's favorite/saved state in bulk when authenticated
+  const listingIds = dbListings.map((l) => l.id);
+  const [favRows, savedRows] = await Promise.all([
+    options.viewerId && listingIds.length > 0
+      ? prisma.productFavorite.findMany({
+          where: { buyerId: options.viewerId, listingId: { in: listingIds } },
+          select: { listingId: true },
+        })
+      : Promise.resolve([] as { listingId: string }[]),
+    options.viewerId && farmerIds.length > 0
+      ? prisma.savedFarmer.findMany({
+          where: { buyerId: options.viewerId, farmerId: { in: farmerIds } },
+          select: { farmerId: true },
+        })
+      : Promise.resolve([] as { farmerId: string }[]),
+  ]);
+  const favSet = new Set(favRows.map((f) => f.listingId));
+  const savedFarmerSet = new Set(savedRows.map((s) => s.farmerId));
+
   const mapped = await Promise.all(
     dbListings.map(async (l) => {
       const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
@@ -326,6 +356,8 @@ export async function searchProducts(options: {
         images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
         intercityEligible: l.intercityEligible,
         status: l.status,
+        isFavorite: options.viewerId ? favSet.has(l.id) : false,
+        isSaved: options.viewerId ? savedFarmerSet.has(l.farmerId) : false,
       };
     })
   );
@@ -426,11 +458,11 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
 }
 
 /** 3c. Public Farmer Profile with Listings */
-export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userLng = 38.7636) {
+export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userLng = 38.7636, viewerId?: string) {
   const profile = await prisma.farmerProfile.findFirst({
     where: { OR: [{ userId: farmerId }, { id: farmerId }] },
     include: {
-      user: { select: { id: true, fullName: true } },
+      user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       market: { include: { city: true } },
       productListings: {
         where: { status: 'ACTIVE' },
@@ -448,6 +480,14 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
   });
 
   const dist = haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude);
+  const isSaved = viewerId
+    ? Boolean(
+        await prisma.savedFarmer.findUnique({
+          where: { buyerId_farmerId: { buyerId: viewerId, farmerId: profile.userId } },
+          select: { id: true },
+        })
+      )
+    : false;
   const products = profile.productListings.map((l) => ({
     id: l.id,
     name: l.name,
@@ -470,8 +510,8 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
     distanceDisplay: `${dist} km`,
     rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
     reviewsCount: ratingAgg._count.rating || 0,
-    isSaved: false,
-    avatarUrl: '/images/avatar_abebe_hd.jpg',
+    isSaved,
+    avatarUrl: profile.user.userProfile?.avatarUrl || null,
     activeProductsCount: products.length,
     products,
   };
@@ -1468,6 +1508,7 @@ export async function getSavedFarmers(ctx: BuyerContext, userLat = 9.0125, userL
     include: {
       farmer: {
         include: {
+          userProfile: { select: { avatarUrl: true } },
           farmerProfile: { include: { market: { include: { city: true } } } },
           productListings: { where: { status: 'ACTIVE' } },
         },
@@ -1514,7 +1555,7 @@ export async function getSavedFarmers(ctx: BuyerContext, userLat = 9.0125, userL
       productsSummary: productsList.join(', ') || 'No active listings',
       priceRangeDisplay: 'Farm Gate Pricing',
       isSaved: true,
-      avatarUrl: '/images/avatar_abebe_hd.jpg',
+      avatarUrl: f.userProfile?.avatarUrl || null,
     };
   });
 }

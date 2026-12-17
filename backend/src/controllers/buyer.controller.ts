@@ -71,7 +71,8 @@ export async function handleGetNearbyFarmers(req: Request, res: Response, next: 
       });
     }
 
-    const data = await getNearbyFarmers(lat, lng, radius);
+    const viewerId = req.auth?.sub;
+    const data = await getNearbyFarmers(lat, lng, radius, viewerId);
     return res.json({ success: true, count: data.length, data });
   } catch (err: any) {
     return next(err);
@@ -94,6 +95,7 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
       userLng?: number;
       minPrice?: number;
       maxPrice?: number;
+      viewerId?: string | undefined;
     } = {
       userLat,
       userLng,
@@ -104,6 +106,7 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
     if (sortBy) options.sortBy = sortBy as any;
     if (minPrice) options.minPrice = parseFloat(String(minPrice));
     if (maxPrice) options.maxPrice = parseFloat(String(maxPrice));
+    options.viewerId = req.auth?.sub;
 
     const data = await searchProducts(options);
 
@@ -157,7 +160,7 @@ export async function handleGetFarmerProfile(req: Request, res: Response, next: 
     const lat = req.query.lat ? parseFloat(req.query.lat as string) : undefined;
     const lng = req.query.lng ? parseFloat(req.query.lng as string) : undefined;
 
-    const data = await getFarmerProfile(farmerId, lat, lng);
+    const data = await getFarmerProfile(farmerId, lat, lng, req.auth?.sub);
     if (!data) {
       return res.status(404).json({
         success: false,

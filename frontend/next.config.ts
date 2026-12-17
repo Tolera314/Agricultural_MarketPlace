@@ -21,6 +21,7 @@ const resolvedApiUrl = rawApiUrl
 
 const nextConfig: NextConfig = {
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: 'https',

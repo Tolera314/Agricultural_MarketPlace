@@ -11,6 +11,7 @@ export interface AuthUser {
   isVerified: boolean;
   onboardingStatus?: string;
   createdAt?: string;
+  avatarUrl?: string | null;
 }
 
 export interface AuthState {

@@ -50,6 +50,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { AgriMarketLogo } from '@/components/brand/AgriMarketLogo';
 import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
@@ -60,17 +61,19 @@ import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
 import { BuyerChatView } from '@/components/chat/BuyerChatView';
+import { useLanguage } from '@/context/LanguageContext';
+import { SupportAssistant } from '@/components/support/SupportAssistant';
 
 const BUYER_NAV_ITEMS = [
-  { id: 'dashboard', label: 'Overview', href: '/dashboard/buyer', icon: LayoutDashboard },
-  { id: 'products', label: 'Browse Products', href: '/dashboard/buyer/products', icon: Search },
-  { id: 'orders', label: 'My Orders', href: '/dashboard/buyer/orders', icon: Package },
-  { id: 'farmers', label: 'Saved Farmers', href: '/dashboard/buyer/farmers', icon: Store },
-  { id: 'favorites', label: 'Favorites', href: '/dashboard/buyer/favorites', icon: Heart },
-  { id: 'addresses', label: 'Delivery Addresses', href: '/dashboard/buyer/addresses', icon: MapPin },
-  { id: 'messages', label: 'Messages', href: '/dashboard/buyer/messages', icon: MessageSquare },
-  { id: 'profile', label: 'Profile', href: '/dashboard/buyer/profile', icon: User },
-  { id: 'settings', label: 'Settings', href: '/dashboard/buyer/settings', icon: Settings },
+  { id: 'dashboard', label: 'Overview', i18nKey: 'buyer.nav.overview', href: '/dashboard/buyer', icon: LayoutDashboard },
+  { id: 'products', label: 'Browse Products', i18nKey: 'buyer.nav.products', href: '/dashboard/buyer/products', icon: Search },
+  { id: 'orders', label: 'My Orders', i18nKey: 'buyer.nav.orders', href: '/dashboard/buyer/orders', icon: Package },
+  { id: 'farmers', label: 'All Farmers', i18nKey: 'buyer.nav.farmers', href: '/dashboard/buyer/farmers', icon: Store },
+  { id: 'favorites', label: 'Favorites', i18nKey: 'buyer.nav.favorites', href: '/dashboard/buyer/favorites', icon: Heart },
+  { id: 'addresses', label: 'Delivery Addresses', i18nKey: 'buyer.nav.addresses', href: '/dashboard/buyer/addresses', icon: MapPin },
+  { id: 'messages', label: 'Messages', i18nKey: 'buyer.nav.messages', href: '/dashboard/buyer/messages', icon: MessageSquare },
+  { id: 'profile', label: 'Profile', i18nKey: 'buyer.nav.profile', href: '/dashboard/buyer/profile', icon: User },
+  { id: 'settings', label: 'Settings', i18nKey: 'buyer.nav.profile', href: '/dashboard/buyer/settings', icon: Settings },
 ] as const;
 
 // ─── Interfaces ───────────────────────────────────────────────
@@ -180,6 +183,9 @@ function BuyerDashboardContent(props: any) {
   const [products, setProducts] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [savedFarmers, setSavedFarmers] = useState<any[]>([]);
+  const [farmersDirectory, setFarmersDirectory] = useState<any[]>([]);
+  const [farmersFilter, setFarmersFilter] = useState<'all' | 'saved'>('all');
+  const [farmersSearch, setFarmersSearch] = useState('');
   const [favorites, setFavorites] = useState<any[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -202,9 +208,6 @@ function BuyerDashboardContent(props: any) {
   const [checkoutPreview, setCheckoutPreview] = useState<any | null>(null);
   const [loadingCheckoutPreview, setLoadingCheckoutPreview] = useState(false);
   const [uploadingVerifyPhoto, setUploadingVerifyPhoto] = useState(false);
-  const [buyerLanguage, setBuyerLanguage] = useState<string>(() =>
-    typeof window !== 'undefined' ? localStorage.getItem('agri_buyer_lang') || 'en' : 'en'
-  );
   const [smsUpdates, setSmsUpdates] = useState<boolean>(() =>
     typeof window !== 'undefined' ? localStorage.getItem('agri_buyer_sms') !== 'false' : true
   );
@@ -298,20 +301,13 @@ function BuyerDashboardContent(props: any) {
     );
   };
 
-  // Support Form State
-  const [supportForm, setSupportForm] = useState({
-    subject: '',
-    category: 'ORDER_ISSUE',
-    orderId: '',
-    message: '',
-  });
-
   // Loading & Feedback States
   const [isLoading, setIsLoading] = useState(true);
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // User Profile
   const { user } = useAuth();
+  const { language: buyerLanguage, setLanguage: setBuyerLanguageContext, t } = useLanguage();
   const cachedUser = getCachedUserProfile();
   const [userProfile, setUserProfile] = useState<{ fullName: string; phone: string; role: string }>(() => ({
     fullName: user?.fullName || cachedUser?.fullName || 'Customer',
@@ -371,12 +367,17 @@ function BuyerDashboardContent(props: any) {
         else if (addrRes.data.length > 0) setSelectedAddressId(addrRes.data[0].id);
       }
 
-      // 4. Saved Farmers & Favorites
-      const savedRes = await buyerApi.getSavedFarmers().catch(() => null);
+      // 4. Saved Farmers & Favorites + full eligible farmers directory
+      const [savedRes, favRes, farmersRes] = await Promise.all([
+        buyerApi.getSavedFarmers().catch(() => null),
+        buyerApi.getFavorites().catch(() => null),
+        buyerApi.getNearbyFarmers().catch(() => null),
+      ]);
       if (savedRes?.data) setSavedFarmers(savedRes.data);
-
-      const favRes = await buyerApi.getFavorites().catch(() => null);
       if (favRes?.data) setFavorites(favRes.data);
+      if (farmersRes?.data && Array.isArray(farmersRes.data)) {
+        setFarmersDirectory(farmersRes.data);
+      }
 
       // 5. Notifications
       const notifRes = await buyerApi.getNotifications().catch(() => null);
@@ -803,57 +804,75 @@ function BuyerDashboardContent(props: any) {
 
   // ─── Saved Farmers & Favorites Toggles ──────────────────────
   const handleToggleSavedFarmer = async (farmerId: string) => {
+    // Optimistic UI update
+    const wasSaved = farmersDirectory.find((f) => f.id === farmerId)?.isSaved
+      ?? savedFarmers.some((f) => f.id === farmerId);
+    setFarmersDirectory((prev) =>
+      prev.map((f) => (f.id === farmerId ? { ...f, isSaved: !wasSaved } : f))
+    );
     try {
       const res = await buyerApi.toggleSavedFarmer(farmerId);
-      showNotification(res.data.isSaved ? 'Farmer saved.' : 'Farmer removed from saved.');
+      const isSaved = Boolean(res.data?.isSaved);
+      setFarmersDirectory((prev) =>
+        prev.map((f) => (f.id === farmerId ? { ...f, isSaved } : f))
+      );
+      showNotification(isSaved ? 'Farmer saved.' : 'Farmer removed from saved.');
       fetchAllData();
     } catch (err) {
+      setFarmersDirectory((prev) =>
+        prev.map((f) => (f.id === farmerId ? { ...f, isSaved: wasSaved } : f))
+      );
       console.error(err);
     }
   };
 
   const handleToggleFavorite = async (listingId: string) => {
+    const prevProduct = products.find((p) => p.id === listingId);
+    const wasFavorite = Boolean(prevProduct?.isFavorite);
+    // Optimistic UI update — heart fills instantly
+    setProducts((prev) =>
+      prev.map((p) => (p.id === listingId ? { ...p, isFavorite: !wasFavorite } : p))
+    );
+    if (wasFavorite) {
+      setFavorites((prev) => prev.filter((f) => f.id !== listingId));
+    } else if (prevProduct) {
+      setFavorites((prev) =>
+        prev.some((f) => f.id === listingId) ? prev : [...prev, { ...prevProduct, isFavorite: true }]
+      );
+    }
     try {
       const res = await buyerApi.toggleFavorite(listingId);
-      showNotification(res.data.isFavorite ? 'Saved to Favorites.' : 'Removed from Favorites.');
-      fetchAllData();
-    } catch (err) {
-      console.error(err);
+      const isFavorite = Boolean(res.data?.isFavorite);
+      setProducts((prev) =>
+        prev.map((p) => (p.id === listingId ? { ...p, isFavorite } : p))
+      );
+      if (!isFavorite) {
+        setFavorites((prev) => prev.filter((f) => f.id !== listingId));
+      }
+      showNotification(isFavorite ? 'Saved to Favorites.' : 'Removed from Favorites.');
+    } catch (err: any) {
+      // Roll back optimistic state on failure
+      setProducts((prev) =>
+        prev.map((p) => (p.id === listingId ? { ...p, isFavorite: wasFavorite } : p))
+      );
+      if (!wasFavorite) {
+        setFavorites((prev) => prev.filter((f) => f.id !== listingId));
+      } else if (prevProduct) {
+        setFavorites((prev) =>
+          prev.some((f) => f.id === listingId) ? prev : [...prev, prevProduct]
+        );
+      }
+      showNotification(err?.message || 'Could not update favorites. Please try again.', 'error');
     }
   };
 
-  // ─── Support Request ────────────────────────────────────────
-  const handleSubmitSupport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await buyerApi.createSupportTicket(supportForm);
-      showNotification('Support inquiry submitted. We will contact you shortly.');
-      setIsSupportOpen(false);
-      setSupportForm({ subject: '', category: 'ORDER_ISSUE', orderId: '', message: '' });
-    } catch (err: any) {
-      showNotification(err.message || 'Failed to submit inquiry.', 'error');
-    }
-  };
+  // ─── Support (handled by shared SupportAssistant chatbot) ──
 
   const SidebarContent = () => (
     <div className="flex flex-col h-full bg-[#003D31] text-white">
       {/* Brand Header */}
       <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
-            <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
-              <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
-              <path d="M16 26C16 26 9 24 7 18C5 12 11 9 11 9C11 9 13 16 17 21C17.5 21.6 18 22.2 18 22.2" fill="#059669" />
-              <path d="M20 26C20 26 27 24 29 18C31 12 25 9 25 9C25 9 23 16 19 21C18.5 21.6 18 22.2 18 22.2" fill="#34D399" />
-            </svg>
-          </div>
-          <div>
-            <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
-            <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Buyer Portal
-            </p>
-          </div>
-        </Link>
+        <AgriMarketLogo href="/" subtitle="Buyer Portal" />
         <button
           onClick={() => setSidebarOpen(false)}
           className="lg:hidden text-white/70 hover:text-white cursor-pointer"
@@ -884,7 +903,7 @@ function BuyerDashboardContent(props: any) {
             >
               <div className="flex items-center gap-3">
                 <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
-                <span>{item.label}</span>
+                <span>{t(item.i18nKey, item.label)}</span>
               </div>
             </Link>
           );
@@ -1718,91 +1737,157 @@ function BuyerDashboardContent(props: any) {
           {/* TAB 4: SAVED FARMERS */}
           {activeTab === 'farmers' && (
             <div className="space-y-6">
-              <div>
-                <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
-                  Saved Farmers
-                </h2>
-                <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                  Direct access to your trusted local producers and their current harvest
-                </p>
-              </div>
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
+                    {t('buyer.farmers.title', 'Verified Ethiopian Farmers Directory')}
+                  </h2>
+                  <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
+                    {t('buyer.farmers.subtitle', 'Discover all verified producers nationwide or filter your saved favorite farms.')}
+                  </p>
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {savedFarmers.length === 0 ? (
-                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
-                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No saved farmers yet</p>
-                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Save farmers from your overview or product pages for quick direct reordering.</p>
+                {/* All / Saved filter + search */}
+                <div className="flex items-center gap-2">
+                  <div className="flex rounded-xl overflow-hidden border border-[#E5EDE7] dark:border-[#132A20]">
                     <button
-                      onClick={() => setActiveTab('products')}
-                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
+                      onClick={() => setFarmersFilter('all')}
+                      className={`px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                        farmersFilter === 'all'
+                          ? 'bg-[#075C3B] text-white'
+                          : 'bg-white dark:bg-[#0D221A] text-[#517663] dark:text-[#88B8A0]'
+                      }`}
                     >
-                      Explore Harvest Catalog
+                      {t('buyer.farmers.filterAll', 'All Eligible Farmers')}
+                    </button>
+                    <button
+                      onClick={() => setFarmersFilter('saved')}
+                      className={`px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                        farmersFilter === 'saved'
+                          ? 'bg-[#075C3B] text-white'
+                          : 'bg-white dark:bg-[#0D221A] text-[#517663] dark:text-[#88B8A0]'
+                      }`}
+                    >
+                      {t('buyer.farmers.filterSaved', 'Saved Farms Only')}
                     </button>
                   </div>
-                ) : savedFarmers.map((farmer) => (
-                  <div
-                    key={farmer.id}
-                    className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-14 h-14 rounded-full overflow-hidden border border-[#E5EDE7] relative shrink-0">
-                        <Image
-                          src={farmer.avatarUrl || '/images/avatar_abebe_hd.jpg'}
-                          alt={farmer.name}
-                          width={56}
-                          height={56}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                          {farmer.name}
-                        </h3>
-                        <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                          {farmer.farmName}
-                        </p>
-                        <div className="flex items-center text-amber-500 font-semibold text-xs mt-1">
-                          <Star className="w-3.5 h-3.5 fill-current mr-1" />
-                          <span>{farmer.rating} ({farmer.reviewsCount} reviews)</span>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      value={farmersSearch}
+                      onChange={(e) => setFarmersSearch(e.target.value)}
+                      placeholder={t('common.search', 'Search')}
+                      className="pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#0D221A] text-[#1E2923] dark:text-white focus:outline-none focus:border-[#075C3B] w-44"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {(() => {
+                const q = farmersSearch.trim().toLowerCase();
+                const list = (farmersDirectory.length > 0 ? farmersDirectory : savedFarmers).filter((f) => {
+                  if (farmersFilter === 'saved' && !f.isSaved) return false;
+                  if (!q) return true;
+                  return [f.name, f.farmName, f.locationName, f.productsSummary]
+                    .filter(Boolean)
+                    .some((v) => String(v).toLowerCase().includes(q));
+                });
+                return list.length === 0 ? (
+                  <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
+                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">
+                      {farmersFilter === 'saved' ? 'No saved farmers yet' : 'No verified farmers found'}
+                    </p>
+                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
+                      {farmersFilter === 'saved'
+                        ? 'Save farmers from your overview or product pages for quick direct reordering.'
+                        : 'Verified farmers in your service area will appear here once they list produce.'}
+                    </p>
+                    {farmersFilter === 'saved' && (
+                      <button
+                        onClick={() => setFarmersFilter('all')}
+                        className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
+                      >
+                        Browse All Farmers
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {list.map((farmer) => (
+                      <div
+                        key={farmer.id}
+                        className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
+                      >
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-14 h-14 rounded-full overflow-hidden border border-[#E5EDE7] relative shrink-0">
+                            <Image
+                              src={farmer.avatarUrl || '/images/avatar_abebe_hd.jpg'}
+                              alt={farmer.name}
+                              width={56}
+                              height={56}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div>
+                            <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                              {farmer.name}
+                            </h3>
+                            <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
+                              {farmer.farmName}
+                            </p>
+                            <div className="flex items-center text-amber-500 font-semibold text-xs mt-1">
+                              <Star className="w-3.5 h-3.5 fill-current mr-1" />
+                              <span>{farmer.rating} ({farmer.reviewsCount} reviews)</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-xs space-y-1 text-[#517663] dark:text-[#88B8A0]">
+                          <div><strong>Location:</strong> {farmer.locationName} ({farmer.distanceDisplay || `${farmer.distanceKm} km away`})</div>
+                          {farmer.priceRangeDisplay && (
+                            <div><strong>Harvest Range:</strong> {farmer.priceRangeDisplay}</div>
+                          )}
+                          {farmer.productsSummary && (
+                            <div><strong>Main Crops:</strong> {farmer.productsSummary}</div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 pt-2 border-t border-[#E5EDE7] dark:border-[#132A20]">
+                          <button
+                            type="button"
+                            onClick={() => handleStartChatWithFarmer(farmer.id)}
+                            className="py-1.5 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-100 border border-emerald-200/50 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>{t('buyer.farmers.message', 'Message')}</span>
+                          </button>
+                          <button
+                            onClick={() => {
+                              setSearchQuery(farmer.name);
+                              setActiveTab('products');
+                            }}
+                            className="flex-1 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold transition-colors cursor-pointer text-center"
+                          >
+                            {t('buyer.farmers.viewProduce', 'View Produce')}
+                          </button>
+                          <button
+                            onClick={() => handleToggleSavedFarmer(farmer.id)}
+                            className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                              farmer.isSaved
+                                ? 'bg-red-50 dark:bg-red-950/40 text-red-500'
+                                : 'bg-[#EBF2EE] dark:bg-[#11241B] text-emerald-700 dark:text-emerald-400 hover:text-red-600'
+                            }`}
+                            title={farmer.isSaved ? t('buyer.farmers.saved', 'Saved') : t('buyer.farmers.saveFarm', 'Save Farm')}
+                          >
+                            <Heart className={`w-4 h-4 ${farmer.isSaved ? 'fill-current' : ''}`} />
+                          </button>
                         </div>
                       </div>
-                    </div>
-
-                    <div className="text-xs space-y-1 text-[#517663] dark:text-[#88B8A0]">
-                      <div><strong>Location:</strong> {farmer.locationName} ({farmer.distanceKm} km away)</div>
-                      <div><strong>Harvest Range:</strong> {farmer.priceRangeDisplay}</div>
-                      <div><strong>Main Crops:</strong> {farmer.productsSummary}</div>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-2 border-t border-[#E5EDE7] dark:border-[#132A20]">
-                      <button
-                        type="button"
-                        onClick={() => handleStartChatWithFarmer(farmer.id)}
-                        className="py-1.5 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-100 border border-emerald-200/50 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>Message</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          setSearchQuery(farmer.name);
-                          setActiveTab('products');
-                        }}
-                        className="flex-1 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold transition-colors cursor-pointer text-center"
-                      >
-                        View Harvest
-                      </button>
-                      <button
-                        onClick={() => handleToggleSavedFarmer(farmer.id)}
-                        className="p-2 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] text-emerald-700 dark:text-emerald-400 hover:text-red-600 transition-colors cursor-pointer"
-                        title="Saved"
-                      >
-                        <Heart className="w-4 h-4 fill-current" />
-                      </button>
-                    </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1811,7 +1896,7 @@ function BuyerDashboardContent(props: any) {
             <div className="space-y-6">
               <div>
                 <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
-                  Favorite Products
+                  {t('buyer.favorites.title', 'Favorite Products')}
                 </h2>
                 <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
                   Quickly repurchase your preferred seasonal produce
@@ -1847,9 +1932,18 @@ function BuyerDashboardContent(props: any) {
                         <span className="font-bold text-xs text-[#1E2923] dark:text-white">
                           {prod.name}
                         </span>
-                        <span className="text-xs font-bold text-[#075C3B] dark:text-[#34D399]">
-                          ETB {prod.pricePerUnit} /{prod.unit}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-[#075C3B] dark:text-[#34D399]">
+                            ETB {prod.pricePerUnit} /{prod.unit}
+                          </span>
+                          <button
+                            onClick={() => handleToggleFavorite(prod.id)}
+                            className="p-1 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+                            title={t('buyer.favorites.remove', 'Remove Favorite')}
+                          >
+                            <Heart className="w-4 h-4 fill-current" />
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
                         {prod.farmerName} • {prod.distanceDisplay}
@@ -1997,16 +2091,13 @@ function BuyerDashboardContent(props: any) {
               <div className="space-y-4 text-xs">
                 <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
                   <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">Language</div>
+                    <div className="font-bold text-[#1E2923] dark:text-white">{t('buyer.settings.language', 'Language')}</div>
                     <div className="text-[11px] text-[#7A9988]">Select platform language</div>
                   </div>
                   <select
                     value={buyerLanguage}
                     onChange={(e) => {
-                      setBuyerLanguage(e.target.value);
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('agri_buyer_lang', e.target.value);
-                      }
+                      setBuyerLanguageContext(e.target.value);
                       showNotification('Language preference updated.');
                     }}
                     className="p-1.5 rounded-lg border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
@@ -2783,61 +2874,17 @@ function BuyerDashboardContent(props: any) {
               </button>
             </div>
 
-            <form onSubmit={handleSubmitSupport} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-[#517663] mb-1">Topic / Subject</label>
-                <input
-                  type="text"
-                  required
-                  value={supportForm.subject}
-                  onChange={(e) => setSupportForm({ ...supportForm, subject: e.target.value })}
-                  placeholder="e.g. Delivery delay inquiry or quality question"
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#517663] mb-1">Category</label>
-                <select
-                  value={supportForm.category}
-                  onChange={(e) => setSupportForm({ ...supportForm, category: e.target.value })}
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                >
-                  <option value="ORDER_ISSUE">Order / Delivery Issue</option>
-                  <option value="PAYMENT_INQUIRY">Payment Verification</option>
-                  <option value="PRODUCE_QUALITY">Produce Quality Feedback</option>
-                  <option value="GENERAL">General Platform Inquiry</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#517663] mb-1">Message</label>
-                <textarea
-                  rows={4}
-                  required
-                  value={supportForm.message}
-                  onChange={(e) => setSupportForm({ ...supportForm, message: e.target.value })}
-                  placeholder="Describe your request or issue..."
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsSupportOpen(false)}
-                  className="px-4 py-2 border rounded-xl text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#075C3B] hover:bg-[#05482D] text-white rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Submit Inquiry
-                </button>
-              </div>
-            </form>
+            <SupportAssistant
+              role="buyer"
+              onSubmitTicket={async ({ subject, message }) => {
+                await buyerApi.createSupportTicket({
+                  subject,
+                  message,
+                  category: 'GENERAL',
+                });
+              }}
+              maxHeightClass="max-h-72"
+            />
           </div>
         </div>
       )}
