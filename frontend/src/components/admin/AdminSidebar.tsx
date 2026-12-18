@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { adminApi } from '@/lib/adminApi';
 import {
   LayoutDashboard,
   Package,
@@ -50,6 +51,22 @@ interface AdminSidebarProps {
 
 export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
   const pathname = usePathname();
+  const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    adminApi
+      .getModerationReports({ status: 'PENDING', limit: 1 })
+      .then((res) => {
+        if (active && typeof res?.counts?.pending === 'number') {
+          setPendingReportsCount(res.counts.pending);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   const SidebarBody = () => (
     <div className="flex flex-col h-full bg-[#003D31] text-white">
@@ -88,7 +105,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
           const isActive =
             item.href === '/dashboard/admin'
               ? pathname === '/dashboard/admin'
-              : pathname.startsWith(item.href);
+              : Boolean(pathname?.startsWith(item.href));
 
           return (
             <Link
@@ -103,7 +120,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
                   : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <Icon
                   className={`w-4 h-4 shrink-0 transition-colors ${
                     isActive ? 'text-white' : 'text-[#8AA899]'
@@ -111,6 +128,14 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
                 />
                 <span className="truncate">{item.name}</span>
               </div>
+              {item.href === '/dashboard/admin/moderation' && pendingReportsCount > 0 && (
+                <span
+                  aria-label={`${pendingReportsCount} pending moderation reports`}
+                  className="ml-2 shrink-0 inline-flex items-center justify-center rounded-full bg-amber-400 text-[#003D31] px-2 py-0.5 text-[10px] font-extrabold"
+                >
+                  {pendingReportsCount > 99 ? '99+' : pendingReportsCount}
+                </span>
+              )}
             </Link>
           );
         })}

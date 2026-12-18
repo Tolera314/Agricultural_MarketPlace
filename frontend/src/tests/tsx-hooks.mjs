@@ -31,7 +31,12 @@ export async function resolve(specifier, context, nextResolve) {
     return { shortCircuit: true, url: 'data:text/javascript,export default {};' };
   }
 
-  if (specifier === 'next/dynamic' || specifier === 'next/link' || specifier === 'next/image') {
+  if (
+    specifier === 'next/dynamic' ||
+    specifier === 'next/link' ||
+    specifier === 'next/image' ||
+    specifier === 'next/navigation'
+  ) {
     return nextResolve(`${specifier}.js`, context);
   }
 

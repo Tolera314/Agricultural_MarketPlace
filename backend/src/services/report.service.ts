@@ -18,6 +18,12 @@ import {
   BusinessRuleError,
 } from '../utils/errors.js';
 import { AdminService } from './admin.service.js';
+import { RatingService } from './rating.service.js';
+
+function getReportEscalationThreshold(): number {
+  const raw = Number(process.env.REPORT_ESCALATION_THRESHOLD);
+  return Number.isInteger(raw) && raw >= 2 ? raw : 3;
+}
 
 export const ALLOWED_REPORT_TARGET_TYPES = [
   'FARMER',
@@ -274,6 +280,52 @@ export class ReportService {
           })),
         })
         .catch(() => undefined);
+
+      // Multi-reporter escalation alert (non-punitive alert; zero auto-suspension or rating change)
+      if (resolvedUserId) {
+        const threshold = getReportEscalationThreshold();
+        const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const distinctReporters = await prisma.report.findMany({
+          where: {
+            reportedUserId: resolvedUserId,
+            status: { in: [ReportStatus.PENDING, ReportStatus.UNDER_REVIEW] },
+            createdAt: { gte: since24h },
+          },
+          select: { reporterId: true },
+          distinct: ['reporterId'],
+        });
+
+        if (distinctReporters.length >= threshold) {
+          const alreadyEscalated = await prisma.notification.findFirst({
+            where: {
+              type: 'REPORT_ESCALATION',
+              createdAt: { gte: since24h },
+              metadata: { path: ['reportedUserId'], equals: resolvedUserId },
+            },
+            select: { id: true },
+          });
+
+          if (!alreadyEscalated) {
+            await prisma.notification
+              .createMany({
+                data: admins.map((adm) => ({
+                  userId: adm.id,
+                  type: 'REPORT_ESCALATION',
+                  channel: 'IN_APP',
+                  status: 'SENT',
+                  title: 'Priority Escalation: Multiple Reports Received',
+                  message: `${distinctReporters.length} distinct buyers submitted safety reports regarding the same account in the past 24 hours.`,
+                  metadata: {
+                    reportedUserId: resolvedUserId,
+                    distinctReporterCount: distinctReporters.length,
+                    latestReportId: report.id,
+                  },
+                })),
+              })
+              .catch(() => undefined);
+          }
+        }
+      }
     }
 
     return {
@@ -651,6 +703,16 @@ export class ReportService {
       );
     }
 
+    if ((action === 'HIDE_REVIEW' || action === 'RESTORE_REVIEW') && input.reviewId) {
+      const moderatedRev = await prisma.review.findUnique({
+        where: { id: String(input.reviewId) },
+        select: { targetUserId: true, targetRole: true },
+      });
+      if (moderatedRev?.targetUserId) {
+        await RatingService.invalidateRatingCache(moderatedRev.targetUserId, moderatedRev.targetRole);
+      }
+    }
+
     return updatedReport;
   }
 
@@ -691,6 +753,8 @@ export class ReportService {
 
       return r;
     });
+
+    await RatingService.invalidateRatingCache(existing.targetUserId, existing.targetRole);
 
     return updated;
   }

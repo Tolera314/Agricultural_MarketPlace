@@ -1,7 +1,7 @@
 import type { UploadApiResponse, UploadApiOptions } from 'cloudinary';
 import crypto from 'crypto';
 import cloudinary, { isCloudinaryConfigured, configureCloudinary } from '../config/cloudinary.js';
-import { FileUploadError } from '../utils/errors.js';
+import { FileUploadError, ServiceUnavailableError } from '../utils/errors.js';
 
 export interface UploadedAssetResult {
   publicId: string;
@@ -167,11 +167,19 @@ export async function uploadToCloudinary(
       uploadOptions.public_id = options.publicId;
     }
 
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const uploadStream = cloudinary.uploader.upload_stream(
         uploadOptions,
         (error?: any, result?: UploadApiResponse) => {
           if (error || !result) {
+            if (process.env.NODE_ENV === 'production') {
+              return reject(
+                new ServiceUnavailableError(
+                  'Media storage service could not complete the upload. Please try again shortly.',
+                  'CLOUDINARY_UPLOAD_FAILED'
+                )
+              );
+            }
             console.warn('[Cloudinary Warning] Upload failed, falling back to memory buffer:', error?.message);
             inMemoryAssetStore.set(fullPublicId, {
               buffer,
@@ -202,6 +210,13 @@ export async function uploadToCloudinary(
 
       uploadStream.end(buffer);
     });
+  }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new ServiceUnavailableError(
+      'Media upload storage is not configured in this production environment.',
+      'CLOUDINARY_NOT_CONFIGURED'
+    );
   }
 
   // 2. Resilient In-Memory Buffer Fallback (for CI, test, or environments without live cloud credentials)

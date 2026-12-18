@@ -142,6 +142,9 @@ jobs:
       - name: Frontend Typecheck
         run: npx tsc --noEmit
 
+      - name: Frontend ESLint Check
+        run: npm run lint
+
       - name: Run Frontend Component & Integration Tests
         run: npm test
 
