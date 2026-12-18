@@ -1321,6 +1321,9 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
     (err as any).requiresLinkVerification = true;
     (err as any).email = email;
     (err as any).googleSub = sub;
+    // Return the verified Google ID token so clients that authenticated via an
+    // authorization code (single-use) can still complete the link flow.
+    (err as any).linkCredential = profile.idToken || null;
     throw err;
   }
 
