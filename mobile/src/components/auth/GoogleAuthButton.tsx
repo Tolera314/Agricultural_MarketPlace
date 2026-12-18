@@ -28,9 +28,14 @@ interface PendingLinkState {
   message: string;
 }
 
-function ConfiguredGoogleButton() {
+export interface GoogleAuthButtonProps {
+  mode?: 'signin' | 'link';
+  onLinked?: () => void;
+}
+
+function ConfiguredGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
   const router = useRouter();
-  const { loginWithGoogle, linkGoogle } = useAuth();
+  const { user: currentUser, loginWithGoogle, linkGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
   const [pendingLink, setPendingLink] = useState<PendingLinkState | null>(null);
   const [linkPassword, setLinkPassword] = useState('');
@@ -65,6 +70,22 @@ function ConfiguredGoogleButton() {
     lastHandledTokenRef.current = credential;
 
     const redirectUri = request?.redirectUri;
+
+    if (mode === 'link') {
+      void Promise.resolve().then(() => {
+        setBusy(false);
+        setPendingLink({
+          credential,
+          redirectUri,
+          email: currentUser?.email || 'your account email',
+          message: 'Enter your AgriMarket password to verify ownership and link this Google account.',
+        });
+        setLinkPassword('');
+        setLinkError(null);
+      });
+      return;
+    }
+
     let active = true;
 
     loginWithGoogle(credential, redirectUri)
@@ -98,7 +119,7 @@ function ConfiguredGoogleButton() {
     return () => {
       active = false;
     };
-  }, [response, request?.redirectUri, loginWithGoogle, router]);
+  }, [response, request?.redirectUri, mode, currentUser?.email, loginWithGoogle, router]);
 
   const handlePress = async () => {
     setBusy(true);
@@ -120,7 +141,12 @@ function ConfiguredGoogleButton() {
     try {
       const user = await linkGoogle(pendingLink.credential, linkPassword, pendingLink.redirectUri);
       setPendingLink(null);
-      router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+      if (mode === 'link') {
+        onLinked?.();
+        Alert.alert('Linked', 'Google account linked successfully.');
+      } else {
+        router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+      }
     } catch (err: unknown) {
       setLinkError(err instanceof Error ? err.message : 'Password verification failed.');
     } finally {
@@ -138,7 +164,11 @@ function ConfiguredGoogleButton() {
       >
         <Ionicons name="logo-google" size={18} color="#DB4437" />
         <Text style={styles.btnText}>
-          {busy ? 'Connecting to Google…' : 'Continue with Google'}
+          {busy
+            ? 'Connecting to Google…'
+            : mode === 'link'
+            ? 'Link Google Account'
+            : 'Continue with Google'}
         </Text>
       </TouchableOpacity>
 
@@ -185,7 +215,7 @@ function ConfiguredGoogleButton() {
   );
 }
 
-export function GoogleAuthButton() {
+export function GoogleAuthButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
   if (!GOOGLE_CLIENT_ID) {
     return (
       <TouchableOpacity
@@ -199,11 +229,13 @@ export function GoogleAuthButton() {
         activeOpacity={0.8}
       >
         <Ionicons name="logo-google" size={18} color="#DB4437" />
-        <Text style={styles.btnText}>Continue with Google</Text>
+        <Text style={styles.btnText}>
+          {mode === 'link' ? 'Link Google Account' : 'Continue with Google'}
+        </Text>
       </TouchableOpacity>
     );
   }
-  return <ConfiguredGoogleButton />;
+  return <ConfiguredGoogleButton mode={mode} onLinked={onLinked} />;
 }
 
 const styles = StyleSheet.create({
