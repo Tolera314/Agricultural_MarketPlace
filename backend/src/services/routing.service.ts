@@ -1,4 +1,5 @@
 import { ROUTING_CONFIG, getLocationConfig } from '../config/location.js';
+import prisma from '../config/prisma.js';
 import { cacheService } from '../config/redis.js';
 import {
   assertValidCoordinatePair,
@@ -24,6 +25,21 @@ export interface RouteCalculationResult {
   isStraightLineFallbackGeometry: boolean;
   cached: boolean;
   unavailableReason: string | null;
+}
+
+export interface PlaceSearchResult {
+  id: string;
+  label: string;
+  region: string | null;
+  latitude: number;
+  longitude: number;
+  source: 'database' | 'osm' | 'openrouteservice';
+}
+
+export interface PlaceSearchResponse {
+  query: string;
+  results: PlaceSearchResult[];
+  providerAvailable: boolean;
 }
 
 export interface IRoutingProvider {
@@ -268,6 +284,207 @@ export class RoutingService {
         unavailableReason: err?.message || 'ROUTING_PROVIDER_UNREACHABLE',
       };
     }
+  }
+
+  /**
+   * Resolves a human-readable town, market, neighborhood, or landmark name into validated coordinates.
+   * Combines registered Ethiopian platform hubs/markets first, then queries OpenStreetMap Nominatim
+   * or OpenRouteService Pelias so users never have to type latitude/longitude manually.
+   */
+  public async searchPlaces(rawQuery: string, limit = 5): Promise<PlaceSearchResponse> {
+    const query = rawQuery.trim().slice(0, 120);
+    if (query.length < 2) {
+      return { query, results: [], providerAvailable: true };
+    }
+
+    const clampedLimit = Math.min(8, Math.max(1, Number(limit) || 5));
+    const cfg = getLocationConfig();
+    const countryCode = cfg.defaultCountryCode.toLowerCase();
+    const cacheKey = `geo:place-search:${countryCode}:${query.toLowerCase()}:${clampedLimit}`;
+
+    const cached = await cacheService.get<PlaceSearchResponse>(cacheKey);
+    if (cached) {
+      return cached;
+    }
+
+    const collected: PlaceSearchResult[] = [];
+    const pushUnique = (item: PlaceSearchResult) => {
+      try {
+        const valid = assertValidCoordinatePair(item.latitude, item.longitude, 'geocode_result');
+        const duplicate = collected.some(
+          (existing) =>
+            (existing.label.toLowerCase() === item.label.toLowerCase() &&
+              Math.abs(existing.latitude - valid.latitude) < 0.02 &&
+              Math.abs(existing.longitude - valid.longitude) < 0.02) ||
+            (Math.abs(existing.latitude - valid.latitude) < 0.004 &&
+              Math.abs(existing.longitude - valid.longitude) < 0.004)
+        );
+        if (!duplicate) {
+          collected.push({
+            ...item,
+            latitude: Number(valid.latitude.toFixed(6)),
+            longitude: Number(valid.longitude.toFixed(6)),
+          });
+        }
+      } catch {
+        // Ignore out-of-range coordinates from upstream providers
+      }
+    };
+
+    // 1. Registered Ethiopian Cities & Markets (works reliably even offline)
+    const [dbCities, dbMarkets] = await Promise.all([
+      prisma.city.findMany({
+        where: {
+          isActive: true,
+          OR: [
+            { name: { contains: query, mode: 'insensitive' } },
+            { regionName: { contains: query, mode: 'insensitive' } },
+          ],
+        },
+        orderBy: { name: 'asc' },
+        take: clampedLimit,
+        select: { id: true, name: true, regionName: true, latitude: true, longitude: true },
+      }),
+      prisma.market.findMany({
+        where: {
+          isActive: true,
+          name: { contains: query, mode: 'insensitive' },
+        },
+        orderBy: { name: 'asc' },
+        take: clampedLimit,
+        select: {
+          id: true,
+          name: true,
+          latitude: true,
+          longitude: true,
+          city: { select: { name: true, regionName: true } },
+        },
+      }),
+    ]);
+
+    for (const c of dbCities) {
+      pushUnique({
+        id: `city:${c.id}`,
+        label: c.name,
+        region: c.regionName || 'Ethiopia',
+        latitude: c.latitude,
+        longitude: c.longitude,
+        source: 'database',
+      });
+    }
+
+    for (const m of dbMarkets) {
+      pushUnique({
+        id: `market:${m.id}`,
+        label: m.city?.name ? `${m.name}, ${m.city.name}` : m.name,
+        region: m.city?.regionName || m.city?.name || 'Ethiopia',
+        latitude: m.latitude,
+        longitude: m.longitude,
+        source: 'database',
+      });
+    }
+
+    // 2. External geocoding lookup when additional candidates are helpful
+    let providerAvailable = true;
+    const geocodingMode = (process.env.GEOCODING_PROVIDER || 'nominatim').trim().toLowerCase();
+    if (collected.length < clampedLimit && geocodingMode !== 'none') {
+      try {
+        if (ROUTING_CONFIG.provider === 'openrouteservice' && ROUTING_CONFIG.apiKey) {
+          let orsOrigin = 'https://api.openrouteservice.org';
+          if (ROUTING_CONFIG.apiUrl && ROUTING_CONFIG.apiUrl.startsWith('http')) {
+            orsOrigin = new URL(ROUTING_CONFIG.apiUrl).origin;
+          }
+          const orsUrl =
+            `${orsOrigin}/geocode/search?api_key=${encodeURIComponent(ROUTING_CONFIG.apiKey)}` +
+            `&text=${encodeURIComponent(query)}&boundary.country=${countryCode.toUpperCase()}&size=${clampedLimit}`;
+          const res = await fetch(orsUrl, {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(3500),
+          });
+          if (res.ok) {
+            const payload = (await res.json()) as {
+              features?: Array<{
+                properties?: { id?: string; label?: string; name?: string; region?: string; locality?: string };
+                geometry?: { coordinates?: [number, number] };
+              }>;
+            };
+            for (const f of payload.features || []) {
+              const coords = f.geometry?.coordinates;
+              const props = f.properties;
+              if (!coords || coords.length < 2) continue;
+              pushUnique({
+                id: `ors:${props?.id || `${coords[1]},${coords[0]}`}`,
+                label: props?.label || props?.name || query,
+                region: props?.region || props?.locality || null,
+                latitude: Number(coords[1]),
+                longitude: Number(coords[0]),
+                source: 'openrouteservice',
+              });
+              if (collected.length >= clampedLimit) break;
+            }
+          } else {
+            providerAvailable = false;
+          }
+        }
+
+        if (collected.length < clampedLimit) {
+          const nominatimBase = (
+            process.env.GEOCODING_API_URL || 'https://nominatim.openstreetmap.org/search'
+          ).replace(/\/+$/, '');
+          const nominatimUrl =
+            `${nominatimBase}?format=jsonv2&q=${encodeURIComponent(query)}` +
+            `&countrycodes=${encodeURIComponent(countryCode)}&limit=${clampedLimit}&addressdetails=1`;
+          const res = await fetch(nominatimUrl, {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'AgriMarket-Platform/1.0',
+            },
+            signal: AbortSignal.timeout(3500),
+          });
+          if (res.ok) {
+            const rows = (await res.json()) as Array<{
+              place_id?: number | string;
+              display_name?: string;
+              lat?: string;
+              lon?: string;
+              address?: { state?: string; city?: string; town?: string; county?: string };
+            }>;
+            for (const r of rows) {
+              const parts = (r.display_name || '').split(',').map((s) => s.trim()).filter(Boolean);
+              const shortLabel = parts.slice(0, 2).join(', ') || r.display_name || query;
+              const regionLabel =
+                r.address?.state || r.address?.city || r.address?.county || parts.slice(2, 4).join(', ') || null;
+              pushUnique({
+                id: `osm:${r.place_id || `${r.lat},${r.lon}`}`,
+                label: shortLabel,
+                region: regionLabel,
+                latitude: Number(r.lat),
+                longitude: Number(r.lon),
+                source: 'osm',
+              });
+              if (collected.length >= clampedLimit) break;
+            }
+            providerAvailable = true;
+          } else if (collected.length === 0) {
+            providerAvailable = false;
+          }
+        }
+      } catch {
+        providerAvailable = collected.length > 0;
+      }
+    }
+
+    const result: PlaceSearchResponse = {
+      query,
+      results: collected.slice(0, clampedLimit),
+      providerAvailable,
+    };
+
+    if (result.results.length > 0 || providerAvailable) {
+      await cacheService.set(cacheKey, result, 600);
+    }
+
+    return result;
   }
 }
 

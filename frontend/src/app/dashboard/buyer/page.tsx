@@ -2839,6 +2839,17 @@ function BuyerDashboardContent(props: any) {
                   center={{ latitude: addressForm.latitude, longitude: addressForm.longitude }}
                   zoom={14}
                   heightClassName="h-44"
+                  searchPlaceholder="Search neighborhood, subcity, or landmark..."
+                  onSearchPlaceSelect={(place) => {
+                    setAddressForm((prev) => ({
+                      ...prev,
+                      latitude: place.latitude,
+                      longitude: place.longitude,
+                      city: prev.city.trim() ? prev.city : (place.region || prev.city),
+                      streetAddress: prev.streetAddress.trim() ? prev.streetAddress : place.label,
+                    }));
+                    setAddressGpsStatus(`Pin selected: ${place.label}`);
+                  }}
                   onMapClick={(coords) => {
                     setAddressForm((prev) => ({
                       ...prev,
