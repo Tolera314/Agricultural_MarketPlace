@@ -1,0 +1,159 @@
+import React, { useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../contexts/AuthContext';
+import { Button, Input } from '../../components/ui';
+import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { ApiClientError } from '../../services/api';
+import { homeRouteForRole } from '../index';
+
+export default function LoginScreen() {
+  const router = useRouter();
+  const { login } = useAuth();
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    if (!identifier.trim() || !password) {
+      setError('Enter your phone number or email and password.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const user = await login({ identifier: identifier.trim(), password, rememberMe });
+      router.replace(homeRouteForRole(user.role) as any);
+    } catch (err: any) {
+      setError(err instanceof ApiClientError ? err.message : 'Login failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <View style={styles.brand}>
+          <View style={styles.logoBadge}>
+            <Ionicons name="leaf" size={30} color="#fff" />
+          </View>
+          <Text style={styles.brandName}>AgriMarket</Text>
+          <Text style={styles.brandTag}>Fresh from Ethiopian farms, to your door</Text>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.title}>Welcome back</Text>
+          <Text style={styles.subtitle}>Sign in to your account</Text>
+
+          {error ? (
+            <View style={styles.errorBox}>
+              <Ionicons name="alert-circle" size={16} color={Colors.danger} />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+
+          <Input
+            label="Phone or Email"
+            icon="person-outline"
+            value={identifier}
+            onChangeText={setIdentifier}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            placeholder="+2519... or you@example.com"
+          />
+          <Input
+            label="Password"
+            icon="lock-closed-outline"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            placeholder="••••••••"
+            onSubmitEditing={submit}
+          />
+
+          <View style={styles.rowBetween}>
+            <TouchableOpacity style={styles.checkRow} onPress={() => setRememberMe((v) => !v)}>
+              <Ionicons
+                name={rememberMe ? 'checkbox' : 'square-outline'}
+                size={18}
+                color={rememberMe ? Colors.primary : Colors.textMuted}
+              />
+              <Text style={styles.checkLabel}>Keep me signed in</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/(auth)/forgot-password')}>
+              <Text style={styles.link}>Forgot password?</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Button title="Sign In" onPress={submit} loading={loading} icon="log-in-outline" />
+
+          <View style={styles.footerRow}>
+            <Text style={styles.footerText}>New to AgriMarket?</Text>
+            <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
+              <Text style={styles.link}>Create account</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <Text style={styles.hint}>
+          Farmer, Buyer and Driver accounts use this app. Admin accounts should use the website.
+        </Text>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1, backgroundColor: Colors.background },
+  container: { flexGrow: 1, justifyContent: 'center', padding: Spacing.xl },
+  brand: { alignItems: 'center', marginBottom: Spacing.xxl },
+  logoBadge: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.md,
+  },
+  brandName: { fontSize: FontSize.xxxl, fontWeight: '800', color: Colors.primary },
+  brandTag: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 4, textAlign: 'center' },
+  card: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.xxl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.xxl,
+  },
+  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text },
+  subtitle: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.lg },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.dangerBg,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  errorText: { flex: 1, fontSize: FontSize.sm, color: Colors.danger, fontWeight: '600' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.lg },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  checkLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  link: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary },
+  footerRow: { flexDirection: 'row', justifyContent: 'center', gap: 4, marginTop: Spacing.lg },
+  footerText: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  hint: { textAlign: 'center', fontSize: FontSize.xs, color: Colors.textMuted, marginTop: Spacing.xl },
+});
