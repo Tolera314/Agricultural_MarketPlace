@@ -819,6 +819,301 @@ export async function getUserById(userId: string) {
   };
 }
 
+export interface UpdateProfileInput {
+  fullName?: string;
+  email?: string | null;
+  phone?: string | null;
+}
+
+/**
+ * Update authenticated user's self-service profile fields (fullName, email, phone).
+ * Enforces email/phone uniqueness, normalizes Ethiopian phone numbers, prevents mass assignment,
+ * and records an immutable AuditLog entry.
+ */
+export async function updateUserProfile(
+  userId: string,
+  input: UpdateProfileInput,
+  meta: RequestMetadata = {}
+) {
+  const existingUser = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      email: true,
+      role: true,
+      isActive: true,
+      isVerified: true,
+      onboardingStatus: true,
+      userProfile: { select: { avatarUrl: true } },
+    },
+  });
+
+  if (!existingUser || !existingUser.isActive) {
+    const err = new Error("User not found or account deactivated.");
+    (err as any).status = 404;
+    throw err;
+  }
+
+  let nextFullName = existingUser.fullName;
+  if (input.fullName !== undefined) {
+    if (typeof input.fullName !== "string") {
+      const err = new Error("Full name must be a valid string.");
+      (err as any).status = 400;
+      (err as any).field = "fullName";
+      throw err;
+    }
+    const trimmed = input.fullName.trim();
+    if (trimmed.length < 2 || trimmed.length > 120) {
+      const err = new Error("Full name must be between 2 and 120 characters.");
+      (err as any).status = 400;
+      (err as any).field = "fullName";
+      throw err;
+    }
+    nextFullName = trimmed;
+  }
+
+  let nextEmail = existingUser.email;
+  if (input.email !== undefined) {
+    if (input.email === null || (typeof input.email === "string" && input.email.trim() === "")) {
+      nextEmail = null;
+    } else if (typeof input.email === "string") {
+      const normalizedEmail = input.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        const err = new Error("Please enter a valid email address.");
+        (err as any).status = 400;
+        (err as any).field = "email";
+        throw err;
+      }
+      if (normalizedEmail !== existingUser.email) {
+        const collision = await prisma.user.findUnique({
+          where: { email: normalizedEmail },
+          select: { id: true },
+        });
+        if (collision && collision.id !== userId) {
+          const err = new Error("An account with this email address already exists.");
+          (err as any).status = 409;
+          (err as any).field = "email";
+          throw err;
+        }
+      }
+      nextEmail = normalizedEmail;
+    } else {
+      const err = new Error("Invalid email format.");
+      (err as any).status = 400;
+      (err as any).field = "email";
+      throw err;
+    }
+  }
+
+  let nextPhone = existingUser.phone;
+  if (input.phone !== undefined) {
+    if (input.phone === null || (typeof input.phone === "string" && input.phone.trim() === "")) {
+      nextPhone = null;
+    } else if (typeof input.phone === "string") {
+      let normalizedPhone: string;
+      try {
+        normalizedPhone = normalizeEthiopianPhone(input.phone.trim());
+      } catch (phoneErr: any) {
+        const err = new Error(phoneErr.message || "Invalid phone number format.");
+        (err as any).status = 400;
+        (err as any).field = "phone";
+        throw err;
+      }
+      if (normalizedPhone !== existingUser.phone) {
+        const collision = await prisma.user.findUnique({
+          where: { phone: normalizedPhone },
+          select: { id: true },
+        });
+        if (collision && collision.id !== userId) {
+          const err = new Error("An account with this phone number already exists.");
+          (err as any).status = 409;
+          (err as any).field = "phone";
+          throw err;
+        }
+      }
+      nextPhone = normalizedPhone;
+    } else {
+      const err = new Error("Invalid phone format.");
+      (err as any).status = 400;
+      (err as any).field = "phone";
+      throw err;
+    }
+  }
+
+  if (!nextPhone && !nextEmail) {
+    const err = new Error("Account must retain at least one email address or phone number.");
+    (err as any).status = 400;
+    (err as any).field = "phone";
+    throw err;
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.user.update({
+      where: { id: userId },
+      data: {
+        fullName: nextFullName,
+        email: nextEmail,
+        phone: nextPhone,
+      },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        email: true,
+        role: true,
+        isActive: true,
+        isVerified: true,
+        onboardingStatus: true,
+        userProfile: { select: { avatarUrl: true } },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: userId,
+        action: "UPDATE",
+        entityType: "USER_PROFILE",
+        entityId: userId,
+        previousValue: {
+          fullName: existingUser.fullName,
+          email: existingUser.email,
+          phone: existingUser.phone,
+        },
+        newValue: {
+          fullName: saved.fullName,
+          email: saved.email,
+          phone: saved.phone,
+        },
+        ipAddress: meta.ipAddress ?? null,
+        userAgent: meta.userAgent ?? null,
+      },
+    });
+
+    return saved;
+  });
+
+  return {
+    id: updated.id,
+    fullName: updated.fullName,
+    phone: updated.phone,
+    email: updated.email,
+    role: updated.role,
+    isActive: updated.isActive,
+    isVerified: updated.isVerified,
+    onboardingStatus: updated.onboardingStatus,
+    avatarUrl: updated.userProfile?.avatarUrl ?? null,
+  };
+}
+
+/**
+ * Change authenticated user's password.
+ * Verifies currentPassword (unless Google-only user with null passwordHash),
+ * enforces strong password rules, atomically revokes all prior refresh tokens,
+ * increments tokenVersion, records AuditLog, and returns a fresh session for this device.
+ */
+export async function changeUserPassword(
+  userId: string,
+  input: { currentPassword?: string; newPassword: string },
+  meta: RequestMetadata = {}
+) {
+  const passCheck = validatePasswordStrength(input.newPassword);
+  if (!passCheck.valid) {
+    const err = new Error(passCheck.message);
+    (err as any).status = 400;
+    (err as any).field = "newPassword";
+    throw err;
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      email: true,
+      role: true,
+      isActive: true,
+      passwordHash: true,
+      tokenVersion: true,
+    },
+  });
+
+  if (!user || !user.isActive) {
+    const err = new Error("User not found or account deactivated.");
+    (err as any).status = 404;
+    throw err;
+  }
+
+  if (user.passwordHash) {
+    if (!input.currentPassword || typeof input.currentPassword !== "string") {
+      const err = new Error("Current password is required.");
+      (err as any).status = 400;
+      (err as any).field = "currentPassword";
+      throw err;
+    }
+
+    const currentMatches = await bcrypt.compare(input.currentPassword, user.passwordHash);
+    if (!currentMatches) {
+      const err = new Error("Current password is incorrect.");
+      (err as any).status = 401;
+      (err as any).field = "currentPassword";
+      throw err;
+    }
+
+    const sameAsOld = await bcrypt.compare(input.newPassword, user.passwordHash);
+    if (sameAsOld) {
+      const err = new Error("New password must be different from your current password.");
+      (err as any).status = 400;
+      (err as any).field = "newPassword";
+      throw err;
+    }
+  }
+
+  const newHash = await bcrypt.hash(input.newPassword, SALT_ROUNDS);
+
+  const updatedUser = await prisma.$transaction(async (tx) => {
+    await tx.refreshToken.updateMany({
+      where: { userId, isRevoked: false },
+      data: { isRevoked: true },
+    });
+
+    const saved = await tx.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: newHash,
+        tokenVersion: { increment: 1 },
+      },
+      select: { id: true, role: true, tokenVersion: true },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorId: userId,
+        action: "UPDATE",
+        entityType: "USER_PASSWORD",
+        entityId: userId,
+        reason: "User-initiated password change",
+        ipAddress: meta.ipAddress ?? null,
+        userAgent: meta.userAgent ?? null,
+      },
+    });
+
+    return saved;
+  });
+
+  const session = await createSession(updatedUser, meta, { rememberMe: true });
+
+  return {
+    success: true,
+    message: "Password updated successfully. Other active sessions have been signed out.",
+    accessToken: session.accessToken,
+    refreshToken: session.refreshToken,
+    expiresAt: session.expiresAt,
+  };
+}
+
 let googleOAuthClient: OAuth2Client | null = null;
 
 function getGoogleClient(): OAuth2Client {

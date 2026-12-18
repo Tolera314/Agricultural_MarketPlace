@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
+import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
 
@@ -95,6 +96,13 @@ export default function RegisterScreen() {
 
           <Button title="Create Account" onPress={submit} loading={loading} />
 
+          <View style={styles.orRow}>
+            <View style={styles.orLine} />
+            <Text style={styles.orText}>or</Text>
+            <View style={styles.orLine} />
+          </View>
+          <GoogleAuthButton />
+
           <Text style={styles.note}>
             After registering you will verify your phone with a one-time code, then choose your role during onboarding.
           </Text>
@@ -127,5 +135,8 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   errorText: { flex: 1, fontSize: FontSize.sm, color: Colors.danger, fontWeight: '600' },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginVertical: Spacing.md },
+  orLine: { flex: 1, height: 1, backgroundColor: Colors.border },
+  orText: { fontSize: FontSize.xs, color: Colors.textMuted, fontWeight: '700' },
   note: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: Spacing.lg, textAlign: 'center', lineHeight: 18 },
 });

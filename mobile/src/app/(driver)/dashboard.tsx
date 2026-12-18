@@ -4,10 +4,13 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { workerApi } from '../../services/workerApi';
+import { useDriverLocationTracker } from '../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { StatCard } from '../../components/cards';
+import { LiveTrackingMap } from '../../components/map/LiveTrackingMap';
+import { LocationStatusBadge } from '../../components/map/LocationStatusBadge';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { DeliveryJob, DeliveryOffer, WorkerDashboard } from '../../types';
 
@@ -47,12 +50,17 @@ export default function DriverDashboardScreen() {
     'Failed to load dashboard.'
   );
 
-  if (loading && !data) return <LoadingView label="Loading deliveries…" />;
-  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
-
   const metrics = data?.dash?.metrics;
   const active = data?.active ?? null;
   const offers = data?.offers ?? [];
+  const activeStatus = String(active?.status || '').toUpperCase();
+  const tracker = useDriverLocationTracker({
+    enabled: Boolean(active?.id && ['HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(activeStatus)),
+    deliveryJobId: active?.id,
+  });
+
+  if (loading && !data) return <LoadingView label="Loading deliveries…" />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
   const act = async (fn: () => Promise<unknown>, label: string) => {
     try {
@@ -107,7 +115,7 @@ export default function DriverDashboardScreen() {
                   style={styles.activeBtn}
                   onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: active.id } })}
                 >
-                  <Text style={styles.activeBtnText}>View Details</Text>
+                  <Text style={styles.activeBtnText}>View Details & Route</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -117,6 +125,21 @@ export default function DriverDashboardScreen() {
               <Text style={styles.noActiveText}>No active delivery right now.</Text>
             </View>
           )}
+
+          {active ? (
+            <View style={{ marginBottom: Spacing.md }}>
+              <View style={{ marginBottom: Spacing.xs }}>
+                <LocationStatusBadge
+                  freshness={tracker.isOffline ? 'OFFLINE' : tracker.isStreaming ? 'LIVE' : 'REVOKED'}
+                  accuracyMeters={tracker.lastAccuracy}
+                  recordedAt={tracker.lastSentAt}
+                  queuedCount={tracker.queuedCount}
+                  backgroundActive={tracker.backgroundEnabled}
+                />
+              </View>
+              <LiveTrackingMap deliveryId={active.id} orderId={active.orderId} height={200} />
+            </View>
+          ) : null}
 
           {offers.length > 0 && (
             <>

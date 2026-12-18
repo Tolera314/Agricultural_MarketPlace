@@ -6,6 +6,7 @@ import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
 import { createIdempotencyKey, extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, Divider, EmptyState, Input, ScreenHeader } from '../../components/ui';
+import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerAddress, ChapaInitResponse, CheckoutCalculation, Order } from '../../types';
 
@@ -26,6 +27,8 @@ export default function CheckoutScreen() {
   const [calculating, setCalculating] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [notes, setNotes] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [customCoords, setCustomCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -86,8 +89,8 @@ export default function CheckoutScreen() {
         items: items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
         deliveryAddress: effectiveAddress,
         deliveryAddressId: typedManual ? undefined : selectedAddr?.id,
-        deliveryLatitude: typedManual ? undefined : selectedAddr?.latitude,
-        deliveryLongitude: typedManual ? undefined : selectedAddr?.longitude,
+        deliveryLatitude: typedManual ? customCoords?.latitude : selectedAddr?.latitude,
+        deliveryLongitude: typedManual ? customCoords?.longitude : selectedAddr?.longitude,
         destinationCity: typedManual ? undefined : selectedAddr?.city,
         paymentMethod,
         buyerNotes: notes.trim() || undefined,
@@ -188,6 +191,14 @@ export default function CheckoutScreen() {
           placeholder="Street address, subcity, city…"
           multiline
         />
+        <TouchableOpacity style={styles.pinBtn} onPress={() => setPickerOpen(true)}>
+          <Ionicons name="location-outline" size={16} color={Colors.primary} />
+          <Text style={styles.pinText}>
+            {customCoords
+              ? `Pinned drop-off: ${customCoords.latitude.toFixed(4)}, ${customCoords.longitude.toFixed(4)}`
+              : 'Pin exact drop-off on map / GPS'}
+          </Text>
+        </TouchableOpacity>
       </Card>
 
       <Card style={{ marginVertical: Spacing.md }}>
@@ -229,6 +240,23 @@ export default function CheckoutScreen() {
         loading={placing}
         style={{ marginBottom: Spacing.xl }}
       />
+
+      <LocationPickerModal
+        visible={pickerOpen}
+        title="Pin Drop-off Destination"
+        initialCoords={
+          customCoords ??
+          (selectedAddr ? { latitude: selectedAddr.latitude, longitude: selectedAddr.longitude } : null)
+        }
+        onClose={() => setPickerOpen(false)}
+        onSelect={(sel) => {
+          setCustomCoords({ latitude: sel.latitude, longitude: sel.longitude });
+          if (sel.label && !manualAddress.trim()) {
+            setManualAddress(sel.label);
+          }
+          setPickerOpen(false);
+        }}
+      />
     </ScrollView>
   );
 }
@@ -256,6 +284,12 @@ const styles = StyleSheet.create({
   },
   addrChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
   addrChipText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary, flex: 1 },
+  pinBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.xs,
+    paddingHorizontal: Spacing.md, paddingVertical: 10, borderRadius: Radius.lg,
+    backgroundColor: Colors.primaryLight, borderWidth: 1, borderColor: Colors.primary + '55',
+  },
+  pinText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary, flex: 1 },
   payRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 10 },
   payLabel: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },

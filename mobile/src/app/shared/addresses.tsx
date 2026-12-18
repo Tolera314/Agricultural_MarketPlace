@@ -5,6 +5,7 @@ import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
 import { Button, Card, EmptyState, ErrorView, Input, LoadingView, ScreenHeader } from '../../components/ui';
+import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerAddress } from '../../types';
 
@@ -20,6 +21,8 @@ const INITIAL_FORM = {
 export default function AddressesScreen() {
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pinCoords, setPinCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [form, setForm] = useState(INITIAL_FORM);
 
   const fetchAddresses = useCallback(async (): Promise<BuyerAddress[]> => {
@@ -49,9 +52,12 @@ export default function AddressesScreen() {
         city: form.city.trim() || 'Addis Ababa',
         subcity: form.subcity.trim() || undefined,
         deliveryNotes: form.deliveryNotes.trim() || undefined,
+        latitude: pinCoords?.latitude,
+        longitude: pinCoords?.longitude,
         isDefault: form.isDefault,
       });
       setShowForm(false);
+      setPinCoords(null);
       setForm(INITIAL_FORM);
       reload();
     } catch (e: unknown) {
@@ -101,6 +107,14 @@ export default function AddressesScreen() {
           <Input label="Subcity" value={form.subcity} onChangeText={(v) => setForm({ ...form, subcity: v })} placeholder="e.g. Bole" />
           <Input label="City" value={form.city} onChangeText={(v) => setForm({ ...form, city: v })} placeholder="Addis Ababa" />
           <Input label="Delivery notes (optional)" value={form.deliveryNotes} onChangeText={(v) => setForm({ ...form, deliveryNotes: v })} placeholder="Gate code or drop-off note" />
+          <TouchableOpacity style={styles.pinBtn} onPress={() => setPickerOpen(true)}>
+            <Ionicons name="location-outline" size={16} color={Colors.primary} />
+            <Text style={styles.pinText}>
+              {pinCoords
+                ? `Pinned: ${pinCoords.latitude.toFixed(4)}, ${pinCoords.longitude.toFixed(4)}`
+                : 'Pin location on map / GPS (recommended)'}
+            </Text>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.defaultRow} onPress={() => setForm({ ...form, isDefault: !form.isDefault })}>
             <Ionicons name={form.isDefault ? 'checkbox' : 'square-outline'} size={18} color={Colors.primary} />
             <Text style={styles.defaultText}>Set as default</Text>
@@ -130,6 +144,17 @@ export default function AddressesScreen() {
           </Card>
         )}
       />
+
+      <LocationPickerModal
+        visible={pickerOpen}
+        title="Pin Delivery Address"
+        initialCoords={pinCoords}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(sel) => {
+          setPinCoords({ latitude: sel.latitude, longitude: sel.longitude });
+          setPickerOpen(false);
+        }}
+      />
     </View>
   );
 }
@@ -142,6 +167,13 @@ const styles = StyleSheet.create({
   formTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, marginBottom: Spacing.sm },
   defaultRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.md },
   defaultText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
+  pinBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.xs,
+    paddingHorizontal: Spacing.md, paddingVertical: 10, borderRadius: Radius.lg,
+    borderWidth: 1, borderColor: Colors.primary + '55', backgroundColor: Colors.primaryLight,
+    marginBottom: Spacing.md,
+  },
+  pinText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary, flex: 1 },
   addrTop: { flexDirection: 'row', alignItems: 'flex-start' },
   addrTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
   addrLine: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },

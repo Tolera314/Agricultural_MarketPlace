@@ -149,6 +149,11 @@ export default function DriverProfileScreen() {
       <Card style={{ marginTop: Spacing.md }}>
         <Text style={styles.sectionTitle}>Quick Links</Text>
         <Divider />
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/account-settings')}>
+          <Ionicons name="settings-outline" size={18} color={Colors.primary} />
+          <Text style={styles.linkText}>Account Settings, Photo & Password</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/(driver)/deliveries')}>
           <Ionicons name="navigate-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Delivery History</Text>

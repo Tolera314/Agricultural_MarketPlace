@@ -1,23 +1,54 @@
 import React, { useCallback, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
+import { locationApi } from '../../services/locationApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { extractList } from '../../utils/format';
+import { extractList, unwrapResponse } from '../../utils/format';
 import { ScreenHeader, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard } from '../../components/cards';
+import { LocationMap, MapMarkerItem } from '../../components/map/LocationMap';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { FarmerSummary } from '../../types';
+import { FarmerSummary, NearbyFarmersGeoResponse } from '../../types';
+
+const RADII = [5, 10, 20] as const;
 
 export default function AllFarmersScreen() {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [radiusKm, setRadiusKm] = useState<number>(10);
+  const [showMap, setShowMap] = useState(false);
 
   const fetchFarmers = useCallback(async (): Promise<FarmerSummary[]> => {
+    if (gps) {
+      const geoRes = await locationApi.nearbyFarmers({
+        latitude: gps.latitude,
+        longitude: gps.longitude,
+        radiusKm,
+        limit: 30,
+      }).catch(() => null);
+      const geo = unwrapResponse<NearbyFarmersGeoResponse>(geoRes);
+      if (geo?.farmers) {
+        return geo.farmers.map((f) => ({
+          id: f.farmerId,
+          fullName: f.fullName,
+          farmName: f.farmName ?? undefined,
+          locationName: f.farmLocation ?? undefined,
+          isVerified: f.isVerified,
+          rating: f.ratingAverage ?? undefined,
+          productCount: f.activeProductCount,
+          distanceKm: f.straightLineDistanceKm,
+          latitude: f.farmLatitude,
+          longitude: f.farmLongitude,
+        }));
+      }
+    }
     const res = await buyerApi.farmers();
     return extractList<FarmerSummary>(res, 'farmers');
-  }, []);
+  }, [gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchFarmers,
@@ -38,10 +69,61 @@ export default function AllFarmersScreen() {
       )
     : items;
 
+  const detectGps = async () => {
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return;
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+      setShowMap(true);
+    } catch {
+      // Ignore transient GPS read failure
+    }
+  };
+
+  const mapMarkers: MapMarkerItem[] = [
+    ...(gps
+      ? [{ id: 'buyer-me', latitude: gps.latitude, longitude: gps.longitude, title: 'Your Position', role: 'BUYER' as const }]
+      : []),
+    ...filtered
+      .filter((f) => typeof f.latitude === 'number' && typeof f.longitude === 'number')
+      .map((f) => ({
+        id: f.id || f.userId || f.farmName || 'f',
+        latitude: f.latitude!,
+        longitude: f.longitude!,
+        title: f.farmName || f.fullName || f.name || 'Farmer',
+        subtitle: f.distanceKm != null ? `${f.distanceKm.toFixed(1)} km away` : undefined,
+        role: 'FARMER' as const,
+      })),
+  ];
+
   return (
     <View style={styles.screen}>
       <View style={styles.headerPad}>
-        <ScreenHeader title="All Farmers" subtitle={`${filtered.length} verified farmers`} />
+        <ScreenHeader
+          title="All Farmers"
+          subtitle={`${filtered.length} verified farmers`}
+          right={
+            <TouchableOpacity style={styles.mapToggle} onPress={() => (gps ? setShowMap((v) => !v) : detectGps())}>
+              <Ionicons name={showMap ? 'list-outline' : 'map-outline'} size={16} color={Colors.primary} />
+              <Text style={styles.mapToggleText}>{gps ? (showMap ? 'List' : 'Map') : 'Near Me'}</Text>
+            </TouchableOpacity>
+          }
+        />
+        {gps && (
+          <View style={styles.radiusRow}>
+            <Text style={styles.radiusLabel}>Radius:</Text>
+            {RADII.map((r) => (
+              <TouchableOpacity
+                key={r}
+                style={[styles.radiusChip, radiusKm === r && styles.radiusChipActive]}
+                onPress={() => setRadiusKm(r)}
+              >
+                <Text style={[styles.radiusText, radiusKm === r && styles.radiusTextActive]}>{r} km</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
         <View style={styles.searchWrap}>
           <Ionicons name="search" size={16} color={Colors.textMuted} />
           <TextInput
@@ -52,6 +134,15 @@ export default function AllFarmersScreen() {
             onChangeText={setQuery}
           />
         </View>
+        {showMap && (
+          <View style={{ marginBottom: Spacing.md }}>
+            <LocationMap
+              height={220}
+              markers={mapMarkers}
+              radiusCircle={gps ? { center: gps, radiusKm } : null}
+            />
+          </View>
+        )}
       </View>
       <FlatList
         data={filtered}
@@ -90,4 +181,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg, paddingVertical: 4, marginBottom: Spacing.md,
   },
   searchInput: { flex: 1, fontSize: FontSize.md, color: Colors.text, paddingVertical: 10 },
+  mapToggle: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    paddingHorizontal: Spacing.md, paddingVertical: 6, borderRadius: Radius.full,
+    backgroundColor: Colors.primaryLight,
+  },
+  mapToggleText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
+  radiusRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginBottom: Spacing.sm },
+  radiusLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
+  radiusChip: {
+    paddingHorizontal: Spacing.sm, paddingVertical: 4, borderRadius: Radius.full,
+    borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
+  },
+  radiusChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  radiusText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
+  radiusTextActive: { color: '#fff' },
 });

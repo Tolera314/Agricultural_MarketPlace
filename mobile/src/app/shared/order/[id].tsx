@@ -11,6 +11,7 @@ import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../
 import { Button, Card, Divider, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
 import { Colors, FontSize, Spacing } from '../../../constants/theme';
 import { DeliveryJob, DeliveryTrackingSnapshot, Order } from '../../../types';
+import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
 
 interface OrderDetailData {
   order: Order | null;
@@ -67,7 +68,7 @@ export default function OrderDetailScreen() {
     }
 
     let track: DeliveryTrackingSnapshot | null = null;
-    if (tracking === '1' && isBuyer) {
+    if ((tracking === '1' || isBuyer) && isBuyer) {
       const trackRes = await buyerApi.orderTracking(id).catch(() => null);
       track = unwrapResponse<DeliveryTrackingSnapshot>(trackRes);
     }
@@ -149,40 +150,13 @@ export default function OrderDetailScreen() {
         </Card>
       )}
 
-      {track && (
-        <Card style={styles.trackCard}>
-          <View style={styles.trackHeader}>
-            <Text style={styles.sectionTitle}>Delivery Tracking</Text>
-            <StatusBadge status={track.deliveryStatus || track.orderStatus} />
-          </View>
-          <Divider />
-          {track.estimatedDeliveryTime ? (
-            <Info label="Estimated arrival" value={track.estimatedDeliveryTime} />
-          ) : null}
-          {track.courier ? (
-            <Info
-              label="Courier"
-              value={`${track.courier.name}${track.courier.vehicleType ? ` · ${track.courier.vehicleType}` : ''}`}
-            />
-          ) : null}
-          {track.courier?.phone ? <Info label="Courier phone" value={track.courier.phone} /> : null}
-          {track.distances?.workerToCustomer != null ? (
-            <Info label="Distance to destination" value={`${track.distances.workerToCustomer.toFixed(1)} km`} />
-          ) : track.distances?.farmerToCustomer != null ? (
-            <Info label="Route distance" value={`${track.distances.farmerToCustomer.toFixed(1)} km`} />
-          ) : null}
-          {track.workerLocation ? (
-            <Info
-              label="Last worker GPS"
-              value={`${track.workerLocation.latitude.toFixed(4)}, ${track.workerLocation.longitude.toFixed(4)}${track.workerLocation.freshnessStatus ? ` (${track.workerLocation.freshnessStatus})` : ''}`}
-            />
-          ) : (
-            <Text style={styles.muted}>
-              {track.trackingActive ? 'Waiting for live courier GPS fix…' : 'Live GPS begins once a courier is dispatched.'}
-            </Text>
-          )}
-        </Card>
-      )}
+      {(track || order.deliveryJobId) && !CANCELLED ? (
+        <LiveTrackingMap
+          deliveryId={order.deliveryJobId ?? track?.deliveryId}
+          orderId={order.id}
+          initialSnapshot={track}
+        />
+      ) : null}
 
       <Card style={{ marginBottom: Spacing.md }}>
         <Text style={styles.sectionTitle}>Items</Text>

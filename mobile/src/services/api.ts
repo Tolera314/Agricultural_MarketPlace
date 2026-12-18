@@ -1,6 +1,8 @@
 import { Platform } from 'react-native';
 import { ApiError } from '../types';
 
+export const DEFAULT_PRODUCTION_API_URL = 'https://agricultural-marketplace-hthx.onrender.com';
+
 const DEFAULT_BASE_URL =
   Platform.OS === 'android' ? 'http://10.0.2.2:5000' : 'http://localhost:5000';
 
@@ -11,14 +13,15 @@ function isLoopbackHttp(url: string): boolean {
 }
 
 /**
- * Resolve and validate the configured backend origin.
- * In release builds, remote API origins must use HTTPS so JWTs are never sent in cleartext.
+ * Resolve and validate the single shared backend origin (shared with frontend).
+ * In release builds, defaults to the hosted production HTTPS backend and rejects cleartext remote URLs.
  */
 export function resolveApiBaseUrl(rawUrl?: string, isDevMode?: boolean): string {
-  const candidate = (rawUrl || DEFAULT_BASE_URL).trim().replace(/\/+$/, '');
   const dev =
     isDevMode ??
     (typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production');
+  const trimmed = rawUrl?.trim();
+  const candidate = (trimmed || (dev ? DEFAULT_BASE_URL : DEFAULT_PRODUCTION_API_URL)).replace(/\/+$/, '');
   if (!dev && candidate.startsWith('http://') && !isLoopbackHttp(candidate)) {
     throw new Error('Production API URL must use HTTPS.');
   }
@@ -63,18 +66,22 @@ export class ApiClientError extends Error {
   status: number;
   code?: string;
   field?: string;
-  constructor(err: ApiError) {
+  email?: string;
+  constructor(err: ApiError & { email?: string }) {
     super(err.message || 'Something went wrong. Please try again.');
     this.name = 'ApiClientError';
     this.status = err.status ?? 0;
     this.code = err.code;
     this.field = err.field;
+    this.email = err.email;
   }
 }
 
 interface ErrorEnvelope {
   error?: string | { message?: string; field?: string; code?: string };
   message?: string;
+  requiresLinkVerification?: boolean;
+  email?: string;
 }
 
 interface RefreshEnvelope {
@@ -94,10 +101,17 @@ function normalizeError(status: number, body: unknown): ApiClientError {
     (typeof rec?.message === 'string' ? rec.message : '') ||
     `Request failed (${status})`;
 
+  const code = rec?.requiresLinkVerification
+    ? 'REQUIRES_LINK_VERIFICATION'
+    : typeof err === 'object' && err !== null
+    ? err.code
+    : undefined;
+
   return new ApiClientError({
     message,
     field: typeof err === 'object' && err !== null ? err.field : undefined,
-    code: typeof err === 'object' && err !== null ? err.code : undefined,
+    code,
+    email: typeof rec?.email === 'string' ? rec.email : undefined,
     status,
   });
 }
@@ -106,6 +120,7 @@ async function rawFetch(path: string, options: RequestInit = {}, token?: string 
   const extraHeaders = (options.headers as Record<string, string> | undefined) ?? {};
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    'X-Client-Platform': 'mobile',
     ...(options.body && !(options.body instanceof FormData)
       ? { 'Content-Type': 'application/json' }
       : {}),

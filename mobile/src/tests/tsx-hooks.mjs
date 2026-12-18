@@ -43,12 +43,52 @@ const MOCK_MODULES = {
     export const useRouter = () => router;
     export const useLocalSearchParams = () => ({});
   `,
+  '@react-native-async-storage/async-storage': `
+    const store = new Map();
+    export default {
+      getItem: async (k) => (store.has(k) ? store.get(k) : null),
+      setItem: async (k, v) => { store.set(k, String(v)); },
+      removeItem: async (k) => { store.delete(k); },
+    };
+  `,
+  'react-native-maps': `
+    import React from 'react';
+    const MapView = (p) => React.createElement('div', { 'data-map': 'true' }, p.children);
+    export default MapView;
+    export const Marker = (p) => React.createElement('div', { 'data-marker': p.title || 'pin' }, p.children);
+    export const Polyline = () => React.createElement('div', { 'data-polyline': 'true' });
+    export const Circle = () => React.createElement('div', { 'data-circle': 'true' });
+    export const UrlTile = () => React.createElement('div', { 'data-tile': 'true' });
+  `,
+  '@react-native-community/netinfo': `
+    export default {
+      addEventListener: () => () => {},
+    };
+  `,
+  'expo-location': `
+    export const Accuracy = { High: 4, Balanced: 3 };
+    export const requestForegroundPermissionsAsync = async () => ({ status: 'granted' });
+    export const getForegroundPermissionsAsync = async () => ({ status: 'granted' });
+    export const requestBackgroundPermissionsAsync = async () => ({ status: 'denied' });
+    export const hasStartedLocationUpdatesAsync = async () => false;
+    export const stopLocationUpdatesAsync = async () => {};
+    export const startLocationUpdatesAsync = async () => {};
+    export const getCurrentPositionAsync = async () => ({
+      coords: { latitude: 9.032, longitude: 38.746, accuracy: 12 },
+      timestamp: Date.now(),
+    });
+    export const watchPositionAsync = async () => ({ remove: () => {} });
+  `,
+  'expo-task-manager': `
+    export const isTaskDefined = () => true;
+    export const defineTask = () => {};
+  `,
 };
 
 const MOCK_URLS = new Map(
   Object.keys(MOCK_MODULES).map((name) => [
     name,
-    pathToFileURL(path.join(MOCK_DIR, `${name.replace('/', '__')}.mjs`)).href,
+    pathToFileURL(path.join(MOCK_DIR, `${name.replaceAll('/', '__')}.mjs`)).href,
   ])
 );
 

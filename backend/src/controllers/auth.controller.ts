@@ -13,6 +13,8 @@ import {
   verifyPasswordResetCode,
   resetPasswordWithCode,
   getUserById,
+  updateUserProfile,
+  changeUserPassword,
   createSession,
   type RegisterInput,
 } from "../services/auth.service.js";
@@ -91,6 +93,10 @@ function extractRequestMeta(req: Request) {
   return { ipAddress, userAgent };
 }
 
+function isMobileClient(req: Request): boolean {
+  return String(req.headers["x-client-platform"] || "").toLowerCase() === "mobile";
+}
+
 /**
  * POST /api/auth/register
  */
@@ -167,6 +173,7 @@ export async function handleRegister(req: Request, res: Response, next: NextFunc
         recipient: result.recipient,
         accessToken: result.accessToken,
         token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         user: result.user,
       },
     });
@@ -244,6 +251,7 @@ export async function handleLogin(req: Request, res: Response, next: NextFunctio
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         rememberMe: Boolean(rememberMe),
         user: result.user,
       },
@@ -307,6 +315,7 @@ export async function handleRefreshToken(req: Request, res: Response, next: Next
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         rememberMe: result.isPersistent,
         user: result.user,
       },
@@ -412,6 +421,7 @@ export async function handleVerifyOTP(req: Request, res: Response, next: NextFun
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         rememberMe: true,
         user: result.user,
       },
@@ -642,6 +652,7 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         rememberMe: true,
         user: result.user,
         redirectUrl,
@@ -712,6 +723,7 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
       data: {
         accessToken: result.accessToken,
         token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         rememberMe: true,
         user: result.user,
         redirectUrl: result.user.onboardingStatus === "COMPLETED" ? "/dashboard" : "/onboarding/select-role",
@@ -856,6 +868,106 @@ export async function handleDeleteAvatar(req: Request, res: Response, next: Next
       message: "Avatar removed successfully.",
     });
   } catch (error: any) {
+    return next(error);
+  }
+}
+
+/**
+ * PUT /api/auth/profile
+ * Updates authenticated user's self-service profile fields (fullName, email, phone).
+ */
+export async function handleUpdateProfile(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { field: "auth", message: "Authentication required." },
+      });
+    }
+
+    const { fullName, email, phone } = req.body || {};
+    if (fullName === undefined && email === undefined && phone === undefined) {
+      return res.status(400).json({
+        success: false,
+        error: { message: "Provide at least one profile field to update." },
+      });
+    }
+
+    const meta = extractRequestMeta(req);
+    const updatedUser = await updateUserProfile(userId, { fullName, email, phone }, meta);
+
+    return res.status(200).json({
+      success: true,
+      message: "Profile updated successfully.",
+      data: { user: updatedUser },
+    });
+  } catch (error: any) {
+    if (error.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: {
+          field: error.field,
+          message: error.message,
+        },
+      });
+    }
+    return next(error);
+  }
+}
+
+/**
+ * PUT /api/auth/password
+ * Changes authenticated user's password, revokes prior sessions, and rotates current session tokens.
+ */
+export async function handleChangePassword(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { field: "auth", message: "Authentication required." },
+      });
+    }
+
+    const { currentPassword, newPassword } = req.body || {};
+    if (!newPassword || typeof newPassword !== "string") {
+      return res.status(400).json({
+        success: false,
+        error: { field: "newPassword", message: "New password is required." },
+      });
+    }
+
+    const meta = extractRequestMeta(req);
+    const result = await changeUserPassword(userId, { currentPassword, newPassword }, meta);
+
+    if (result.refreshToken) {
+      res.cookie(REFRESH_COOKIE_NAME, result.refreshToken, getRefreshCookieOptions(result.expiresAt, true, req));
+    }
+    if (result.accessToken) {
+      res.cookie("accessToken", result.accessToken, getAccessCookieOptions(undefined, req));
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: {
+        accessToken: result.accessToken,
+        token: result.accessToken,
+        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        rememberMe: true,
+      },
+    });
+  } catch (error: any) {
+    if (error.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: {
+          field: error.field,
+          message: error.message,
+        },
+      });
+    }
     return next(error);
   }
 }
