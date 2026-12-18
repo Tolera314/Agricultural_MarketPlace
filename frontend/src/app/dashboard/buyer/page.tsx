@@ -48,12 +48,18 @@ import {
   AlertTriangle,
   Copy,
   CreditCard,
+  Flag,
+  ExternalLink,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
 import { locationApi, type NearbyFarmerItem } from '@/lib/locationApi';
+import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi';
+import { RatingSummary } from '@/components/ratings/RatingSummary';
+import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
+import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import {
   LocationMap,
@@ -260,6 +266,26 @@ function BuyerDashboardContent(props: any) {
   const [searchRadiusKm, setSearchRadiusKm] = useState<number>(10);
   const [postgisFarmers, setPostgisFarmers] = useState<NearbyFarmerItem[] | null>(null);
   const [loadingNearbyMap, setLoadingNearbyMap] = useState(false);
+
+  // Order Rating & Safety Reporting Modals
+  const [feedbackOrderId, setFeedbackOrderId] = useState<string | null>(null);
+  const [feedbackEligibility, setFeedbackEligibility] = useState<OrderRatingEligibilityResponse | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [ratingTarget, setRatingTarget] = useState<RatingModalTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTargetPayload | null>(null);
+
+  const openOrderFeedbackModal = useCallback(async (orderId: string) => {
+    setFeedbackOrderId(orderId);
+    setFeedbackLoading(true);
+    try {
+      const data = await ratingApi.getOrderEligibility(orderId);
+      setFeedbackEligibility(data);
+    } catch {
+      setFeedbackEligibility(null);
+    } finally {
+      setFeedbackLoading(false);
+    }
+  }, []);
 
   const runNearbyFarmerRadiusSearch = useCallback(
     async (coords: { latitude: number; longitude: number }, radius: number) => {
@@ -1330,15 +1356,12 @@ function BuyerDashboardContent(props: any) {
                             </div>
                             <div className="flex items-center gap-2 text-[11px] text-[#517663] dark:text-[#88B8A0]">
                               <span>{farmer.locationSubtitle || `${farmer.distanceKm} km`}</span>
-                              {farmer.reviewsCount > 0 && (
-                                <>
-                                  <span>•</span>
-                                  <div className="flex items-center text-amber-500 font-semibold">
-                                    <Star className="w-3 h-3 fill-current mr-0.5" />
-                                    <span>{farmer.rating} ({farmer.reviewsCount})</span>
-                                  </div>
-                                </>
-                              )}
+                              <span>•</span>
+                              <RatingSummary
+                                compact
+                                averageRating={farmer.rating}
+                                totalReviews={farmer.reviewsCount}
+                              />
                             </div>
                             <div className="flex items-center gap-2">
                               {/* Pill Badge */}
@@ -1827,6 +1850,26 @@ function BuyerDashboardContent(props: any) {
                           Track Delivery
                         </button>
 
+                        {(order.status === 'DELIVERED' || order.status === 'PARTIALLY_DELIVERED') && (
+                          <button
+                            type="button"
+                            onClick={() => openOrderFeedbackModal(order.id)}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            <span>Rate Order</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => openOrderFeedbackModal(order.id)}
+                          className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-semibold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Flag className="w-3 h-3" />
+                          <span>Report</span>
+                        </button>
+
                         {(order.fulfillmentType === 'INTERCITY_BULK' || order.fulfillmentType === 'INTERCITY_CONSOLIDATED') &&
                           !['CANCELLED', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'PENDING_APPROVAL', 'PENDING_PAYMENT', 'REFUNDED'].includes(order.status) && (
                           <button
@@ -1898,9 +1941,12 @@ function BuyerDashboardContent(props: any) {
                         <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
                           {farmer.farmName}
                         </p>
-                        <div className="flex items-center text-amber-500 font-semibold text-xs mt-1">
-                          <Star className="w-3.5 h-3.5 fill-current mr-1" />
-                          <span>{farmer.rating} ({farmer.reviewsCount} reviews)</span>
+                        <div className="mt-1">
+                          <RatingSummary
+                            compact
+                            averageRating={farmer.rating}
+                            totalReviews={farmer.reviewsCount}
+                          />
                         </div>
                       </div>
                     </div>
@@ -2499,14 +2545,42 @@ function BuyerDashboardContent(props: any) {
                   ? `${trackingOrder.worker?.fullName || 'Awaiting Assigned Truck Worker'} (${trackingOrder.worker?.deliveryProfile?.vehiclePlate || trackingOrder.worker?.deliveryProfile?.vehicleType?.replace(/_/g, ' ') || 'Commercial Truck'})`
                   : `${trackingOrder.courier?.name} (${trackingOrder.courier?.vehicleType})`}
               </div>
-              <div className="text-[#517663] dark:text-[#88B8A0] flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5" />
-                <a
-                  href={`tel:${trackingOrder.isIntercity ? trackingOrder.worker?.phone : trackingOrder.courier?.phone}`}
-                  className="hover:underline font-bold text-emerald-600"
-                >
-                  {trackingOrder.isIntercity ? trackingOrder.worker?.phone || '+251 91 100 0000' : trackingOrder.courier?.phone}
-                </a>
+              <div className="text-[#517663] dark:text-[#88B8A0] flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5" />
+                  <a
+                    href={`tel:${trackingOrder.isIntercity ? trackingOrder.worker?.phone : trackingOrder.courier?.phone}`}
+                    className="hover:underline font-bold text-emerald-600"
+                  >
+                    {trackingOrder.isIntercity ? trackingOrder.worker?.phone || '+251 91 100 0000' : trackingOrder.courier?.phone}
+                  </a>
+                </div>
+                {(trackingOrder.courier?.id || trackingOrder.worker?.id) && (
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/workers/${encodeURIComponent(trackingOrder.courier?.id || trackingOrder.worker?.id)}`}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] hover:underline"
+                    >
+                      <span>Driver Profile</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReportTarget({
+                          targetType: 'DELIVERY_WORKER',
+                          targetId: trackingOrder.courier?.id || trackingOrder.worker?.id,
+                          targetLabel: trackingOrder.courier?.name || trackingOrder.worker?.fullName || 'Assigned Driver',
+                          relatedOrderId: trackingOrder.orderId,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
+                    >
+                      <Flag className="w-3 h-3" />
+                      <span>Report</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2839,6 +2913,17 @@ function BuyerDashboardContent(props: any) {
                   center={{ latitude: addressForm.latitude, longitude: addressForm.longitude }}
                   zoom={14}
                   heightClassName="h-44"
+                  searchPlaceholder="Search neighborhood, subcity, or landmark..."
+                  onSearchPlaceSelect={(place) => {
+                    setAddressForm((prev) => ({
+                      ...prev,
+                      latitude: place.latitude,
+                      longitude: place.longitude,
+                      city: prev.city.trim() ? prev.city : (place.region || prev.city),
+                      streetAddress: prev.streetAddress.trim() ? prev.streetAddress : place.label,
+                    }));
+                    setAddressGpsStatus(`Pin selected: ${place.label}`);
+                  }}
                   onMapClick={(coords) => {
                     setAddressForm((prev) => ({
                       ...prev,
@@ -3044,6 +3129,185 @@ function BuyerDashboardContent(props: any) {
           </div>
         </div>
       )}
+
+      {/* ─── MODAL: ORDER FEEDBACK & SAFETY REPORTING ────────────────── */}
+      {feedbackOrderId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true">
+          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
+              <div>
+                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                  Order Feedback, Ratings &amp; Safety
+                </h3>
+                <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+                  Rate your farmer and delivery worker separately after delivery, or submit a private report.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackOrderId(null);
+                  setFeedbackEligibility(null);
+                }}
+                aria-label="Close order feedback modal"
+                className="p-1 cursor-pointer text-zinc-400 hover:text-zinc-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {feedbackLoading ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#517663]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Checking rating &amp; report eligibility...</span>
+              </div>
+            ) : !feedbackEligibility ? (
+              <p className="text-xs text-rose-600 py-4 text-center">
+                Unable to load participants for this order right now.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {!feedbackEligibility.orderCompleted && (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+                    You can submit star ratings after your order is delivered. Private safety reports remain available anytime.
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#517663] dark:text-[#88B8A0]">
+                    Farmers in this Order
+                  </div>
+                  {feedbackEligibility.farmers.map((f) => (
+                    <div
+                      key={f.userId}
+                      className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-[#FAFDFB] dark:bg-[#11241B]"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          href={`/farmers/${encodeURIComponent(f.userId)}`}
+                          className="text-xs font-bold text-[#1E2923] dark:text-white hover:text-emerald-700 hover:underline"
+                        >
+                          {f.farmName}
+                        </Link>
+                        <div className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+                          {f.fullName}
+                          {f.existingRating && ` • Rated ${f.existingRating.rating}★`}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {feedbackEligibility.orderCompleted && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRatingTarget({
+                                orderId: feedbackEligibility.orderId,
+                                targetUserId: f.userId,
+                                targetRole: 'FARMER',
+                                targetName: f.farmName,
+                                listingId: f.primaryListingId,
+                                existingRating: f.existingRating,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            {f.existingRating ? 'Edit Rating' : 'Rate Farmer'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportTarget({
+                              targetType: 'FARMER',
+                              targetId: f.userId,
+                              targetLabel: f.farmName,
+                              relatedOrderId: feedbackEligibility.orderId,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-50 cursor-pointer"
+                        >
+                          Report
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {feedbackEligibility.deliveryWorker && (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#517663] dark:text-[#88B8A0]">
+                      Assigned Delivery Worker
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-[#FAFDFB] dark:bg-[#11241B]">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/workers/${encodeURIComponent(feedbackEligibility.deliveryWorker.userId)}`}
+                          className="text-xs font-bold text-[#1E2923] dark:text-white hover:text-emerald-700 hover:underline inline-flex items-center gap-1"
+                        >
+                          <span>{feedbackEligibility.deliveryWorker.fullName}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                        <div className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+                          {feedbackEligibility.deliveryWorker.vehicleType?.replace(/_/g, ' ') || 'Delivery Courier'}
+                          {feedbackEligibility.deliveryWorker.existingRating &&
+                            ` • Rated ${feedbackEligibility.deliveryWorker.existingRating.rating}★`}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {feedbackEligibility.deliveryWorker.deliveryCompleted && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRatingTarget({
+                                orderId: feedbackEligibility.orderId,
+                                targetUserId: feedbackEligibility.deliveryWorker!.userId,
+                                targetRole: 'DELIVERY_WORKER',
+                                targetName: feedbackEligibility.deliveryWorker!.fullName,
+                                existingRating: feedbackEligibility.deliveryWorker!.existingRating,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            {feedbackEligibility.deliveryWorker.existingRating ? 'Edit Rating' : 'Rate Driver'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportTarget({
+                              targetType: 'DELIVERY_WORKER',
+                              targetId: feedbackEligibility.deliveryWorker!.userId,
+                              targetLabel: feedbackEligibility.deliveryWorker!.fullName,
+                              relatedOrderId: feedbackEligibility.orderId,
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-50 cursor-pointer"
+                        >
+                          Report
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <RatingSubmissionForm
+        open={Boolean(ratingTarget)}
+        target={ratingTarget}
+        onClose={() => setRatingTarget(null)}
+        onSubmitted={() => {
+          if (feedbackOrderId) openOrderFeedbackModal(feedbackOrderId);
+        }}
+      />
+
+      <ReportDialog
+        open={Boolean(reportTarget)}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+      />
 
       {/* Native-style Mobile Bottom Tab Bar */}
       <BuyerBottomNav

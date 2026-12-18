@@ -272,3 +272,48 @@ test('Map markers and live map components import & render cleanly under SSR with
   assert.equal(typeof mod.LocationStatusIndicator, 'function');
   assert.equal(typeof mod.DistanceInformation, 'function');
 });
+
+test('locationApi.searchPlaces short-circuits short queries and calls /api/locations/search for place names', async () => {
+  const { locationApi } = await import('../lib/locationApi.ts');
+
+  const shortResult = await locationApi.searchPlaces('a');
+  assert.equal(shortResult.results.length, 0);
+
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = '';
+  globalThis.fetch = async (url) => {
+    capturedUrl = String(url);
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          success: true,
+          data: {
+            query: 'Bishoftu',
+            providerAvailable: true,
+            results: [
+              {
+                id: 'city:bishoftu',
+                label: 'Bishoftu',
+                region: 'Oromia',
+                latitude: 8.7523,
+                longitude: 38.9785,
+                source: 'database',
+              },
+            ],
+          },
+        }),
+    };
+  };
+
+  try {
+    const res = await locationApi.searchPlaces('Bishoftu', 4);
+    assert.match(capturedUrl, /\/api\/locations\/search\?q=Bishoftu&limit=4$/);
+    assert.equal(res.results.length, 1);
+    assert.equal(res.results[0].label, 'Bishoftu');
+    assert.equal(res.results[0].latitude, 8.7523);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

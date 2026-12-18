@@ -11,6 +11,9 @@ import {
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { RatingSummary } from '@/components/ratings/RatingSummary';
+import { RatingDistribution } from '@/components/ratings/RatingDistribution';
+import type { RatingSummaryData } from '@/lib/ratingApi';
 
 interface ReviewItem {
   id: string;
@@ -18,7 +21,7 @@ interface ReviewItem {
   product: string;
   rating: number;
   date: string;
-  comment: string;
+  comment: string | null;
   reply: string | null;
 }
 
@@ -26,6 +29,7 @@ export default function ReviewsPage(props: any) {
   const { openSidebar } = useDashboardSidebar();
   const onOpenSidebar = props?.onOpenSidebar || openSidebar;
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [summary, setSummary] = useState<RatingSummaryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [replyInput, setReplyInput] = useState<{ [key: string]: string }>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
@@ -38,6 +42,9 @@ export default function ReviewsPage(props: any) {
         const reviewsList = Array.isArray(res?.data) ? res.data : res?.reviews;
         if (Array.isArray(reviewsList)) {
           setReviews(reviewsList);
+        }
+        if (res?.summary) {
+          setSummary(res.summary);
         }
       } catch (err) {
         console.error('Failed to load reviews:', err);
@@ -67,10 +74,12 @@ export default function ReviewsPage(props: any) {
     }
   };
 
-  const avgRating =
-    reviews.length > 0
-      ? (reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1)
-      : '5.0';
+  const totalCount = summary?.totalReviews ?? reviews.length;
+  const computedAvg =
+    summary?.averageRating ??
+    (reviews.length > 0
+      ? Number((reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).toFixed(1))
+      : null);
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-[#F4F6F5] dark:bg-[#0B1512]">
@@ -95,13 +104,26 @@ export default function ReviewsPage(props: any) {
         </div>
 
         <div className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-800/40 text-amber-800 dark:text-amber-300 font-extrabold text-xs">
-          <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
-          <span>{avgRating} / 5.0 ({reviews.length} reviews)</span>
+          <RatingSummary
+            compact
+            averageRating={computedAvg}
+            totalReviews={totalCount}
+          />
         </div>
       </header>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 max-w-4xl">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 max-w-4xl">
+        {!loading && summary && (
+          <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 p-5 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+            <RatingSummary summary={summary} label="Overall Farmer Reputation" />
+            <RatingDistribution
+              distribution={summary.distribution}
+              totalReviews={summary.totalReviews}
+            />
+          </div>
+        )}
+
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center text-gray-400 gap-2">
             <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
@@ -112,9 +134,9 @@ export default function ReviewsPage(props: any) {
             <div className="w-12 h-12 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-600 flex items-center justify-center">
               <MessageSquare className="w-6 h-6" />
             </div>
-            <h3 className="text-sm font-bold text-gray-800 dark:text-white">No reviews yet</h3>
+            <h3 className="text-sm font-bold text-gray-800 dark:text-white">No ratings yet</h3>
             <p className="text-xs text-gray-500 dark:text-gray-400 max-w-md">
-              When buyers receive and complete their produce orders, their ratings and honest reviews will be shown here.
+              When buyers receive and complete their produce orders, their ratings and honest reviews will appear here.
             </p>
           </div>
         ) : (
@@ -139,9 +161,11 @@ export default function ReviewsPage(props: any) {
                   </div>
                 </div>
 
-                <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed bg-gray-50 dark:bg-white/5 p-3 rounded-xl">
-                  &ldquo;{rev.comment}&rdquo;
-                </p>
+                {rev.comment && (
+                  <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed bg-gray-50 dark:bg-white/5 p-3 rounded-xl">
+                    &ldquo;{rev.comment}&rdquo;
+                  </p>
+                )}
 
                 {rev.reply ? (
                   <div className="ml-4 pl-3 border-l-2 border-emerald-500 text-xs text-emerald-800 dark:text-emerald-300 space-y-1">

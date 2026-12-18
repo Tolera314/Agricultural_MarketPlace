@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { AdminService } from '../services/admin.service.js';
+import { ReportService } from '../services/report.service.js';
 
 function paramId(req: Request): string {
   const raw = req.params.id;
@@ -284,6 +285,66 @@ export async function getAuditLogs(req: Request, res: Response, next: NextFuncti
     const { limit, entityType } = req.query as any;
     const logs = await AdminService.getAuditLogs({ limit: Number(limit) || 50, entityType });
     return res.json({ success: true, data: logs });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getModerationReports(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { status, targetType, reasonCategory, fromDate, toDate, page, limit } = req.query as any;
+    const data = await ReportService.listAdminReports({
+      ...(status ? { status: String(status) } : {}),
+      ...(targetType ? { targetType: String(targetType) } : {}),
+      ...(reasonCategory ? { reasonCategory: String(reasonCategory) } : {}),
+      ...(fromDate ? { fromDate: String(fromDate) } : {}),
+      ...(toDate ? { toDate: String(toDate) } : {}),
+      ...(page !== undefined ? { page: Number(page) } : {}),
+      ...(limit !== undefined ? { limit: Number(limit) } : {}),
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getModerationReportDetail(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawId = req.params.reportId;
+    const reportId = Array.isArray(rawId) ? rawId[0] : rawId;
+    const data = await ReportService.getAdminReportDetail(reportId || '');
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function moderateReportAction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawId = req.params.reportId;
+    const reportId = Array.isArray(rawId) ? rawId[0] : rawId;
+    const adminId = req.auth!.sub;
+    const { status, action, resolution, reviewId } = req.body || {};
+    const data = await ReportService.moderateReport(adminId, reportId || '', {
+      status,
+      action,
+      resolution,
+      reviewId,
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function moderateReviewAction(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawId = req.params.reviewId;
+    const reviewId = Array.isArray(rawId) ? rawId[0] : rawId;
+    const adminId = req.auth!.sub;
+    const { status, reason } = req.body || {};
+    const data = await ReportService.moderateReview(adminId, reviewId || '', status, reason);
+    return res.json({ success: true, data });
   } catch (err) {
     next(err);
   }
