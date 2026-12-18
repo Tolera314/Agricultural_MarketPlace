@@ -276,11 +276,17 @@ export default function ProductDetailPage() {
                 </h1>
                 <div className="flex items-center gap-3 mt-2 text-xs text-[#638275] dark:text-[#7A9C8D]">
                   <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-bold">
-                    <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                    <span>{productData.rating}</span>
-                    <span className="text-[#89A398] dark:text-[#5F8372] font-normal">
-                      ({productData.reviewsCount} verified reviews)
-                    </span>
+                    <Star className={`w-4 h-4 ${productData.reviewsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-300 dark:text-zinc-600'}`} />
+                    {productData.reviewsCount > 0 ? (
+                      <>
+                        <span>{productData.rating}</span>
+                        <span className="text-[#89A398] dark:text-[#5F8372] font-normal">
+                          ({productData.reviewsCount} verified reviews)
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[#89A398] dark:text-[#5F8372] font-normal">No ratings yet</span>
+                    )}
                   </div>
                   <span>•</span>
                   <div className="flex items-center gap-1">

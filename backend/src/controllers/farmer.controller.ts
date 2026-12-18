@@ -1,11 +1,13 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
+import { RatingTargetRole } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import { getPlatformSettings } from '../services/governance.service.js';
 import { NotificationService } from '../services/notification.service.js';
 import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.service.js';
 import { assertValidCoordinatePair } from '../services/geospatial.service.js';
 import { locationService, ACTIVE_DELIVERY_JOB_STATUSES } from '../services/location.service.js';
+import { RatingService } from '../services/rating.service.js';
 
 /**
  * GET /api/farmer/dashboard
@@ -32,7 +34,7 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
     const profile = user.farmerProfile;
     const isVerified = profile.verificationStatus === 'VERIFIED';
 
-    const [totalProducts, activeProducts, totalOrders, pendingOrders, settledOrderItems, ratingAgg] = await Promise.all([
+    const [totalProducts, activeProducts, totalOrders, pendingOrders, settledOrderItems, ratingSummary] = await Promise.all([
       prisma.productListing.count({
         where: { farmerId },
       }),
@@ -65,11 +67,7 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
         },
         _sum: { subtotal: true },
       }),
-      prisma.review.aggregate({
-        where: { targetUserId: farmerId },
-        _avg: { rating: true },
-        _count: { rating: true },
-      }),
+      RatingService.getRatingSummary(farmerId, RatingTargetRole.FARMER),
     ]);
 
     const totalRevenue = Number(settledOrderItems._sum?.subtotal || 0);
@@ -98,8 +96,10 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
           totalOrders,
           pendingOrders,
           totalRevenue,
-          rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
-          reviewsCount: ratingAgg._count.rating || 0,
+          rating: ratingSummary.averageRating ?? 0,
+          averageRating: ratingSummary.averageRating,
+          reviewsCount: ratingSummary.totalReviews,
+          ratingDistribution: ratingSummary.distribution,
         },
       },
     });
@@ -1168,27 +1168,13 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
   try {
     const farmerId = req.auth!.sub;
 
-    let reviews: any[] = [];
-    try {
-      reviews = await prisma.review.findMany({
-        where: {
-          OR: [
-            { targetUserId: farmerId },
-            { listing: { farmerId } },
-          ],
-        },
-        include: {
-          reviewer: true,
-          listing: true,
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-    } catch (err: any) {
-      console.warn('[Prisma getFarmerReviews fallback]:', err?.message);
-    }
+    const ratingData = await RatingService.listUserRatings(farmerId, RatingTargetRole.FARMER, {
+      page: 1,
+      limit: 50,
+    });
 
-    const formatted = reviews.map((r) => {
-      const comment = r.comment || '';
+    const formatted = ratingData.reviews.map((r) => {
+      const comment = r.review || '';
       let reply: string | null = r.reply || null;
       let cleanComment = comment;
 
@@ -1200,15 +1186,15 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
 
       return {
         id: r.id,
-        buyer: r.reviewer?.fullName || 'Valued Buyer',
-        product: r.listing?.name || 'Produce Harvest',
-        rating: r.rating || 5,
+        buyer: r.reviewer?.fullName || 'Verified Buyer',
+        product: r.productName || 'Farm Order',
+        rating: r.rating,
         date: new Date(r.createdAt).toLocaleDateString('en-US', {
           month: 'short',
           day: 'numeric',
           year: 'numeric',
         }),
-        comment: cleanComment || 'High quality fresh farm produce.',
+        comment: cleanComment || null,
         reply,
         repliedAt: r.repliedAt,
       };
@@ -1217,6 +1203,7 @@ export async function getFarmerReviews(req: Request, res: Response, next: NextFu
     return res.json({
       success: true,
       count: formatted.length,
+      summary: ratingData.summary,
       data: formatted,
     });
   } catch (error) {

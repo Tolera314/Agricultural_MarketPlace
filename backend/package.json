@@ -28,6 +28,7 @@
     "test:logistics": "node --loader ts-node/esm src/tests/intercity-logistics.test.ts",
     "test:e2e:logistics": "node --loader ts-node/esm src/tests/intercity-e2e.test.ts",
     "test:geospatial": "node --loader ts-node/esm src/tests/geospatial-tracking.test.ts",
+    "test:social": "node --loader ts-node/esm src/tests/social-reputation.test.ts",
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"
   },
   "keywords": [],

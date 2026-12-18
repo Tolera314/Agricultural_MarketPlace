@@ -14,6 +14,9 @@ import messageRouter from './routes/message.routes.js';
 import paymentRouter from './routes/payment.routes.js';
 import logisticsRouter from './routes/logistics.routes.js';
 import deliveryRouter from './routes/delivery.routes.js';
+import postRouter from './routes/post.routes.js';
+import ratingRouter from './routes/rating.routes.js';
+import reportRouter from './routes/report.routes.js';
 import { handleChapaWebhook } from './controllers/payment.controller.js';
 
 import cookieParser from 'cookie-parser';
@@ -204,6 +207,9 @@ app.use('/api/messages', apiRateLimiter, messageRouter);
 app.use('/api/payment', paymentRateLimiter, paymentRouter);
 app.use('/api/logistics', apiRateLimiter, logisticsRouter);
 app.use('/api/deliveries', apiRateLimiter, deliveryRouter);
+app.use('/api/posts', apiRateLimiter, postRouter);
+app.use('/api/ratings', apiRateLimiter, ratingRouter);
+app.use('/api/reports', apiRateLimiter, reportRouter);
 
 // Public Chapa Webhook Direct Aliases (supports both legacy and custom webhook configurations)
 app.post('/api/v1/subscriptions/webhook', handleChapaWebhook);

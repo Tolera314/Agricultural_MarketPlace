@@ -16,6 +16,7 @@ import {
   FileText,
   Settings,
   ShieldCheck,
+  ShieldAlert,
   Headphones,
   ChevronRight,
   X,
@@ -38,6 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { name: 'Markets & Regions', href: '/dashboard/admin/markets', icon: MapPin },
   { name: 'Transactions', href: '/dashboard/admin/transactions', icon: CreditCard },
   { name: 'Reports', href: '/dashboard/admin/reports', icon: FileText },
+  { name: 'Moderation & Reports', href: '/dashboard/admin/moderation', icon: ShieldAlert },
   { name: 'Settings', href: '/dashboard/admin/settings', icon: Settings },
 ];
 

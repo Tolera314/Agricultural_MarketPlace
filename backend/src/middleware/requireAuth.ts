@@ -198,6 +198,46 @@ export function requireRole(...roles: string[]) {
 }
 
 /**
+ * Optional authentication middleware: attaches verified req.auth if a valid Bearer
+ * token or cookie is present, otherwise allows anonymous access without throwing.
+ */
+export async function optionalAuth(req: Request, _res: Response, next: NextFunction) {
+  let token: string | null = null;
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    token = header.slice(7).trim();
+  }
+  if (!token && (req as any).cookies) {
+    token = (req as any).cookies.accessToken || (req as any).cookies.token || null;
+  }
+  if (!token) return next();
+
+  try {
+    const payload = jwt.verify(token, getJwtSecret()) as AuthPayload;
+    if (payload?.sub) {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, role: true, isActive: true, tokenVersion: true },
+      });
+      if (
+        dbUser &&
+        dbUser.isActive &&
+        (typeof payload.tokenVersion !== 'number' || dbUser.tokenVersion === payload.tokenVersion)
+      ) {
+        req.auth = {
+          sub: dbUser.id,
+          role: dbUser.role,
+          tokenVersion: dbUser.tokenVersion,
+        };
+      }
+    }
+  } catch {
+    // Ignore expired/invalid token for optional public endpoints
+  }
+  return next();
+}
+
+/**
  * Standard alias for backwards compatibility
  */
 export const authMiddleware = requireAuth;

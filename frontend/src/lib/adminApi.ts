@@ -181,4 +181,64 @@ export const adminApi = {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/audit-logs${q ? `?${q}` : ''}`);
   },
+
+  // Safety & Content Moderation Reports
+  getModerationReports: (params?: {
+    status?: string;
+    targetType?: string;
+    reasonCategory?: string;
+    fromDate?: string;
+    toDate?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const q = buildQueryString(params);
+    return fetchAdmin<{
+      items: any[];
+      total: number;
+      page: number;
+      limit: number;
+      totalPages: number;
+      counts: { pending: number; underReview: number };
+    }>(`/api/admin/moderation/reports${q ? `?${q}` : ''}`);
+  },
+
+  getModerationReportDetail: (reportId: string) =>
+    fetchAdmin<{ report: any; auditHistory: any[] }>(
+      `/api/admin/moderation/reports/${encodeURIComponent(reportId)}`
+    ),
+
+  moderateReport: (
+    reportId: string,
+    payload: {
+      status?: 'PENDING' | 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
+      action?:
+        | 'NONE'
+        | 'DISMISS'
+        | 'HIDE_POST'
+        | 'RESTORE_POST'
+        | 'HIDE_COMMENT'
+        | 'RESTORE_COMMENT'
+        | 'HIDE_REVIEW'
+        | 'RESTORE_REVIEW'
+        | 'SUSPEND_FARMER'
+        | 'SUSPEND_WORKER'
+        | 'DEACTIVATE_BUYER';
+      resolution?: string;
+      reviewId?: string;
+    }
+  ) =>
+    fetchAdmin<any>(`/api/admin/moderation/reports/${encodeURIComponent(reportId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  moderateReview: (
+    reviewId: string,
+    payload: { status: 'PUBLISHED' | 'HIDDEN' | 'MODERATED'; reason?: string }
+  ) =>
+    fetchAdmin<any>(`/api/admin/moderation/reviews/${encodeURIComponent(reviewId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 };

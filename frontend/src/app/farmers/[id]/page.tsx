@@ -18,6 +18,10 @@ import {
   AlertCircle,
   ChevronRight,
   MessageSquare,
+  Flag,
+  Sprout,
+  Info,
+  Store,
 } from 'lucide-react';
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
@@ -26,8 +30,16 @@ import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
+import { ratingApi, type PaginatedRatingsResponse } from '@/lib/ratingApi';
+import { PostList } from '@/components/social/PostList';
+import { RatingSummary } from '@/components/ratings/RatingSummary';
+import { RatingDistribution } from '@/components/ratings/RatingDistribution';
+import { RatingReviewList } from '@/components/ratings/RatingReviewList';
+import { ReportDialog } from '@/components/moderation/ReportDialog';
 import { Product } from '@/types';
 import { FarmerProfileSkeleton } from '@/components/ui/Skeleton';
+
+type ProfileTab = 'overview' | 'products' | 'posts' | 'reviews' | 'about';
 
 export default function FarmerProfilePage() {
   const params = useParams();
@@ -46,6 +58,11 @@ export default function FarmerProfilePage() {
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authRedirectUrl, setAuthRedirectUrl] = useState<string>(`/farmers/${farmerId}`);
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
+  const [ratingsData, setRatingsData] = useState<PaginatedRatingsResponse | null>(null);
+  const [ratingsPage, setRatingsPage] = useState(1);
+  const [ratingsLoading, setRatingsLoading] = useState(false);
+  const [reportFarmerOpen, setReportFarmerOpen] = useState(false);
 
   const handleTalkWithFarmer = () => {
     if (!isAuthenticated || !user) {
@@ -55,6 +72,26 @@ export default function FarmerProfilePage() {
     }
     router.push(`/dashboard/buyer?tab=messages&farmerId=${farmerId}`);
   };
+
+  useEffect(() => {
+    let active = true;
+    async function loadRatings() {
+      if (!farmerId) return;
+      setRatingsLoading(true);
+      try {
+        const res = await ratingApi.getFarmerRatings(farmerId, ratingsPage, 8);
+        if (active) setRatingsData(res);
+      } catch {
+        // Fallback smoothly to summary returned on farmer profile
+      } finally {
+        if (active) setRatingsLoading(false);
+      }
+    }
+    loadRatings();
+    return () => {
+      active = false;
+    };
+  }, [farmerId, ratingsPage]);
 
   useEffect(() => {
     let isMounted = true;
@@ -231,14 +268,26 @@ export default function FarmerProfilePage() {
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleTalkWithFarmer}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs shadow-sm transition-all cursor-pointer shrink-0"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  <span>Talk with Farmer</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleTalkWithFarmer}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                    <span>Talk with Farmer</span>
+                  </button>
+                  {isAuthenticated && user?.id !== farmerData.id && (
+                    <button
+                      type="button"
+                      onClick={() => setReportFarmerOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-800 dark:text-amber-300 font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                      <span>Report</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               <p className="text-xs sm:text-sm text-[#4A675B] dark:text-[#88A89A]">
@@ -252,13 +301,12 @@ export default function FarmerProfilePage() {
                   <span>•</span>
                   <span>{farmerData.locationName}</span>
                 </div>
-                <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-bold">
-                  <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
-                  <span>{farmerData.rating}</span>
-                  <span className="text-[#89A398] dark:text-[#5F8372] font-normal">
-                    ({farmerData.reviewsCount} customer reviews)
-                  </span>
-                </div>
+                <RatingSummary
+                  compact
+                  summary={ratingsData?.summary}
+                  averageRating={farmerData.averageRating ?? farmerData.rating}
+                  totalReviews={farmerData.reviewsCount}
+                />
               </div>
             </div>
           </div>
@@ -274,19 +322,189 @@ export default function FarmerProfilePage() {
               </p>
             </div>
           )}
-        </div>
 
-        {/* Section: Active Harvests from this Farmer */}
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
-              Active Harvests from {farmerData.farmName}
-            </h2>
-            <p className="text-xs text-[#638275] dark:text-[#7A9C8D] mt-1">
-              Fresh produce available for direct order and local cold courier delivery.
-            </p>
+          {/* Profile Section Navigation Tabs */}
+          <div className="mt-6 pt-4 border-t border-[#F0F5F2] dark:border-[#1E3A2F] flex items-center gap-2 overflow-x-auto pb-1">
+            {(
+              [
+                { id: 'overview', label: 'Overview', icon: Store },
+                { id: 'products', label: `Products (${farmerData.products?.length || 0})`, icon: ShoppingBag },
+                { id: 'posts', label: 'Posts', icon: Sprout },
+                {
+                  id: 'reviews',
+                  label: `Reviews (${ratingsData?.summary?.totalReviews ?? farmerData.reviewsCount ?? 0})`,
+                  icon: Star,
+                },
+                { id: 'about', label: 'About', icon: Info },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-[#075C3B] text-white shadow-xs'
+                      : 'bg-[#F4F7F5] dark:bg-[#0D221A] text-[#4A675B] dark:text-[#88A89A] hover:bg-[#E8F5E9] dark:hover:bg-[#163327]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
+
+        {(activeTab === 'overview' || activeTab === 'reviews') && (
+          <section className="mb-10 bg-white dark:bg-[#11221C] rounded-3xl border border-[#E2EAE5] dark:border-[#1E3A2F] p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
+                  Customer Ratings &amp; Reviews
+                </h2>
+                <p className="text-xs text-[#638275] dark:text-[#7A9C8D]">
+                  Verified feedback from buyers who completed orders with this farm
+                </p>
+              </div>
+              {activeTab === 'overview' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('reviews')}
+                  className="text-xs font-bold text-[#059669] hover:underline self-start sm:self-auto"
+                >
+                  View all reviews →
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+              <RatingSummary
+                summary={ratingsData?.summary}
+                averageRating={farmerData.averageRating ?? farmerData.rating}
+                totalReviews={farmerData.reviewsCount}
+              />
+              <RatingDistribution
+                distribution={
+                  ratingsData?.summary?.distribution ||
+                  farmerData.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
+                }
+                totalReviews={ratingsData?.summary?.totalReviews ?? farmerData.reviewsCount ?? 0}
+              />
+            </div>
+
+            {activeTab === 'reviews' && (
+              <RatingReviewList
+                reviews={ratingsData?.reviews || []}
+                page={ratingsData?.page || 1}
+                totalPages={ratingsData?.totalPages || 1}
+                onPageChange={(next) => setRatingsPage(next)}
+                loading={ratingsLoading}
+                emptyMessage="No customer reviews have been submitted for this farmer yet."
+              />
+            )}
+          </section>
+        )}
+
+        {activeTab === 'overview' && (
+          <section className="mb-10 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
+                  Recent Farm Activity
+                </h2>
+                <p className="text-xs text-[#638275] dark:text-[#7A9C8D]">
+                  Daily field work, irrigation, and harvest updates shared directly by the farmer
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('posts')}
+                className="text-xs font-bold text-[#059669] hover:underline"
+              >
+                View all posts →
+              </button>
+            </div>
+            <PostList
+              mode="farmer-public"
+              farmerId={farmerData.id || farmerId}
+              viewerId={user?.id ?? null}
+              viewerRole={user?.role ?? null}
+              pageSize={3}
+            />
+          </section>
+        )}
+
+        {activeTab === 'posts' && (
+          <section className="mb-10 space-y-4">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
+                Farm Activity Feed
+              </h2>
+              <p className="text-xs text-[#638275] dark:text-[#7A9C8D] mt-1">
+                Reverse-chronological updates directly from {farmerData.farmName}.
+              </p>
+            </div>
+            <PostList
+              mode="farmer-public"
+              farmerId={farmerData.id || farmerId}
+              viewerId={user?.id ?? null}
+              viewerRole={user?.role ?? null}
+              pageSize={8}
+            />
+          </section>
+        )}
+
+        {activeTab === 'about' && (
+          <section className="mb-10 bg-white dark:bg-[#11221C] rounded-3xl border border-[#E2EAE5] dark:border-[#1E3A2F] p-6 space-y-5">
+            <h2 className="text-xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
+              About {farmerData.farmName}
+            </h2>
+            <p className="text-sm text-[#4A675B] dark:text-[#88A89A] leading-relaxed">
+              {farmerData.bio}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#0D221A] p-4 border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="font-bold text-[#638275] uppercase">Location &amp; Region</div>
+                <div className="mt-1 font-semibold text-[#11382B] dark:text-[#EDF7F1]">
+                  {farmerData.locationName}
+                  {farmerData.woreda ? `, ${farmerData.woreda}` : ''}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#0D221A] p-4 border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="font-bold text-[#638275] uppercase">Verification</div>
+                <div className="mt-1 font-semibold text-[#11382B] dark:text-[#EDF7F1]">
+                  {farmerData.isVerified ? 'Verified AgriMarket Grower' : farmerData.verificationStatus || 'Pending Verification'}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#FAF8F5] dark:bg-[#0D221A] p-4 border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="font-bold text-[#638275] uppercase">Specialties</div>
+                <div className="mt-1 font-semibold text-[#11382B] dark:text-[#EDF7F1]">
+                  {Array.isArray(farmerData.specialties) && farmerData.specialties.length > 0
+                    ? farmerData.specialties.join(', ')
+                    : 'Fresh Local Produce'}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {(activeTab === 'overview' || activeTab === 'products') && (
+          <>
+            {/* Section: Active Harvests from this Farmer */}
+            <div className="mb-6 flex items-center justify-between">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
+                  Active Harvests from {farmerData.farmName}
+                </h2>
+                <p className="text-xs text-[#638275] dark:text-[#7A9C8D] mt-1">
+                  Fresh produce available for direct order and local cold courier delivery.
+                </p>
+              </div>
+            </div>
 
         {/* Product Cards Grid */}
         {farmerData.products && farmerData.products.length > 0 ? (
@@ -352,7 +570,23 @@ export default function FarmerProfilePage() {
             No active listings currently available from this farm.
           </div>
         )}
+          </>
+        )}
       </main>
+
+      <ReportDialog
+        open={reportFarmerOpen}
+        target={
+          farmerData
+            ? {
+                targetType: 'FARMER',
+                targetId: farmerData.id || farmerId,
+                targetLabel: `${farmerData.farmName} (${farmerData.name})`,
+              }
+            : null
+        }
+        onClose={() => setReportFarmerOpen(false)}
+      />
 
       {/* 2. Global Footer */}
       <Footer />
