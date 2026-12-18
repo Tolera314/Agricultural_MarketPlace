@@ -2,8 +2,9 @@
 
 import dynamic from 'next/dynamic';
 import type { LocationMapProps } from './LocationMapInner';
+import type { PlaceSearchResult } from '@/lib/locationApi';
 
-export type { LocationMapProps };
+export type { LocationMapProps, PlaceSearchResult };
 
 /**
  * SSR-safe dynamic wrapper around MapLibre GL JS container.
