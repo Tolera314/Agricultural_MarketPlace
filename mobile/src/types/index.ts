@@ -100,6 +100,9 @@ export interface CategoryItem {
   id?: string;
   name: string;
   slug?: string;
+  image?: string;
+  count?: string;
+  itemCount?: number;
 }
 
 export interface ProductListing {
@@ -671,6 +674,10 @@ export interface DeliveryJob {
   estimatedDistanceKm?: number | null;
   createdAt?: string;
   updatedAt?: string;
+  acceptedAt?: string | null;
+  pickedUpAt?: string | null;
+  deliveredAt?: string | null;
+  failedAt?: string | null;
 }
 
 export interface DeliveryOffer {
@@ -679,6 +686,9 @@ export interface DeliveryOffer {
   orderId: string;
   status?: string;
   product?: string;
+  productImage?: string | null;
+  productSummary?: string;
+  quantityKg?: number | null;
   buyerName?: string;
   farmerName?: string;
   distanceKm?: number | null;
@@ -686,6 +696,17 @@ export interface DeliveryOffer {
   deliveryFee?: number;
   pickupAddress?: string;
   dropoffAddress?: string;
+  pickupLatitude?: number;
+  pickupLongitude?: number;
+  dropoffLatitude?: number;
+  dropoffLongitude?: number;
+  expiresAt?: string;
+  secondsLeft?: number;
+  offeredAt?: string;
+  requiredVehicleType?: string | null;
+  requiredCapacityKg?: number | null;
+  paymentMethod?: string;
+  tradeType?: string;
 }
 
 export interface CorridorBatch {
@@ -704,6 +725,36 @@ export interface WorkerProfile {
   operatingCities?: string[];
   availability?: 'ONLINE' | 'OFFLINE' | 'BUSY' | string;
   verificationStatus?: string;
+  verificationNote?: string | null;
+  lastLatitude?: number | null;
+  lastLongitude?: number | null;
+  intercityEligible?: boolean;
+  isLocationRecent?: boolean;
+}
+
+export interface WorkerRecentActivity {
+  id: string;
+  status?: string;
+  occurredAt?: string;
+  notes?: string | null;
+  jobId?: string;
+  product?: string;
+  dropoffAddress?: string | null;
+  deliveryFee?: number | null;
+}
+
+export interface WorkerRecentReview {
+  id: string;
+  rating?: number;
+  comment?: string | null;
+  reviewerName?: string | null;
+  createdAt?: string;
+}
+
+export interface WorkerRatingSummary {
+  averageRating?: number | null;
+  totalReviews?: number;
+  distribution?: Record<string, number>;
 }
 
 export interface WorkerProfileUpdateInput {
@@ -714,6 +765,12 @@ export interface WorkerProfileUpdateInput {
 }
 
 export interface WorkerDashboard {
+  worker?: {
+    id: string;
+    fullName?: string;
+    phone?: string | null;
+    email?: string | null;
+  };
   profile?: WorkerProfile;
   metrics?: {
     availableOrders?: number;
@@ -723,9 +780,18 @@ export interface WorkerDashboard {
     pendingCodBalance?: number;
     pendingCodCount?: number;
     activeIncidents?: number;
+    activeIntercityShipments?: number;
+    availableIntercityShipments?: number;
+    rating?: number;
+    averageRating?: number | null;
+    ratingCount?: number;
+    ratingDistribution?: Record<string, number>;
   };
   activeJob?: DeliveryJob | null;
   todayJobs?: DeliveryJob[];
+  recentActivity?: WorkerRecentActivity[];
+  ratingSummary?: WorkerRatingSummary;
+  recentReviews?: WorkerRecentReview[];
 }
 
 export interface WorkerEarningsReport {
@@ -763,6 +829,45 @@ export interface FarmerProfileInfo {
   isVerified?: boolean;
   region?: string | null;
   woreda?: string | null;
+}
+
+export interface FarmerAnalyticsBucket {
+  label: string;
+  value: number;
+}
+
+export interface FarmerAnalytics {
+  period?: 'week' | 'month' | 'year';
+  totalRevenue?: number;
+  previousRevenue?: number;
+  growthPct?: number | null;
+  series?: FarmerAnalyticsBucket[];
+  bars?: FarmerAnalyticsBucket[];
+  growth?: number;
+  prevLabel?: string;
+}
+
+export interface FarmerEarningsTransaction {
+  id?: string;
+  type?: string;
+  orderId?: string;
+  date?: string;
+  amount?: string;
+  rawAmount?: number;
+  status?: string;
+}
+
+export interface FarmerEarnings {
+  availableBalance?: number;
+  pendingSettlement?: number;
+  lifetimeRevenue?: number;
+  totalWithdrawn?: number;
+  transactions?: FarmerEarningsTransaction[];
+  payoutDestination?: {
+    type?: string;
+    account?: string;
+    phone?: string;
+  } | null;
 }
 
 export interface FarmerDashboard {
@@ -819,12 +924,24 @@ export interface Review {
 export interface BuyerDashboard {
   metrics?: {
     totalOrders?: number;
+    totalOrdersChange?: string | null;
     ongoingDeliveries?: number;
+    ongoingStatus?: string | null;
     savedFarmers?: number;
+    savedFarmersStatus?: string | null;
     totalSpent?: string;
     totalSpentNumeric?: number;
+    totalSpentChange?: string | null;
   };
   nearbyFarmers?: FarmerSummary[];
+  popularCategories?: CategoryItem[];
   recentOrders?: Order[];
   unreadNotificationsCount?: number;
+  buyerProfile?: {
+    fullName?: string;
+    role?: string;
+    avatarUrl?: string | null;
+    greeting?: string;
+    subtitle?: string;
+  };
 }
