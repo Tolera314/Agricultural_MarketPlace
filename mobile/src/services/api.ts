@@ -67,13 +67,15 @@ export class ApiClientError extends Error {
   code?: string;
   field?: string;
   email?: string;
-  constructor(err: ApiError & { email?: string }) {
+  linkCredential?: string;
+  constructor(err: ApiError & { email?: string; linkCredential?: string }) {
     super(err.message || 'Something went wrong. Please try again.');
     this.name = 'ApiClientError';
     this.status = err.status ?? 0;
     this.code = err.code;
     this.field = err.field;
     this.email = err.email;
+    this.linkCredential = err.linkCredential;
   }
 }
 
@@ -82,6 +84,7 @@ interface ErrorEnvelope {
   message?: string;
   requiresLinkVerification?: boolean;
   email?: string;
+  linkCredential?: string;
 }
 
 interface RefreshEnvelope {
@@ -112,6 +115,7 @@ function normalizeError(status: number, body: unknown): ApiClientError {
     field: typeof err === 'object' && err !== null ? err.field : undefined,
     code,
     email: typeof rec?.email === 'string' ? rec.email : undefined,
+    linkCredential: typeof rec?.linkCredential === 'string' ? rec.linkCredential : undefined,
     status,
   });
 }

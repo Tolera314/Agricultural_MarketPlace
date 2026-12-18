@@ -665,6 +665,7 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
         requiresLinkVerification: true,
         email: error.email,
         googleSub: error.googleSub,
+        linkCredential: error.linkCredential || undefined,
         message: error.message,
       });
     }
@@ -740,6 +741,66 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
       });
     }
     return next(error);
+  }
+}
+
+/**
+ * GET /api/auth/google/mobile-callback
+ * OAuth redirect target for the AgriMarket mobile app. Google redirects here with
+ * `code`/`state` (or `error`). The `state` param is a JSON payload produced by the
+ * app containing a nonce and the app's own deep-link return URL. This endpoint only
+ * bounces the result back into the app via a 302 — it never exchanges tokens itself.
+ */
+export async function handleGoogleMobileCallback(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { code, state, error, error_description } = req.query as Record<string, string | undefined>;
+
+    let payload: { n?: string; r?: string } | null = null;
+    try {
+      payload = state ? JSON.parse(state) : null;
+    } catch {
+      payload = null;
+    }
+
+    const returnUrl = payload?.r;
+    const isAllowedReturnUrl = (url: string | undefined): url is string => {
+      if (!url) return false;
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === "agrimarket:" || parsed.protocol === "exp:") return true;
+        return (
+          (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")
+        );
+      } catch {
+        return false;
+      }
+    };
+
+    if (!payload?.n || !isAllowedReturnUrl(returnUrl)) {
+      return res.status(400).type("html").send(
+        "<!doctype html><html><body style=\"font-family:sans-serif;text-align:center;padding:3rem\">" +
+          "<h2>Invalid Google sign-in request</h2>" +
+          "<p>The mobile app did not provide a valid return URL. Please try signing in again.</p>" +
+          "</body></html>"
+      );
+    }
+
+    const separator = returnUrl.includes("?") ? "&" : "?";
+    const params = new URLSearchParams();
+    params.set("state", state as string);
+    if (error) {
+      params.set("error", error);
+      if (error_description) params.set("error_description", error_description);
+    } else if (code) {
+      params.set("code", code);
+    } else {
+      params.set("error", "missing_code");
+    }
+
+    return res.redirect(302, `${returnUrl}${separator}${params.toString()}`);
+  } catch (err) {
+    return next(err);
   }
 }
 
