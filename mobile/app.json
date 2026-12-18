@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "AgriMarket",
+    "slug": "agrimarket",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "agrimarket",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.agrimarket.app"
+    },
+    "android": {
+      "package": "com.agrimarket.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#075C3B",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "AgriMarket uses your location to show nearby farmers, products, and deliveries."
+        }
+      ],
+      [
+        "expo-image",
+        {
+          "photosPermission": "AgriMarket needs photo access to attach product and delivery photos."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "AgriMarket needs photo access to attach product photos.",
+          "cameraPermission": "AgriMarket needs camera access to photograph products."
+        }
+      ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "apiUrl": "http://localhost:5000"
+    }
+  }
+}
