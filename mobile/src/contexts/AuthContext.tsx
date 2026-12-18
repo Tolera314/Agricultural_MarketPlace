@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { authApi, LoginInput, RegisterInput } from '../services/authApi';
 import { clearSession, isValidStoredUser, loadSession, saveSession } from '../services/storage';
 import { setSessionExpiredHandler, setTokensRefreshedHandler } from '../services/api';
+import { disconnectSocket } from '../services/socketClient';
 import { AuthTokensPayload, AuthUser } from '../types';
 import { unwrapResponse } from '../utils/format';
 
@@ -10,11 +11,14 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (input: LoginInput) => Promise<AuthUser>;
+  loginWithGoogle: (credential: string, redirectUri?: string) => Promise<AuthUser>;
+  linkGoogle: (credential: string, password: string, redirectUri?: string) => Promise<AuthUser>;
   register: (input: RegisterInput) => Promise<void>;
   verifyOTP: (identifier: string, otpCode: string) => Promise<AuthTokensPayload | null>;
   resendOTP: (identifier: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  updateUserState: (nextUser: AuthUser) => Promise<void>;
   /** Persist tokens+user returned by OTP verification and update state. */
   adoptSession: (data: AuthTokensPayload | null) => Promise<AuthUser | null>;
 }
@@ -53,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
     setSessionExpiredHandler(() => {
+      disconnectSocket();
       clearSession().catch(() => {});
       setUser(null);
     });
@@ -78,6 +83,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   }, []);
 
+  const loginWithGoogle = useCallback(
+    async (credential: string, redirectUri?: string): Promise<AuthUser> => {
+      const res = await authApi.googleAuth(credential, redirectUri);
+      const data = unwrapResponse<AuthTokensPayload>(res);
+      if (!data?.user || !isValidStoredUser(data.user)) {
+        throw new Error('Unexpected Google authentication response.');
+      }
+      await saveSession(data, data.user);
+      setUser(data.user);
+      return data.user;
+    },
+    []
+  );
+
+  const linkGoogle = useCallback(
+    async (credential: string, password: string, redirectUri?: string): Promise<AuthUser> => {
+      const res = await authApi.googleLink(credential, password, redirectUri);
+      const data = unwrapResponse<AuthTokensPayload>(res);
+      if (!data?.user || !isValidStoredUser(data.user)) {
+        throw new Error('Unexpected account linking response.');
+      }
+      await saveSession(data, data.user);
+      setUser(data.user);
+      return data.user;
+    },
+    []
+  );
+
   const register = useCallback(async (input: RegisterInput): Promise<void> => {
     await authApi.register(input);
   }, []);
@@ -95,12 +128,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    disconnectSocket();
     try {
       await authApi.logout();
     } finally {
       await clearSession();
       setUser(null);
     }
+  }, []);
+
+  const updateUserState = useCallback(async (nextUser: AuthUser) => {
+    if (!isValidStoredUser(nextUser)) return;
+    setUser(nextUser);
+    await saveSession({}, nextUser);
   }, []);
 
   const refreshUser = useCallback(async () => {
@@ -133,14 +173,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user),
       login,
+      loginWithGoogle,
+      linkGoogle,
       register,
       verifyOTP,
       resendOTP,
       logout,
       refreshUser,
+      updateUserState,
       adoptSession,
     }),
-    [user, isLoading, login, register, verifyOTP, resendOTP, logout, refreshUser, adoptSession]
+    [
+      user,
+      isLoading,
+      login,
+      loginWithGoogle,
+      linkGoogle,
+      register,
+      verifyOTP,
+      resendOTP,
+      logout,
+      refreshUser,
+      updateUserState,
+      adoptSession,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

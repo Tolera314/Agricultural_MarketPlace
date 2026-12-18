@@ -1,17 +1,22 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { farmerApi } from '../../services/farmerApi';
+import { locationApi } from '../../services/locationApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Avatar, Button, Card, Divider, ErrorView, Input, LoadingView, Row } from '../../components/ui';
+import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { FarmerDashboard, FarmerProfileInfo } from '../../types';
 
 export default function FarmerProfileScreen() {
+  const router = useRouter();
   const { user, logout, refreshUser } = useAuth();
   const [editing, setEditing] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [form, setForm] = useState({ farmName: '', farmDescription: '', phone: '', region: '', woreda: '' });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -114,9 +119,45 @@ export default function FarmerProfileScreen() {
       ) : null}
 
       <Card style={{ marginTop: Spacing.md }}>
+        <Text style={styles.sectionTitle}>Account & Farm Location</Text>
+        <Divider />
         <InfoRow icon="shield-checkmark-outline" label="Account created" value={user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'} />
         <InfoRow icon="key-outline" label="Role" value={user?.role || 'FARMER'} />
+        <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+          <Button
+            title="Update Registered Farm GPS / Map Pin"
+            variant="secondary"
+            icon="location-outline"
+            onPress={() => setPickerOpen(true)}
+          />
+          <Button
+            title="Account Settings, Photo & Password"
+            variant="outline"
+            icon="settings-outline"
+            onPress={() => router.push('/shared/account-settings')}
+          />
+        </View>
       </Card>
+
+      <LocationPickerModal
+        visible={pickerOpen}
+        title="Registered Farm Coordinates"
+        onClose={() => setPickerOpen(false)}
+        onSelect={async (sel) => {
+          setPickerOpen(false);
+          try {
+            await locationApi.updateRegisteredLocation({
+              latitude: sel.latitude,
+              longitude: sel.longitude,
+              addressLabel: sel.label,
+            });
+            setMsg('Registered farm coordinates updated.');
+            reload();
+          } catch (e: unknown) {
+            Alert.alert('Update failed', getErrorMessage(e, 'Could not update farm coordinates.'));
+          }
+        }}
+      />
 
       <Button
         title="Sign Out"

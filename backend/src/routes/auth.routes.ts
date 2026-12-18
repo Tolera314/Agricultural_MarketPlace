@@ -11,6 +11,8 @@ import {
   handleVerifyResetCode,
   handleResetPassword,
   handleGetMe,
+  handleUpdateProfile,
+  handleChangePassword,
   handleGoogleAuth,
   handleGoogleLink,
   handleUploadAvatar,
@@ -38,6 +40,8 @@ router.post("/refresh", refreshRateLimiter, handleRefreshToken);
 router.post("/logout", handleLogout);
 router.post("/logout-all", requireAuth, handleLogoutAll);
 router.get("/me", requireAuth, handleGetMe);
+router.put("/profile", requireAuth, handleUpdateProfile);
+router.put("/password", requireAuth, passwordRecoveryLimiter, handleChangePassword);
 
 // Password recovery and reset
 router.post("/forgot-password", passwordRecoveryLimiter, handleForgotPassword);

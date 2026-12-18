@@ -11,6 +11,13 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.agrimarket.app"
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "AgriMarket uses your location to show nearby farmers, products, and live delivery tracking.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "AgriMarket uses background location only while you are an active delivery driver sharing live route progress.",
+        "UIBackgroundModes": [
+          "location"
+        ]
+      }
     },
     "android": {
       "package": "com.agrimarket.app",
@@ -23,7 +30,10 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
       ]
     },
     "plugins": [
@@ -32,7 +42,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "AgriMarket uses your location to show nearby farmers, products, and deliveries."
+          "locationWhenInUsePermission": "AgriMarket uses your location to show nearby farmers, products, and deliveries.",
+          "locationAlwaysAndWhenInUsePermission": "AgriMarket uses background location only while you actively deliver an order.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [
@@ -47,7 +60,8 @@
           "photosPermission": "AgriMarket needs photo access to attach product photos.",
           "cameraPermission": "AgriMarket needs camera access to photograph products."
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

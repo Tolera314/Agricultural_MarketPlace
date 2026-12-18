@@ -2,10 +2,15 @@ import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { workerApi } from '../../../services/workerApi';
+import * as Location from 'expo-location';
+import { DeliveryStatusUpdateExtra, workerApi } from '../../../services/workerApi';
+import { locationApi } from '../../../services/locationApi';
+import { useDriverLocationTracker } from '../../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
+import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
+import { LocationStatusBadge } from '../../../components/map/LocationStatusBadge';
 import { Colors, FontSize, Spacing } from '../../../constants/theme';
 import { DeliveryJob } from '../../../types';
 
@@ -42,11 +47,29 @@ export default function DeliveryDetailScreen() {
     'Failed to load delivery.'
   );
 
+  const upperStatus = String(job?.status || '').toUpperCase();
+  const isTrackingStage = ['HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(upperStatus);
+  const tracker = useDriverLocationTracker({
+    enabled: Boolean(job?.id && isTrackingStage),
+    deliveryJobId: job?.id,
+  });
+
   if (loading && !job) return <LoadingView label="Loading delivery…" />;
   if (error || !job) return <ErrorView message={error || 'Delivery not found.'} onRetry={reload} />;
 
-  const status = String(job.status || '').toUpperCase();
+  const status = upperStatus;
   const next = NEXT[status] || [];
+
+  const captureCoords = async (): Promise<{ latitude?: number; longitude?: number }> => {
+    try {
+      const perm = await Location.getForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return {};
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+    } catch {
+      return {};
+    }
+  };
 
   const setStatus = (s: string, label: string) => {
     if (s === 'DELIVERED' && !otpCode.trim()) {
@@ -60,11 +83,16 @@ export default function DeliveryDetailScreen() {
         onPress: async () => {
           setBusy(true);
           try {
-            await workerApi.updateDeliveryStatus(
-              job.id,
-              s,
-              s === 'DELIVERED' ? { proofOfDeliveryCode: otpCode.trim() } : {}
-            );
+            const coords = await captureCoords();
+            const extra: DeliveryStatusUpdateExtra = {
+              ...coords,
+              ...(s === 'DELIVERED' ? { proofOfDeliveryCode: otpCode.trim() } : {}),
+            };
+            await workerApi.updateDeliveryStatus(job.id, s, extra);
+            if (s === 'DELIVERED') {
+              await locationApi.stopDeliveryTracking(job.id, coords as { latitude: number; longitude: number }).catch(() => {});
+              await tracker.stopStreaming();
+            }
             setOtpCode('');
             reload();
           } catch (e: unknown) {
@@ -75,6 +103,28 @@ export default function DeliveryDetailScreen() {
         },
       },
     ]);
+  };
+
+  const toggleLiveTracking = async () => {
+    setBusy(true);
+    try {
+      const loc = await tracker.captureAndSendNow().catch(() => null);
+      const coords = loc
+        ? { latitude: loc.coords.latitude, longitude: loc.coords.longitude, accuracy: loc.coords.accuracy ?? undefined }
+        : undefined;
+      if (tracker.isStreaming) {
+        await locationApi.stopDeliveryTracking(job.id, coords).catch(() => {});
+        await tracker.stopStreaming();
+      } else {
+        await locationApi.startDeliveryTracking(job.id, coords);
+        await tracker.startStreaming();
+      }
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Tracking error', getErrorMessage(e, 'Could not update live tracking.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const items = job.items || job.orderItems || [];
@@ -115,6 +165,36 @@ export default function DeliveryDetailScreen() {
           <Info icon="navigate-outline" label="Distance" value={`${job.distanceKm ?? job.estimatedDistanceKm} km`} />
         ) : null}
       </Card>
+
+      <LiveTrackingMap deliveryId={job.id} orderId={job.orderId} height={220} />
+
+      {!['DELIVERED', 'CANCELLED', 'FAILED'].includes(status) && (
+        <Card style={{ marginBottom: Spacing.md }}>
+          <Text style={styles.sectionTitle}>GPS Broadcast Telemetry</Text>
+          <View style={{ marginVertical: Spacing.sm }}>
+            <LocationStatusBadge
+              freshness={
+                tracker.isOffline
+                  ? 'OFFLINE'
+                  : tracker.isStreaming
+                  ? 'LIVE'
+                  : 'REVOKED'
+              }
+              accuracyMeters={tracker.lastAccuracy}
+              recordedAt={tracker.lastSentAt}
+              queuedCount={tracker.queuedCount}
+              backgroundActive={tracker.backgroundEnabled}
+            />
+          </View>
+          {tracker.error ? <Text style={{ color: Colors.danger, fontSize: FontSize.xs, marginBottom: Spacing.sm }}>{tracker.error}</Text> : null}
+          <Button
+            title={tracker.isStreaming ? 'Pause GPS Broadcast' : 'Start Live GPS Tracking'}
+            variant={tracker.isStreaming ? 'outline' : 'secondary'}
+            loading={busy}
+            onPress={toggleLiveTracking}
+          />
+        </Card>
+      )}
 
       {items.length > 0 && (
         <Card style={{ marginBottom: Spacing.md }}>

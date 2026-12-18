@@ -1,5 +1,12 @@
-import { ApiResponse, AuthTokensPayload, AuthUser } from '../types';
-import { apiFetch, getRefreshToken } from './api';
+import {
+  ApiResponse,
+  AuthTokensPayload,
+  AuthUser,
+  ChangePasswordInput,
+  GoogleAuthResponsePayload,
+  UpdateProfileInput,
+} from '../types';
+import { apiFetch, appendUploadFile, getRefreshToken } from './api';
 
 export interface LoginInput {
   identifier: string;
@@ -83,6 +90,53 @@ export const authApi = {
     ),
 
   me: () => apiFetch<ApiResponse<{ user: AuthUser }>>('/api/auth/me'),
+
+  googleAuth: (credential: string, redirectUri?: string) =>
+    apiFetch<ApiResponse<GoogleAuthResponsePayload>>(
+      '/api/auth/google',
+      {
+        method: 'POST',
+        body: JSON.stringify({ credential, ...(redirectUri ? { redirectUri } : {}) }),
+      },
+      { auth: false }
+    ),
+
+  googleLink: (credential: string, password: string, redirectUri?: string) =>
+    apiFetch<ApiResponse<GoogleAuthResponsePayload>>(
+      '/api/auth/google/link',
+      {
+        method: 'POST',
+        body: JSON.stringify({ credential, password, ...(redirectUri ? { redirectUri } : {}) }),
+      },
+      { auth: false }
+    ),
+
+  updateProfile: (input: UpdateProfileInput) =>
+    apiFetch<ApiResponse<{ user: AuthUser }>>('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+
+  changePassword: (input: ChangePasswordInput) =>
+    apiFetch<ApiResponse<AuthTokensPayload>>('/api/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+
+  uploadAvatar: (file: { uri: string; name: string; type: string }) => {
+    const form = new FormData();
+    appendUploadFile(form, 'avatar', file);
+    return apiFetch<ApiResponse<{ avatarUrl: string; publicId?: string }>>(
+      '/api/auth/profile/avatar',
+      { method: 'POST', body: form }
+    );
+  },
+
+  deleteAvatar: () =>
+    apiFetch<ApiResponse<null>>('/api/auth/profile/avatar', { method: 'DELETE' }),
+
+  logoutAll: () =>
+    apiFetch<ApiResponse<null>>('/api/auth/logout-all', { method: 'POST' }, { retry: false }),
 
   logout: () => {
     const refreshToken = getRefreshToken();

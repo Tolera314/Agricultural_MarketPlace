@@ -4,9 +4,11 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { DeliveryStatusUpdateExtra, workerApi } from '../../services/workerApi';
+import { useDriverLocationTracker } from '../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
+import { LocationStatusBadge } from '../../components/map/LocationStatusBadge';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { CorridorBatch, DeliveryJob, DeliveryStatusFilter } from '../../types';
 
@@ -35,6 +37,7 @@ export default function DriverDeliveriesScreen() {
   const router = useRouter();
   const [filter, setFilter] = useState<DeliveryStatusFilter>('ALL');
   const [acting, setActing] = useState<string | null>(null);
+  const tracker = useDriverLocationTracker({ enabled: false });
 
   const fetchDeliveries = useCallback(async (): Promise<DeliveriesPayload> => {
     const [d, b] = await Promise.all([
@@ -61,16 +64,15 @@ export default function DriverDeliveriesScreen() {
     filter === 'ALL' ? items : items.filter((d) => String(d.status).toUpperCase() === filter);
 
   const shareLocation = async () => {
-    const { status } = await Location.requestForegroundPermissionsAsync();
-    if (status !== 'granted') {
-      Alert.alert('Location permission', 'Location permission is needed to share your position with dispatch.');
-      return;
+    try {
+      const loc = await tracker.captureAndSendNow();
+      Alert.alert(
+        'Location Synced',
+        `Live GPS sent to dispatch (${loc.coords.latitude.toFixed(5)}, ${loc.coords.longitude.toFixed(5)}).`
+      );
+    } catch (e: unknown) {
+      Alert.alert('Location error', getErrorMessage(e, 'Could not sync your position.'));
     }
-    const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    Alert.alert(
-      'Location',
-      `Position captured: ${loc.coords.latitude.toFixed(5)}, ${loc.coords.longitude.toFixed(5)}. Location telemetry sync will be expanded in the live tracking update.`
-    );
   };
 
   const setStatus = (job: DeliveryJob, status: string, label: string) => {
@@ -112,10 +114,19 @@ export default function DriverDeliveriesScreen() {
           right={
             <TouchableOpacity style={styles.locBtn} onPress={shareLocation}>
               <Ionicons name="navigate" size={16} color={Colors.primary} />
-              <Text style={styles.locText}>Share GPS</Text>
+              <Text style={styles.locText}>{tracker.isStreaming ? 'Streaming' : 'Sync GPS'}</Text>
             </TouchableOpacity>
           }
         />
+        <View style={{ marginBottom: Spacing.sm }}>
+          <LocationStatusBadge
+            freshness={tracker.isOffline ? 'OFFLINE' : tracker.lastSentAt ? 'LIVE' : 'UNAVAILABLE'}
+            accuracyMeters={tracker.lastAccuracy}
+            recordedAt={tracker.lastSentAt}
+            queuedCount={tracker.queuedCount}
+            compact
+          />
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {FILTERS.map((f) => (
             <TouchableOpacity key={f} style={[styles.chip, filter === f && styles.chipActive]} onPress={() => setFilter(f)}>

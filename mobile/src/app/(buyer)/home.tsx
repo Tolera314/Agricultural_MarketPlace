@@ -1,7 +1,7 @@
-import React, { useCallback } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
@@ -11,6 +11,7 @@ import { ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerDashboard, FarmerSummary, Order, ProductListing } from '../../types';
+import React, { useCallback, useEffect, useState } from 'react';
 
 const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
@@ -32,11 +33,27 @@ export default function BuyerHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { count: cartCount } = useCart();
+  const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Location.getForegroundPermissionsAsync()
+      .then((perm) => (perm.status === 'granted' ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) : null))
+      .then((pos) => {
+        if (active && pos) {
+          setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fetchHome = useCallback(async (): Promise<HomeData> => {
     const [d, f, p, o] = await Promise.all([
-      buyerApi.dashboard().catch(() => null),
-      buyerApi.farmers().catch(() => null),
+      buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude, 20).catch(() => null),
       buyerApi.products({ limit: 10 }).catch(() => null),
       buyerApi.orders().catch(() => null),
     ]);
@@ -46,7 +63,18 @@ export default function BuyerHomeScreen() {
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
     };
-  }, []);
+  }, [gps?.latitude, gps?.longitude]);
+
+  const detectNearbyGps = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') return;
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+    } catch {
+      // Keep default catalog browse when GPS is declined.
+    }
+  };
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,
@@ -121,7 +149,12 @@ export default function BuyerHomeScreen() {
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Farmers Near You</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={styles.sectionTitle}>Farmers Near You</Text>
+          <TouchableOpacity onPress={detectNearbyGps}>
+            <Text style={styles.seeAll}>{gps ? 'GPS Sorted · Refresh' : 'Use GPS'}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
       {farmers.length === 0 ? (
         <Text style={styles.muted}>No verified farmers in your area yet.</Text>

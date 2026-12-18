@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
+import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
 import { homeRouteForRole } from '../index';
@@ -34,7 +35,7 @@ export default function LoginScreen() {
     setError(null);
     try {
       const user = await login({ identifier: identifier.trim(), password, rememberMe });
-      router.replace(homeRouteForRole(user.role));
+      router.replace(homeRouteForRole(user.role, user.onboardingStatus));
     } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Login failed. Please try again.');
     } finally {
@@ -99,6 +100,13 @@ export default function LoginScreen() {
 
           <Button title="Sign In" onPress={submit} loading={loading} icon="log-in-outline" />
 
+          <View style={styles.orRow}>
+            <View style={styles.orLine} />
+            <Text style={styles.orText}>or</Text>
+            <View style={styles.orLine} />
+          </View>
+          <GoogleAuthButton />
+
           <View style={styles.footerRow}>
             <Text style={styles.footerText}>New to AgriMarket?</Text>
             <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
@@ -154,6 +162,9 @@ const styles = StyleSheet.create({
   checkLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
   link: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary },
   footerRow: { flexDirection: 'row', justifyContent: 'center', gap: 4, marginTop: Spacing.lg },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginVertical: Spacing.md },
+  orLine: { flex: 1, height: 1, backgroundColor: Colors.border },
+  orText: { fontSize: FontSize.xs, color: Colors.textMuted, fontWeight: '700' },
   footerText: { fontSize: FontSize.sm, color: Colors.textSecondary },
   hint: { textAlign: 'center', fontSize: FontSize.xs, color: Colors.textMuted, marginTop: Spacing.xl },
 });

@@ -169,6 +169,8 @@ export interface FarmerSummary {
   isVerified?: boolean;
   avatarUrl?: string | null;
   verificationStatus?: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface FarmerDetailResponse {
@@ -283,14 +285,47 @@ export interface TrackingCourier {
   vehiclePlate?: string | null;
 }
 
+export interface StraightLineDistance {
+  distanceMeters?: number;
+  distanceKm: number;
+  distanceUnit?: 'km';
+  distanceType?: 'STRAIGHT_LINE';
+  method?: string;
+}
+
+export type DistanceValue = number | StraightLineDistance | null;
+
+export interface RouteLineStringGeometry {
+  type: 'LineString';
+  coordinates: [number, number][];
+}
+
+export interface RouteSummary {
+  available?: boolean;
+  etaAvailable?: boolean;
+  provider?: 'osrm' | 'openrouteservice' | 'none' | string;
+  roadDistanceKm?: number | null;
+  roadDistanceMeters?: number | null;
+  distanceKm?: number | null;
+  estimatedDurationMinutes?: number | null;
+  estimatedDurationSeconds?: number | null;
+  straightLineDistanceKm?: number | null;
+  geometry?: RouteLineStringGeometry | null;
+  isStraightLineFallbackGeometry?: boolean;
+  unavailableReason?: string | null;
+}
+
 export interface DeliveryTrackingSnapshot {
-  orderId: string;
+  orderId?: string;
   orderNumber?: string;
-  orderStatus: string;
+  orderStatus?: string;
   deliveryId?: string | null;
+  kind?: 'DELIVERY_JOB' | 'SHIPMENT';
+  trackingNumber?: string;
   deliveryStatus?: string;
   trackingActive?: boolean;
   trackingStopped?: boolean;
+  socketRoom?: string | null;
   courier?: TrackingCourier | null;
   pickupAddress?: string | null;
   destinationAddress?: string | null;
@@ -298,16 +333,245 @@ export interface DeliveryTrackingSnapshot {
   dropoff?: TrackingCoordinate | null;
   workerLocation?: TrackingCoordinate | null;
   distances?: {
-    farmerToCustomer?: number | null;
-    workerToPickup?: number | null;
-    workerToCustomer?: number | null;
+    farmerToCustomer?: DistanceValue;
+    workerToPickup?: DistanceValue;
+    workerToCustomer?: DistanceValue;
   } | null;
-  route?: {
-    distanceKm?: number | null;
-    estimatedDurationMinutes?: number | null;
-    etaAvailable?: boolean;
-  } | null;
+  route?: RouteSummary | null;
   estimatedDeliveryTime?: string | null;
+  events?: { id?: string; status?: string; notes?: string | null; occurredAt?: string }[];
+}
+
+export type FreshnessState = 'LIVE' | 'STALE' | 'OFFLINE' | 'UNAVAILABLE' | 'REVOKED' | string;
+
+export interface LocationConfig {
+  updateIntervalMs: number;
+  minMovementMeters: number;
+  maxAccuracyMeters: number;
+  staleThresholdSeconds: number;
+  defaultSearchRadiusKm: number;
+  maxSearchRadiusKm: number;
+  postgisEnabled?: boolean;
+  cacheProvider?: string;
+}
+
+export interface LatestUserLocation {
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  altitude?: number | null;
+  heading?: number | null;
+  speed?: number | null;
+  capturedAt?: string | null;
+  recordedAt?: string | null;
+  isSharing?: boolean;
+  freshnessStatus?: FreshnessState;
+  ageSeconds?: number | null;
+}
+
+export interface RegisteredLocationsPayload {
+  registered?: {
+    farmer?: {
+      farmName?: string | null;
+      region?: string | null;
+      woreda?: string | null;
+      farmLatitude?: number | null;
+      farmLongitude?: number | null;
+    } | null;
+    buyer?: {
+      preferredDeliveryAddress?: string | null;
+      preferredLatitude?: number | null;
+      preferredLongitude?: number | null;
+    } | null;
+    buyerAddresses?: BuyerAddress[];
+    worker?: {
+      vehicleType?: string | null;
+      availability?: string | null;
+      locationConsentGranted?: boolean;
+      currentLatitude?: number | null;
+      currentLongitude?: number | null;
+      lastLocationAt?: string | null;
+    } | null;
+  };
+  latestLocation?: LatestUserLocation | null;
+  config?: LocationConfig;
+}
+
+export interface PlaceSearchResult {
+  id: string;
+  label: string;
+  region?: string | null;
+  latitude: number;
+  longitude: number;
+  source?: string;
+}
+
+export interface PlaceSearchResponse {
+  query: string;
+  results: PlaceSearchResult[];
+  providerAvailable?: boolean;
+}
+
+export interface NearbyFarmerGeoResult {
+  farmerId: string;
+  farmerProfileId?: string;
+  fullName: string;
+  farmName?: string | null;
+  farmLocation?: string | null;
+  farmLatitude: number;
+  farmLongitude: number;
+  isVerified?: boolean;
+  ratingAverage?: number | null;
+  activeProductCount?: number;
+  straightLineDistanceKm: number;
+  distanceUnit?: 'km';
+  distanceType?: 'STRAIGHT_LINE';
+}
+
+export interface NearbyFarmersGeoResponse {
+  center: { latitude: number; longitude: number };
+  radiusKm: number;
+  maxAllowedRadiusKm: number;
+  farmers: NearbyFarmerGeoResult[];
+}
+
+export interface QueuedLocationFix {
+  latitude: number;
+  longitude: number;
+  accuracy?: number;
+  altitude?: number;
+  heading?: number;
+  speed?: number;
+  recordedAt: string;
+  deliveryJobId?: string;
+  shipmentId?: string;
+  source?: string;
+}
+
+export interface LiveSocketLocationEvent {
+  workerId: string;
+  deliveryJobId?: string;
+  shipmentId?: string;
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  heading?: number | null;
+  speed?: number | null;
+  recordedAt: string;
+  freshnessStatus?: FreshnessState;
+}
+
+export interface DeliveryHistoryPoint {
+  id?: string;
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  recordedAt: string;
+}
+
+export interface DeliveryTrackingHistoryResponse {
+  items: DeliveryHistoryPoint[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+// ─── Onboarding & Account Self-Service ─────────────────────────────
+
+export type OnboardingStatusValue =
+  | 'PENDING_ROLE'
+  | 'IN_PROGRESS'
+  | 'PENDING_VERIFICATION'
+  | 'COMPLETED'
+  | 'REJECTED';
+
+export interface OnboardingStatusResponse {
+  userId?: string;
+  role: Role;
+  onboardingStatus: OnboardingStatusValue;
+  isVerified: boolean;
+  verificationStatus?: string | null;
+  verificationNote?: string | null;
+  hasDraft?: boolean;
+  profile?: Record<string, unknown> | null;
+}
+
+export interface UploadedDocumentResult {
+  documentUrl: string;
+  secureUrl: string;
+  publicId?: string;
+  filename?: string;
+  originalName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+}
+
+export interface SubmitFarmerApplicationInput {
+  farmName: string;
+  farmDescription?: string;
+  region?: string;
+  woreda?: string;
+  kebele?: string;
+  farmLatitude: number;
+  farmLongitude: number;
+  farmSizeHectares?: number;
+  isOrganic?: boolean;
+  categories?: string[];
+  expectedProducts?: string;
+  marketId?: string;
+  identityType: 'KEBELE_ID' | 'PASSPORT' | 'NATIONAL_ID' | 'DRIVER_LICENSE';
+  identityNumber: string;
+  identityDocUrl?: string;
+  faydaNumber?: string;
+  faydaDocUrl?: string;
+  landCertificateUrl?: string;
+  consentedToTerms: boolean;
+}
+
+export type OnboardingVehicleType =
+  | 'BICYCLE'
+  | 'MOTORCYCLE'
+  | 'THREE_WHEELER'
+  | 'PICKUP_TRUCK'
+  | 'TRUCK'
+  | 'OTHER';
+
+export interface SubmitWorkerApplicationInput {
+  vehicleType: OnboardingVehicleType;
+  vehiclePlate?: string;
+  vehicleCapacityKg?: number;
+  hasRefrigeration?: boolean;
+  operatingCity?: string;
+  operatingCities?: string[];
+  deliveryZoneId?: string;
+  identityType: 'KEBELE_ID' | 'PASSPORT' | 'NATIONAL_ID' | 'DRIVER_LICENSE';
+  identityNumber: string;
+  identityDocUrl?: string;
+  faydaNumber?: string;
+  faydaDocUrl?: string;
+  driverLicenseNumber?: string;
+  driverLicenseDocUrl?: string;
+  locationConsent: boolean;
+  consentedToTerms: boolean;
+}
+
+export interface UpdateProfileInput {
+  fullName?: string;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export interface ChangePasswordInput {
+  currentPassword?: string;
+  newPassword: string;
+}
+
+export interface GoogleAuthResponsePayload extends AuthTokensPayload {
+  redirectUrl?: string;
+  isNewUser?: boolean;
+  requiresLinkVerification?: boolean;
+  email?: string;
+  googleSub?: string;
 }
 
 export interface ChapaInitResponse {
