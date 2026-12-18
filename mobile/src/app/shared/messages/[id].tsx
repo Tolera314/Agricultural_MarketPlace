@@ -4,66 +4,96 @@ import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { messageApi } from '../../../services/messageApi';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useAsyncResource } from '../../../hooks/useAsyncResource';
+import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Avatar, ErrorView, LoadingView } from '../../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
-import { ChatMessage } from '../../../types';
+import { ChatMessage, ConversationDetailResponse } from '../../../types';
 
 function msgText(m: ChatMessage): string {
   return m.content || m.message || m.text || '';
 }
 
+interface ChatState {
+  name: string;
+  messages: ChatMessage[];
+}
+
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [name, setName] = useState('Chat');
   const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
 
-  const load = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setError(null);
-      const res: any = await messageApi.messages(id!);
-      const d = res?.data ?? res;
-      const list: ChatMessage[] = Array.isArray(d) ? d : d?.messages || [];
-      setMessages(list);
-      const conv = d?.conversation || d;
-      const other = conv?.participant?.fullName || conv?.otherUser?.fullName || conv?.name;
-      if (other) setName(other);
-      messageApi.markRead(id!).catch(() => {});
-    } catch (e: any) {
-      if (!silent) setError(e?.message || 'Failed to load messages.');
-    } finally {
-      setLoading(false);
+  const fetchChat = useCallback(async (): Promise<ChatState> => {
+    const res = await messageApi.messages(id);
+    const payload = unwrapResponse<ConversationDetailResponse | ChatMessage[]>(res);
+    let msgs: ChatMessage[] = [];
+    let partnerTitle = 'Chat';
+
+    if (Array.isArray(payload)) {
+      msgs = payload;
+    } else if (payload) {
+      msgs = payload.messages || [];
+      const conv = payload.conversation;
+      partnerTitle =
+        conv?.partnerFarmName ||
+        conv?.partnerName ||
+        conv?.participantName ||
+        conv?.otherUserName ||
+        conv?.name ||
+        'Chat';
     }
+
+    messageApi.markRead(id).catch(() => {});
+    return { name: partnerTitle, messages: msgs };
   }, [id]);
 
+  const { data, setData, loading, error, reload, refresh } = useAsyncResource(
+    fetchChat,
+    'Failed to load messages.'
+  );
+
   useEffect(() => {
-    load();
-    const t = setInterval(() => load(true), 8000);
-    return () => clearInterval(t);
-  }, [load]);
+    const timer = setInterval(() => {
+      refresh();
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  const messages = data?.messages ?? [];
+  const name = data?.name ?? 'Chat';
 
   const send = async () => {
     const text = input.trim();
     if (!text || sending) return;
     setInput('');
+    setSendError(null);
     setSending(true);
     try {
-      await messageApi.sendMessage(id!, text);
-      load(true);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to send.');
+      const sentRes = await messageApi.sendMessage(id, text);
+      const created = unwrapResponse<ChatMessage>(sentRes);
+      if (created) {
+        setData((prev) =>
+          prev
+            ? { ...prev, messages: [...prev.messages, created] }
+            : { name, messages: [created] }
+        );
+      } else {
+        refresh();
+      }
+    } catch (e: unknown) {
+      setSendError(getErrorMessage(e, 'Failed to send.'));
+      setInput(text);
     } finally {
       setSending(false);
     }
   };
 
-  if (loading) return <LoadingView label="Loading chat…" />;
-  if (error && messages.length === 0) return <ErrorView message={error} onRetry={() => load()} />;
+  if (loading && !data) return <LoadingView label="Loading chat…" />;
+  if (error && messages.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   return (
     <KeyboardAvoidingView
@@ -103,6 +133,7 @@ export default function ChatScreen() {
           </View>
         }
       />
+      {sendError ? <Text style={styles.sendErr}>{sendError}</Text> : null}
       <View style={styles.inputBar}>
         <TextInput
           style={styles.input}
@@ -140,6 +171,7 @@ const styles = StyleSheet.create({
   time: { fontSize: 10, color: Colors.textMuted, marginTop: 3, alignSelf: 'flex-end' },
   empty: { alignItems: 'center', paddingVertical: Spacing.xxxl },
   emptyText: { fontSize: FontSize.sm, color: Colors.textMuted, marginTop: Spacing.sm },
+  sendErr: { color: Colors.danger, fontSize: FontSize.xs, paddingHorizontal: Spacing.lg, paddingVertical: 4 },
   inputBar: {
     flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm,
     padding: Spacing.md, backgroundColor: Colors.surface,
@@ -153,6 +185,5 @@ const styles = StyleSheet.create({
   sendBtn: {
     width: 42, height: 42, borderRadius: Radius.full,
     backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center',
-    opacity: 1,
   },
 });

@@ -3,7 +3,8 @@ import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, T
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { farmerApi } from '../../services/farmerApi';
+import { farmerApi, UploadedImageResponse } from '../../services/farmerApi';
+import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Input, ScreenHeader } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 
@@ -51,8 +52,8 @@ export default function NewProductScreen() {
       let imagePublicId: string | undefined;
       if (image) {
         setUploading(true);
-        const up: any = await farmerApi.uploadProductImage(image.uri, image.name, image.type);
-        const d = up?.data ?? up;
+        const up = await farmerApi.uploadProductImage(image.uri, image.name, image.type);
+        const d = unwrapResponse<UploadedImageResponse>(up);
         imageUrl = d?.secureUrl || d?.url;
         imagePublicId = d?.publicId;
         setUploading(false);
@@ -71,8 +72,8 @@ export default function NewProductScreen() {
       Alert.alert('Product created', 'Your listing has been submitted. It will appear once approved/published per platform rules.', [
         { text: 'OK', onPress: () => router.back() },
       ]);
-    } catch (e: any) {
-      setError(e?.message || 'Could not create product.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Could not create product.'));
     } finally { setSaving(false); setUploading(false); }
   };
 

@@ -1,38 +1,46 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { buyerApi } from '../../services/buyerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, unwrapResponse } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { ProductCard } from '../../components/cards';
 import { Colors, Spacing } from '../../constants/theme';
+import { FavoriteRecord, ProductListing } from '../../types';
+
+function resolveFavoriteProduct(entry: FavoriteRecord | ProductListing): ProductListing {
+  if ('product' in entry && entry.product) return entry.product;
+  if ('listing' in entry && entry.listing) return entry.listing;
+  return entry as ProductListing;
+}
 
 export default function BuyerFavoritesScreen() {
   const router = useRouter();
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await buyerApi.favorites();
-      const d = res?.data ?? res;
-      setItems(Array.isArray(d) ? d : d?.favorites || d?.products || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load favorites.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const fetchFavorites = useCallback(async (): Promise<ProductListing[]> => {
+    const res = await buyerApi.favorites();
+    const payload = unwrapResponse<FavoriteRecord[] | { favorites?: FavoriteRecord[]; products?: ProductListing[] }>(res);
+    if (Array.isArray(payload)) return payload.map(resolveFavoriteProduct);
+    if (payload?.favorites) return payload.favorites.map(resolveFavoriteProduct);
+    return extractList<ProductListing>(res, 'products');
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading favorites…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchFavorites,
+    'Failed to load favorites.'
+  );
+  const items = data ?? [];
+
+  if (loading && !data) return <LoadingView label="Loading favorites…" />;
+  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   const remove = async (listingId: string) => {
-    try { await buyerApi.toggleFavorite(listingId); load(); } catch {}
+    try {
+      await buyerApi.toggleFavorite(listingId);
+      reload();
+    } catch {
+      // ignore transient toggle error
+    }
   };
 
   return (
@@ -42,24 +50,21 @@ export default function BuyerFavoritesScreen() {
       </View>
       <FlatList
         data={items}
-        keyExtractor={(p) => p.id || p.listingId}
+        keyExtractor={(p) => p.id}
         numColumns={2}
         columnWrapperStyle={{ gap: Spacing.md }}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
         ListEmptyComponent={<EmptyState icon="heart-outline" title="No favorites yet" subtitle="Tap the heart on any product to save it here." />}
-        renderItem={({ item }) => {
-          const product = item.product || item.listing || item;
-          return (
-            <View>
-              <ProductCard
-                product={{ ...product, isFavorite: true }}
-                onPress={() => router.push(`/shared/product/${product.id}` as any)}
-                onFavorite={() => remove(product.id)}
-              />
-            </View>
-          );
-        }}
+        renderItem={({ item }) => (
+          <View>
+            <ProductCard
+              product={{ ...item, isFavorite: true }}
+              onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: item.id } })}
+              onFavorite={() => remove(item.id)}
+            />
+          </View>
+        )}
       />
     </View>
   );

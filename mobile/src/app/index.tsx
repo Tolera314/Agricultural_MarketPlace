@@ -1,11 +1,11 @@
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Href, Redirect } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
 import { Colors } from '../constants/theme';
 import { Role } from '../types';
 
-export function homeRouteForRole(role?: Role | null): string {
+export function homeRouteForRole(role?: Role | null): Href {
   switch (role) {
     case 'FARMER':
       return '/(farmer)/dashboard';
@@ -33,5 +33,5 @@ export default function Index() {
   }
 
   if (!user) return <Redirect href="/(auth)/login" />;
-  return <Redirect href={homeRouteForRole(user.role) as any} />;
+  return <Redirect href={homeRouteForRole(user.role)} />;
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,23 +6,30 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { farmerApi } from '../../../services/farmerApi';
 import { workerApi } from '../../../services/workerApi';
+import { useAsyncResource } from '../../../hooks/useAsyncResource';
+import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Button, Card, Divider, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
 import { Colors, FontSize, Spacing } from '../../../constants/theme';
+import { DeliveryJob, DeliveryTrackingSnapshot, Order } from '../../../types';
 
-function addr(a: any): string {
-  if (!a) return '—';
-  if (typeof a === 'string') return a;
-  return [a.name, a.street, a.city, a.kebele, a.woreda, a.region].filter(Boolean).join(', ') || a.address || '—';
+interface OrderDetailData {
+  order: Order | null;
+  track: DeliveryTrackingSnapshot | null;
 }
+
+const STEPS = ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] as const;
+const STEP_LABELS: Record<(typeof STEPS)[number], string> = {
+  CONFIRMED: 'Confirmed',
+  PREPARING: 'Preparing',
+  READY_FOR_PICKUP: 'Ready for Pickup',
+  IN_TRANSIT: 'In Transit',
+  DELIVERED: 'Delivered',
+};
 
 export default function OrderDetailScreen() {
   const { id, tracking } = useLocalSearchParams<{ id: string; tracking?: string }>();
   const router = useRouter();
   const { user } = useAuth();
-  const [order, setOrder] = useState<any>(null);
-  const [track, setTrack] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const role = user?.role;
@@ -30,58 +37,74 @@ export default function OrderDetailScreen() {
   const isFarmer = role === 'FARMER';
   const isWorker = role === 'DELIVERY_WORKER';
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      let res: any = null;
-      if (isBuyer) res = await buyerApi.orderDetails(id!);
-      else if (isFarmer) res = await farmerApi.orders().then((r: any) => {
-        const d = r?.data ?? r;
-        const list = Array.isArray(d) ? d : d?.orders || [];
-        return { data: list.find((o: any) => o.id === id) };
-      }).catch(() => null);
-      else if (isWorker) res = await workerApi.deliveries().then((r: any) => {
-        const d = r?.data ?? r;
-        const list = Array.isArray(d) ? d : d?.deliveries || [];
-        return { data: list.find((d2: any) => d2.id === id || d2.orderId === id) };
-      }).catch(() => null);
-      else res = await buyerApi.orderDetails(id!).catch(() => null);
-      setOrder(res?.data ?? res);
-
-      if (tracking === '1' && isBuyer) {
-        const t: any = await buyerApi.orderTracking(id!).catch(() => null);
-        setTrack(t?.data ?? t);
+  const fetchOrder = useCallback(async (): Promise<OrderDetailData> => {
+    let order: Order | null = null;
+    if (isBuyer) {
+      order = unwrapResponse<Order>(await buyerApi.orderDetails(id));
+    } else if (isFarmer) {
+      const list = extractList<Order>(await farmerApi.orders(), 'orders', 'items');
+      order = list.find((o) => o.id === id) ?? null;
+    } else if (isWorker) {
+      const list = extractList<DeliveryJob>(await workerApi.deliveries(), 'deliveries', 'jobs');
+      const match = list.find((d) => d.id === id || d.orderId === id);
+      if (match) {
+        order = {
+          id: match.orderId || match.id,
+          orderNumber: match.orderNumber,
+          status: match.status || 'ASSIGNED',
+          totalAmount: match.totalAmount,
+          deliveryFee: match.deliveryFee,
+          buyerName: match.buyerName || match.customerName,
+          buyerPhone: match.buyerPhone || match.customerPhone,
+          deliveryAddress: match.dropoffAddress || match.deliveryAddress,
+          deliveryJobId: match.id,
+          items: match.items || match.orderItems,
+          createdAt: match.createdAt,
+        };
       }
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load order.');
-    } finally {
-      setLoading(false);
+    } else {
+      order = unwrapResponse<Order>(await buyerApi.orderDetails(id).catch(() => null));
     }
+
+    let track: DeliveryTrackingSnapshot | null = null;
+    if (tracking === '1' && isBuyer) {
+      const trackRes = await buyerApi.orderTracking(id).catch(() => null);
+      track = unwrapResponse<DeliveryTrackingSnapshot>(trackRes);
+    }
+    return { order, track };
   }, [id, tracking, isBuyer, isFarmer, isWorker]);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading order…" />;
-  if (error || !order) return <ErrorView message={error || 'Order not found.'} onRetry={load} />;
+  const { data, loading, error, reload } = useAsyncResource(
+    fetchOrder,
+    'Failed to load order.'
+  );
+  const order = data?.order ?? null;
+  const track = data?.track ?? null;
 
-  const items: any[] = order.items || order.orderItems || [];
-  const total = order.totalAmount ?? order.subtotal ?? 0;
+  if (loading && !data) return <LoadingView label="Loading order…" />;
+  if (error || !order) return <ErrorView message={error || 'Order not found.'} onRetry={reload} />;
 
-  const STEPS = ['PENDING', 'CONFIRMED', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'];
-  const CANCELLED = ['CANCELLED', 'REJECTED'].includes(String(order.status).toUpperCase());
-  const currentIdx = STEPS.indexOf(String(order.status).toUpperCase());
-  const stepLabels: Record<string, string> = {
-    PENDING: 'Awaiting Confirmation',
-    CONFIRMED: 'Accepted',
-    READY_FOR_PICKUP: 'Ready for Pickup',
-    IN_TRANSIT: 'In Transit',
-    DELIVERED: 'Delivered',
-  };
+  const items = order.items || order.orderItems || [];
+  const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
 
-  const act = async (fn: () => Promise<any>, okMsg: string) => {
+  const upperStatus = String(order.status).toUpperCase();
+  const CANCELLED = ['CANCELLED', 'REJECTED'].includes(upperStatus);
+  const normalizedStatus = ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED'].includes(upperStatus)
+    ? 'CONFIRMED'
+    : upperStatus;
+  const currentIdx = STEPS.indexOf(normalizedStatus as (typeof STEPS)[number]);
+
+  const act = async (fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(true);
-    try { await fn(); Alert.alert('Done', okMsg); load(); }
-    catch (e: any) { Alert.alert('Error', e?.message || 'Action failed.'); }
-    finally { setBusy(false); }
+    try {
+      await fn();
+      Alert.alert('Done', okMsg);
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Action failed.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -92,7 +115,6 @@ export default function OrderDetailScreen() {
         right={<StatusBadge status={order.status} />}
       />
 
-      {/* Order progress timeline */}
       {!CANCELLED && (
         <Card style={styles.timelineCard}>
           <Text style={styles.sectionTitle}>Order Progress</Text>
@@ -109,7 +131,7 @@ export default function OrderDetailScreen() {
                   {i < STEPS.length - 1 ? <View style={[styles.stepLine, done && styles.stepLineDone]} /> : null}
                 </View>
                 <Text style={[styles.stepLabel, done && styles.stepLabelDone, isCurrent && styles.stepLabelCurrent]}>
-                  {stepLabels[s]}
+                  {STEP_LABELS[s]}
                 </Text>
               </View>
             );
@@ -117,38 +139,76 @@ export default function OrderDetailScreen() {
         </Card>
       )}
       {CANCELLED && (
-        <Card>
+        <Card style={{ marginBottom: Spacing.md }}>
           <View style={styles.cancelledRow}>
             <Ionicons name="close-circle" size={20} color={Colors.danger} />
-            <Text style={styles.cancelledText}>This order was {String(order.status).toLowerCase().replace(/_/g, ' ')}.</Text>
+            <Text style={styles.cancelledText}>
+              This order was {String(order.status).toLowerCase().replace(/_/g, ' ')}.
+            </Text>
           </View>
         </Card>
       )}
 
       {track && (
         <Card style={styles.trackCard}>
-          <Text style={styles.sectionTitle}>Live Tracking</Text>
+          <View style={styles.trackHeader}>
+            <Text style={styles.sectionTitle}>Delivery Tracking</Text>
+            <StatusBadge status={track.deliveryStatus || track.orderStatus} />
+          </View>
           <Divider />
-          <Text style={styles.trackText}>{JSON.stringify(track.location || track.position || track, null, 0).slice(0, 300)}</Text>
-          {track.status ? <StatusBadge status={track.status} /> : null}
+          {track.estimatedDeliveryTime ? (
+            <Info label="Estimated arrival" value={track.estimatedDeliveryTime} />
+          ) : null}
+          {track.courier ? (
+            <Info
+              label="Courier"
+              value={`${track.courier.name}${track.courier.vehicleType ? ` · ${track.courier.vehicleType}` : ''}`}
+            />
+          ) : null}
+          {track.courier?.phone ? <Info label="Courier phone" value={track.courier.phone} /> : null}
+          {track.distances?.workerToCustomer != null ? (
+            <Info label="Distance to destination" value={`${track.distances.workerToCustomer.toFixed(1)} km`} />
+          ) : track.distances?.farmerToCustomer != null ? (
+            <Info label="Route distance" value={`${track.distances.farmerToCustomer.toFixed(1)} km`} />
+          ) : null}
+          {track.workerLocation ? (
+            <Info
+              label="Last worker GPS"
+              value={`${track.workerLocation.latitude.toFixed(4)}, ${track.workerLocation.longitude.toFixed(4)}${track.workerLocation.freshnessStatus ? ` (${track.workerLocation.freshnessStatus})` : ''}`}
+            />
+          ) : (
+            <Text style={styles.muted}>
+              {track.trackingActive ? 'Waiting for live courier GPS fix…' : 'Live GPS begins once a courier is dispatched.'}
+            </Text>
+          )}
         </Card>
       )}
 
-      <Card>
+      <Card style={{ marginBottom: Spacing.md }}>
         <Text style={styles.sectionTitle}>Items</Text>
         <Divider />
-        {items.length === 0 ? (
-          <Text style={styles.muted}>{order.itemsCount ?? 0} item(s)</Text>
-        ) : (
-          items.map((it: any, i: number) => (
-            <View key={it.id || i} style={styles.itemRow}>
+        {items.length > 0 ? (
+          items.map((it, i) => (
+            <View key={it.id || `item-${i}`} style={styles.itemRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.itemName}>{it.productName || it.name || 'Item'}</Text>
                 <Text style={styles.itemMeta}>×{it.quantity ?? 1}{it.unit ? ` ${it.unit}` : ''}</Text>
               </View>
-              <Text style={styles.itemPrice}>ETB {Number(it.totalPrice ?? (it.unitPrice ?? it.pricePerUnit ?? 0) * (it.quantity ?? 1)).toLocaleString()}</Text>
+              <Text style={styles.itemPrice}>
+                ETB {Number(it.totalPrice ?? it.subtotal ?? (it.unitPrice ?? it.agreedUnitPrice ?? it.pricePerUnit ?? 0) * (it.quantity ?? 1)).toLocaleString()}
+              </Text>
             </View>
           ))
+        ) : order.productName ? (
+          <View style={styles.itemRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.itemName}>{order.productName}</Text>
+              <Text style={styles.itemMeta}>×{order.quantity ?? 1}{order.unit ? ` ${order.unit}` : ''}</Text>
+            </View>
+            <Text style={styles.itemPrice}>ETB {Number(total).toLocaleString()}</Text>
+          </View>
+        ) : (
+          <Text style={styles.muted}>{order.itemsCount ?? 0} item(s)</Text>
         )}
         <Divider />
         <View style={styles.totalRow}>
@@ -160,7 +220,7 @@ export default function OrderDetailScreen() {
         ) : null}
       </Card>
 
-      <Card>
+      <Card style={{ marginBottom: Spacing.md }}>
         <Text style={styles.sectionTitle}>Details</Text>
         <Divider />
         {order.buyerName ? <Info label="Buyer" value={order.buyerName} /> : null}
@@ -174,11 +234,10 @@ export default function OrderDetailScreen() {
             <StatusBadge status={order.paymentStatus} />
           </View>
         ) : null}
-        <Info label="Delivery address" value={addr(order.deliveryAddress)} />
+        <Info label="Delivery address" value={formatAddress(order.deliveryAddress)} />
       </Card>
 
-      {/* Role actions */}
-      {isBuyer && ['PENDING', 'CONFIRMED'].includes(order.status) && (
+      {isBuyer && ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(order.status) && (
         <Button
           title="Cancel Order"
           variant="danger"
@@ -189,14 +248,19 @@ export default function OrderDetailScreen() {
           ])}
         />
       )}
-      {isFarmer && ['PENDING', 'CONFIRMED'].includes(order.status) && (
+      {isFarmer && ['APPROVED', 'CONFIRMED', 'PREPARING'].includes(order.status) && (
         <View style={{ gap: Spacing.sm }}>
-          <Button title="Accept Order" loading={busy} onPress={() => act(() => farmerApi.updateOrderStatus(order.id, 'CONFIRMED'), 'Order confirmed.')} />
+          {['APPROVED', 'CONFIRMED'].includes(order.status) && (
+            <Button title="Mark Preparing" loading={busy} onPress={() => act(() => farmerApi.updateOrderStatus(order.id, 'PREPARING'), 'Marked preparing.')} />
+          )}
           <Button title="Mark Ready for Pickup" variant="secondary" loading={busy} onPress={() => act(() => farmerApi.updateOrderStatus(order.id, 'READY_FOR_PICKUP'), 'Marked ready.')} />
         </View>
       )}
       {isWorker && !['DELIVERED', 'CANCELLED'].includes(order.status) && order.deliveryJobId && (
-        <Button title="Open Delivery" onPress={() => router.push(`/shared/delivery/${order.deliveryJobId}` as any)} />
+        <Button
+          title="Open Delivery"
+          onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: order.deliveryJobId! } })}
+        />
       )}
       <View style={{ height: 40 }} />
     </ScrollView>
@@ -216,8 +280,8 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg },
   trackCard: { borderColor: Colors.info, marginBottom: Spacing.md },
+  trackHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  trackText: { fontSize: FontSize.xs, color: Colors.textSecondary, marginVertical: Spacing.sm },
   itemRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.sm },
   itemName: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
   itemMeta: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },

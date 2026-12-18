@@ -1,71 +1,79 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, RefreshControl, StyleSheet, Text, View , TouchableOpacity } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { buyerApi } from '../../services/buyerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
 import { Button, Card, EmptyState, ErrorView, Input, LoadingView, ScreenHeader } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { BuyerAddress } from '../../types';
 
+const INITIAL_FORM = {
+  label: 'Home',
+  streetAddress: '',
+  city: 'Addis Ababa',
+  subcity: '',
+  deliveryNotes: '',
+  isDefault: false,
+};
 
 export default function AddressesScreen() {
-  const [items, setItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({ label: '', name: '', phone: '', region: '', zone: '', woreda: '', kebele: '', street: '', isDefault: false });
+  const [form, setForm] = useState(INITIAL_FORM);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await buyerApi.addresses();
-      const d = res?.data ?? res;
-      setItems(Array.isArray(d) ? d : d?.addresses || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load addresses.');
-    } finally {
-      setLoading(false); setRefreshing(false);
-    }
+  const fetchAddresses = useCallback(async (): Promise<BuyerAddress[]> => {
+    const res = await buyerApi.addresses();
+    return extractList<BuyerAddress>(res, 'addresses');
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading addresses…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchAddresses,
+    'Failed to load addresses.'
+  );
+  const items = data ?? [];
+
+  if (loading && !data) return <LoadingView label="Loading addresses…" />;
+  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   const save = async () => {
-    if (!form.name.trim() || !form.phone.trim()) {
-      Alert.alert('Missing info', 'Recipient name and phone are required.');
+    if (!form.streetAddress.trim()) {
+      Alert.alert('Missing info', 'Street address is required.');
       return;
     }
     setSaving(true);
     try {
       await buyerApi.createAddress({
-        label: form.label || undefined,
-        recipientName: form.name,
-        phone: form.phone,
-        region: form.region || undefined,
-        zone: form.zone || undefined,
-        woreda: form.woreda || undefined,
-        kebele: form.kebele || undefined,
-        street: form.street || undefined,
+        label: form.label.trim() || 'Home',
+        streetAddress: form.streetAddress.trim(),
+        city: form.city.trim() || 'Addis Ababa',
+        subcity: form.subcity.trim() || undefined,
+        deliveryNotes: form.deliveryNotes.trim() || undefined,
         isDefault: form.isDefault,
       });
       setShowForm(false);
-      setForm({ label: '', name: '', phone: '', region: '', zone: '', woreda: '', kebele: '', street: '', isDefault: false });
-      load();
-    } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not save address.');
-    } finally { setSaving(false); }
+      setForm(INITIAL_FORM);
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not save address.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const remove = (a: any) => {
+  const remove = (a: BuyerAddress) => {
     Alert.alert('Delete address', 'Remove this delivery address?', [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Delete', style: 'destructive',
+        text: 'Delete',
+        style: 'destructive',
         onPress: async () => {
-          try { await buyerApi.deleteAddress(a.id); load(); }
-          catch (e: any) { Alert.alert('Error', e?.message || 'Delete failed.'); }
+          try {
+            await buyerApi.deleteAddress(a.id);
+            reload();
+          } catch (e: unknown) {
+            Alert.alert('Error', getErrorMessage(e, 'Delete failed.'));
+          }
         },
       },
     ]);
@@ -88,14 +96,11 @@ export default function AddressesScreen() {
       {showForm && (
         <Card style={styles.formCard}>
           <Text style={styles.formTitle}>New Address</Text>
-          <Input label="Label (Home, Farm, …)" value={form.label} onChangeText={(v) => setForm({ ...form, label: v })} />
-          <Input label="Recipient name" value={form.name} onChangeText={(v) => setForm({ ...form, name: v })} />
-          <Input label="Phone" value={form.phone} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" />
-          <Input label="Region" value={form.region} onChangeText={(v) => setForm({ ...form, region: v })} />
-          <Input label="Zone" value={form.zone} onChangeText={(v) => setForm({ ...form, zone: v })} />
-          <Input label="Woreda" value={form.woreda} onChangeText={(v) => setForm({ ...form, woreda: v })} />
-          <Input label="Kebele" value={form.kebele} onChangeText={(v) => setForm({ ...form, kebele: v })} />
-          <Input label="Street / landmark" value={form.street} onChangeText={(v) => setForm({ ...form, street: v })} />
+          <Input label="Label (Home, Office, …)" value={form.label} onChangeText={(v) => setForm({ ...form, label: v })} />
+          <Input label="Street address *" value={form.streetAddress} onChangeText={(v) => setForm({ ...form, streetAddress: v })} placeholder="Street, building, landmark" />
+          <Input label="Subcity" value={form.subcity} onChangeText={(v) => setForm({ ...form, subcity: v })} placeholder="e.g. Bole" />
+          <Input label="City" value={form.city} onChangeText={(v) => setForm({ ...form, city: v })} placeholder="Addis Ababa" />
+          <Input label="Delivery notes (optional)" value={form.deliveryNotes} onChangeText={(v) => setForm({ ...form, deliveryNotes: v })} placeholder="Gate code or drop-off note" />
           <TouchableOpacity style={styles.defaultRow} onPress={() => setForm({ ...form, isDefault: !form.isDefault })}>
             <Ionicons name={form.isDefault ? 'checkbox' : 'square-outline'} size={18} color={Colors.primary} />
             <Text style={styles.defaultText}>Set as default</Text>
@@ -108,18 +113,15 @@ export default function AddressesScreen() {
         data={items}
         keyExtractor={(a) => a.id}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.sm }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
         ListEmptyComponent={<EmptyState icon="map-outline" title="No addresses" subtitle="Add a delivery address to speed up checkout." />}
         renderItem={({ item }) => (
           <Card>
             <View style={styles.addrTop}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.addrTitle}>{item.label || 'Address'}{item.isDefault ? ' · Default' : ''}</Text>
-                <Text style={styles.addrLine}>{item.recipientName || item.name || ''} · {item.phone || ''}</Text>
-                <Text style={styles.addrLine}>
-                  {[item.kebele, item.woreda, item.zone, item.region].filter(Boolean).join(', ') || item.street || '—'}
-                </Text>
-                {item.street ? <Text style={styles.addrLine}>{item.street}</Text> : null}
+                <Text style={styles.addrLine}>{formatAddress(item)}</Text>
+                {item.deliveryNotes ? <Text style={styles.addrLine}>{item.deliveryNotes}</Text> : null}
               </View>
               <TouchableOpacity onPress={() => remove(item)} hitSlop={8}>
                 <Ionicons name="trash-outline" size={18} color={Colors.danger} />

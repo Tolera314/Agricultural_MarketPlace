@@ -34,8 +34,8 @@ export default function LoginScreen() {
     setError(null);
     try {
       const user = await login({ identifier: identifier.trim(), password, rememberMe });
-      router.replace(homeRouteForRole(user.role) as any);
-    } catch (err: any) {
+      router.replace(homeRouteForRole(user.role));
+    } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Login failed. Please try again.');
     } finally {
       setLoading(false);

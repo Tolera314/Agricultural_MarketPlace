@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { farmerApi } from '../../services/farmerApi';
+import { farmerApi, UploadedImageResponse } from '../../services/farmerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { ProductListing } from '../../types';
 
 const UNITS = ['kg', 'quintal', 'ton', 'liter', 'piece', 'bunch', 'crate'];
 const STATUSES = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK'];
@@ -13,43 +16,50 @@ const STATUSES = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK'];
 export default function EditProductScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const [product, setProduct] = useState<any>(null);
-  const [form, setForm] = useState({ name: '', description: '', category: '', pricePerUnit: '', unit: 'kg', stockQuantity: '', status: 'ACTIVE' });
+  const [draft, setDraft] = useState<{
+    name: string;
+    description: string;
+    category: string;
+    pricePerUnit: string;
+    unit: string;
+    stockQuantity: string;
+    status: string;
+  } | null>(null);
   const [image, setImage] = useState<{ uri: string; name: string; type: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await farmerApi.products();
-      const d = res?.data ?? res;
-      const list = Array.isArray(d) ? d : d?.products || d?.items || [];
-      const p = list.find((x: any) => x.id === id);
-      if (!p) throw new Error('Product not found.');
-      setProduct(p);
-      setForm({
-        name: p.name || '',
-        description: p.description || '',
-        category: p.category?.name || p.category || '',
-        pricePerUnit: String(p.pricePerUnit ?? ''),
-        unit: p.unit || 'kg',
-        stockQuantity: String(p.stockQuantity ?? p.availableQuantity ?? ''),
-        status: p.status || 'ACTIVE',
-      });
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load product.');
-    } finally {
-      setLoading(false);
-    }
+  const fetchProduct = useCallback(async (): Promise<ProductListing> => {
+    const res = await farmerApi.products();
+    const list = extractList<ProductListing>(res, 'products', 'items');
+    const found = list.find((x) => x.id === id);
+    if (!found) throw new Error('Product not found.');
+    return found;
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading product…" />;
-  if (error || !product) return <ErrorView message={error || 'Product not found.'} onRetry={load} />;
+  const { data: product, loading, error, reload } = useAsyncResource(
+    fetchProduct,
+    'Failed to load product.'
+  );
+
+  if (loading && !product) return <LoadingView label="Loading product…" />;
+  if (error || !product) return <ErrorView message={error || 'Product not found.'} onRetry={reload} />;
+
+  const initialCategory =
+    typeof product.category === 'object' && product.category !== null
+      ? product.category.name || ''
+      : product.category || product.categoryName || '';
+
+  const form = draft ?? {
+    name: product.name || '',
+    description: product.description || '',
+    category: initialCategory,
+    pricePerUnit: String(product.pricePerUnit ?? ''),
+    unit: product.unit || 'kg',
+    stockQuantity: String(product.stockQuantity ?? product.availableQuantity ?? ''),
+    status: product.status || 'ACTIVE',
+  };
+
+  const set = (k: keyof typeof form, v: string) => setDraft({ ...form, [k]: v });
 
   const pickImage = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -58,7 +68,10 @@ export default function EditProductScreen() {
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'], quality: 0.8, allowsEditing: true, aspect: [4, 3],
+      mediaTypes: ['images'],
+      quality: 0.8,
+      allowsEditing: true,
+      aspect: [4, 3],
     });
     if (!res.canceled && res.assets[0]) {
       const a = res.assets[0];
@@ -77,12 +90,12 @@ export default function EditProductScreen() {
       let imageUrl: string | undefined;
       let imagePublicId: string | undefined;
       if (image) {
-        const up: any = await farmerApi.uploadProductImage(image.uri, image.name, image.type);
-        const d = up?.data ?? up;
+        const up = await farmerApi.uploadProductImage(image.uri, image.name, image.type);
+        const d = unwrapResponse<UploadedImageResponse>(up);
         imageUrl = d?.secureUrl || d?.url;
         imagePublicId = d?.publicId;
       }
-      await farmerApi.updateProduct(id!, {
+      await farmerApi.updateProduct(id, {
         name: form.name.trim(),
         description: form.description.trim() || undefined,
         category: form.category || undefined,
@@ -95,8 +108,8 @@ export default function EditProductScreen() {
         imagePublicId,
       });
       Alert.alert('Saved', 'Product updated.', [{ text: 'OK', onPress: () => router.back() }]);
-    } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Update failed.');
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Update failed.'));
     } finally {
       setSaving(false);
     }
@@ -104,7 +117,10 @@ export default function EditProductScreen() {
 
   const existingImg = (() => {
     const imgs = product.images;
-    if (Array.isArray(imgs) && imgs.length) return typeof imgs[0] === 'string' ? imgs[0] : imgs[0]?.url;
+    if (Array.isArray(imgs) && imgs.length) {
+      const first = imgs[0];
+      return typeof first === 'string' ? first : first?.url;
+    }
     return product.imageUrl || null;
   })();
   const previewUri = image?.uri || existingImg;

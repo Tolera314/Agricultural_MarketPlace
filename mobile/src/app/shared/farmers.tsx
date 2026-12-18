@@ -1,44 +1,41 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { buyerApi } from '../../services/buyerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList } from '../../utils/format';
 import { ScreenHeader, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FarmerSummary } from '../../types';
 
 export default function AllFarmersScreen() {
   const router = useRouter();
-  const [items, setItems] = useState<any[]>([]);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await buyerApi.farmers();
-      const d = res?.data ?? res;
-      setItems(Array.isArray(d) ? d : d?.farmers || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load farmers.');
-    } finally {
-      setLoading(false); setRefreshing(false);
-    }
+  const fetchFarmers = useCallback(async (): Promise<FarmerSummary[]> => {
+    const res = await buyerApi.farmers();
+    return extractList<FarmerSummary>(res, 'farmers');
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading farmers…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchFarmers,
+    'Failed to load farmers.'
+  );
+  const items = data ?? [];
+
+  if (loading && !data) return <LoadingView label="Loading farmers…" />;
+  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   const filtered = query.trim()
     ? items.filter((f) =>
-        [f.name, f.farmName, f.locationName, f.productsSummary]
+        [f.name, f.fullName, f.farmName, f.locationName, f.productsSummary]
           .filter(Boolean)
           .join(' ')
           .toLowerCase()
-          .includes(query.trim().toLowerCase()))
+          .includes(query.trim().toLowerCase())
+      )
     : items;
 
   return (
@@ -58,18 +55,27 @@ export default function AllFarmersScreen() {
       </View>
       <FlatList
         data={filtered}
-        keyExtractor={(f) => f.id || f.userId}
+        keyExtractor={(f) => f.id || f.userId || f.farmName || 'farmer'}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
-        renderItem={({ item }) => (
-          <FarmerCard
-            farmer={item}
-            onPress={() => router.push(`/shared/farmer/${item.id || item.userId}` as any)}
-            onSave={async () => {
-              try { await buyerApi.toggleSavedFarmer(item.id || item.userId); load(); } catch {}
-            }}
-          />
-        )}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        renderItem={({ item }) => {
+          const farmerId = item.id || item.userId || '';
+          return (
+            <FarmerCard
+              farmer={item}
+              onPress={() =>
+                farmerId && router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })
+              }
+              onSave={async () => {
+                if (!farmerId) return;
+                try {
+                  await buyerApi.toggleSavedFarmer(farmerId);
+                  reload();
+                } catch {}
+              }}
+            />
+          );
+        }}
       />
     </View>
   );

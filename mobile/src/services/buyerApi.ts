@@ -1,8 +1,28 @@
+import {
+  BuyerAddress,
+  BuyerDashboard,
+  CategoryItem,
+  ChapaInitResponse,
+  CheckoutCalculation,
+  CheckoutLineItem,
+  CreateAddressInput,
+  CreateOrderInput,
+  DeliveryTrackingSnapshot,
+  Envelope,
+  FarmerDetailResponse,
+  FarmerSummary,
+  FavoriteRecord,
+  Notification,
+  Order,
+  ProductListing,
+  SupportTicketInput,
+} from '../types';
 import { apiFetch } from './api';
 
 export const buyerApi = {
-  // Public / guest-browsable
-  publicOverview: () => apiFetch('/api/buyer/public-overview', {}, { auth: false }),
+  publicOverview: () =>
+    apiFetch<Envelope<Record<string, unknown>>>('/api/buyer/public-overview', {}, { auth: false }),
+
   products: (params?: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams();
     if (params) {
@@ -11,86 +31,144 @@ export const buyerApi = {
       });
     }
     const qs = q.toString();
-    return apiFetch(`/api/buyer/products${qs ? `?${qs}` : ''}`, {}, { auth: false });
+    return apiFetch<Envelope<ProductListing[] | { products?: ProductListing[]; items?: ProductListing[] }>>(
+      `/api/buyer/products${qs ? `?${qs}` : ''}`,
+      {},
+      { auth: false }
+    );
   },
+
   productDetails: (id: string) =>
-    apiFetch(`/api/buyer/products/${encodeURIComponent(id)}`, {}, { auth: false }),
-  categories: () => apiFetch('/api/buyer/categories', {}, { auth: false }),
+    apiFetch<Envelope<ProductListing>>(`/api/buyer/products/${encodeURIComponent(id)}`, {}, { auth: false }),
+
+  categories: () =>
+    apiFetch<Envelope<CategoryItem[] | string[]>>('/api/buyer/categories', {}, { auth: false }),
+
   farmers: (lat?: number, lng?: number, radius?: number) => {
     const q = new URLSearchParams();
     if (lat !== undefined) q.set('lat', String(lat));
     if (lng !== undefined) q.set('lng', String(lng));
     if (radius !== undefined) q.set('radius', String(radius));
     const qs = q.toString();
-    return apiFetch(`/api/buyer/farmers/nearby${qs ? `?${qs}` : ''}`, {}, { auth: false });
+    return apiFetch<Envelope<FarmerSummary[] | { farmers?: FarmerSummary[] }>>(
+      `/api/buyer/farmers/nearby${qs ? `?${qs}` : ''}`,
+      {},
+      { auth: false }
+    );
   },
+
   farmerProfile: (farmerId: string, lat?: number, lng?: number) => {
     const q = new URLSearchParams();
     if (lat !== undefined) q.set('lat', String(lat));
     if (lng !== undefined) q.set('lng', String(lng));
     const qs = q.toString();
-    return apiFetch(`/api/buyer/farmers/${encodeURIComponent(farmerId)}${qs ? `?${qs}` : ''}`, {}, { auth: false });
+    return apiFetch<Envelope<FarmerDetailResponse>>(
+      `/api/buyer/farmers/${encodeURIComponent(farmerId)}${qs ? `?${qs}` : ''}`,
+      {},
+      { auth: false }
+    );
   },
-  checkoutCalculate: (items: any[], deliveryAddressId?: string) =>
-    apiFetch('/api/buyer/checkout/calculate', {
+
+  checkoutCalculate: (items: CheckoutLineItem[], deliveryAddressId?: string) =>
+    apiFetch<Envelope<CheckoutCalculation>>('/api/buyer/checkout/calculate', {
       method: 'POST',
       body: JSON.stringify({ items, deliveryAddressId }),
     }),
 
-  // Authenticated
   dashboard: (lat?: number, lng?: number) => {
     const q = new URLSearchParams();
     if (lat !== undefined) q.set('lat', String(lat));
     if (lng !== undefined) q.set('lng', String(lng));
     const qs = q.toString();
-    return apiFetch(`/api/buyer/dashboard${qs ? `?${qs}` : ''}`);
+    return apiFetch<Envelope<BuyerDashboard>>(`/api/buyer/dashboard${qs ? `?${qs}` : ''}`);
   },
 
-  createOrder: (payload: any) =>
-    apiFetch('/api/buyer/orders', { method: 'POST', body: JSON.stringify(payload) }),
+  createOrder: (payload: CreateOrderInput) =>
+    apiFetch<Envelope<Order>>('/api/buyer/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   orders: (status?: string) =>
-    apiFetch(`/api/buyer/orders${status ? `?status=${status}` : ''}`),
+    apiFetch<Envelope<Order[] | { orders?: Order[] }>>(
+      `/api/buyer/orders${status ? `?status=${encodeURIComponent(status)}` : ''}`
+    ),
+
   orderDetails: (orderId: string) =>
-    apiFetch(`/api/buyer/orders/${encodeURIComponent(orderId)}`),
+    apiFetch<Envelope<Order>>(`/api/buyer/orders/${encodeURIComponent(orderId)}`),
+
   cancelOrder: (orderId: string, reason?: string) =>
-    apiFetch(`/api/buyer/orders/${encodeURIComponent(orderId)}/cancel`, {
+    apiFetch<Envelope<Order>>(`/api/buyer/orders/${encodeURIComponent(orderId)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
-  orderTracking: (orderId: string) =>
-    apiFetch(`/api/buyer/orders/${encodeURIComponent(orderId)}/tracking`),
 
-  addresses: () => apiFetch('/api/buyer/addresses'),
-  createAddress: (data: any) =>
-    apiFetch('/api/buyer/addresses', { method: 'POST', body: JSON.stringify(data) }),
-  updateAddress: (id: string, data: any) =>
-    apiFetch(`/api/buyer/addresses/${encodeURIComponent(id)}`, {
+  orderTracking: (orderId: string) =>
+    apiFetch<Envelope<DeliveryTrackingSnapshot>>(
+      `/api/buyer/orders/${encodeURIComponent(orderId)}/tracking`
+    ),
+
+  addresses: () =>
+    apiFetch<Envelope<BuyerAddress[] | { addresses?: BuyerAddress[] }>>('/api/buyer/addresses'),
+
+  createAddress: (data: CreateAddressInput) =>
+    apiFetch<Envelope<BuyerAddress>>('/api/buyer/addresses', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  updateAddress: (id: string, data: Partial<CreateAddressInput>) =>
+    apiFetch<Envelope<BuyerAddress>>(`/api/buyer/addresses/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+
   deleteAddress: (id: string) =>
-    apiFetch(`/api/buyer/addresses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    apiFetch<Envelope<null>>(`/api/buyer/addresses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 
-  savedFarmers: () => apiFetch('/api/buyer/saved-farmers'),
+  savedFarmers: () =>
+    apiFetch<Envelope<FarmerSummary[]>>('/api/buyer/saved-farmers'),
+
   toggleSavedFarmer: (farmerId: string) =>
-    apiFetch(`/api/buyer/saved-farmers/${encodeURIComponent(farmerId)}/toggle`, { method: 'POST' }),
+    apiFetch<Envelope<{ isSaved?: boolean }>>(
+      `/api/buyer/saved-farmers/${encodeURIComponent(farmerId)}/toggle`,
+      { method: 'POST' }
+    ),
 
-  favorites: () => apiFetch('/api/buyer/favorites'),
+  favorites: () =>
+    apiFetch<Envelope<FavoriteRecord[] | { favorites?: FavoriteRecord[]; products?: ProductListing[] }>>(
+      '/api/buyer/favorites'
+    ),
+
   toggleFavorite: (listingId: string) =>
-    apiFetch(`/api/buyer/favorites/${encodeURIComponent(listingId)}/toggle`, { method: 'POST' }),
+    apiFetch<Envelope<{ isFavorite?: boolean }>>(
+      `/api/buyer/favorites/${encodeURIComponent(listingId)}/toggle`,
+      { method: 'POST' }
+    ),
 
-  notifications: () => apiFetch('/api/buyer/notifications'),
+  notifications: () =>
+    apiFetch<Envelope<Notification[] | { notifications?: Notification[]; items?: Notification[] }>>(
+      '/api/buyer/notifications'
+    ),
+
   markNotificationRead: (id: string) =>
-    apiFetch(`/api/buyer/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+    apiFetch<Envelope<null>>(`/api/buyer/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+    }),
 
-  support: (data: { subject: string; message: string; category?: string; orderId?: string }) =>
-    apiFetch('/api/buyer/support', { method: 'POST', body: JSON.stringify(data) }),
+  support: (data: SupportTicketInput) =>
+    apiFetch<Envelope<{ id?: string }>>('/api/buyer/support', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 
-  // Payments
   paymentStatus: (orderId: string) =>
-    apiFetch(`/api/payment/status/${encodeURIComponent(orderId)}`),
+    apiFetch<Envelope<{ status?: string }>>(`/api/payment/status/${encodeURIComponent(orderId)}`),
+
   initializeChapa: (orderId: string) =>
-    apiFetch('/api/payment/chapa/initialize', {
+    apiFetch<Envelope<ChapaInitResponse>>('/api/payment/chapa/initialize', {
       method: 'POST',
       body: JSON.stringify({ orderId }),
     }),

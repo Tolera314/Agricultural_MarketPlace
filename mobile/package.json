@@ -31,7 +31,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/api-and-security.test.mjs src/tests/storage-and-format.test.mjs src/tests/components.test.mjs"
   },
   "private": true
 }

@@ -1,64 +1,75 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, FlatList, RefreshControl, StyleSheet, Text, View , TouchableOpacity } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useCallback } from 'react';
+import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { workerApi } from '../../services/workerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { StatCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { DeliveryJob } from '../../types';
+import { DeliveryJob, DeliveryOffer, WorkerDashboard } from '../../types';
 
-
-function unwrap(res: any): any { return res?.data ?? res; }
+interface DriverHomeData {
+  dash: WorkerDashboard | null;
+  active: DeliveryJob | null;
+  offers: DeliveryOffer[];
+}
 
 export default function DriverDashboardScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const [dash, setDash] = useState<any>(null);
-  const [active, setActive] = useState<DeliveryJob | null>(null);
-  const [offers, setOffers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const [d, a, o] = await Promise.all([
-        workerApi.dashboard().catch(() => null),
-        workerApi.activeDelivery().catch(() => null),
-        workerApi.offers().catch(() => null),
-      ]);
-      setDash(unwrap(d));
-      const ad = unwrap(a);
-      setActive(ad?.delivery || ad?.job || ad || null);
-      const od = unwrap(o);
-      setOffers(Array.isArray(od) ? od : od?.offers || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load dashboard.');
-    } finally {
-      setLoading(false); setRefreshing(false);
+  const fetchDriverHome = useCallback(async (): Promise<DriverHomeData> => {
+    const [d, a, o] = await Promise.all([
+      workerApi.dashboard().catch(() => null),
+      workerApi.activeDelivery().catch(() => null),
+      workerApi.offers().catch(() => null),
+    ]);
+    const dash = unwrapResponse<WorkerDashboard>(d);
+    const activePayload = unwrapResponse<DeliveryJob | { delivery?: DeliveryJob; job?: DeliveryJob } | null>(a);
+    let activeJob: DeliveryJob | null = dash?.activeJob ?? null;
+    if (activePayload) {
+      if ('delivery' in activePayload && activePayload.delivery) activeJob = activePayload.delivery;
+      else if ('job' in activePayload && activePayload.job) activeJob = activePayload.job;
+      else if ('id' in activePayload) activeJob = activePayload as DeliveryJob;
     }
+    return {
+      dash,
+      active: activeJob,
+      offers: extractList<DeliveryOffer>(o, 'offers'),
+    };
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading deliveries…" />;
-  if (error && !dash) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchDriverHome,
+    'Failed to load dashboard.'
+  );
 
-  const stats = dash?.stats || dash || {};
+  if (loading && !data) return <LoadingView label="Loading deliveries…" />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
-  const act = async (fn: () => Promise<any>, label: string) => {
-    try { await fn(); load(); } catch (e: any) { Alert.alert('Error', e?.message || `${label} failed.`); }
+  const metrics = data?.dash?.metrics;
+  const active = data?.active ?? null;
+  const offers = data?.offers ?? [];
+
+  const act = async (fn: () => Promise<unknown>, label: string) => {
+    try {
+      await fn();
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, `${label} failed.`));
+    }
   };
 
   return (
     <FlatList
       style={styles.screen}
       contentContainerStyle={styles.content}
-      data={[] as any[]}
+      data={[] as DeliveryOffer[]}
       renderItem={() => null}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
       ListHeaderComponent={
         <>
           <View style={styles.headerRow}>
@@ -66,17 +77,17 @@ export default function DriverDashboardScreen() {
               <Text style={styles.greeting}>Hi, {user?.fullName?.split(' ')[0] || 'Driver'}</Text>
               <Text style={styles.sub}>Delivery operations</Text>
             </View>
-            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications' as any)}>
+            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
               <Ionicons name="notifications-outline" size={20} color={Colors.text} />
             </TouchableOpacity>
           </View>
 
           <ScreenHeader title="Today's Work" />
           <View style={styles.statsGrid}>
-            <StatCard label="Active" value={stats.activeCount ?? (active ? 1 : 0)} icon="navigate" />
-            <StatCard label="Pending" value={stats.pendingCount ?? offers.length} icon="time" tint="#FEF3C7" />
-            <StatCard label="Completed" value={stats.completedCount ?? stats.todayCompleted ?? 0} icon="checkmark-done" tint="#DCFCE7" />
-            <StatCard label="Earnings" value={`ETB ${Number(stats.todayEarnings ?? stats.totalEarnings ?? 0).toLocaleString()}`} icon="cash" tint="#DBEAFE" />
+            <StatCard label="Active" value={active ? 1 : 0} icon="navigate" />
+            <StatCard label="Offers" value={metrics?.availableOrders ?? offers.length} icon="time" tint="#FEF3C7" />
+            <StatCard label="Completed" value={metrics?.completedToday ?? 0} icon="checkmark-done" tint="#DCFCE7" />
+            <StatCard label="Today ETB" value={`ETB ${Number(metrics?.todayEarnings ?? 0).toLocaleString()}`} icon="cash" tint="#DBEAFE" />
           </View>
 
           {active ? (
@@ -85,12 +96,17 @@ export default function DriverDashboardScreen() {
                 <Ionicons name="bicycle" size={22} color="#fff" />
                 <View style={{ flex: 1, marginLeft: Spacing.md }}>
                   <Text style={styles.activeTitle}>Active Delivery</Text>
-                  <Text style={styles.activeSub}>{active.orderNumber || active.id} · {active.recipientName || active.customerName || 'Customer'}</Text>
+                  <Text style={styles.activeSub}>
+                    {active.product || active.orderNumber || active.id} · {active.buyerName || active.recipientName || active.customerName || 'Customer'}
+                  </Text>
                 </View>
                 <Text style={styles.activeStatus}>{String(active.status || '').replace(/_/g, ' ')}</Text>
               </View>
               <View style={styles.activeActions}>
-                <TouchableOpacity style={styles.activeBtn} onPress={() => router.push('/(driver)/deliveries' as any)}>
+                <TouchableOpacity
+                  style={styles.activeBtn}
+                  onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: active.id } })}
+                >
                   <Text style={styles.activeBtnText}>View Details</Text>
                 </TouchableOpacity>
               </View>
@@ -105,28 +121,28 @@ export default function DriverDashboardScreen() {
           {offers.length > 0 && (
             <>
               <Text style={styles.sectionTitle}>New Offers ({offers.length})</Text>
-              {offers.slice(0, 3).map((o: any) => {
-                const job = o.job || o.delivery || o;
-                const offerId = o.id || o.offerId;
-                return (
-                  <View key={offerId || job.id} style={styles.offerCard}>
-                    <Text style={styles.offerTitle}>{job.orderNumber || job.id}</Text>
-                    <Text style={styles.offerSub}>{job.recipientName || job.customerName || ''} · {job.distanceKm ? `${job.distanceKm} km` : ''}</Text>
-                    <View style={styles.offerActions}>
-                      <TouchableOpacity style={styles.acceptBtn} onPress={() => act(() => workerApi.acceptOffer(offerId), 'Accept')}>
-                        <Text style={styles.acceptText}>Accept</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity style={styles.rejectBtn} onPress={() => act(() => workerApi.rejectOffer(offerId), 'Reject')}>
-                        <Text style={styles.rejectText}>Reject</Text>
-                      </TouchableOpacity>
-                    </View>
+              {offers.slice(0, 3).map((o) => (
+                <View key={o.offerId || o.jobId} style={styles.offerCard}>
+                  <Text style={styles.offerTitle}>{o.product || `Job ${String(o.jobId).slice(0, 8)}`}</Text>
+                  <Text style={styles.offerSub}>
+                    {o.buyerName || 'Customer'}
+                    {o.distanceKm != null ? ` · ${o.distanceKm} km away` : ''}
+                    {o.deliveryFee != null ? ` · ETB ${Number(o.deliveryFee).toLocaleString()}` : ''}
+                  </Text>
+                  <View style={styles.offerActions}>
+                    <TouchableOpacity style={styles.acceptBtn} onPress={() => act(() => workerApi.acceptOffer(o.offerId), 'Accept')}>
+                      <Text style={styles.acceptText}>Accept</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.rejectBtn} onPress={() => act(() => workerApi.rejectOffer(o.offerId), 'Reject')}>
+                      <Text style={styles.rejectText}>Reject</Text>
+                    </TouchableOpacity>
                   </View>
-                );
-              })}
+                </View>
+              ))}
             </>
           )}
 
-          <TouchableOpacity style={styles.corridorBtn} onPress={() => router.push('/(driver)/deliveries' as any)}>
+          <TouchableOpacity style={styles.corridorBtn} onPress={() => router.push('/(driver)/deliveries')}>
             <Ionicons name="layers-outline" size={16} color={Colors.primary} />
             <Text style={styles.corridorText}>View all deliveries & corridor batches</Text>
           </TouchableOpacity>

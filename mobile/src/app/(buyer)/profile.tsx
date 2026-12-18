@@ -1,29 +1,14 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
-import { authApi } from '../../services/authApi';
-import { Avatar, Button, Card, Divider, Input, Row } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Avatar, Button, Card, Divider, Row } from '../../components/ui';
+import { Colors, FontSize, Spacing } from '../../constants/theme';
 
 export default function BuyerProfileScreen() {
   const router = useRouter();
-  const { user, logout, refreshUser } = useAuth();
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ fullName: user?.fullName || '', phone: user?.phone || '', email: user?.email || '' });
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  const save = async () => {
-    setSaving(true); setMsg(null);
-    try {
-      await authApi.updateProfile({ fullName: form.fullName || undefined, phone: form.phone || undefined, email: form.email || undefined });
-      await refreshUser();
-      setMsg('Profile updated.'); setEditing(false);
-    } catch (e: any) { setMsg(e?.message || 'Update failed.'); }
-    finally { setSaving(false); }
-  };
+  const { user, logout } = useAuth();
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -33,12 +18,7 @@ export default function BuyerProfileScreen() {
           <Text style={styles.name}>{user?.fullName || 'Buyer'}</Text>
           <Text style={styles.sub}>{user?.phone || user?.email || ''}</Text>
         </View>
-        <TouchableOpacity style={styles.editBtn} onPress={() => setEditing((v) => !v)}>
-          <Ionicons name={editing ? 'close' : 'create-outline'} size={18} color={Colors.primary} />
-        </TouchableOpacity>
       </View>
-
-      {msg ? <Text style={styles.msg}>{msg}</Text> : null}
 
       <Card>
         <Text style={styles.sectionTitle}>Account</Text>
@@ -49,43 +29,43 @@ export default function BuyerProfileScreen() {
         <Info icon="key-outline" label="Role" value={user?.role || 'BUYER'} />
       </Card>
 
-      {editing && (
-        <Card>
-          <Text style={styles.sectionTitle}>Edit Profile</Text>
-          <Divider />
-          <Input label="Full name" value={form.fullName} onChangeText={(v) => setForm({ ...form, fullName: v })} />
-          <Input label="Phone" value={form.phone} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" />
-          <Input label="Email" value={form.email} onChangeText={(v) => setForm({ ...form, email: v })} keyboardType="email-address" autoCapitalize="none" />
-          <Button title="Save" onPress={save} loading={saving} />
-        </Card>
-      )}
-
-      <Card>
+      <Card style={{ marginTop: Spacing.md }}>
         <Text style={styles.sectionTitle}>Quick Links</Text>
         <Divider />
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/messages' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/messages')}>
           <Ionicons name="chatbubbles-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Messages</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/addresses' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/addresses')}>
           <Ionicons name="map-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Delivery Addresses</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/support' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/notifications')}>
+          <Ionicons name="notifications-outline" size={18} color={Colors.primary} />
+          <Text style={styles.linkText}>Notifications</Text>
+          <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/support')}>
           <Ionicons name="help-buoy-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Contact Support</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
       </Card>
 
-      <Button title="Sign Out" variant="danger" icon="log-out-outline" onPress={() =>
-        Alert.alert('Sign out', 'Sign out of AgriMarket?', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
-        ])
-      } style={{ marginTop: Spacing.lg }} />
+      <Button
+        title="Sign Out"
+        variant="danger"
+        icon="log-out-outline"
+        onPress={() =>
+          Alert.alert('Sign out', 'Sign out of AgriMarket?', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
+          ])
+        }
+        style={{ marginTop: Spacing.lg }}
+      />
       <View style={{ height: 100 }} />
     </ScrollView>
   );
@@ -107,8 +87,6 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.lg },
   name: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  editBtn: { width: 38, height: 38, borderRadius: Radius.full, backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
-  msg: { fontSize: FontSize.sm, color: Colors.success, fontWeight: '600', marginBottom: Spacing.md },
   sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 10 },
   linkText: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
