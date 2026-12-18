@@ -19,6 +19,12 @@ import {
 import { superadminApi, CityItem, MarketItem } from '@/lib/superadminApi';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 import { useGeolocation } from '@/hooks/useGeolocation';
+import {
+  LocationMap,
+  FarmerMapMarker,
+  CustomerLocationMarker,
+  RadiusCircle,
+} from '@/components/map';
 
 export default function SuperadminMarketsPage() {
   const [cities, setCities] = useState<CityItem[]>([]);
@@ -80,7 +86,12 @@ export default function SuperadminMarketsPage() {
       setCities(res.cities);
       setMarkets(res.markets);
       if (res.cities.length > 0 && !marketForm.cityId) {
-        setMarketForm((prev) => ({ ...prev, cityId: res.cities[0].id }));
+        setMarketForm((prev) => ({
+          ...prev,
+          cityId: res.cities[0].id,
+          latitude: res.cities[0].latitude ?? prev.latitude,
+          longitude: res.cities[0].longitude ?? prev.longitude,
+        }));
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to load markets and geographic regions.');
@@ -358,7 +369,7 @@ export default function SuperadminMarketsPage() {
       {/* Modal: Add City */}
       {showAddCityModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#163D2F]">
               <h3 className="text-base font-bold">Register Ethiopian City</h3>
               <button onClick={() => setShowAddCityModal(false)} className="cursor-pointer text-gray-400">
@@ -387,9 +398,9 @@ export default function SuperadminMarketsPage() {
                   className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
                 />
               </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-xs">Coordinates</span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs">City Center Pin (Search, Tap Map, or GPS)</span>
                   <button
                     type="button"
                     onClick={() => handleDetectGps('city')}
@@ -409,29 +420,39 @@ export default function SuperadminMarketsPage() {
                     )}
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] text-gray-500 mb-1">Latitude</label>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      required
-                      value={cityForm.latitude}
-                      onChange={(e) => setCityForm({ ...cityForm, latitude: parseFloat(e.target.value) })}
-                      className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-gray-500 mb-1">Longitude</label>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      required
-                      value={cityForm.longitude}
-                      onChange={(e) => setCityForm({ ...cityForm, longitude: parseFloat(e.target.value) })}
-                      className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
+                <LocationMap
+                  center={{ latitude: cityForm.latitude, longitude: cityForm.longitude }}
+                  zoom={12}
+                  heightClassName="h-48"
+                  enableSearch
+                  searchPlaceholder="Search Ethiopian city or town..."
+                  onSearchPlaceSelect={(place) =>
+                    setCityForm((prev) => ({
+                      ...prev,
+                      name: prev.name.trim() ? prev.name : place.label.split(',')[0].trim(),
+                      regionName: prev.regionName.trim() ? prev.regionName : (place.region || prev.regionName),
+                      latitude: place.latitude,
+                      longitude: place.longitude,
+                    }))
+                  }
+                  onMapClick={(coords) =>
+                    setCityForm((prev) => ({
+                      ...prev,
+                      latitude: coords.latitude,
+                      longitude: coords.longitude,
+                    }))
+                  }
+                  caption="Search city above or tap map to set pin"
+                >
+                  <CustomerLocationMarker
+                    latitude={cityForm.latitude}
+                    longitude={cityForm.longitude}
+                    addressLabel={cityForm.name || 'Selected City Center'}
+                  />
+                </LocationMap>
+                <div className="flex items-center justify-between text-[10px] font-mono text-gray-500 dark:text-gray-400 px-1">
+                  <span>Pin Telemetry: {cityForm.latitude.toFixed(5)}° N, {cityForm.longitude.toFixed(5)}° E</span>
+                  <span className="font-sans text-emerald-600 dark:text-emerald-400 font-semibold">Zero manual coordinate input</span>
                 </div>
               </div>
               <div className="flex justify-end gap-3 pt-2">
@@ -458,7 +479,7 @@ export default function SuperadminMarketsPage() {
       {/* Modal: Create Market */}
       {showAddMarketModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#163D2F]">
               <h3 className="text-base font-bold">Create Agricultural Market</h3>
               <button onClick={() => setShowAddMarketModal(false)} className="cursor-pointer text-gray-400">
@@ -471,7 +492,16 @@ export default function SuperadminMarketsPage() {
                 <select
                   required
                   value={marketForm.cityId}
-                  onChange={(e) => setMarketForm({ ...marketForm, cityId: e.target.value })}
+                  onChange={(e) => {
+                    const selectedCity = cities.find((c) => c.id === e.target.value);
+                    setMarketForm((prev) => ({
+                      ...prev,
+                      cityId: e.target.value,
+                      ...(selectedCity
+                        ? { latitude: selectedCity.latitude, longitude: selectedCity.longitude }
+                        : {}),
+                    }));
+                  }}
                   className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none cursor-pointer"
                 >
                   {cities.map((c) => (
@@ -502,9 +532,9 @@ export default function SuperadminMarketsPage() {
                   className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
                 />
               </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold text-xs">Coordinates</span>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-xs">Market Hub Pin (Search, Tap Map, or GPS)</span>
                   <button
                     type="button"
                     onClick={() => handleDetectGps('market')}
@@ -524,29 +554,44 @@ export default function SuperadminMarketsPage() {
                     )}
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] text-gray-500 mb-1">Latitude</label>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      required
-                      value={marketForm.latitude}
-                      onChange={(e) => setMarketForm({ ...marketForm, latitude: parseFloat(e.target.value) })}
-                      className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-gray-500 mb-1">Longitude</label>
-                    <input
-                      type="number"
-                      step="0.0001"
-                      required
-                      value={marketForm.longitude}
-                      onChange={(e) => setMarketForm({ ...marketForm, longitude: parseFloat(e.target.value) })}
-                      className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
+                <LocationMap
+                  center={{ latitude: marketForm.latitude, longitude: marketForm.longitude }}
+                  zoom={12}
+                  heightClassName="h-48"
+                  enableSearch
+                  searchPlaceholder="Search market, district, or street..."
+                  onSearchPlaceSelect={(place) =>
+                    setMarketForm((prev) => ({
+                      ...prev,
+                      name: prev.name.trim() ? prev.name : place.label.split(',')[0].trim(),
+                      latitude: place.latitude,
+                      longitude: place.longitude,
+                    }))
+                  }
+                  onMapClick={(coords) =>
+                    setMarketForm((prev) => ({
+                      ...prev,
+                      latitude: coords.latitude,
+                      longitude: coords.longitude,
+                    }))
+                  }
+                  caption="Search location above or tap map to place hub"
+                >
+                  <RadiusCircle
+                    latitude={marketForm.latitude}
+                    longitude={marketForm.longitude}
+                    radiusKm={marketForm.serviceRadiusKm}
+                  />
+                  <FarmerMapMarker
+                    latitude={marketForm.latitude}
+                    longitude={marketForm.longitude}
+                    farmName={marketForm.name || 'Market Hub'}
+                    farmerName={`Coverage: ${marketForm.serviceRadiusKm} km`}
+                  />
+                </LocationMap>
+                <div className="flex items-center justify-between text-[10px] font-mono text-gray-500 dark:text-gray-400 px-1">
+                  <span>Pin Telemetry: {marketForm.latitude.toFixed(5)}° N, {marketForm.longitude.toFixed(5)}° E</span>
+                  <span className="font-sans text-emerald-600 dark:text-emerald-400 font-semibold">Coverage preview shown on map</span>
                 </div>
               </div>
               <div>
@@ -557,7 +602,7 @@ export default function SuperadminMarketsPage() {
                   max="150"
                   required
                   value={marketForm.serviceRadiusKm}
-                  onChange={(e) => setMarketForm({ ...marketForm, serviceRadiusKm: parseInt(e.target.value) })}
+                  onChange={(e) => setMarketForm({ ...marketForm, serviceRadiusKm: Math.max(5, parseInt(e.target.value, 10) || 35) })}
                   className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
                 />
               </div>

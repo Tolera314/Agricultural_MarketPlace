@@ -8,8 +8,9 @@ import {
   type MapMouseEvent,
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Loader2, AlertTriangle, Map as MapIcon } from 'lucide-react';
+import { Loader2, AlertTriangle, Map as MapIcon, Search, MapPin, X } from 'lucide-react';
 import { MapContext } from './MapContext';
+import { locationApi, type PlaceSearchResult } from '@/lib/locationApi';
 import {
   ETHIOPIA_DEFAULT_CENTER,
   createOfflineCanvasStyle,
@@ -24,6 +25,9 @@ export interface LocationMapProps {
   boundsPoints?: LatLngPoint[];
   interactive?: boolean;
   onMapClick?: (coords: LatLngPoint) => void;
+  enableSearch?: boolean;
+  searchPlaceholder?: string;
+  onSearchPlaceSelect?: (place: PlaceSearchResult) => void;
   className?: string;
   heightClassName?: string;
   showNavigationControls?: boolean;
@@ -39,6 +43,9 @@ export function LocationMapInner({
   boundsPoints,
   interactive = true,
   onMapClick,
+  enableSearch,
+  searchPlaceholder = 'Search city, market, or street...',
+  onSearchPlaceSelect,
   className = '',
   heightClassName = 'h-72 sm:h-80',
   showNavigationControls = true,
@@ -49,8 +56,12 @@ export function LocationMapInner({
 }: LocationMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
+  const searchReqIdRef = useRef(0);
+
+  const showPlaceSearch = enableSearch ?? Boolean(onMapClick);
 
   const [mapReady, setMapReady] = useState(false);
   const [tileWarning, setTileWarning] = useState<string | null>(() =>
@@ -59,6 +70,12 @@ export function LocationMapInner({
       : null
   );
   const fallbackAppliedRef = useRef(false);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PlaceSearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const initialCenter = center || ETHIOPIA_DEFAULT_CENTER;
 
@@ -156,6 +173,86 @@ export function LocationMapInner({
     }
   }, [boundsKey, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const executePlaceSearch = async (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setSearchError(null);
+      setDropdownOpen(false);
+      return;
+    }
+
+    const reqId = ++searchReqIdRef.current;
+    setIsSearching(true);
+    setSearchError(null);
+    try {
+      const res = await locationApi.searchPlaces(trimmed, 5);
+      if (reqId !== searchReqIdRef.current) return;
+      setSearchResults(res.results || []);
+      setDropdownOpen(true);
+      if ((res.results || []).length === 0) {
+        setSearchError(
+          res.providerAvailable
+            ? 'No matching place found. Try a nearby town or tap directly on the map.'
+            : 'External search offline and no registered hub matched. Tap the map to set your pin.'
+        );
+      }
+    } catch (err: any) {
+      if (reqId !== searchReqIdRef.current) return;
+      setSearchResults([]);
+      setSearchError(err?.message || 'Unable to search places right now. Tap map directly.');
+      setDropdownOpen(true);
+    } finally {
+      if (reqId === searchReqIdRef.current) {
+        setIsSearching(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!showPlaceSearch) return;
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setSearchError(null);
+      setDropdownOpen(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      executePlaceSearch(trimmed);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery, showPlaceSearch]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutside = (ev: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(ev.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [dropdownOpen]);
+
+  const handleSelectPlace = (place: PlaceSearchResult) => {
+    setSearchQuery(place.label);
+    setDropdownOpen(false);
+    setSearchError(null);
+    if (mapRef.current && mapReady) {
+      mapRef.current.flyTo({
+        center: [place.longitude, place.latitude],
+        zoom: Math.max(zoom, 13),
+        duration: 550,
+      });
+    }
+    onMapClickRef.current?.({
+      latitude: place.latitude,
+      longitude: place.longitude,
+    });
+    onSearchPlaceSelect?.(place);
+  };
+
   return (
     <div
       className={`relative w-full ${heightClassName} rounded-2xl overflow-hidden border border-[#DCEAE0] dark:border-[#1E4130] bg-[#EBF4EE] dark:bg-[#0D2118] shadow-inner ${className}`}
@@ -169,6 +266,87 @@ export function LocationMapInner({
         {children}
       </MapContext.Provider>
 
+      {showPlaceSearch && (
+        <div
+          ref={searchBoxRef}
+          role="search"
+          onClick={(e) => e.stopPropagation()}
+          className="absolute top-2.5 left-2.5 right-12 z-20 max-w-xs"
+        >
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/95 dark:bg-[#0A2016]/95 backdrop-blur-sm border border-[#D5E6DC] dark:border-[#1E4130] shadow-md">
+            <Search className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399] shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onFocus={() => {
+                if (searchResults.length > 0 || searchError) setDropdownOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  executePlaceSearch(searchQuery);
+                } else if (e.key === 'Escape') {
+                  setDropdownOpen(false);
+                }
+              }}
+              placeholder={searchPlaceholder}
+              aria-label="Search place on map"
+              className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-[#0B3322] dark:text-[#EEFAF3] placeholder:text-[#6B8B7B] focus:outline-none"
+            />
+            {isSearching ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#075C3B] dark:text-[#34D399] shrink-0" />
+            ) : searchQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchResults([]);
+                  setSearchError(null);
+                  setDropdownOpen(false);
+                }}
+                aria-label="Clear place search"
+                className="p-0.5 text-[#6B8B7B] hover:text-[#0B3322] dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            ) : null}
+          </div>
+
+          {dropdownOpen && (searchResults.length > 0 || searchError) && (
+            <div className="mt-1 rounded-xl bg-white/98 dark:bg-[#0D2118]/98 backdrop-blur-md border border-[#D5E6DC] dark:border-[#1E4130] shadow-xl max-h-44 overflow-y-auto divide-y divide-[#EDF4EF] dark:divide-[#173627]">
+              {searchResults.map((place) => (
+                <button
+                  key={place.id}
+                  type="button"
+                  onClick={() => handleSelectPlace(place)}
+                  className="w-full px-3 py-2 text-left hover:bg-[#EBF6EE] dark:hover:bg-[#163828] transition-colors flex items-start gap-2 cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399] shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] font-bold text-[#0B3322] dark:text-[#EEFAF3] truncate">
+                      {place.label}
+                    </div>
+                    <div className="text-[10px] text-[#517663] dark:text-[#88B8A0] flex items-center justify-between gap-2">
+                      <span className="truncate">{place.region || 'Ethiopia'}</span>
+                      <span className="uppercase text-[9px] font-semibold opacity-75 shrink-0">
+                        {place.source === 'database' ? 'Hub' : 'Map'}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+              {searchError && (
+                <div className="px-3 py-2 text-[10px] font-medium text-[#517663] dark:text-[#88B8A0]">
+                  {searchError}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {loading && (
         <div className="absolute inset-0 z-10 bg-white/70 dark:bg-[#081510]/70 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-xs font-semibold text-[#0B3322] dark:text-[#EEFAF3]">
           <Loader2 className="w-5 h-5 animate-spin text-[#075C3B] dark:text-[#34D399]" />
@@ -177,14 +355,14 @@ export function LocationMapInner({
       )}
 
       {error && (
-        <div className="absolute top-3 left-3 right-12 z-20 px-3 py-2 rounded-xl bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-800 text-[11px] font-medium text-rose-800 dark:text-rose-200 flex items-center gap-2 shadow-md">
+        <div className={`absolute ${showPlaceSearch ? 'top-14' : 'top-3'} left-3 right-12 z-20 px-3 py-2 rounded-xl bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-800 text-[11px] font-medium text-rose-800 dark:text-rose-200 flex items-center gap-2 shadow-md`}>
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {!error && tileWarning && (
-        <div className="absolute top-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0D2118]/90 border border-[#D5E6DC] dark:border-[#1E4130] text-[10px] font-medium text-[#517663] dark:text-[#88B8A0] flex items-center gap-1.5 shadow-sm max-w-[260px]">
+        <div className={`absolute ${showPlaceSearch ? 'top-14' : 'top-2.5'} left-2.5 z-10 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0D2118]/90 border border-[#D5E6DC] dark:border-[#1E4130] text-[10px] font-medium text-[#517663] dark:text-[#88B8A0] flex items-center gap-1.5 shadow-sm max-w-[260px]`}>
           <MapIcon className="w-3 h-3 shrink-0 text-[#075C3B] dark:text-[#34D399]" />
           <span className="truncate">{tileWarning}</span>
         </div>
