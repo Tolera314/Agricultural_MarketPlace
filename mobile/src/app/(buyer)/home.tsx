@@ -1,4 +1,5 @@
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -13,7 +14,7 @@ import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerDashboard, FarmerSummary, Order, ProductListing } from '../../types';
 import React, { useCallback, useEffect, useState } from 'react';
 
-const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const FALLBACK_CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
   { label: 'Fruits', icon: 'flower-outline' },
   { label: 'Grains', icon: 'grid-outline' },
@@ -22,6 +23,8 @@ const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Spices', icon: 'flame-outline' },
 ];
 
+const RADIUS_OPTIONS = [5, 10, 15, 20];
+
 interface HomeData {
   dash: BuyerDashboard | null;
   farmers: FarmerSummary[];
@@ -29,11 +32,19 @@ interface HomeData {
   orders: Order[];
 }
 
+function timeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
 export default function BuyerHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { count: cartCount } = useCart();
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [radiusKm, setRadiusKm] = useState(10);
 
   useEffect(() => {
     let active = true;
@@ -53,7 +64,7 @@ export default function BuyerHomeScreen() {
   const fetchHome = useCallback(async (): Promise<HomeData> => {
     const [d, f, p, o] = await Promise.all([
       buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null),
-      buyerApi.farmers(gps?.latitude, gps?.longitude, 20).catch(() => null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude, gps ? radiusKm : undefined).catch(() => null),
       buyerApi.products({ limit: 10 }).catch(() => null),
       buyerApi.orders().catch(() => null),
     ]);
@@ -63,7 +74,7 @@ export default function BuyerHomeScreen() {
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
     };
-  }, [gps?.latitude, gps?.longitude]);
+  }, [gps, radiusKm]);
 
   const detectNearbyGps = async () => {
     try {
@@ -88,6 +99,10 @@ export default function BuyerHomeScreen() {
   const farmers = data?.farmers ?? [];
   const products = data?.products ?? [];
   const orders = data?.orders ?? [];
+  const categories = (data?.dash?.popularCategories ?? []).filter((c) => c.id !== 'all');
+  const unreadNotifs = data?.dash?.unreadNotificationsCount ?? 0;
+  const firstName =
+    (data?.dash?.buyerProfile?.fullName || user?.fullName || 'Customer').trim().split(' ')[0];
   const activeOrders =
     metrics?.ongoingDeliveries ??
     orders.filter((o) => !['DELIVERED', 'CANCELLED', 'COMPLETED', 'REFUNDED'].includes(o.status)).length;
@@ -100,8 +115,12 @@ export default function BuyerHomeScreen() {
     >
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.greeting}>Hello, {user?.fullName?.split(' ')[0] || 'Buyer'}</Text>
-          <Text style={styles.sub}>Fresh produce from Ethiopian farmers</Text>
+          <Text style={styles.greeting}>
+            {timeGreeting()}, {firstName}!
+          </Text>
+          <Text style={styles.sub}>
+            {data?.dash?.buyerProfile?.subtitle || 'Fresh products. Local farmers. Better food.'}
+          </Text>
         </View>
         <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart')}>
@@ -112,6 +131,11 @@ export default function BuyerHomeScreen() {
           </TouchableOpacity>
           <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
             <Ionicons name="notifications-outline" size={20} color={Colors.text} />
+            {unreadNotifs > 0 ? (
+              <View style={styles.notifBadge}>
+                <Text style={styles.notifBadgeText}>{unreadNotifs > 9 ? '9+' : unreadNotifs}</Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
         </View>
       </View>
@@ -130,30 +154,91 @@ export default function BuyerHomeScreen() {
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
-        {CATEGORIES.map((c) => (
-          <TouchableOpacity
-            key={c.label}
-            style={styles.catChip}
-            onPress={() => router.push({ pathname: '/(buyer)/browse', params: { category: c.label } })}
-          >
-            <Ionicons name={c.icon} size={18} color={Colors.primary} />
-            <Text style={styles.catText}>{c.label}</Text>
-          </TouchableOpacity>
-        ))}
+        {categories.length > 0
+          ? categories.slice(0, 10).map((c) => (
+              <TouchableOpacity
+                key={c.id || c.slug || c.name}
+                style={styles.catChip}
+                onPress={() =>
+                  router.push({
+                    pathname: '/(buyer)/browse',
+                    params: { category: c.slug || c.name },
+                  })
+                }
+              >
+                {c.image ? (
+                  <Image source={{ uri: c.image }} style={styles.catThumb} contentFit="cover" />
+                ) : (
+                  <Ionicons name="nutrition-outline" size={16} color={Colors.primary} />
+                )}
+                <Text style={styles.catText} numberOfLines={1}>{c.name}</Text>
+              </TouchableOpacity>
+            ))
+          : FALLBACK_CATEGORIES.map((c) => (
+              <TouchableOpacity
+                key={c.label}
+                style={styles.catChip}
+                onPress={() => router.push({ pathname: '/(buyer)/browse', params: { category: c.label } })}
+              >
+                <Ionicons name={c.icon} size={16} color={Colors.primary} />
+                <Text style={styles.catText}>{c.label}</Text>
+              </TouchableOpacity>
+            ))}
       </ScrollView>
 
       <View style={styles.statsRow}>
-        <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
-        <StatCard label="Active" value={activeOrders} icon="navigate" tint="#DBEAFE" />
-        <StatCard label="Saved Farmers" value={metrics?.savedFarmers ?? '—'} icon="heart" tint="#FEE2E2" />
+        <StatCard
+          label="Total Orders"
+          value={metrics?.totalOrders ?? orders.length}
+          sub={metrics?.totalOrdersChange || 'all time'}
+          icon="receipt"
+        />
+        <StatCard
+          label="Ongoing Deliveries"
+          value={metrics?.ongoingDeliveries ?? activeOrders}
+          sub={metrics?.ongoingStatus || 'in progress'}
+          icon="navigate"
+          tint="#DBEAFE"
+        />
+        <StatCard
+          label="Saved Farmers"
+          value={metrics?.savedFarmers ?? '—'}
+          sub={metrics?.savedFarmersStatus || 'near you'}
+          icon="heart"
+          tint="#FEE2E2"
+        />
+        <StatCard
+          label="Total Spent"
+          value={metrics?.totalSpent ?? `ETB ${Number(metrics?.totalSpentNumeric ?? 0).toLocaleString()}`}
+          sub={metrics?.totalSpentChange || 'lifetime'}
+          icon="cash"
+          tint="#DCFCE7"
+        />
       </View>
 
       <View style={styles.sectionHeader}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.sectionTitle}>Farmers Near You</Text>
-          <TouchableOpacity onPress={detectNearbyGps}>
-            <Text style={styles.seeAll}>{gps ? 'GPS Sorted · Refresh' : 'Use GPS'}</Text>
-          </TouchableOpacity>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flex: 1 }}>
+          <Text style={styles.sectionTitle}>
+            Nearby Farmers{gps ? ` · ${radiusKm} km` : ''}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            {gps ? (
+              <View style={styles.radiusRow}>
+                {RADIUS_OPTIONS.map((r) => (
+                  <TouchableOpacity
+                    key={r}
+                    style={[styles.radiusChip, radiusKm === r && styles.radiusChipActive]}
+                    onPress={() => setRadiusKm(r)}
+                  >
+                    <Text style={[styles.radiusText, radiusKm === r && styles.radiusTextActive]}>{r}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+            <TouchableOpacity onPress={detectNearbyGps}>
+              <Text style={styles.seeAll}>{gps ? 'Refresh GPS' : 'Use GPS'}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
       {farmers.length === 0 ? (
@@ -206,6 +291,20 @@ export default function BuyerHomeScreen() {
         ))}
       </ScrollView>
 
+      <View style={styles.deliveryCard}>
+        <Ionicons name="bicycle" size={22} color="#fff" />
+        <View style={{ flex: 1, marginLeft: Spacing.md }}>
+          <Text style={styles.deliveryTitle}>Fast & Reliable Delivery</Text>
+          <Text style={styles.deliverySub}>Fresh from farm to your door</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.deliveryBtn}
+          onPress={() => router.push('/(buyer)/orders')}
+        >
+          <Text style={styles.deliveryBtnText}>Track</Text>
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Recent Orders</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/orders')}>
@@ -243,6 +342,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
   },
   cartBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  notifBadge: {
+    position: 'absolute', top: -4, right: -4, backgroundColor: Colors.danger,
+    borderRadius: Radius.full, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
+  },
+  notifBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
   searchBar: {
     flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surface,
     borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
@@ -262,10 +366,31 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border,
     paddingHorizontal: Spacing.md, paddingVertical: 8,
   },
-  catText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text },
-  statsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.lg },
+  catThumb: { width: 20, height: 20, borderRadius: Radius.full },
+  catText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text, maxWidth: 90 },
+  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.lg },
   sectionHeader: { marginBottom: Spacing.sm, marginTop: Spacing.sm },
-  sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text },
+  sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text, flexShrink: 1 },
   seeAll: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary, marginTop: 4 },
+  radiusRow: { flexDirection: 'row', gap: 4 },
+  radiusChip: {
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: Radius.full,
+    borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
+  },
+  radiusChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  radiusText: { fontSize: 10, fontWeight: '800', color: Colors.primary },
+  radiusTextActive: { color: '#fff' },
   muted: { fontSize: FontSize.sm, color: Colors.textMuted, paddingVertical: Spacing.md },
+  deliveryCard: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
+    backgroundColor: '#0F3D2E', borderRadius: Radius.xl,
+    padding: Spacing.lg, marginTop: Spacing.sm, marginBottom: Spacing.sm,
+  },
+  deliveryTitle: { color: '#fff', fontSize: FontSize.md, fontWeight: '800' },
+  deliverySub: { color: '#A7F3D0', fontSize: FontSize.xs, marginTop: 2 },
+  deliveryBtn: {
+    backgroundColor: '#fff', borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.md, paddingVertical: 8,
+  },
+  deliveryBtnText: { color: '#0F3D2E', fontSize: FontSize.xs, fontWeight: '800' },
 });
