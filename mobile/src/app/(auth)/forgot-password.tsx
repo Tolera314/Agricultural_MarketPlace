@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Input } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { authApi } from '../../services/authApi';
+import { getErrorMessage } from '../../utils/format';
 
 export default function ForgotPasswordScreen() {
   const [step, setStep] = useState<'request' | 'reset'>('request');
@@ -14,30 +15,55 @@ export default function ForgotPasswordScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   const request = async () => {
-    if (!identifier.trim()) { setError('Enter your phone or email.'); return; }
-    setBusy(true); setError(null);
+    if (!identifier.trim()) {
+      setError('Enter your phone or email.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
     try {
       await authApi.forgotPassword(identifier.trim());
       setStep('reset');
-    } catch (e: any) {
-      setError(e?.message || 'Could not send reset code.');
-    } finally { setBusy(false); }
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Could not send reset code.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const reset = async () => {
-    if (!code.trim()) { setError('Enter the reset code.'); return; }
-    if (newPassword.length < 8) { setError('Password must be at least 8 characters.'); return; }
-    if (newPassword !== confirm) { setError('Passwords do not match.'); return; }
-    setBusy(true); setError(null);
+    if (!code.trim()) {
+      setError('Enter the reset code.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirm) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
     try {
       await authApi.resetPassword(identifier.trim(), code.trim(), newPassword);
       setDone(true);
-      setTimeout(() => router.replace('/(auth)/login'), 1500);
-    } catch (e: any) {
-      setError(e?.message || 'Reset failed. Check the code and try again.');
-    } finally { setBusy(false); }
+      redirectTimerRef.current = setTimeout(() => router.replace('/(auth)/login'), 1500);
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Reset failed. Check the code and try again.'));
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (done) {
@@ -57,7 +83,7 @@ export default function ForgotPasswordScreen() {
         <Text style={styles.title}>{step === 'request' ? 'Reset Password' : 'Enter Reset Code'}</Text>
         <Text style={styles.sub}>
           {step === 'request'
-            ? 'Enter your phone number or email and we\'ll send you a reset code.'
+            ? "Enter your phone number or email and we'll send you a reset code."
             : `Code sent to ${identifier}. Enter it below with your new password.`}
         </Text>
 

@@ -34,15 +34,14 @@ export default function VerifyOtpScreen() {
     setLoading(true);
     setError(null);
     try {
-      const res: any = await verifyOTP(id, code.trim());
-      const data = res?.data ?? res;
+      const data = await verifyOTP(id, code.trim());
       if (data?.accessToken || data?.token || data?.user) {
         await adoptSession(data);
         router.replace('/');
       } else {
         router.replace('/(auth)/login');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Invalid or expired code.');
     } finally {
       setLoading(false);
@@ -56,7 +55,7 @@ export default function VerifyOtpScreen() {
     try {
       await resendOTP(id);
       setInfo('A new code has been sent.');
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Could not resend code.');
     } finally {
       setResending(false);
