@@ -1,5 +1,6 @@
 import { RatingTargetRole, ReviewStatus, Prisma } from '@prisma/client';
 import prisma from '../config/prisma.js';
+import cacheService from '../config/redis.js';
 import {
   ValidationError,
   ForbiddenError,
@@ -23,6 +24,11 @@ export interface RatingSummary {
 }
 
 const DEFAULT_EDIT_WINDOW_HOURS = 48;
+const RATING_SUMMARY_CACHE_TTL_SECONDS = 300;
+
+function summaryCacheKey(targetUserId: string, targetRole: RatingTargetRole): string {
+  return `rating:summary:${targetRole}:${targetUserId}`;
+}
 
 function getEditWindowHours(): number {
   const raw = Number(process.env.RATING_EDIT_WINDOW_HOURS);
@@ -90,11 +96,33 @@ async function resolveFarmerUserId(farmerIdOrProfileId: string): Promise<string 
 }
 
 export class RatingService {
-  /** Single source of truth: aggregate average + 5★..1★ breakdown from PUBLISHED reviews only */
+  /** Invalidate cached rating summary for a farmer or delivery worker */
+  static async invalidateRatingCache(
+    targetUserId?: string | null,
+    targetRole?: RatingTargetRole | null
+  ): Promise<void> {
+    if (!targetUserId) return;
+    if (targetRole) {
+      await cacheService.del(summaryCacheKey(targetUserId, targetRole));
+      return;
+    }
+    await Promise.all([
+      cacheService.del(summaryCacheKey(targetUserId, RatingTargetRole.FARMER)),
+      cacheService.del(summaryCacheKey(targetUserId, RatingTargetRole.DELIVERY_WORKER)),
+    ]);
+  }
+
+  /** Single source of truth: aggregate average + 5★..1★ breakdown from PUBLISHED reviews only (Redis cached) */
   static async getRatingSummary(
     targetUserId: string,
     targetRole: RatingTargetRole
   ): Promise<RatingSummary> {
+    const cacheKey = summaryCacheKey(targetUserId, targetRole);
+    const cached = await cacheService.get<RatingSummary>(cacheKey);
+    if (cached && typeof cached.totalReviews === 'number' && cached.distribution) {
+      return cached;
+    }
+
     const groups = await prisma.review.groupBy({
       by: ['rating'],
       where: buildRoleFilter(targetUserId, targetRole),
@@ -115,34 +143,54 @@ export class RatingService {
       }
     }
 
-    return {
+    const summary: RatingSummary = {
       averageRating: totalReviews > 0 ? Number((sum / totalReviews).toFixed(1)) : null,
       totalReviews,
       distribution,
     };
+
+    await cacheService.set(cacheKey, summary, RATING_SUMMARY_CACHE_TTL_SECONDS);
+    return summary;
   }
 
-  /** Batch farmer summary lookup for directory/search endpoints (zero N+1 queries) */
+  /** Batch farmer summary lookup for directory/search endpoints (Upstash cached + single DB miss query) */
   static async getFarmerSummariesBatch(
     farmerUserIds: string[]
   ): Promise<Map<string, RatingSummary>> {
+    const uniqueIds = Array.from(new Set(farmerUserIds.filter(Boolean)));
     const result = new Map<string, RatingSummary>();
-    for (const id of farmerUserIds) {
-      result.set(id, {
-        averageRating: null,
-        totalReviews: 0,
-        distribution: emptyDistribution(),
-      });
+    if (uniqueIds.length === 0) return result;
+
+    const cacheChecks = await Promise.all(
+      uniqueIds.map(async (id) => ({
+        id,
+        cached: await cacheService.get<RatingSummary>(summaryCacheKey(id, RatingTargetRole.FARMER)),
+      }))
+    );
+
+    const uncachedIds: string[] = [];
+    for (const entry of cacheChecks) {
+      if (entry.cached && typeof entry.cached.totalReviews === 'number' && entry.cached.distribution) {
+        result.set(entry.id, entry.cached);
+      } else {
+        result.set(entry.id, {
+          averageRating: null,
+          totalReviews: 0,
+          distribution: emptyDistribution(),
+        });
+        uncachedIds.push(entry.id);
+      }
     }
-    if (farmerUserIds.length === 0) return result;
+
+    if (uncachedIds.length === 0) return result;
 
     const rows = await prisma.review.findMany({
       where: {
         status: ReviewStatus.PUBLISHED,
         OR: [
-          { targetUserId: { in: farmerUserIds }, targetRole: RatingTargetRole.FARMER },
-          { targetUserId: { in: farmerUserIds }, targetRole: null },
-          { targetRole: null, listing: { farmerId: { in: farmerUserIds } } },
+          { targetUserId: { in: uncachedIds }, targetRole: RatingTargetRole.FARMER },
+          { targetUserId: { in: uncachedIds }, targetRole: null },
+          { targetRole: null, listing: { farmerId: { in: uncachedIds } } },
         ],
       },
       select: {
@@ -165,12 +213,19 @@ export class RatingService {
       }
     }
 
-    for (const [id, summary] of result.entries()) {
-      const total = summary.totalReviews;
-      if (total > 0) {
-        summary.averageRating = Number(((sums.get(id) || 0) / total).toFixed(1));
-      }
-    }
+    await Promise.all(
+      uncachedIds.map(async (id) => {
+        const summary = result.get(id)!;
+        if (summary.totalReviews > 0) {
+          summary.averageRating = Number(((sums.get(id) || 0) / summary.totalReviews).toFixed(1));
+        }
+        await cacheService.set(
+          summaryCacheKey(id, RatingTargetRole.FARMER),
+          summary,
+          RATING_SUMMARY_CACHE_TTL_SECONDS
+        );
+      })
+    );
 
     return result;
   }
@@ -339,6 +394,7 @@ export class RatingService {
       throw err;
     }
 
+    await RatingService.invalidateRatingCache(params.targetUserId, params.targetRole);
     const summary = await RatingService.getRatingSummary(params.targetUserId, params.targetRole);
 
     return {
@@ -414,6 +470,9 @@ export class RatingService {
     });
 
     const role = existing.targetRole || RatingTargetRole.FARMER;
+    if (existing.targetUserId) {
+      await RatingService.invalidateRatingCache(existing.targetUserId, role);
+    }
     const summary = existing.targetUserId
       ? await RatingService.getRatingSummary(existing.targetUserId, role)
       : null;

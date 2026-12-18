@@ -1248,6 +1248,8 @@ export async function replyFarmerReview(req: Request, res: Response, next: NextF
       },
     });
 
+    await RatingService.invalidateRatingCache(farmerId, RatingTargetRole.FARMER);
+
     return res.json({
       success: true,
       message: 'Reply submitted successfully.',

@@ -157,3 +157,10 @@ test('ReportDialog and ReportReasonSelector render confidential reporting catego
   assert.match(html, /Reports are confidential/);
   assert.match(html, /Delivery misconduct/);
 });
+
+test('AdminSidebar includes Moderation & Reports navigation item and renders cleanly in SSR', async () => {
+  const { AdminSidebar } = await import('../components/admin/AdminSidebar.tsx');
+  const html = renderToStaticMarkup(React.createElement(AdminSidebar, {}));
+  assert.match(html, /Moderation &amp; Reports/);
+  assert.match(html, /\/dashboard\/admin\/moderation/);
+});

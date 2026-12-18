@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import app from '../app.js';
 import prisma from '../config/prisma.js';
+import cacheService from '../config/redis.js';
+import { uploadToCloudinary } from '../services/cloudinary.service.js';
 import { getJwtSecret } from '../middleware/requireAuth.js';
 
 let passed = 0;
@@ -928,6 +930,84 @@ async function runTests() {
         farmerSummaryAfterMod.body?.data?.summary?.totalReviews === 0 &&
         (reportDetailRes.body?.data?.auditHistory || []).length >= 1,
       'D7. Admin review moderation removes hidden review from aggregate & persists AuditLog entry'
+    );
+
+    // =========================================================================
+    // E. CACHE INVALIDATION, MULTI-REPORT ESCALATION & PRODUCTION MEDIA GUARD
+    // =========================================================================
+
+    // E1. Confirm cached rating summary exists and invalidates cleanly on restore
+    const cachedAfterMod = await cacheService.get<any>(`rating:summary:FARMER:${farmer1.id}`);
+    const restoreReviewAction = await makeRequest(
+      server,
+      'PATCH',
+      `/api/admin/moderation/reviews/${farmerReviewId}`,
+      { Authorization: `Bearer ${tAdmin}` },
+      { status: 'PUBLISHED' }
+    );
+    const farmerSummaryAfterRestore = await makeRequest(server, 'GET', `/api/ratings/farmers/${farmer1.id}`);
+    assert(
+      cachedAfterMod?.totalReviews === 0 &&
+        restoreReviewAction.status === 200 &&
+        farmerSummaryAfterRestore.body?.data?.summary?.averageRating === 4 &&
+        farmerSummaryAfterRestore.body?.data?.summary?.totalReviews === 1,
+      'E1. Rating summary cache populates and invalidates cleanly on review moderation restore'
+    );
+
+    // E2. Multi-reporter 24h escalation alert triggers non-punitive admin notice without auto-suspending
+    const prevThreshold = process.env.REPORT_ESCALATION_THRESHOLD;
+    process.env.REPORT_ESCALATION_THRESHOLD = '2';
+    try {
+      const repWorkerSecond = await makeRequest(
+        server,
+        'POST',
+        '/api/reports',
+        { Authorization: `Bearer ${tBuyer2}` },
+        {
+          targetType: 'DELIVERY_WORKER',
+          targetId: worker1.id,
+          reasonCategory: 'DELIVERY_MISCONDUCT',
+          description: 'Second independent safety complaint within 24 hours.',
+        }
+      );
+      const escNotifs = await prisma.notification.count({
+        where: { userId: admin1.id, type: 'REPORT_ESCALATION' },
+      });
+      const wStatusAfterEsc = await prisma.deliveryWorkerProfile.findUnique({
+        where: { userId: worker1.id },
+        select: { verificationStatus: true },
+      });
+      assert(
+        repWorkerSecond.status === 201 &&
+          escNotifs >= 1 &&
+          wStatusAfterEsc?.verificationStatus === 'VERIFIED',
+        'E2. Threshold distinct reports triggers REPORT_ESCALATION admin alert without auto-suspending user'
+      );
+    } finally {
+      if (prevThreshold === undefined) delete process.env.REPORT_ESCALATION_THRESHOLD;
+      else process.env.REPORT_ESCALATION_THRESHOLD = prevThreshold;
+    }
+
+    // E3. Production media upload guard fails explicitly instead of volatile RAM fallback
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevCloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    process.env.NODE_ENV = 'production';
+    delete process.env.CLOUDINARY_CLOUD_NAME;
+    let prodRejected = false;
+    try {
+      await uploadToCloudinary(Buffer.from(TINY_PNG_BASE64, 'base64'), {
+        folder: 'agrimarket/posts',
+        resourceType: 'image',
+      });
+    } catch (err: any) {
+      prodRejected = err?.statusCode === 503 && err?.code === 'CLOUDINARY_NOT_CONFIGURED';
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevCloudName !== undefined) process.env.CLOUDINARY_CLOUD_NAME = prevCloudName;
+    }
+    assert(
+      prodRejected,
+      'E3. Production Cloudinary upload rejects unconfigured storage with 503 instead of volatile memory fallback'
     );
   } finally {
     // Thorough DB & test server cleanup
