@@ -1,21 +1,26 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { authApi, LoginInput, RegisterInput } from '../services/authApi';
-import { clearSession, loadSession, saveSession } from '../services/storage';
-import { setSessionExpiredHandler } from '../services/api';
-import { AuthUser } from '../types';
+import { clearSession, isValidStoredUser, loadSession, saveSession } from '../services/storage';
+import { setSessionExpiredHandler, setTokensRefreshedHandler } from '../services/api';
+import { disconnectSocket } from '../services/socketClient';
+import { AuthTokensPayload, AuthUser } from '../types';
+import { unwrapResponse } from '../utils/format';
 
 interface AuthContextValue {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (input: LoginInput) => Promise<AuthUser>;
-  register: (input: RegisterInput) => Promise<any>;
-  verifyOTP: (identifier: string, otpCode: string) => Promise<any>;
-  resendOTP: (identifier: string) => Promise<any>;
+  loginWithGoogle: (credential: string, redirectUri?: string) => Promise<AuthUser>;
+  linkGoogle: (credential: string, password: string, redirectUri?: string) => Promise<AuthUser>;
+  register: (input: RegisterInput) => Promise<void>;
+  verifyOTP: (identifier: string, otpCode: string) => Promise<AuthTokensPayload | null>;
+  resendOTP: (identifier: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  updateUserState: (nextUser: AuthUser) => Promise<void>;
   /** Persist tokens+user returned by OTP verification and update state. */
-  adoptSession: (data: any) => Promise<AuthUser | null>;
+  adoptSession: (data: AuthTokensPayload | null) => Promise<AuthUser | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -25,37 +30,105 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    (async () => {
-      const { user: saved } = await loadSession();
-      if (saved) setUser(saved);
-      setIsLoading(false);
-    })();
-    setSessionExpiredHandler(() => setUser(null));
-    return () => setSessionExpiredHandler(null);
+    let active = true;
+
+    loadSession()
+      .then(async ({ user: saved, hasTokens }) => {
+        if (!active) return;
+        if (saved) setUser(saved);
+        setIsLoading(false);
+
+        // Background verification against `/api/auth/me` ensures role/verification stays current.
+        if (hasTokens) {
+          try {
+            const res = await authApi.me();
+            const me = unwrapResponse<{ user?: AuthUser }>(res)?.user;
+            if (active && me && isValidStoredUser(me)) {
+              setUser(me);
+              await saveSession({}, me);
+            }
+          } catch {
+            // Transient offline errors keep the cached session; 401 is handled by onSessionExpired.
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setIsLoading(false);
+      });
+
+    setSessionExpiredHandler(() => {
+      disconnectSocket();
+      clearSession().catch(() => {});
+      setUser(null);
+    });
+    setTokensRefreshedHandler(async (tokens) => {
+      await saveSession(tokens, null);
+    });
+
+    return () => {
+      active = false;
+      setSessionExpiredHandler(null);
+      setTokensRefreshedHandler(null);
+    };
   }, []);
 
-  const login = useCallback(async (input: LoginInput) => {
+  const login = useCallback(async (input: LoginInput): Promise<AuthUser> => {
     const res = await authApi.login(input);
-    const data = (res as any)?.data ?? res;
-    const loggedInUser = data?.user as AuthUser;
-    await saveSession(data, loggedInUser);
-    setUser(loggedInUser);
-    return loggedInUser;
+    const data = unwrapResponse<AuthTokensPayload>(res);
+    if (!data?.user || !isValidStoredUser(data.user)) {
+      throw new Error('Unexpected authentication response from server.');
+    }
+    await saveSession(data, data.user);
+    setUser(data.user);
+    return data.user;
   }, []);
 
-  const register = useCallback(async (input: RegisterInput) => {
-    return authApi.register(input);
+  const loginWithGoogle = useCallback(
+    async (credential: string, redirectUri?: string): Promise<AuthUser> => {
+      const res = await authApi.googleAuth(credential, redirectUri);
+      const data = unwrapResponse<AuthTokensPayload>(res);
+      if (!data?.user || !isValidStoredUser(data.user)) {
+        throw new Error('Unexpected Google authentication response.');
+      }
+      await saveSession(data, data.user);
+      setUser(data.user);
+      return data.user;
+    },
+    []
+  );
+
+  const linkGoogle = useCallback(
+    async (credential: string, password: string, redirectUri?: string): Promise<AuthUser> => {
+      const res = await authApi.googleLink(credential, password, redirectUri);
+      const data = unwrapResponse<AuthTokensPayload>(res);
+      if (!data?.user || !isValidStoredUser(data.user)) {
+        throw new Error('Unexpected account linking response.');
+      }
+      await saveSession(data, data.user);
+      setUser(data.user);
+      return data.user;
+    },
+    []
+  );
+
+  const register = useCallback(async (input: RegisterInput): Promise<void> => {
+    await authApi.register(input);
   }, []);
 
-  const verifyOTP = useCallback(async (identifier: string, otpCode: string) => {
-    return authApi.verifyOTP(identifier, otpCode);
-  }, []);
+  const verifyOTP = useCallback(
+    async (identifier: string, otpCode: string): Promise<AuthTokensPayload | null> => {
+      const res = await authApi.verifyOTP(identifier, otpCode);
+      return unwrapResponse<AuthTokensPayload>(res);
+    },
+    []
+  );
 
-  const resendOTP = useCallback(async (identifier: string) => {
-    return authApi.resendOTP(identifier);
+  const resendOTP = useCallback(async (identifier: string): Promise<void> => {
+    await authApi.resendOTP(identifier);
   }, []);
 
   const logout = useCallback(async () => {
+    disconnectSocket();
     try {
       await authApi.logout();
     } finally {
@@ -64,47 +137,72 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const updateUserState = useCallback(async (nextUser: AuthUser) => {
+    if (!isValidStoredUser(nextUser)) return;
+    setUser(nextUser);
+    await saveSession({}, nextUser);
+  }, []);
+
   const refreshUser = useCallback(async () => {
     try {
       const res = await authApi.me();
-      const u = (res as any)?.data?.user ?? (res as any)?.user;
-      if (u) {
+      const u = unwrapResponse<{ user?: AuthUser }>(res)?.user;
+      if (u && isValidStoredUser(u)) {
         setUser(u);
-        const { saveSession } = await import('../services/storage');
         await saveSession({}, u);
       }
     } catch {
-      // keep cached user on transient failure
+      // Keep cached user on transient failure
     }
   }, []);
 
-  const adoptSession = useCallback(async (data: any) => {
-    const u = (data?.user ?? data?.data?.user) as AuthUser | undefined;
-    await saveSession(data?.data ?? data, u ?? null);
-    if (u) setUser(u);
-    return u ?? null;
-  }, []);
+  const adoptSession = useCallback(
+    async (data: AuthTokensPayload | null): Promise<AuthUser | null> => {
+      if (!data) return null;
+      const validUser = data.user && isValidStoredUser(data.user) ? data.user : null;
+      await saveSession(data, validUser);
+      if (validUser) setUser(validUser);
+      return validUser;
+    },
+    []
+  );
 
-  const value = useMemo(
+  const value = useMemo<AuthContextValue>(
     () => ({
       user,
       isLoading,
       isAuthenticated: Boolean(user),
       login,
+      loginWithGoogle,
+      linkGoogle,
       register,
       verifyOTP,
       resendOTP,
       logout,
       refreshUser,
+      updateUserState,
       adoptSession,
     }),
-    [user, isLoading, login, register, verifyOTP, resendOTP, logout, refreshUser, adoptSession]
+    [
+      user,
+      isLoading,
+      login,
+      loginWithGoogle,
+      linkGoogle,
+      register,
+      verifyOTP,
+      resendOTP,
+      logout,
+      refreshUser,
+      updateUserState,
+      adoptSession,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useAuth() {
+export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used within AuthProvider');
   return ctx;
