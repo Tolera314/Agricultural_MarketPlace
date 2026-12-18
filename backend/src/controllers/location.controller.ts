@@ -613,3 +613,24 @@ export async function calculateRoadRoute(req: Request, res: Response, next: Next
     return next(err);
   }
 }
+
+/**
+ * GET /api/locations/search?q=...&limit=...
+ * Forward place-name search using PostgreSQL Ethiopian cities/markets and configured geocoding.
+ */
+export async function searchPlaces(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (rawQuery.length < 2) {
+      throw new ValidationError('Please enter at least 2 characters to search for a place.', 'q');
+    }
+
+    const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 5;
+    const limit = Number.isFinite(rawLimit) ? Math.min(8, Math.max(1, Math.round(rawLimit))) : 5;
+
+    const data = await routingService.searchPlaces(rawQuery, limit);
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
+  }
+}

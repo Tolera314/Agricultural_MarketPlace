@@ -284,9 +284,15 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
                       <span className="truncate">{prod.distanceKm} km</span>
                     </div>
                     <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-semibold shrink-0">
-                      <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-amber-400 text-amber-400" />
-                      <span>{prod.rating}</span>
-                      <span className="text-[#89A398] dark:text-[#5F8372] font-normal">({prod.reviewsCount})</span>
+                      <Star className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${prod.reviewsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-300 dark:text-zinc-600'}`} />
+                      {prod.reviewsCount > 0 ? (
+                        <>
+                          <span>{prod.rating}</span>
+                          <span className="text-[#89A398] dark:text-[#5F8372] font-normal">({prod.reviewsCount})</span>
+                        </>
+                      ) : (
+                        <span className="text-[#89A398] dark:text-[#5F8372] font-normal">No ratings yet</span>
+                      )}
                     </div>
                   </div>
                 </div>

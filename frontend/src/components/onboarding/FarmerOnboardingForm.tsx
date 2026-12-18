@@ -863,6 +863,20 @@ export function FarmerOnboardingForm() {
                     center={{ latitude: formData.farmLatitude, longitude: formData.farmLongitude }}
                     zoom={13}
                     heightClassName="h-52"
+                    searchPlaceholder="Search town, woreda, or agricultural zone..."
+                    onSearchPlaceSelect={(place) => {
+                      setDetectedAddress(place.label);
+                      setFormData((prev) => ({
+                        ...prev,
+                        farmLatitude: place.latitude,
+                        farmLongitude: place.longitude,
+                        woreda: prev.woreda.trim() ? prev.woreda : place.label,
+                        region: prev.region || place.region || prev.region,
+                      }));
+                      setGpsStatus('acquired');
+                      setGpsSource('manual_refresh');
+                      setGpsTimestamp('Map Search');
+                    }}
                     onMapClick={(coords) => {
                       setFormData((prev) => ({
                         ...prev,

@@ -232,11 +232,17 @@ export default function FarmersDirectoryPage() {
                         <span>{farmer.locationName}</span>
                       </div>
                       <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-bold">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                        <span>{farmer.rating}</span>
-                        <span className="text-[#89A398] dark:text-[#5F8372] font-normal">
-                          ({farmer.reviewsCount})
-                        </span>
+                        <Star className={`w-3.5 h-3.5 ${farmer.reviewsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-300 dark:text-zinc-600'}`} />
+                        {farmer.reviewsCount > 0 ? (
+                          <>
+                            <span>{farmer.rating}</span>
+                            <span className="text-[#89A398] dark:text-[#5F8372] font-normal">
+                              ({farmer.reviewsCount})
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[#89A398] dark:text-[#5F8372] font-normal">No ratings yet</span>
+                        )}
                       </div>
                     </div>
                   </div>

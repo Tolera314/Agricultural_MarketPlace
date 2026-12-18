@@ -133,6 +133,11 @@ export function ActiveDeliverySection({
       'Depart for Delivery'
     );
 
+  const broadcast = useWorkerLocationBroadcast({
+    enabled: Boolean(job?.id && ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(job.status)),
+    deliveryJobId: job?.id,
+  });
+
   if (loading) {
     return (
       <div className="py-20 text-center flex flex-col items-center justify-center gap-2">
@@ -174,11 +179,6 @@ export function ActiveDeliverySection({
   const isHeadingPickup = job.status === 'HEADING_TO_PICKUP';
   const isPickedUp = job.status === 'PICKED_UP';
   const isEnRoute = job.status === 'EN_ROUTE';
-
-  const broadcast = useWorkerLocationBroadcast({
-    enabled: Boolean(job?.id && ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(job.status)),
-    deliveryJobId: job?.id,
-  });
 
   return (
     <div className="space-y-6">

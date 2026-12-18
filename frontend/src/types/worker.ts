@@ -32,7 +32,9 @@ export interface DashboardMetrics {
   completedToday: number;
   todayEarnings: number;
   rating: number | null;
+  averageRating?: number | null;
   ratingCount: number;
+  ratingDistribution?: { 5: number; 4: number; 3: number; 2: number; 1: number };
 }
 
 export interface JobSummary {
@@ -73,6 +75,18 @@ export interface DashboardData {
   todayJobs: JobSummary[];
   activeJob: JobSummary | null;
   recentActivity: ActivityItem[];
+  ratingSummary?: {
+    averageRating: number | null;
+    totalReviews: number;
+    distribution: { 5: number; 4: number; 3: number; 2: number; 1: number };
+  };
+  recentReviews?: Array<{
+    id: string;
+    rating: number;
+    review: string | null;
+    createdAt: string;
+    reviewer: { id: string; fullName: string; avatarUrl: string | null };
+  }>;
 }
 
 export interface DeliveryOffer {

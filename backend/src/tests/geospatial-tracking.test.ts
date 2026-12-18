@@ -578,6 +578,54 @@ async function runTests() {
       else delete process.env.ROUTING_API_KEY;
     }
 
+    // ── E5. Forward Place-Name Search (/api/locations/search) ───────
+    {
+      const unauthSearch = await makeRequest(server, 'GET', '/api/locations/search?q=Kemise');
+      assert(unauthSearch.status === 401, 'E5a. Rejects unauthenticated place search with 401');
+
+      const shortSearch = await makeRequest(server, 'GET', '/api/locations/search?q=a', {
+        Authorization: `Bearer ${buyerToken}`,
+      });
+      assert(shortSearch.status === 400, 'E5b. Rejects query shorter than 2 characters with 400');
+
+      const tempCity = await prisma.city.create({
+        data: {
+          name: `Kemise GeoHub ${suffix}`,
+          regionName: 'Amhara',
+          latitude: 10.7167,
+          longitude: 39.8667,
+          isActive: true,
+        },
+      });
+      const prevGeocoding = process.env.GEOCODING_PROVIDER;
+      process.env.GEOCODING_PROVIDER = 'none';
+      try {
+        const searchRes = await makeRequest(
+          server,
+          'GET',
+          `/api/locations/search?q=${encodeURIComponent(`Kemise GeoHub ${suffix}`)}&limit=5`,
+          { Authorization: `Bearer ${buyerToken}` }
+        );
+        const hits = searchRes.body?.data?.results || [];
+        assert(
+          searchRes.status === 200 &&
+            hits.some(
+              (h: any) =>
+                h.source === 'database' &&
+                Math.abs(h.latitude - 10.7167) < 0.001 &&
+                Math.abs(h.longitude - 39.8667) < 0.001
+            ),
+          'E5c. Place search resolves registered Ethiopian hubs into coordinates without manual lat/lng typing',
+          JSON.stringify(hits)
+        );
+      } finally {
+        if (prevGeocoding !== undefined) process.env.GEOCODING_PROVIDER = prevGeocoding;
+        else delete process.env.GEOCODING_PROVIDER;
+        await cacheService.del(`geo:place-search:et:kemise geohub ${suffix}:5`).catch(() => undefined);
+        await prisma.city.delete({ where: { id: tempCity.id } }).catch(() => undefined);
+      }
+    }
+
     // ── F. Full E2E: Order -> Dispatch -> Accept -> Socket Live Track -> Complete ─
     {
       const order = await prisma.order.create({

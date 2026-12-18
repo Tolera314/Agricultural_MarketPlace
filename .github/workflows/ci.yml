@@ -71,6 +71,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
 
+      - name: Install Social Posts, Ratings & Reporting Database Constraints
+        run: npx prisma db execute --file prisma/migrations/20261218_add_farmer_posts_ratings_reporting/migration.sql
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
+
       - name: Seed CI Database
         run: npm run seed
         env:
@@ -92,6 +97,13 @@ jobs:
 
       - name: Run Geospatial & Live Tracking Suite
         run: npm run test:geospatial
+        env:
+          NODE_ENV: test
+          JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
+
+      - name: Run Farmer Social, Ratings & Moderation E2E Suite
+        run: npm run test:social
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long
@@ -130,7 +142,10 @@ jobs:
       - name: Frontend Typecheck
         run: npx tsc --noEmit
 
-      - name: Run Frontend Geolocation & Map Tests
+      - name: Frontend ESLint Check
+        run: npm run lint
+
+      - name: Run Frontend Component & Integration Tests
         run: npm test
 
       - name: Next.js Production Build
