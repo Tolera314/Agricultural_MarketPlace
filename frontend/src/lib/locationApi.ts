@@ -99,6 +99,21 @@ export interface RouteResultPayload {
   unavailableReason: string | null;
 }
 
+export interface PlaceSearchResult {
+  id: string;
+  label: string;
+  region: string | null;
+  latitude: number;
+  longitude: number;
+  source: 'database' | 'osm' | 'openrouteservice';
+}
+
+export interface PlaceSearchResponse {
+  query: string;
+  results: PlaceSearchResult[];
+  providerAvailable: boolean;
+}
+
 export interface DeliveryTrackingPayload {
   deliveryId: string;
   kind: 'DELIVERY_JOB' | 'SHIPMENT';
@@ -368,6 +383,16 @@ export const locationApi = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
+  },
+
+  /** Search Ethiopian cities, agricultural markets, or places by name */
+  searchPlaces: async (query: string, limit = 5): Promise<PlaceSearchResponse> => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      return { query: trimmed, results: [], providerAvailable: true };
+    }
+    const q = new URLSearchParams({ q: trimmed, limit: String(limit) });
+    return apiFetch<PlaceSearchResponse>(`/api/locations/search?${q.toString()}`);
   },
 
   /** Fetch all consented user location records (Admin/SuperAdmin only) */
