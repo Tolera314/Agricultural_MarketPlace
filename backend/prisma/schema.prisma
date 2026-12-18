@@ -244,10 +244,65 @@ enum ReconciliationStatus {
 
 /// Report lifecycle.
 enum ReportStatus {
-  OPEN
-  INVESTIGATING
+  PENDING
+  UNDER_REVIEW
   RESOLVED
   DISMISSED
+}
+
+/// Content format for farmer activity posts.
+enum PostContentType {
+  TEXT
+  IMAGE
+}
+
+/// Moderation and soft-delete lifecycle for farmer posts.
+enum PostStatus {
+  ACTIVE
+  HIDDEN
+  DELETED
+  MODERATED
+}
+
+/// Moderation and soft-delete lifecycle for post comments.
+enum CommentStatus {
+  ACTIVE
+  HIDDEN
+  DELETED
+  MODERATED
+}
+
+/// Target actor role for verified customer transaction ratings.
+enum RatingTargetRole {
+  FARMER
+  DELIVERY_WORKER
+}
+
+/// Visibility status for customer ratings & reviews.
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+  MODERATED
+}
+
+/// Supported target categories for safety & content reports.
+enum ReportTargetType {
+  FARMER
+  DELIVERY_WORKER
+  POST
+  COMMENT
+}
+
+/// Structured reporting categories for moderation triage.
+enum ReportReason {
+  FRAUD_OR_SUSPICIOUS
+  MISLEADING_INFO
+  UNPROFESSIONAL_BEHAVIOR
+  HARASSMENT_OR_ABUSE
+  FAKE_PRODUCE
+  DELIVERY_MISCONDUCT
+  INAPPROPRIATE_CONTENT
+  OTHER
 }
 
 /// Notification delivery channel.
@@ -278,6 +333,7 @@ enum AuditAction {
   STATUS_CHANGE
   PAYMENT_EVENT
   ADMIN_OVERRIDE
+  MODERATE
 }
 
 // ============================================================
@@ -339,6 +395,10 @@ model User {
   workerSettlements        TransportSettlement[]     @relation("WorkerSettlements")
   userLocation             UserLocation?
   deliveryLocationHistory  DeliveryLocationHistory[] @relation("WorkerLocationHistory")
+  farmerPosts              FarmerPost[]              @relation("FarmerPosts")
+  postLikes                PostLike[]                @relation("UserPostLikes")
+  postComments             PostComment[]             @relation("UserPostComments")
+  reportsReviewed          Report[]                  @relation("ReportReviewer")
 
   @@index([role])
   @@index([phone])
@@ -722,6 +782,8 @@ model Order {
   quotationSnapshot   QuotationSnapshot?
   shipmentOrders      ShipmentOrder[]
   settlements         TransportSettlement[]
+  reviews             Review[]
+  reports             Report[]
 
   @@index([buyerId])
   @@index([status])
@@ -903,26 +965,34 @@ model AdminApproval {
 // ---------------  REVIEWS, DISPUTES & REPORTS  --------------
 // ============================================================
 
-/// A buyer's review for a product listing or platform user.
+/// A buyer's verified rating and review for a farmer or delivery worker on a completed order.
 model Review {
-  id           String   @id @default(uuid())
-  reviewerId   String
-  listingId    String?
-  targetUserId String?
-  rating       Int
-  comment      String?
-  reply        String?
-  repliedAt    DateTime?
-  isVerified   Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id               String            @id @default(uuid())
+  reviewerId       String
+  orderId          String?
+  listingId        String?
+  targetUserId     String?
+  targetRole       RatingTargetRole?
+  rating           Int
+  comment          String?
+  reply            String?
+  repliedAt        DateTime?
+  isVerified       Boolean           @default(false)
+  status           ReviewStatus      @default(PUBLISHED)
+  moderationReason String?
+  moderatedById    String?
+  moderatedAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
-  reviewer     User            @relation("ReviewerReviews", fields: [reviewerId], references: [id])
-  targetUser   User?           @relation("TargetReviews", fields: [targetUserId], references: [id])
-  listing      ProductListing? @relation(fields: [listingId], references: [id])
+  reviewer         User              @relation("ReviewerReviews", fields: [reviewerId], references: [id])
+  targetUser       User?             @relation("TargetReviews", fields: [targetUserId], references: [id])
+  order            Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  listing          ProductListing?   @relation(fields: [listingId], references: [id])
 
   @@index([listingId])
-  @@index([targetUserId])
+  @@index([orderId])
+  @@index([targetUserId, targetRole, status, createdAt(sort: Desc)])
   @@map("reviews")
 }
 
@@ -948,25 +1018,111 @@ model Dispute {
   @@map("disputes")
 }
 
-/// A rule-violation report against a user or entity.
+/// A safety or content violation report submitted by a user and reviewed privately by admins.
 model Report {
-  id             String       @id @default(uuid())
-  reporterId     String
-  reportedUserId String?
-  relatedOrderId String?
-  reason         String
-  description    String?
-  status         ReportStatus @default(OPEN)
-  resolution     String?
-  resolvedAt     DateTime?
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id                String           @id @default(uuid())
+  reporterId        String
+  reportedUserId    String?
+  relatedOrderId    String?
+  reportedPostId    String?
+  reportedCommentId String?
+  targetType        ReportTargetType @default(FARMER)
+  reasonCategory    ReportReason     @default(OTHER)
+  reason            String
+  description       String?
+  status            ReportStatus     @default(PENDING)
+  resolution        String?
+  moderationAction  String?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  resolvedAt        DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
-  reporter       User         @relation("Reporter", fields: [reporterId], references: [id])
-  reportedUser   User?        @relation("ReportedUser", fields: [reportedUserId], references: [id])
+  reporter          User             @relation("Reporter", fields: [reporterId], references: [id])
+  reportedUser      User?            @relation("ReportedUser", fields: [reportedUserId], references: [id])
+  reviewedBy        User?            @relation("ReportReviewer", fields: [reviewedById], references: [id])
+  relatedOrder      Order?           @relation(fields: [relatedOrderId], references: [id], onDelete: SetNull)
+  reportedPost      FarmerPost?      @relation(fields: [reportedPostId], references: [id], onDelete: SetNull)
+  reportedComment   PostComment?     @relation(fields: [reportedCommentId], references: [id], onDelete: SetNull)
 
   @@index([reportedUserId])
+  @@index([status, targetType, createdAt(sort: Desc)])
+  @@index([reporterId, createdAt(sort: Desc)])
+  @@index([reportedPostId])
+  @@index([reportedCommentId])
   @@map("reports")
+}
+
+// ============================================================
+// ------------  FARMER SOCIAL ACTIVITY & ENGAGEMENT  ---------
+// ============================================================
+
+/// Agricultural activity update published by an approved farmer (text or single image).
+model FarmerPost {
+  id               String          @id @default(uuid())
+  farmerId         String
+  contentType      PostContentType
+  activityCategory String?
+  textContent      String?
+  imageUrl         String?
+  imagePublicId    String?
+  status           PostStatus      @default(ACTIVE)
+  likeCount        Int             @default(0)
+  commentCount     Int             @default(0)
+  moderationReason String?
+  moderatedById    String?
+  moderatedAt      DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  farmer           User            @relation("FarmerPosts", fields: [farmerId], references: [id], onDelete: Cascade)
+  likes            PostLike[]
+  comments         PostComment[]
+  reports          Report[]
+
+  @@index([farmerId, status, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("farmer_posts")
+}
+
+/// Unique like relationship per user per farmer post.
+model PostLike {
+  id        String     @id @default(uuid())
+  postId    String
+  userId    String
+  createdAt DateTime   @default(now())
+
+  post      FarmerPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User       @relation("UserPostLikes", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId])
+  @@map("post_likes")
+}
+
+/// Flat chronological comment on a farmer post.
+model PostComment {
+  id               String        @id @default(uuid())
+  postId           String
+  authorId         String
+  content          String
+  status           CommentStatus @default(ACTIVE)
+  moderationReason String?
+  moderatedById    String?
+  moderatedAt      DateTime?
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  post             FarmerPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author           User          @relation("UserPostComments", fields: [authorId], references: [id], onDelete: Cascade)
+  reports          Report[]
+
+  @@index([postId, status, createdAt(sort: Asc), id(sort: Asc)])
+  @@index([authorId])
+  @@map("post_comments")
 }
 
 // ============================================================

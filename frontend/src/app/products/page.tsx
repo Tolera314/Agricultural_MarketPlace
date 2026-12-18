@@ -421,9 +421,15 @@ export default function ProductsCatalogPage() {
                         <span>{item.distanceDisplay}</span>
                       </div>
                       <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-semibold">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                        <span>{item.rating}</span>
-                        <span className="text-[#89A398] dark:text-[#5F8372] font-normal">({item.reviewsCount})</span>
+                        <Star className={`w-3.5 h-3.5 ${item.reviewsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-300 dark:text-zinc-600'}`} />
+                        {item.reviewsCount > 0 ? (
+                          <>
+                            <span>{item.rating}</span>
+                            <span className="text-[#89A398] dark:text-[#5F8372] font-normal">({item.reviewsCount})</span>
+                          </>
+                        ) : (
+                          <span className="text-[#89A398] dark:text-[#5F8372] font-normal">No ratings yet</span>
+                        )}
                       </div>
                     </div>
                   </div>

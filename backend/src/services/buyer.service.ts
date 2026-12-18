@@ -1,4 +1,6 @@
+import { RatingTargetRole } from '@prisma/client';
 import prisma from '../config/prisma.js';
+import { RatingService } from './rating.service.js';
 import {
   ValidationError,
   ForbiddenError,
@@ -183,21 +185,7 @@ export async function getNearbyFarmers(
 
   const profileMap = new Map(farmers.map((f) => [f.id, f]));
   const farmerUserIds = farmers.map((f) => f.userId);
-  const ratings = await prisma.review.groupBy({
-    by: ['targetUserId'],
-    where: { targetUserId: { in: farmerUserIds } },
-    _avg: { rating: true },
-    _count: { rating: true },
-  });
-  const ratingMap = new Map(
-    ratings.map((r) => [
-      r.targetUserId,
-      {
-        rating: r._avg.rating ? Number(r._avg.rating.toFixed(1)) : 0,
-        reviewsCount: r._count.rating || 0,
-      },
-    ])
-  );
+  const ratingMap = await RatingService.getFarmerSummariesBatch(farmerUserIds);
 
   return nearbyResult.farmers
     .map((match) => {
@@ -209,7 +197,9 @@ export async function getNearbyFarmers(
       const maxPrice = prices.length ? Math.max(...prices) : 0;
       const productsList = f.productListings.map((p) => p.name);
       const cityLabel = f.market?.city?.name || f.region || 'Ethiopia';
-      const ratingStats = ratingMap.get(f.userId) || { rating: 0, reviewsCount: 0 };
+      const ratingStats = ratingMap.get(f.userId);
+      const reviewsCount = ratingStats?.totalReviews || 0;
+      const rating = ratingStats?.averageRating ?? 0;
 
       return {
         id: f.userId,
@@ -220,8 +210,9 @@ export async function getNearbyFarmers(
         distanceKm: dist,
         distanceDisplay: `${dist} km`,
         locationSubtitle: `${dist} km • ${cityLabel}`,
-        rating: ratingStats.rating,
-        reviewsCount: ratingStats.reviewsCount,
+        rating,
+        averageRating: ratingStats?.averageRating ?? null,
+        reviewsCount,
         productsList,
         productsSummary: productsList.length ? productsList.join(', ') : 'No active produce listings',
         minPrice,
@@ -296,21 +287,7 @@ export async function searchProducts(options: {
   if (dbListings.length === 0) return [];
 
   const farmerIds = Array.from(new Set(dbListings.map((l) => l.farmerId)));
-  const ratingAggs = await prisma.review.groupBy({
-    by: ['targetUserId'],
-    where: { targetUserId: { in: farmerIds } },
-    _avg: { rating: true },
-    _count: { rating: true },
-  });
-  const ratingMap = new Map(
-    ratingAggs.map((r) => [
-      r.targetUserId,
-      {
-        rating: r._avg.rating ? Number(r._avg.rating.toFixed(1)) : 0,
-        reviewsCount: r._count.rating || 0,
-      },
-    ])
-  );
+  const ratingMap = await RatingService.getFarmerSummariesBatch(farmerIds);
 
   const mapped = await Promise.all(
     dbListings.map(async (l) => {
@@ -322,7 +299,11 @@ export async function searchProducts(options: {
       });
       const stockQty = Number(l.stockQuantity);
       const reservedQty = Number(l.reservedQuantity || 0);
-      const ratingStats = ratingMap.get(l.farmerId) || { rating: 0, reviewsCount: 0 };
+      const rSummary = ratingMap.get(l.farmerId);
+      const ratingStats = {
+        rating: rSummary?.averageRating ?? 0,
+        reviewsCount: rSummary?.totalReviews || 0,
+      };
       return {
         id: l.id,
         name: l.name,
@@ -350,6 +331,7 @@ export async function searchProducts(options: {
         distanceKm: dist,
         distanceDisplay: `${dist} km`,
         rating: ratingStats.rating,
+        averageRating: rSummary?.averageRating ?? null,
         reviewsCount: ratingStats.reviewsCount,
         imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
         images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
@@ -380,17 +362,13 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
 
   if (!listing) return null;
 
-  const [geo, ratingAgg, otherListings] = await Promise.all([
+  const [geo, ratingSummary, otherListings] = await Promise.all([
     resolveCityByCoordinatesOrName({
       cityName: listing.farmerProfile?.market?.city?.name,
       latitude: listing.pickupLatitude,
       longitude: listing.pickupLongitude,
     }),
-    prisma.review.aggregate({
-      where: { targetUserId: listing.farmerId },
-      _avg: { rating: true },
-      _count: { rating: true },
-    }),
+    RatingService.getRatingSummary(listing.farmerId, RatingTargetRole.FARMER),
     prisma.productListing.findMany({
       where: {
         farmerId: listing.farmerId,
@@ -437,8 +415,9 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
     pickupLongitude: listing.pickupLongitude,
     distanceKm: dist,
     distanceDisplay: `${dist} km`,
-    rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
-    reviewsCount: ratingAgg._count.rating || 0,
+    rating: ratingSummary.averageRating ?? 0,
+    averageRating: ratingSummary.averageRating,
+    reviewsCount: ratingSummary.totalReviews,
     imageUrl: listing.images[0]?.url || '/images/prod_tomatoes.jpg',
     images: listing.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
     intercityEligible: listing.intercityEligible,
@@ -470,11 +449,7 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
 
   if (!profile) return null;
 
-  const ratingAgg = await prisma.review.aggregate({
-    where: { targetUserId: profile.userId },
-    _avg: { rating: true },
-    _count: { rating: true },
-  });
+  const ratingSummary = await RatingService.getRatingSummary(profile.userId, RatingTargetRole.FARMER);
 
   const dist = haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude);
   const products = profile.productListings.map((l) => ({
@@ -495,10 +470,17 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
     farmName: profile.farmName,
     bio: profile.farmDescription || 'Verified agricultural producer on AgriMarket.',
     locationName: profile.market?.city?.name || profile.region || 'Ethiopia',
+    region: profile.region,
+    woreda: profile.woreda,
+    specialties: profile.specialties || [],
+    isVerified: profile.verificationStatus === 'VERIFIED',
+    verificationStatus: profile.verificationStatus,
     distanceKm: dist,
     distanceDisplay: `${dist} km`,
-    rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
-    reviewsCount: ratingAgg._count.rating || 0,
+    rating: ratingSummary.averageRating ?? 0,
+    averageRating: ratingSummary.averageRating,
+    reviewsCount: ratingSummary.totalReviews,
+    ratingDistribution: ratingSummary.distribution,
     isSaved: false,
     avatarUrl: profile.user.userProfile?.avatarUrl ?? null,
     activeProductsCount: products.length,
@@ -1508,28 +1490,18 @@ export async function getSavedFarmers(ctx: BuyerContext, userLat = 9.0125, userL
   if (saved.length === 0) return [];
 
   const farmerIds = saved.map((s) => s.farmerId);
-  const ratings = await prisma.review.groupBy({
-    by: ['targetUserId'],
-    where: { targetUserId: { in: farmerIds } },
-    _avg: { rating: true },
-    _count: { rating: true },
-  });
-  const ratingMap = new Map(
-    ratings.map((r) => [
-      r.targetUserId,
-      {
-        rating: r._avg.rating ? Number(r._avg.rating.toFixed(1)) : 0,
-        reviewsCount: r._count.rating || 0,
-      },
-    ])
-  );
+  const ratingMap = await RatingService.getFarmerSummariesBatch(farmerIds);
 
   return saved.map((s) => {
     const f = s.farmer;
     const profile = f.farmerProfile;
     const dist = profile ? haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude) : 0;
     const productsList = f.productListings.map((p) => p.name);
-    const rStats = ratingMap.get(f.id) || { rating: 0, reviewsCount: 0 };
+    const rSummary = ratingMap.get(f.id);
+    const rStats = {
+      rating: rSummary?.averageRating ?? 0,
+      reviewsCount: rSummary?.totalReviews || 0,
+    };
 
     return {
       id: f.id,
@@ -1706,7 +1678,7 @@ export async function getPublicMarketplaceOverview() {
       },
     }),
     prisma.review.findMany({
-      where: { comment: { not: null } },
+      where: { status: 'PUBLISHED', comment: { not: null } },
       orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
       take: 6,
       select: {

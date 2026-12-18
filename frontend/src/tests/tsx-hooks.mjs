@@ -31,8 +31,8 @@ export async function resolve(specifier, context, nextResolve) {
     return { shortCircuit: true, url: 'data:text/javascript,export default {};' };
   }
 
-  if (specifier === 'next/dynamic') {
-    return nextResolve('next/dynamic.js', context);
+  if (specifier === 'next/dynamic' || specifier === 'next/link' || specifier === 'next/image') {
+    return nextResolve(`${specifier}.js`, context);
   }
 
   if (specifier.startsWith('@/')) {

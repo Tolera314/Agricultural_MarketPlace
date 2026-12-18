@@ -1,0 +1,697 @@
+import { RatingTargetRole, ReviewStatus, Prisma } from '@prisma/client';
+import prisma from '../config/prisma.js';
+import {
+  ValidationError,
+  ForbiddenError,
+  NotFoundError,
+  ConflictError,
+  BusinessRuleError,
+} from '../utils/errors.js';
+
+export interface RatingDistribution {
+  5: number;
+  4: number;
+  3: number;
+  2: number;
+  1: number;
+}
+
+export interface RatingSummary {
+  averageRating: number | null;
+  totalReviews: number;
+  distribution: RatingDistribution;
+}
+
+const DEFAULT_EDIT_WINDOW_HOURS = 48;
+
+function getEditWindowHours(): number {
+  const raw = Number(process.env.RATING_EDIT_WINDOW_HOURS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_EDIT_WINDOW_HOURS;
+}
+
+function emptyDistribution(): RatingDistribution {
+  return { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+}
+
+function sanitizeOptionalReview(raw?: string | null): string | null {
+  if (raw === undefined || raw === null) return null;
+  const cleaned = String(raw).replace(/\u0000/g, '').trim();
+  if (!cleaned) return null;
+  if (cleaned.length > 1500) {
+    throw new ValidationError(
+      'Written review must be 1,500 characters or fewer.',
+      'review',
+      undefined,
+      'REVIEW_TOO_LONG'
+    );
+  }
+  return cleaned;
+}
+
+function validateStarRating(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1 || num > 5) {
+    throw new ValidationError(
+      'Rating must be a whole number from 1 to 5 stars.',
+      'rating',
+      undefined,
+      'INVALID_RATING_VALUE'
+    );
+  }
+  return num;
+}
+
+function buildRoleFilter(targetUserId: string, targetRole: RatingTargetRole): Prisma.ReviewWhereInput {
+  if (targetRole === RatingTargetRole.DELIVERY_WORKER) {
+    return {
+      status: ReviewStatus.PUBLISHED,
+      targetUserId,
+      targetRole: RatingTargetRole.DELIVERY_WORKER,
+    };
+  }
+  return {
+    status: ReviewStatus.PUBLISHED,
+    OR: [
+      { targetUserId, targetRole: RatingTargetRole.FARMER },
+      { targetUserId, targetRole: null },
+      { targetRole: null, listing: { farmerId: targetUserId } },
+    ],
+  };
+}
+
+async function resolveFarmerUserId(farmerIdOrProfileId: string): Promise<string | null> {
+  const profile = await prisma.farmerProfile.findFirst({
+    where: {
+      OR: [{ userId: farmerIdOrProfileId }, { id: farmerIdOrProfileId }],
+    },
+    select: { userId: true },
+  });
+  return profile?.userId ?? null;
+}
+
+export class RatingService {
+  /** Single source of truth: aggregate average + 5★..1★ breakdown from PUBLISHED reviews only */
+  static async getRatingSummary(
+    targetUserId: string,
+    targetRole: RatingTargetRole
+  ): Promise<RatingSummary> {
+    const groups = await prisma.review.groupBy({
+      by: ['rating'],
+      where: buildRoleFilter(targetUserId, targetRole),
+      _count: { rating: true },
+    });
+
+    const distribution = emptyDistribution();
+    let totalReviews = 0;
+    let sum = 0;
+
+    for (const g of groups) {
+      const stars = Number(g.rating);
+      const count = Number(g._count.rating || 0);
+      if (stars >= 1 && stars <= 5 && count > 0) {
+        distribution[stars as keyof RatingDistribution] += count;
+        totalReviews += count;
+        sum += stars * count;
+      }
+    }
+
+    return {
+      averageRating: totalReviews > 0 ? Number((sum / totalReviews).toFixed(1)) : null,
+      totalReviews,
+      distribution,
+    };
+  }
+
+  /** Batch farmer summary lookup for directory/search endpoints (zero N+1 queries) */
+  static async getFarmerSummariesBatch(
+    farmerUserIds: string[]
+  ): Promise<Map<string, RatingSummary>> {
+    const result = new Map<string, RatingSummary>();
+    for (const id of farmerUserIds) {
+      result.set(id, {
+        averageRating: null,
+        totalReviews: 0,
+        distribution: emptyDistribution(),
+      });
+    }
+    if (farmerUserIds.length === 0) return result;
+
+    const rows = await prisma.review.findMany({
+      where: {
+        status: ReviewStatus.PUBLISHED,
+        OR: [
+          { targetUserId: { in: farmerUserIds }, targetRole: RatingTargetRole.FARMER },
+          { targetUserId: { in: farmerUserIds }, targetRole: null },
+          { targetRole: null, listing: { farmerId: { in: farmerUserIds } } },
+        ],
+      },
+      select: {
+        targetUserId: true,
+        rating: true,
+        listing: { select: { farmerId: true } },
+      },
+    });
+
+    const sums = new Map<string, number>();
+    for (const row of rows) {
+      const ownerId = row.targetUserId || row.listing?.farmerId;
+      if (!ownerId || !result.has(ownerId)) continue;
+      const summary = result.get(ownerId)!;
+      const stars = Number(row.rating);
+      if (stars >= 1 && stars <= 5) {
+        summary.distribution[stars as keyof RatingDistribution] += 1;
+        summary.totalReviews += 1;
+        sums.set(ownerId, (sums.get(ownerId) || 0) + stars);
+      }
+    }
+
+    for (const [id, summary] of result.entries()) {
+      const total = summary.totalReviews;
+      if (total > 0) {
+        summary.averageRating = Number(((sums.get(id) || 0) / total).toFixed(1));
+      }
+    }
+
+    return result;
+  }
+
+  /** Submit verified customer rating for a farmer or delivery worker on a completed order */
+  static async submitTransactionRating(params: {
+    customerId: string;
+    orderId: string;
+    targetUserId: string;
+    targetRole: RatingTargetRole;
+    rating: unknown;
+    review?: string | null;
+    listingId?: string | null;
+  }) {
+    const ratingValue = validateStarRating(params.rating);
+    const reviewText = sanitizeOptionalReview(params.review);
+
+    if (!params.orderId || !params.targetUserId) {
+      throw new ValidationError('Order ID and target user ID are required.', 'orderId');
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: params.orderId },
+      include: {
+        items: {
+          include: {
+            listing: { select: { id: true, farmerId: true, name: true } },
+          },
+        },
+        deliveryJob: {
+          select: { id: true, assignedWorker: true, status: true },
+        },
+        shipmentOrders: {
+          include: {
+            shipment: { select: { id: true, assignedWorkerId: true, status: true } },
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundError('order', 'ORDER_NOT_FOUND');
+    }
+
+    if (order.buyerId !== params.customerId) {
+      throw new ForbiddenError(
+        'You can only rate participants from orders you placed.',
+        'ORDER_OWNERSHIP_REQUIRED'
+      );
+    }
+
+    // Reject cancelled/incomplete orders cleanly
+    if (order.status !== 'DELIVERED' && order.status !== 'PARTIALLY_DELIVERED') {
+      const roleLabel = params.targetRole === RatingTargetRole.DELIVERY_WORKER ? 'delivery worker' : 'farmer';
+      throw new BusinessRuleError(
+        `You can rate this ${roleLabel} after your order is completed.`,
+        'ORDER_NOT_COMPLETED',
+        'orderId',
+        400
+      );
+    }
+
+    let resolvedListingId: string | null = null;
+
+    if (params.targetRole === RatingTargetRole.FARMER) {
+      const matchingItems = order.items.filter((it) => it.listing.farmerId === params.targetUserId);
+      if (matchingItems.length === 0) {
+        throw new ForbiddenError(
+          'This farmer did not supply products in the specified order.',
+          'UNRELATED_FARMER'
+        );
+      }
+      if (params.listingId) {
+        const specificItem = matchingItems.find((it) => it.listingId === params.listingId);
+        if (!specificItem) {
+          throw new ValidationError('Selected product listing does not match this order and farmer.', 'listingId');
+        }
+        resolvedListingId = specificItem.listingId;
+      } else {
+        resolvedListingId = matchingItems[0]?.listingId ?? null;
+      }
+    } else {
+      const localDelivered =
+        order.deliveryJob?.assignedWorker === params.targetUserId &&
+        order.deliveryJob.status === 'DELIVERED';
+      const intercityDelivered = order.shipmentOrders.some(
+        (so) =>
+          so.shipment.assignedWorkerId === params.targetUserId &&
+          so.shipment.status === 'DELIVERED'
+      );
+
+      if (!localDelivered && !intercityDelivered) {
+        const assignedButIncomplete =
+          order.deliveryJob?.assignedWorker === params.targetUserId ||
+          order.shipmentOrders.some((so) => so.shipment.assignedWorkerId === params.targetUserId);
+
+        if (assignedButIncomplete) {
+          throw new BusinessRuleError(
+            'You can rate this delivery worker after your delivery is completed.',
+            'DELIVERY_NOT_COMPLETED',
+            'orderId',
+            400
+          );
+        }
+
+        throw new ForbiddenError(
+          'This delivery worker was not assigned to fulfill this order.',
+          'UNRELATED_DELIVERY_WORKER'
+        );
+      }
+    }
+
+    const existing = await prisma.review.findFirst({
+      where: {
+        reviewerId: params.customerId,
+        orderId: order.id,
+        targetUserId: params.targetUserId,
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      const targetNoun = params.targetRole === RatingTargetRole.DELIVERY_WORKER ? 'delivery worker' : 'farmer';
+      throw new ConflictError(
+        `You have already rated this ${targetNoun} for this order.`,
+        'DUPLICATE_RATING'
+      );
+    }
+
+    let created: any;
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        const rev = await tx.review.create({
+          data: {
+            reviewerId: params.customerId,
+            orderId: order.id,
+            targetUserId: params.targetUserId,
+            targetRole: params.targetRole,
+            listingId: resolvedListingId,
+            rating: ratingValue,
+            comment: reviewText,
+            isVerified: true,
+            status: ReviewStatus.PUBLISHED,
+          },
+          include: {
+            reviewer: {
+              select: {
+                id: true,
+                fullName: true,
+                userProfile: { select: { avatarUrl: true } },
+              },
+            },
+            listing: { select: { id: true, name: true } },
+          },
+        });
+        return rev;
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const targetNoun = params.targetRole === RatingTargetRole.DELIVERY_WORKER ? 'delivery worker' : 'farmer';
+        throw new ConflictError(
+          `You have already rated this ${targetNoun} for this order.`,
+          'DUPLICATE_RATING'
+        );
+      }
+      throw err;
+    }
+
+    const summary = await RatingService.getRatingSummary(params.targetUserId, params.targetRole);
+
+    return {
+      review: {
+        id: created.id,
+        orderId: created.orderId,
+        targetUserId: created.targetUserId,
+        targetRole: created.targetRole,
+        rating: created.rating,
+        review: created.comment,
+        status: created.status,
+        isVerified: created.isVerified,
+        createdAt: created.createdAt,
+        updatedAt: created.updatedAt,
+        reviewer: {
+          id: created.reviewer.id,
+          fullName: created.reviewer.fullName,
+          avatarUrl: created.reviewer.userProfile?.avatarUrl ?? null,
+        },
+        productName: created.listing?.name ?? null,
+      },
+      summary,
+    };
+  }
+
+  /** Allow customer to edit their published rating within the allowed edit window */
+  static async updateMyRating(
+    customerId: string,
+    reviewId: string,
+    input: { rating?: unknown; review?: string | null }
+  ) {
+    const existing = await prisma.review.findUnique({
+      where: { id: reviewId },
+    });
+
+    if (!existing) {
+      throw new NotFoundError('rating', 'RATING_NOT_FOUND');
+    }
+
+    if (existing.reviewerId !== customerId) {
+      throw new ForbiddenError('You can only update your own submitted ratings.', 'RATING_OWNERSHIP_REQUIRED');
+    }
+
+    if (existing.status !== ReviewStatus.PUBLISHED) {
+      throw new BusinessRuleError(
+        'This rating has been moderated or hidden and can no longer be edited.',
+        'RATING_NOT_EDITABLE',
+        undefined,
+        403
+      );
+    }
+
+    const windowHours = getEditWindowHours();
+    const ageMs = Date.now() - new Date(existing.createdAt).getTime();
+    if (ageMs > windowHours * 3600 * 1000) {
+      throw new BusinessRuleError(
+        `Ratings can only be edited within ${windowHours} hours of submission.`,
+        'RATING_EDIT_WINDOW_EXPIRED',
+        undefined,
+        400
+      );
+    }
+
+    const nextRating = input.rating !== undefined ? validateStarRating(input.rating) : existing.rating;
+    const nextComment = input.review !== undefined ? sanitizeOptionalReview(input.review) : existing.comment;
+
+    const updated = await prisma.review.update({
+      where: { id: reviewId },
+      data: {
+        rating: nextRating,
+        comment: nextComment,
+      },
+    });
+
+    const role = existing.targetRole || RatingTargetRole.FARMER;
+    const summary = existing.targetUserId
+      ? await RatingService.getRatingSummary(existing.targetUserId, role)
+      : null;
+
+    return {
+      review: {
+        id: updated.id,
+        orderId: updated.orderId,
+        targetUserId: updated.targetUserId,
+        targetRole: updated.targetRole,
+        rating: updated.rating,
+        review: updated.comment,
+        status: updated.status,
+        createdAt: updated.createdAt,
+        updatedAt: updated.updatedAt,
+      },
+      summary,
+    };
+  }
+
+  /** Determine rating eligibility for farmers and assigned delivery worker on a buyer order */
+  static async getOrderRatingEligibility(customerId: string, orderId: string) {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        items: {
+          include: {
+            listing: {
+              include: {
+                farmer: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    userProfile: { select: { avatarUrl: true } },
+                    farmerProfile: { select: { farmName: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        deliveryJob: {
+          include: {
+            worker: {
+              select: {
+                id: true,
+                fullName: true,
+                userProfile: { select: { avatarUrl: true } },
+                deliveryProfile: { select: { vehicleType: true } },
+              },
+            },
+          },
+        },
+        shipmentOrders: {
+          include: {
+            shipment: {
+              include: {
+                worker: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    userProfile: { select: { avatarUrl: true } },
+                    deliveryProfile: { select: { vehicleType: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        reviews: {
+          where: { reviewerId: customerId },
+          select: {
+            id: true,
+            targetUserId: true,
+            targetRole: true,
+            rating: true,
+            comment: true,
+            status: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+
+    if (!order) {
+      throw new NotFoundError('order', 'ORDER_NOT_FOUND');
+    }
+
+    if (order.buyerId !== customerId) {
+      throw new ForbiddenError('You are not authorized to inspect ratings for this order.', 'ORDER_OWNERSHIP_REQUIRED');
+    }
+
+    const orderCompleted = order.status === 'DELIVERED' || order.status === 'PARTIALLY_DELIVERED';
+    const existingByTarget = new Map<string, any>();
+    for (const r of order.reviews) {
+      if (r.targetUserId) {
+        existingByTarget.set(`${r.targetUserId}:${r.targetRole || 'FARMER'}`, r);
+      }
+    }
+
+    // Distinct farmers participating in this order
+    const farmerMap = new Map<string, any>();
+    for (const item of order.items) {
+      const f = item.listing.farmer;
+      if (!farmerMap.has(f.id)) {
+        const existing = existingByTarget.get(`${f.id}:FARMER`) ?? null;
+        farmerMap.set(f.id, {
+          userId: f.id,
+          fullName: f.fullName,
+          farmName: f.farmerProfile?.farmName || f.fullName,
+          avatarUrl: f.userProfile?.avatarUrl ?? null,
+          primaryListingId: item.listingId,
+          canRate: orderCompleted && !existing,
+          existingRating: existing,
+        });
+      }
+    }
+
+    // Assigned delivery worker (local DeliveryJob or Intercity Shipment)
+    let deliveryWorker: any = null;
+    if (order.deliveryJob?.worker) {
+      const w = order.deliveryJob.worker;
+      const existing = existingByTarget.get(`${w.id}:DELIVERY_WORKER`) ?? null;
+      const delivered = orderCompleted && order.deliveryJob.status === 'DELIVERED';
+      deliveryWorker = {
+        userId: w.id,
+        fullName: w.fullName,
+        vehicleType: w.deliveryProfile?.vehicleType || null,
+        avatarUrl: w.userProfile?.avatarUrl ?? null,
+        deliveryCompleted: delivered,
+        canRate: delivered && !existing,
+        existingRating: existing,
+      };
+    } else {
+      const shippedWithWorker = order.shipmentOrders.find((so) => so.shipment.worker);
+      if (shippedWithWorker?.shipment.worker) {
+        const w = shippedWithWorker.shipment.worker;
+        const existing = existingByTarget.get(`${w.id}:DELIVERY_WORKER`) ?? null;
+        const delivered = orderCompleted && shippedWithWorker.shipment.status === 'DELIVERED';
+        deliveryWorker = {
+          userId: w.id,
+          fullName: w.fullName,
+          vehicleType: w.deliveryProfile?.vehicleType || null,
+          avatarUrl: w.userProfile?.avatarUrl ?? null,
+          deliveryCompleted: delivered,
+          canRate: delivered && !existing,
+          existingRating: existing,
+        };
+      }
+    }
+
+    return {
+      orderId: order.id,
+      orderStatus: order.status,
+      orderCompleted,
+      farmers: Array.from(farmerMap.values()),
+      deliveryWorker,
+    };
+  }
+
+  /** Retrieve published rating summary, star distribution & paginated reviews for a Farmer */
+  static async getFarmerRatings(
+    farmerIdOrProfileId: string,
+    options: { page?: number; limit?: number } = {}
+  ) {
+    const farmerUserId = await resolveFarmerUserId(farmerIdOrProfileId);
+    if (!farmerUserId) {
+      throw new NotFoundError('farmer', 'FARMER_NOT_FOUND');
+    }
+
+    return RatingService.listUserRatings(farmerUserId, RatingTargetRole.FARMER, options);
+  }
+
+  /** Retrieve privacy-safe public profile metadata + rating summary & paginated reviews for a Delivery Worker */
+  static async getDeliveryWorkerRatings(
+    workerId: string,
+    options: { page?: number; limit?: number } = {}
+  ) {
+    const worker = await prisma.user.findUnique({
+      where: { id: workerId },
+      select: {
+        id: true,
+        fullName: true,
+        role: true,
+        userProfile: { select: { avatarUrl: true } },
+        deliveryProfile: {
+          select: {
+            vehicleType: true,
+            verificationStatus: true,
+            operatingCities: true,
+          },
+        },
+        _count: {
+          select: {
+            deliveryJobs: { where: { status: 'DELIVERED' } },
+            assignedShipments: { where: { status: 'DELIVERED' } },
+          },
+        },
+      },
+    });
+
+    if (!worker || worker.role !== 'DELIVERY_WORKER' || !worker.deliveryProfile) {
+      throw new NotFoundError('delivery worker', 'WORKER_NOT_FOUND');
+    }
+
+    const ratings = await RatingService.listUserRatings(workerId, RatingTargetRole.DELIVERY_WORKER, options);
+
+    return {
+      worker: {
+        id: worker.id,
+        fullName: worker.fullName,
+        avatarUrl: worker.userProfile?.avatarUrl ?? null,
+        vehicleType: worker.deliveryProfile.vehicleType,
+        isVerified: worker.deliveryProfile.verificationStatus === 'VERIFIED',
+        verificationStatus: worker.deliveryProfile.verificationStatus,
+        operatingCities: worker.deliveryProfile.operatingCities,
+        completedDeliveries:
+          Number(worker._count.deliveryJobs || 0) + Number(worker._count.assignedShipments || 0),
+      },
+      ...ratings,
+    };
+  }
+
+  /** Shared paginated published-review query + aggregation */
+  static async listUserRatings(
+    targetUserId: string,
+    targetRole: RatingTargetRole,
+    options: { page?: number; limit?: number } = {}
+  ) {
+    const page = Math.max(1, Number(options.page) || 1);
+    const limit = Math.min(25, Math.max(1, Number(options.limit) || 10));
+    const skip = (page - 1) * limit;
+    const where = buildRoleFilter(targetUserId, targetRole);
+
+    const [summary, rows] = await Promise.all([
+      RatingService.getRatingSummary(targetUserId, targetRole),
+      prisma.review.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        skip,
+        include: {
+          reviewer: {
+            select: {
+              id: true,
+              fullName: true,
+              userProfile: { select: { avatarUrl: true } },
+            },
+          },
+          listing: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+
+    return {
+      summary,
+      reviews: rows.map((r) => ({
+        id: r.id,
+        orderId: r.orderId,
+        targetUserId: r.targetUserId,
+        targetRole: r.targetRole || targetRole,
+        rating: r.rating,
+        review: r.comment,
+        reply: r.reply,
+        repliedAt: r.repliedAt,
+        isVerified: r.isVerified,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        productName: r.listing?.name ?? null,
+        reviewer: {
+          id: r.reviewer.id,
+          fullName: r.reviewer.fullName,
+          avatarUrl: r.reviewer.userProfile?.avatarUrl ?? null,
+        },
+      })),
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(summary.totalReviews / limit)),
+    };
+  }
+}
