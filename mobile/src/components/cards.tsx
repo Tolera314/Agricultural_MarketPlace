@@ -181,11 +181,13 @@ export function StatCard({
   value,
   icon,
   tint = Colors.primaryLight,
+  sub,
 }: {
   label: string;
   value: string | number;
   icon: keyof typeof Ionicons.glyphMap;
   tint?: string;
+  sub?: string;
 }) {
   return (
     <View style={styles.statCard}>
@@ -194,6 +196,7 @@ export function StatCard({
       </View>
       <Text style={styles.statValue} numberOfLines={1}>{value}</Text>
       <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
+      {sub ? <Text style={styles.statSub} numberOfLines={1}>{sub}</Text> : null}
     </View>
   );
 }
@@ -259,4 +262,5 @@ const styles = StyleSheet.create({
   statIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   statValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text },
   statLabel: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2, textAlign: 'center' },
+  statSub: { fontSize: 10, color: Colors.textMuted, marginTop: 1, textAlign: 'center' },
 });
