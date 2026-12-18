@@ -1,72 +1,71 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { farmerApi } from '../../services/farmerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, unwrapResponse } from '../../utils/format';
 import { Avatar, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { StatCard, OrderCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { FarmerDashboard } from '../../types';
+import { FarmerDashboard, Order } from '../../types';
 
-function unwrap(res: any): any {
-  return res?.data ?? res;
+interface FarmerOverviewData {
+  dashboard: FarmerDashboard | null;
+  recentOrders: Order[];
 }
 
 export default function FarmerDashboardScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const [data, setData] = useState<FarmerDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res = await farmerApi.dashboard();
-      setData(unwrap(res));
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load dashboard.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const fetchOverview = useCallback(async (): Promise<FarmerOverviewData> => {
+    const [dashRes, ordersRes] = await Promise.all([
+      farmerApi.dashboard(),
+      farmerApi.orders().catch(() => null),
+    ]);
+    return {
+      dashboard: unwrapResponse<FarmerDashboard>(dashRes),
+      recentOrders: extractList<Order>(ordersRes, 'orders', 'items'),
+    };
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchOverview,
+    'Failed to load dashboard.'
+  );
 
-  if (loading) return <LoadingView label="Loading your farm…" />;
-  if (error && !data) return <ErrorView message={error} onRetry={load} />;
+  if (loading && !data) return <LoadingView label="Loading your farm…" />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
-  const stats = data?.stats || {};
-  const recentOrders: any[] = data?.recentOrders || [];
-  const profile = data?.profile || {};
-  const verification = profile.verificationStatus;
+  const metrics = data?.dashboard?.metrics;
+  const recentOrders = data?.recentOrders ?? [];
+  const profile = data?.dashboard?.profile;
+  const verification = profile?.verificationStatus;
+  const totalRevenue = metrics?.totalRevenue ?? 0;
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
-      {/* Header */}
       <View style={styles.headerRow}>
         <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
           <Avatar uri={user?.avatarUrl} name={user?.fullName} size={44} />
           <View style={{ marginLeft: Spacing.md, flex: 1 }}>
             <Text style={styles.greeting}>Hello, {user?.fullName?.split(' ')[0] || 'Farmer'}</Text>
-            <Text style={styles.farmName} numberOfLines={1}>{profile.farmName || 'Your Farm'}</Text>
+            <Text style={styles.farmName} numberOfLines={1}>{profile?.farmName || 'Your Farm'}</Text>
           </View>
         </View>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications' as any)}>
+        <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
           <Ionicons name="notifications-outline" size={20} color={Colors.text} />
         </TouchableOpacity>
       </View>
 
-      {/* Verification banner */}
       {verification && verification !== 'VERIFIED' ? (
-        <TouchableOpacity style={styles.verifyBanner} onPress={() => router.push('/(farmer)/profile' as any)}>
+        <TouchableOpacity style={styles.verifyBanner} onPress={() => router.push('/(farmer)/profile')}>
           <Ionicons name="shield-checkmark-outline" size={18} color={Colors.warning} />
           <Text style={styles.verifyText}>
             Verification: {String(verification).replace(/_/g, ' ')} — tap to view status
@@ -76,40 +75,37 @@ export default function FarmerDashboardScreen() {
 
       <ScreenHeader title="Farm Overview" subtitle="Real-time snapshot of your marketplace activity" />
 
-      {/* Stats grid */}
       <View style={styles.statsGrid}>
-        <StatCard label="Products" value={stats.totalProducts ?? stats.products ?? 0} icon="leaf" />
-        <StatCard label="Active" value={stats.activeProducts ?? 0} icon="checkmark-circle" tint="#DCFCE7" />
-        <StatCard label="Pending Orders" value={stats.pendingOrders ?? 0} icon="time" tint="#FEF3C7" />
-        <StatCard label="Completed" value={stats.completedOrders ?? stats.totalOrders ?? 0} icon="trophy" tint="#DBEAFE" />
+        <StatCard label="Products" value={metrics?.totalProducts ?? 0} icon="leaf" />
+        <StatCard label="Active" value={metrics?.activeProducts ?? 0} icon="checkmark-circle" tint="#DCFCE7" />
+        <StatCard label="Pending Orders" value={metrics?.pendingOrders ?? 0} icon="time" tint="#FEF3C7" />
+        <StatCard label="Total Orders" value={metrics?.totalOrders ?? 0} icon="trophy" tint="#DBEAFE" />
       </View>
 
-      {(stats.totalSales ?? stats.sales ?? 0) ? (
+      {totalRevenue > 0 ? (
         <View style={styles.salesCard}>
           <Ionicons name="cash" size={20} color={Colors.primary} />
           <View style={{ marginLeft: Spacing.md }}>
-            <Text style={styles.salesLabel}>Total Sales</Text>
-            <Text style={styles.salesValue}>ETB {Number(stats.totalSales ?? stats.sales ?? 0).toLocaleString()}</Text>
+            <Text style={styles.salesLabel}>Total Revenue</Text>
+            <Text style={styles.salesValue}>ETB {Number(totalRevenue).toLocaleString()}</Text>
           </View>
         </View>
       ) : null}
 
-      {/* Quick actions */}
       <View style={styles.quickRow}>
-        <TouchableOpacity style={styles.quickBtn} onPress={() => router.push('/(farmer)/products' as any)}>
+        <TouchableOpacity style={styles.quickBtn} onPress={() => router.push('/(farmer)/products')}>
           <Ionicons name="add-circle" size={20} color="#fff" />
           <Text style={styles.quickText}>Add Product</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.quickBtnSecondary} onPress={() => router.push('/(farmer)/orders' as any)}>
+        <TouchableOpacity style={styles.quickBtnSecondary} onPress={() => router.push('/(farmer)/orders')}>
           <Ionicons name="cart-outline" size={18} color={Colors.primary} />
           <Text style={[styles.quickText, { color: Colors.primary }]}>View Orders</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Recent orders */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Recent Orders</Text>
-        <TouchableOpacity onPress={() => router.push('/(farmer)/orders' as any)}>
+        <TouchableOpacity onPress={() => router.push('/(farmer)/orders')}>
           <Text style={styles.seeAll}>See all</Text>
         </TouchableOpacity>
       </View>
@@ -119,8 +115,12 @@ export default function FarmerDashboardScreen() {
           <Text style={styles.emptyInlineText}>No orders yet — they will appear here when buyers purchase your produce.</Text>
         </View>
       ) : (
-        recentOrders.slice(0, 3).map((o: any) => (
-          <OrderCard key={o.id} order={o} onPress={() => router.push(`/shared/order/${o.id}` as any)} />
+        recentOrders.slice(0, 3).map((o) => (
+          <OrderCard
+            key={o.id}
+            order={o}
+            onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: o.id } })}
+          />
         ))
       )}
 

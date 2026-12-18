@@ -1,53 +1,81 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { workerApi } from '../../../services/workerApi';
-import { Button, Card, Divider, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
+import * as Location from 'expo-location';
+import { DeliveryStatusUpdateExtra, workerApi } from '../../../services/workerApi';
+import { locationApi } from '../../../services/locationApi';
+import { useDriverLocationTracker } from '../../../hooks/useDriverLocationTracker';
+import { useAsyncResource } from '../../../hooks/useAsyncResource';
+import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
+import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
+import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
+import { LocationStatusBadge } from '../../../components/map/LocationStatusBadge';
 import { Colors, FontSize, Spacing } from '../../../constants/theme';
-
-function unwrap(res: any): any { return res?.data ?? res; }
-function addr(a: any): string {
-  if (!a) return '—';
-  if (typeof a === 'string') return a;
-  return [a.name, a.street, a.city, a.kebele, a.woreda, a.region].filter(Boolean).join(', ') || a.address || '—';
-}
+import { DeliveryJob } from '../../../types';
 
 const NEXT: Record<string, { status: string; label: string }[]> = {
-  ASSIGNED: [{ status: 'PICKED_UP', label: 'Picked Up' }],
-  PICKED_UP: [{ status: 'IN_TRANSIT', label: 'In Transit' }],
-  IN_TRANSIT: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
-  OUT_FOR_DELIVERY: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
+  ASSIGNED: [{ status: 'HEADING_TO_PICKUP', label: 'Head to Pickup' }],
+  HEADING_TO_PICKUP: [{ status: 'PICKED_UP', label: 'Picked Up' }],
+  PICKED_UP: [{ status: 'EN_ROUTE', label: 'Start Delivery' }],
+  EN_ROUTE: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
 };
 
 export default function DeliveryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [job, setJob] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await workerApi.deliveries();
-      const d = unwrap(res);
-      const list = Array.isArray(d) ? d : d?.deliveries || d?.jobs || [];
-      const found = list.find((j: any) => j.id === id) || (unwrap(await workerApi.activeDelivery().catch(() => null))?.delivery || null);
-      setJob(found?.id === id ? found : list.find((j: any) => j.id === id) || found || null);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load delivery.');
-    } finally { setLoading(false); }
+  const fetchJob = useCallback(async (): Promise<DeliveryJob | null> => {
+    const res = await workerApi.deliveries();
+    const list = extractList<DeliveryJob>(res, 'deliveries', 'jobs');
+    const exact = list.find((j) => j.id === id);
+    if (exact) return exact;
+
+    const activeRes = await workerApi.activeDelivery().catch(() => null);
+    const activePayload = unwrapResponse<DeliveryJob | { delivery?: DeliveryJob; job?: DeliveryJob } | null>(activeRes);
+    if (activePayload) {
+      if ('delivery' in activePayload && activePayload.delivery?.id === id) return activePayload.delivery;
+      if ('job' in activePayload && activePayload.job?.id === id) return activePayload.job;
+      if ('id' in activePayload && activePayload.id === id) return activePayload as DeliveryJob;
+    }
+    return null;
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading delivery…" />;
-  if (error || !job) return <ErrorView message={error || 'Delivery not found.'} onRetry={load} />;
+  const { data: job, loading, error, reload } = useAsyncResource(
+    fetchJob,
+    'Failed to load delivery.'
+  );
 
-  const status = String(job.status || '').toUpperCase();
+  const upperStatus = String(job?.status || '').toUpperCase();
+  const isTrackingStage = ['HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(upperStatus);
+  const tracker = useDriverLocationTracker({
+    enabled: Boolean(job?.id && isTrackingStage),
+    deliveryJobId: job?.id,
+  });
+
+  if (loading && !job) return <LoadingView label="Loading delivery…" />;
+  if (error || !job) return <ErrorView message={error || 'Delivery not found.'} onRetry={reload} />;
+
+  const status = upperStatus;
   const next = NEXT[status] || [];
 
+  const captureCoords = async (): Promise<{ latitude?: number; longitude?: number }> => {
+    try {
+      const perm = await Location.getForegroundPermissionsAsync();
+      if (perm.status !== 'granted') return {};
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      return { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+    } catch {
+      return {};
+    }
+  };
+
   const setStatus = (s: string, label: string) => {
+    if (s === 'DELIVERED' && !otpCode.trim()) {
+      Alert.alert('Delivery code required', 'Enter the delivery verification code provided by the buyer.');
+      return;
+    }
     Alert.alert(label, `Update to ${s.replace(/_/g, ' ')}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -55,21 +83,56 @@ export default function DeliveryDetailScreen() {
         onPress: async () => {
           setBusy(true);
           try {
-            await workerApi.updateDeliveryStatus(job.id, s, {});
-            load();
-          } catch (e: any) { Alert.alert('Error', e?.message || 'Update failed.'); }
-          finally { setBusy(false); }
+            const coords = await captureCoords();
+            const extra: DeliveryStatusUpdateExtra = {
+              ...coords,
+              ...(s === 'DELIVERED' ? { proofOfDeliveryCode: otpCode.trim() } : {}),
+            };
+            await workerApi.updateDeliveryStatus(job.id, s, extra);
+            if (s === 'DELIVERED') {
+              await locationApi.stopDeliveryTracking(job.id, coords as { latitude: number; longitude: number }).catch(() => {});
+              await tracker.stopStreaming();
+            }
+            setOtpCode('');
+            reload();
+          } catch (e: unknown) {
+            Alert.alert('Error', getErrorMessage(e, 'Update failed.'));
+          } finally {
+            setBusy(false);
+          }
         },
       },
     ]);
   };
 
-  const items: any[] = job.items || job.orderItems || [];
+  const toggleLiveTracking = async () => {
+    setBusy(true);
+    try {
+      const loc = await tracker.captureAndSendNow().catch(() => null);
+      const coords = loc
+        ? { latitude: loc.coords.latitude, longitude: loc.coords.longitude, accuracy: loc.coords.accuracy ?? undefined }
+        : undefined;
+      if (tracker.isStreaming) {
+        await locationApi.stopDeliveryTracking(job.id, coords).catch(() => {});
+        await tracker.stopStreaming();
+      } else {
+        await locationApi.startDeliveryTracking(job.id, coords);
+        await tracker.startStreaming();
+      }
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Tracking error', getErrorMessage(e, 'Could not update live tracking.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const items = job.items || job.orderItems || [];
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <ScreenHeader
-        title={job.orderNumber || `Delivery ${String(job.id).slice(0, 8)}`}
+        title={job.product || job.orderNumber || `Delivery ${String(job.id).slice(0, 8)}`}
         subtitle={job.createdAt ? new Date(job.createdAt).toLocaleString() : undefined}
         right={<StatusBadge status={job.status} />}
       />
@@ -77,53 +140,96 @@ export default function DeliveryDetailScreen() {
       <Card>
         <Text style={styles.sectionTitle}>Recipient</Text>
         <Divider />
-        <Info icon="person-outline" label="Name" value={job.recipientName || job.customerName || '—'} />
-        <Info icon="call-outline" label="Phone" value={job.customerPhone || job.recipientPhone || '—'} />
+        <Info icon="person-outline" label="Name" value={job.recipientName || job.buyerName || job.customerName || '—'} />
+        <Info icon="call-outline" label="Phone" value={job.buyerPhone || job.customerPhone || job.recipientPhone || '—'} />
       </Card>
 
-      <Card>
+      <Card style={{ marginVertical: Spacing.md }}>
         <Text style={styles.sectionTitle}>Route</Text>
         <Divider />
         <View style={styles.addrRow}>
           <Ionicons name="cube-outline" size={16} color={Colors.textMuted} />
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
             <Text style={styles.addrLabel}>Pickup</Text>
-            <Text style={styles.addrValue}>{addr(job.pickupAddress || job.pickup)}</Text>
+            <Text style={styles.addrValue}>{formatAddress(job.pickupAddress || job.pickup)}</Text>
           </View>
         </View>
         <View style={styles.addrRow}>
           <Ionicons name="flag-outline" size={16} color={Colors.primary} />
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
             <Text style={styles.addrLabel}>Drop-off</Text>
-            <Text style={styles.addrValue}>{addr(job.dropoffAddress || job.deliveryAddress || job.dropoff)}</Text>
+            <Text style={styles.addrValue}>{formatAddress(job.dropoffAddress || job.deliveryAddress || job.dropoff)}</Text>
           </View>
         </View>
-        {job.distanceKm != null ? <Info icon="navigate-outline" label="Distance" value={`${job.distanceKm} km`} /> : null}
+        {job.distanceKm != null || job.estimatedDistanceKm != null ? (
+          <Info icon="navigate-outline" label="Distance" value={`${job.distanceKm ?? job.estimatedDistanceKm} km`} />
+        ) : null}
       </Card>
 
+      <LiveTrackingMap deliveryId={job.id} orderId={job.orderId} height={220} />
+
+      {!['DELIVERED', 'CANCELLED', 'FAILED'].includes(status) && (
+        <Card style={{ marginBottom: Spacing.md }}>
+          <Text style={styles.sectionTitle}>GPS Broadcast Telemetry</Text>
+          <View style={{ marginVertical: Spacing.sm }}>
+            <LocationStatusBadge
+              freshness={
+                tracker.isOffline
+                  ? 'OFFLINE'
+                  : tracker.isStreaming
+                  ? 'LIVE'
+                  : 'REVOKED'
+              }
+              accuracyMeters={tracker.lastAccuracy}
+              recordedAt={tracker.lastSentAt}
+              queuedCount={tracker.queuedCount}
+              backgroundActive={tracker.backgroundEnabled}
+            />
+          </View>
+          {tracker.error ? <Text style={{ color: Colors.danger, fontSize: FontSize.xs, marginBottom: Spacing.sm }}>{tracker.error}</Text> : null}
+          <Button
+            title={tracker.isStreaming ? 'Pause GPS Broadcast' : 'Start Live GPS Tracking'}
+            variant={tracker.isStreaming ? 'outline' : 'secondary'}
+            loading={busy}
+            onPress={toggleLiveTracking}
+          />
+        </Card>
+      )}
+
       {items.length > 0 && (
-        <Card>
+        <Card style={{ marginBottom: Spacing.md }}>
           <Text style={styles.sectionTitle}>Items</Text>
           <Divider />
-          {items.map((it: any, i: number) => (
-            <View key={it.id || i} style={styles.itemRow}>
+          {items.map((it, i) => (
+            <View key={it.id || `item-${i}`} style={styles.itemRow}>
               <Text style={styles.itemName}>{it.productName || it.name || 'Item'} ×{it.quantity ?? 1}</Text>
             </View>
           ))}
         </Card>
       )}
 
-      {(job.codAmount != null || job.totalAmount != null) && (
-        <Card>
+      {(job.codAmount != null || job.totalAmount != null || job.deliveryFee != null) && (
+        <Card style={{ marginBottom: Spacing.md }}>
           <View style={styles.codRow}>
-            <Text style={styles.codLabel}>Cash on Delivery</Text>
-            <Text style={styles.codValue}>ETB {Number(job.codAmount ?? job.totalAmount ?? 0).toLocaleString()}</Text>
+            <Text style={styles.codLabel}>{job.codAmount != null ? 'Cash on Delivery' : 'Delivery Fee'}</Text>
+            <Text style={styles.codValue}>
+              ETB {Number(job.codAmount ?? job.deliveryFee ?? job.totalAmount ?? 0).toLocaleString()}
+            </Text>
           </View>
         </Card>
       )}
 
       {next.length > 0 && (
         <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+          {status === 'EN_ROUTE' && (
+            <Input
+              label="Delivery verification OTP *"
+              value={otpCode}
+              onChangeText={setOtpCode}
+              placeholder="Enter buyer OTP code"
+              keyboardType="number-pad"
+            />
+          )}
           {next.map((a) => (
             <Button key={a.status} title={busy ? 'Updating…' : a.label} loading={busy} onPress={() => setStatus(a.status, a.label)} />
           ))}
@@ -133,7 +239,7 @@ export default function DeliveryDetailScreen() {
       <Button
         title="Report Incident"
         variant="outline"
-        onPress={() => Alert.alert('Report incident', 'Use the deliveries list to report delivery issues, or contact support from your profile.')}
+        onPress={() => Alert.alert('Report incident', 'Contact operations support if there is a delivery issue.')}
         style={{ marginTop: Spacing.lg }}
       />
       <View style={{ height: 40 }} />

@@ -1,11 +1,26 @@
 import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Href, Redirect } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
 import { Colors } from '../constants/theme';
 import { Role } from '../types';
 
-export function homeRouteForRole(role?: Role | null): string {
+export function homeRouteForRole(role?: Role | null, onboardingStatus?: string | null): Href {
+  if (role === 'ADMIN' || role === 'SUPERADMIN') {
+    return '/admin-blocked';
+  }
+  if (onboardingStatus === 'PENDING_ROLE') {
+    return '/(onboarding)/select-role';
+  }
+  if (onboardingStatus === 'IN_PROGRESS') {
+    if (role === 'FARMER') return '/(onboarding)/farmer-kyc';
+    if (role === 'DELIVERY_WORKER') return '/(onboarding)/worker-kyc';
+    return '/(onboarding)/select-role';
+  }
+  if (onboardingStatus === 'PENDING_VERIFICATION' || onboardingStatus === 'REJECTED') {
+    return '/(onboarding)/verification-status';
+  }
+
   switch (role) {
     case 'FARMER':
       return '/(farmer)/dashboard';
@@ -13,9 +28,6 @@ export function homeRouteForRole(role?: Role | null): string {
       return '/(buyer)/home';
     case 'DELIVERY_WORKER':
       return '/(driver)/dashboard';
-    case 'ADMIN':
-    case 'SUPERADMIN':
-      return '/admin-blocked';
     default:
       return '/(auth)/login';
   }
@@ -33,5 +45,5 @@ export default function Index() {
   }
 
   if (!user) return <Redirect href="/(auth)/login" />;
-  return <Redirect href={homeRouteForRole(user.role) as any} />;
+  return <Redirect href={homeRouteForRole(user.role, user.onboardingStatus)} />;
 }

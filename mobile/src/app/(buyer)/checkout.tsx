@@ -4,60 +4,79 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
+import { createIdempotencyKey, extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, Divider, EmptyState, Input, ScreenHeader } from '../../components/ui';
+import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { BuyerAddress, ChapaInitResponse, CheckoutCalculation, Order } from '../../types';
 
-const PAYMENT_METHODS = [
-  { id: 'CASH_ON_DELIVERY', label: 'Cash on Delivery', icon: 'cash-outline' as const },
-  { id: 'CHAPA', label: 'Chapa (Card/Mobile)', icon: 'card-outline' as const },
-  { id: 'TELEBIRR', label: 'Telebirr', icon: 'phone-portrait-outline' as const },
+const PAYMENT_METHODS: { id: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { id: 'CASH_ON_DELIVERY', label: 'Cash on Delivery', icon: 'cash-outline' },
+  { id: 'CHAPA', label: 'Chapa (Card/Mobile)', icon: 'card-outline' },
+  { id: 'TELEBIRR', label: 'Telebirr', icon: 'phone-portrait-outline' },
 ];
-
-function addrText(a: any): string {
-  if (!a) return '';
-  return [a.street, a.kebele, a.woreda, a.zone, a.city, a.region].filter(Boolean).join(', ') || a.address || '';
-}
 
 export default function CheckoutScreen() {
   const router = useRouter();
   const { items, clear } = useCart();
-  const [addresses, setAddresses] = useState<any[]>([]);
-  const [selectedAddr, setSelectedAddr] = useState<any>(null);
+  const [addresses, setAddresses] = useState<BuyerAddress[]>([]);
+  const [selectedAddrId, setSelectedAddrId] = useState<string | null>(null);
   const [manualAddress, setManualAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('CASH_ON_DELIVERY');
-  const [calc, setCalc] = useState<any>(null);
+  const [calc, setCalc] = useState<CheckoutCalculation | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [notes, setNotes] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [customCoords, setCustomCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
-    buyerApi.addresses().then((r: any) => {
-      const d = r?.data ?? r;
-      const list = Array.isArray(d) ? d : d?.addresses || [];
-      setAddresses(list);
-      setSelectedAddr(list.find((a: any) => a.isDefault) || list[0] || null);
-    }).catch(() => {});
+    let active = true;
+    buyerApi
+      .addresses()
+      .then((r) => {
+        if (!active) return;
+        const list = extractList<BuyerAddress>(r, 'addresses');
+        setAddresses(list);
+        const preferred = list.find((a) => a.isDefault) || list[0] || null;
+        setSelectedAddrId(preferred?.id ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const effectiveAddress = selectedAddr ? addrText(selectedAddr) : manualAddress.trim();
+  const selectedAddr = addresses.find((a) => a.id === selectedAddrId) ?? null;
+  const typedManual = manualAddress.trim();
+  const effectiveAddress = typedManual || (selectedAddr ? formatAddress(selectedAddr, '') : '');
 
-  const recalc = useCallback(async () => {
+  const fetchCalculation = useCallback(async () => {
+    if (items.length === 0) return null;
+    const res = await buyerApi.checkoutCalculate(
+      items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
+      selectedAddr?.id
+    );
+    return unwrapResponse<CheckoutCalculation>(res);
+  }, [items, selectedAddr?.id]);
+
+  useEffect(() => {
     if (items.length === 0) return;
-    setCalculating(true);
-    try {
-      const res: any = await buyerApi.checkoutCalculate(
-        items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
-        selectedAddr?.id
-      );
-      setCalc(res?.data ?? res);
-    } catch {
-      setCalc(null);
-    } finally {
-      setCalculating(false);
-    }
-  }, [items, selectedAddr]);
-
-  useEffect(() => { recalc(); }, [recalc]);
+    let active = true;
+    fetchCalculation()
+      .then((res) => {
+        if (active) setCalc(res);
+      })
+      .catch(() => {
+        if (active) setCalc(null);
+      })
+      .finally(() => {
+        if (active) setCalculating(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [fetchCalculation, items.length]);
 
   const confirm = async () => {
     if (!effectiveAddress) {
@@ -66,37 +85,49 @@ export default function CheckoutScreen() {
     }
     setPlacing(true);
     try {
-      const res: any = await buyerApi.createOrder({
+      const res = await buyerApi.createOrder({
         items: items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
         deliveryAddress: effectiveAddress,
-        deliveryAddressId: selectedAddr?.id,
+        deliveryAddressId: typedManual ? undefined : selectedAddr?.id,
+        deliveryLatitude: typedManual ? customCoords?.latitude : selectedAddr?.latitude,
+        deliveryLongitude: typedManual ? customCoords?.longitude : selectedAddr?.longitude,
+        destinationCity: typedManual ? undefined : selectedAddr?.city,
         paymentMethod,
         buyerNotes: notes.trim() || undefined,
-        idempotencyKey: `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        idempotencyKey: createIdempotencyKey('mobile'),
       });
-      const order = res?.data ?? res;
+      const order = unwrapResponse<Order>(res);
       clear();
       if (paymentMethod === 'CASH_ON_DELIVERY') {
         Alert.alert('Order placed', `Order ${order?.orderNumber || ''} confirmed. Pay the driver on delivery.`, [
-          { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders' as any) },
+          { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') },
           { text: 'OK' },
         ]);
       } else {
-        // Digital payment: initialize Chapa and open checkout URL
-        try {
-          const pay: any = await buyerApi.initializeChapa(order.id);
-          const url = pay?.data?.checkoutUrl || pay?.data?.paymentUrl || pay?.checkoutUrl;
-          if (url) {
-            Linking.openURL(url);
+        if (order?.id) {
+          try {
+            const pay = await buyerApi.initializeChapa(order.id);
+            const init = unwrapResponse<ChapaInitResponse>(pay);
+            const url = init?.checkoutUrl || init?.paymentUrl || init?.url;
+            if (url) {
+              await Linking.openURL(url);
+            }
+          } catch (payErr: unknown) {
+            Alert.alert(
+              'Payment initialization',
+              `${getErrorMessage(payErr, 'Could not open payment page.')} You can complete payment from My Orders.`,
+              [{ text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') }]
+            );
+            return;
           }
-        } catch {}
+        }
         Alert.alert('Order placed', `Order ${order?.orderNumber || ''} created. Complete payment to confirm.`, [
-          { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders' as any) },
+          { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') },
           { text: 'OK' },
         ]);
       }
-    } catch (e: any) {
-      Alert.alert('Order failed', e?.message || 'Could not place order. Please try again.');
+    } catch (e: unknown) {
+      Alert.alert('Order failed', getErrorMessage(e, 'Could not place order. Please try again.'));
     } finally {
       setPlacing(false);
     }
@@ -111,11 +142,17 @@ export default function CheckoutScreen() {
     );
   }
 
-  const totals = calc?.totals || calc || {};
-  const subtotal = totals.subtotal ?? totals.productSubtotal ?? items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-  const deliveryFee = totals.deliveryFee ?? totals.delivery?.fee ?? totals.freightFee ?? null;
-  const platformFee = totals.platformFee ?? totals.serviceFee ?? null;
-  const total = totals.total ?? totals.grandTotal ?? (subtotal + (deliveryFee || 0) + (platformFee || 0));
+  const fallbackSubtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
+  const subtotal = calc?.totals?.productSubtotal ?? calc?.productSubtotal ?? calc?.totals?.subtotal ?? calc?.subtotal ?? fallbackSubtotal;
+  const deliveryFee = calc?.totals?.deliveryFee ?? calc?.deliveryFee ?? calc?.transportFee ?? null;
+  const platformCommission = calc?.totals?.platformCommission ?? calc?.platformCommission ?? calc?.platformFee ?? calc?.serviceFee ?? null;
+  const total =
+    calc?.totals?.total ??
+    calc?.totals?.grandTotal ??
+    calc?.totalAmount ??
+    calc?.total ??
+    calc?.grandTotal ??
+    subtotal + (deliveryFee ?? 0) + (platformCommission ?? 0);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -127,12 +164,20 @@ export default function CheckoutScreen() {
         {addresses.length > 0 && (
           <View style={styles.addrList}>
             {addresses.slice(0, 4).map((a) => {
-              const active = selectedAddr?.id === a.id;
+              const active = !typedManual && selectedAddr?.id === a.id;
               return (
-                <TouchableOpacity key={a.id} style={[styles.addrChip, active && styles.addrChipActive]} onPress={() => setSelectedAddr(a)}>
+                <TouchableOpacity
+                  key={a.id}
+                  style={[styles.addrChip, active && styles.addrChipActive]}
+                  onPress={() => {
+                    setCalculating(true);
+                    setManualAddress('');
+                    setSelectedAddrId(a.id);
+                  }}
+                >
                   <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={14} color={active ? Colors.primary : Colors.textMuted} />
                   <Text style={[styles.addrChipText, active && { color: Colors.primary }]} numberOfLines={1}>
-                    {a.label || a.recipientName || 'Address'} · {addrText(a).slice(0, 40)}
+                    {a.label || 'Address'} · {formatAddress(a, '').slice(0, 40)}
                   </Text>
                 </TouchableOpacity>
               );
@@ -143,12 +188,20 @@ export default function CheckoutScreen() {
           label={selectedAddr ? 'Or type a different address' : 'Delivery address *'}
           value={manualAddress}
           onChangeText={setManualAddress}
-          placeholder="Kebele, Woreda, Zone, City…"
+          placeholder="Street address, subcity, city…"
           multiline
         />
+        <TouchableOpacity style={styles.pinBtn} onPress={() => setPickerOpen(true)}>
+          <Ionicons name="location-outline" size={16} color={Colors.primary} />
+          <Text style={styles.pinText}>
+            {customCoords
+              ? `Pinned drop-off: ${customCoords.latitude.toFixed(4)}, ${customCoords.longitude.toFixed(4)}`
+              : 'Pin exact drop-off on map / GPS'}
+          </Text>
+        </TouchableOpacity>
       </Card>
 
-      <Card>
+      <Card style={{ marginVertical: Spacing.md }}>
         <Text style={styles.sectionTitle}>Payment Method</Text>
         <Divider />
         {PAYMENT_METHODS.map((m) => (
@@ -172,7 +225,7 @@ export default function CheckoutScreen() {
         <Divider />
         <SumRow label="Subtotal" value={subtotal} />
         <SumRow label="Delivery fee" value={deliveryFee ?? 'Calculated at dispatch'} />
-        <SumRow label="Platform fee" value={platformFee ?? '—'} />
+        <SumRow label="Platform fee" value={platformCommission ?? '—'} />
         {calculating ? <Text style={styles.calcNote}>Calculating exact fees…</Text> : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
@@ -187,16 +240,33 @@ export default function CheckoutScreen() {
         loading={placing}
         style={{ marginBottom: Spacing.xl }}
       />
+
+      <LocationPickerModal
+        visible={pickerOpen}
+        title="Pin Drop-off Destination"
+        initialCoords={
+          customCoords ??
+          (selectedAddr ? { latitude: selectedAddr.latitude, longitude: selectedAddr.longitude } : null)
+        }
+        onClose={() => setPickerOpen(false)}
+        onSelect={(sel) => {
+          setCustomCoords({ latitude: sel.latitude, longitude: sel.longitude });
+          if (sel.label && !manualAddress.trim()) {
+            setManualAddress(sel.label);
+          }
+          setPickerOpen(false);
+        }}
+      />
     </ScrollView>
   );
 }
 
-function SumRow({ label, value }: { label: string; value: any }) {
+function SumRow({ label, value }: { label: string; value: number | string }) {
   return (
     <View style={styles.sumRow}>
       <Text style={styles.sumLabel}>{label}</Text>
       <Text style={styles.sumPrice}>
-        {typeof value === 'number' ? `ETB ${value.toLocaleString()}` : String(value)}
+        {typeof value === 'number' ? `ETB ${value.toLocaleString()}` : value}
       </Text>
     </View>
   );
@@ -214,6 +284,12 @@ const styles = StyleSheet.create({
   },
   addrChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
   addrChipText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary, flex: 1 },
+  pinBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.xs,
+    paddingHorizontal: Spacing.md, paddingVertical: 10, borderRadius: Radius.lg,
+    backgroundColor: Colors.primaryLight, borderWidth: 1, borderColor: Colors.primary + '55',
+  },
+  pinText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary, flex: 1 },
   payRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 10 },
   payLabel: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },

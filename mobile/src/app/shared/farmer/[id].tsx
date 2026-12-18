@@ -1,71 +1,94 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { messageApi } from '../../../services/messageApi';
+import { useAsyncResource } from '../../../hooks/useAsyncResource';
+import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Avatar, Button, ErrorView, LoadingView, StatusBadge } from '../../../components/ui';
 import { ProductCard } from '../../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
+import { FarmerDetailResponse, FarmerSummary, ProductListing } from '../../../types';
+
+interface FarmerPageData {
+  farmer: FarmerSummary;
+  products: ProductListing[];
+}
 
 export default function FarmerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { isAuthenticated, user } = useAuth();
-  const [farmer, setFarmer] = useState<any>(null);
-  const [products, setProducts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [messaging, setMessaging] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await buyerApi.farmerProfile(id!);
-      const d = res?.data ?? res;
-      setFarmer(d?.farmer || d);
-      setProducts(d?.products || d?.listings || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load farmer.');
-    } finally {
-      setLoading(false); setRefreshing(false);
+  const fetchFarmer = useCallback(async (): Promise<FarmerPageData> => {
+    const res = await buyerApi.farmerProfile(id);
+    const d = unwrapResponse<FarmerDetailResponse | FarmerSummary>(res);
+    if (d && 'farmer' in d && d.farmer) {
+      return {
+        farmer: d.farmer,
+        products: d.products || d.listings || [],
+      };
     }
+    return {
+      farmer: (d as FarmerSummary) ?? { id },
+      products: [],
+    };
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading farmer…" />;
-  if (error || !farmer) return <ErrorView message={error || 'Farmer not found.'} onRetry={load} />;
+  const { data, setData, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchFarmer,
+    'Failed to load farmer.'
+  );
 
+  if (loading && !data) return <LoadingView label="Loading farmer…" />;
+  if (error || !data?.farmer) return <ErrorView message={error || 'Farmer not found.'} onRetry={reload} />;
+
+  const { farmer, products } = data;
   const farmerUserId = farmer.userId || farmer.id;
   const isOwn = user?.id === farmerUserId;
+  const effectiveRating = farmer.averageRating ?? farmer.rating ?? null;
+  const hasRatings = effectiveRating != null && effectiveRating > 0 && (farmer.reviewsCount ?? 1) > 0;
 
   const toggleSave = async () => {
-    if (!isAuthenticated) { Alert.alert('Sign in', 'Sign in to save farmers.'); return; }
+    if (!isAuthenticated) {
+      Alert.alert('Sign in', 'Sign in to save farmers.');
+      return;
+    }
     try {
       await buyerApi.toggleSavedFarmer(farmerUserId);
-      setFarmer((f: any) => ({ ...f, isSaved: !f.isSaved }));
-    } catch (e: any) { Alert.alert('Error', e?.message || 'Could not update.'); }
+      setData((prev) =>
+        prev ? { ...prev, farmer: { ...prev.farmer, isSaved: !prev.farmer.isSaved } } : prev
+      );
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not update.'));
+    }
   };
 
   const message = async () => {
-    if (!isAuthenticated) { Alert.alert('Sign in', 'Sign in to message farmers.'); return; }
+    if (!isAuthenticated) {
+      Alert.alert('Sign in', 'Sign in to message farmers.');
+      return;
+    }
     setMessaging(true);
     try {
-      const res: any = await messageApi.startConversation(farmerUserId);
-      const conv = res?.data ?? res;
+      const res = await messageApi.startConversation(farmerUserId);
+      const conv = unwrapResponse<{ id?: string; conversationId?: string }>(res);
       const convId = conv?.id || conv?.conversationId;
-      if (convId) router.push(`/shared/messages/${convId}` as any);
-    } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not start conversation.');
-    } finally { setMessaging(false); }
+      if (convId) router.push({ pathname: '/shared/messages/[id]', params: { id: convId } });
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not start conversation.'));
+    } finally {
+      setMessaging(false);
+    }
   };
 
   return (
     <View style={styles.screen}>
       <ScrollView
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
       >
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
@@ -80,12 +103,22 @@ export default function FarmerDetailScreen() {
 
         <View style={styles.profileCard}>
           <Avatar uri={farmer.avatarUrl} name={farmer.name || farmer.farmName} size={72} />
-          <Text style={styles.name}>{farmer.name || farmer.farmName || 'Farmer'}</Text>
+          <Text style={styles.name}>{farmer.name || farmer.fullName || farmer.farmName || 'Farmer'}</Text>
           {farmer.farmName && farmer.name ? <Text style={styles.farm}>{farmer.farmName}</Text> : null}
           <View style={styles.ratingRow}>
-            <Ionicons name="star" size={14} color={Colors.gold} />
-            <Text style={styles.rating}>{farmer.rating ? Number(farmer.rating).toFixed(1) : '0.0'}</Text>
-            {farmer.reviewsCount != null ? <Text style={styles.reviews}>({farmer.reviewsCount} reviews)</Text> : null}
+            <Ionicons
+              name="star"
+              size={14}
+              color={hasRatings ? Colors.gold : Colors.textMuted}
+            />
+            {hasRatings ? (
+              <>
+                <Text style={styles.rating}>{Number(effectiveRating).toFixed(1)}</Text>
+                {farmer.reviewsCount != null ? <Text style={styles.reviews}>({farmer.reviewsCount} reviews)</Text> : null}
+              </>
+            ) : (
+              <Text style={styles.reviews}>No ratings yet</Text>
+            )}
             <StatusBadge status={farmer.verificationStatus || (farmer.isVerified ? 'VERIFIED' : 'PENDING')} />
           </View>
           {farmer.locationName ? (
@@ -109,15 +142,22 @@ export default function FarmerDetailScreen() {
           <Text style={styles.muted}>No active products listed.</Text>
         ) : (
           <View style={styles.grid}>
-            {products.map((p: any) => (
+            {products.map((p) => (
               <ProductCard
                 key={p.id}
                 product={p}
                 showFarmer={false}
-                onPress={() => router.push(`/shared/product/${p.id}` as any)}
-                onFavorite={isAuthenticated ? async () => {
-                  try { await buyerApi.toggleFavorite(p.id); load(); } catch {}
-                } : undefined}
+                onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: p.id } })}
+                onFavorite={
+                  isAuthenticated
+                    ? async () => {
+                        try {
+                          await buyerApi.toggleFavorite(p.id);
+                          reload();
+                        } catch {}
+                      }
+                    : undefined
+                }
               />
             ))}
           </View>

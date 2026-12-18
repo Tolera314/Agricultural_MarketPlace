@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
@@ -97,7 +98,7 @@ export function Input({
 
 // ─── Card ──────────────────────────────────────────────────────────
 
-export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
@@ -128,16 +129,24 @@ export function ScreenHeader({
 const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
   ACTIVE: { bg: Colors.successBg, fg: Colors.success },
   VERIFIED: { bg: Colors.successBg, fg: Colors.success },
+  APPROVED: { bg: Colors.successBg, fg: Colors.success },
   DELIVERED: { bg: Colors.successBg, fg: Colors.success },
   COMPLETED: { bg: Colors.successBg, fg: Colors.success },
   PAID: { bg: Colors.successBg, fg: Colors.success },
   PENDING: { bg: Colors.warningBg, fg: Colors.warning },
   PENDING_PAYMENT: { bg: Colors.warningBg, fg: Colors.warning },
+  PENDING_APPROVAL: { bg: Colors.warningBg, fg: Colors.warning },
+  PREPARING: { bg: Colors.infoBg, fg: Colors.info },
+  READY_FOR_PICKUP: { bg: Colors.infoBg, fg: Colors.info },
   PENDING_DELIVERY: { bg: Colors.infoBg, fg: Colors.info },
+  HEADING_TO_PICKUP: { bg: Colors.infoBg, fg: Colors.info },
+  EN_ROUTE: { bg: Colors.infoBg, fg: Colors.info },
   IN_TRANSIT: { bg: Colors.infoBg, fg: Colors.info },
+  PARTIALLY_DELIVERED: { bg: Colors.warningBg, fg: Colors.warning },
   ASSIGNED: { bg: Colors.infoBg, fg: Colors.info },
   OUT_FOR_DELIVERY: { bg: Colors.infoBg, fg: Colors.info },
   PICKED_UP: { bg: Colors.infoBg, fg: Colors.info },
+  DISPUTED: { bg: Colors.dangerBg, fg: Colors.danger },
   CANCELLED: { bg: Colors.dangerBg, fg: Colors.danger },
   FAILED: { bg: Colors.dangerBg, fg: Colors.danger },
   DRAFT: { bg: '#F3F4F6', fg: '#4B5563' },

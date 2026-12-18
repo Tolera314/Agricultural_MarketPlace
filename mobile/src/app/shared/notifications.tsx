@@ -1,52 +1,70 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback } from 'react';
+import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { apiFetch } from '../../services/api';
+import { useAuth } from '../../contexts/AuthContext';
+import { buyerApi } from '../../services/buyerApi';
+import { farmerApi } from '../../services/farmerApi';
+import { workerApi } from '../../services/workerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { Notification } from '../../types';
 
 export default function NotificationsScreen() {
-  const [items, setItems] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const role = user?.role;
 
-  const load = useCallback(async () => {
+  const fetchNotifications = useCallback(async (): Promise<Notification[]> => {
+    const res =
+      role === 'FARMER'
+        ? await farmerApi.notifications()
+        : role === 'DELIVERY_WORKER'
+        ? await workerApi.notifications()
+        : await buyerApi.notifications();
+    return extractList<Notification>(res, 'notifications', 'items');
+  }, [role]);
+
+  const { data, setData, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchNotifications,
+    'Failed to load notifications.'
+  );
+  const items = data ?? [];
+
+  const markRead = async (n: Notification) => {
+    if (n.isRead || n.readAt) return;
+    setData((prev) =>
+      prev ? prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item)) : prev
+    );
     try {
-      setError(null);
-      // Role-agnostic: try each role endpoint until one succeeds.
-      const res: any = await apiFetch('/api/notifications').catch(() => null);
-      const d = res?.data ?? res;
-      setItems(Array.isArray(d) ? d : d?.notifications || d?.items || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load notifications.');
-    } finally {
-      setLoading(false); setRefreshing(false);
+      if (role === 'FARMER') await farmerApi.markNotificationRead(n.id);
+      else if (role === 'DELIVERY_WORKER') await workerApi.markNotificationRead(n.id);
+      else await buyerApi.markNotificationRead(n.id);
+    } catch {
+      reload();
     }
-  }, []);
+  };
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading notifications…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={load} />;
+  if (loading && !data) return <LoadingView label="Loading notifications…" />;
+  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   const unread = items.filter((n) => !n.isRead && !n.readAt).length;
 
   return (
     <View style={styles.screen}>
       <View style={styles.headerPad}>
-        <ScreenHeader title="Notifications" subtitle={unread ? `${unread} unread` : 'You\'re all caught up'} />
+        <ScreenHeader title="Notifications" subtitle={unread ? `${unread} unread` : "You're all caught up"} />
       </View>
       <FlatList
         data={items}
         keyExtractor={(n) => n.id}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
         ListEmptyComponent={<EmptyState icon="notifications-off-outline" title="No notifications" subtitle="Order updates, offers and messages will appear here." />}
         renderItem={({ item }) => {
           const read = Boolean(item.isRead || item.readAt);
           return (
-            <View style={[styles.row, read && styles.rowRead]}>
+            <TouchableOpacity activeOpacity={0.8} onPress={() => markRead(item)} style={[styles.row, read && styles.rowRead]}>
               <View style={[styles.iconWrap, read && { backgroundColor: Colors.surfaceAlt }]}>
                 <Ionicons name={read ? 'notifications-outline' : 'notifications'} size={18} color={read ? Colors.textMuted : Colors.primary} />
               </View>
@@ -56,7 +74,7 @@ export default function NotificationsScreen() {
                 {item.createdAt ? <Text style={styles.time}>{new Date(item.createdAt).toLocaleString()}</Text> : null}
               </View>
               {!read ? <View style={styles.dot} /> : null}
-            </View>
+            </TouchableOpacity>
           );
         }}
       />

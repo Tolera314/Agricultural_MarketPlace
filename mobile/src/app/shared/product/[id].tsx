@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
@@ -7,8 +7,11 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { messageApi } from '../../../services/messageApi';
 import { useCart } from '../../../contexts/CartContext';
+import { useAsyncResource } from '../../../hooks/useAsyncResource';
+import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Button, ErrorView, LoadingView, StatusBadge } from '../../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
+import { ProductListing } from '../../../types';
 
 const { width } = Dimensions.get('window');
 
@@ -17,91 +20,113 @@ export default function ProductDetailScreen() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const { addItem } = useCart();
-  const [product, setProduct] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [qty, setQty] = useState(1);
-  const [ordering, setOrdering] = useState(false);
   const [addedToCart, setAddedToCart] = useState(false);
   const [messaging, setMessaging] = useState(false);
+  const addedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await buyerApi.productDetails(id!);
-      setProduct(res?.data ?? res);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load product.');
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    };
+  }, []);
+
+  const fetchProduct = useCallback(async (): Promise<ProductListing | null> => {
+    const res = await buyerApi.productDetails(id);
+    return unwrapResponse<ProductListing>(res);
   }, [id]);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading product…" />;
-  if (error || !product) return <ErrorView message={error || 'Product not found.'} onRetry={load} />;
+  const { data: product, setData: setProduct, loading, error, reload } = useAsyncResource(
+    fetchProduct,
+    'Failed to load product.'
+  );
+
+  if (loading && !product) return <LoadingView label="Loading product…" />;
+  if (error || !product) return <ErrorView message={error || 'Product not found.'} onRetry={reload} />;
 
   const images: string[] = Array.isArray(product.images)
-    ? product.images.map((i: any) => (typeof i === 'string' ? i : i?.url)).filter(Boolean)
+    ? product.images
+        .map((i) => (typeof i === 'string' ? i : i?.url))
+        .filter((u): u is string => Boolean(u))
+    : product.imageUrl
+    ? [product.imageUrl]
     : [];
   const price = Number(product.pricePerUnit ?? product.price ?? 0);
-  const stock = product.stockQuantity ?? product.availableQuantity;
+  const stock = product.availableStock ?? product.stockQuantity ?? product.availableQuantity;
   const farmerId = product.farmerId || product.farmer?.id || product.userId;
-  const farmerName = product.farmName || product.farmer?.name || product.farmerName;
+  const farmerName = product.farmName || product.farmer?.farmName || product.farmer?.name || product.farmerName;
+  const categoryLabel =
+    typeof product.category === 'object' && product.category !== null
+      ? product.category.name
+      : product.category || product.categoryName;
+  const locationLabel = product.originCity || product.locationName;
+  const ratingVal = product.averageRating ?? product.rating;
+  const hasRatings = ratingVal != null && ratingVal > 0 && (product.reviewsCount ?? 1) > 0;
 
   const toggleFav = async () => {
-    if (!isAuthenticated) { Alert.alert('Sign in', 'Sign in to save favorites.'); return; }
+    if (!isAuthenticated) {
+      Alert.alert('Sign in', 'Sign in to save favorites.');
+      return;
+    }
     try {
       await buyerApi.toggleFavorite(product.id);
-      setProduct((p: any) => ({ ...p, isFavorite: !p.isFavorite }));
-    } catch (e: any) { Alert.alert('Error', e?.message || 'Could not update favorite.'); }
+      setProduct((p) => (p ? { ...p, isFavorite: !p.isFavorite } : p));
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not update favorite.'));
+    }
   };
 
   const messageFarmer = async () => {
-    if (!isAuthenticated) { Alert.alert('Sign in', 'Sign in to message farmers.'); return; }
+    if (!isAuthenticated) {
+      Alert.alert('Sign in', 'Sign in to message farmers.');
+      return;
+    }
     if (!farmerId) return;
     setMessaging(true);
     try {
-      const res: any = await messageApi.startConversation(farmerId);
-      const conv = res?.data ?? res;
+      const res = await messageApi.startConversation(farmerId);
+      const conv = unwrapResponse<{ id?: string; conversationId?: string }>(res);
       const convId = conv?.id || conv?.conversationId;
-      if (convId) router.push(`/shared/messages/${convId}` as any);
-    } catch (e: any) {
-      Alert.alert('Error', e?.message || 'Could not start conversation.');
-    } finally { setMessaging(false); }
+      if (convId) router.push({ pathname: '/shared/messages/[id]', params: { id: convId } });
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not start conversation.'));
+    } finally {
+      setMessaging(false);
+    }
+  };
+
+  const pushItemToCart = () => {
+    addItem(
+      {
+        listingId: product.id,
+        name: product.name,
+        unitPrice: price,
+        unit: product.unit || 'unit',
+        imageUrl: images[0] || null,
+        farmerName: farmerName || undefined,
+      },
+      qty
+    );
   };
 
   const addToCart = () => {
-    if (!isAuthenticated) { Alert.alert('Sign in', 'Sign in to add items to your cart.'); return; }
-    const img0 = images[0] || null;
-    addItem({
-      listingId: product.id,
-      name: product.name,
-      unitPrice: price,
-      unit: product.unit || 'unit',
-      imageUrl: img0,
-      farmerName: farmerName || undefined,
-    }, qty);
+    if (!isAuthenticated) {
+      Alert.alert('Sign in', 'Sign in to add items to your cart.');
+      return;
+    }
+    pushItemToCart();
     setAddedToCart(true);
-    setTimeout(() => setAddedToCart(false), 1500);
+    if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = setTimeout(() => setAddedToCart(false), 1500);
   };
 
-  const orderNow = async () => {
-    if (!isAuthenticated) { Alert.alert('Sign in', 'Sign in to place orders.'); return; }
-    setOrdering(true);
-    try {
-      const res: any = await buyerApi.createOrder({
-        items: [{ productId: product.id, quantity: qty }],
-        paymentMethod: 'CASH_ON_DELIVERY',
-      });
-      const order = res?.data ?? res;
-      Alert.alert('Order placed', `Order ${order?.orderNumber || ''} created. Track it in Orders.`, [
-        { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders' as any) },
-        { text: 'OK' },
-      ]);
-    } catch (e: any) {
-      Alert.alert('Order failed', e?.message || 'Could not place order.');
-    } finally { setOrdering(false); }
+  const buyNow = () => {
+    if (!isAuthenticated) {
+      Alert.alert('Sign in', 'Sign in to place orders.');
+      return;
+    }
+    pushItemToCart();
+    router.push('/(buyer)/checkout');
   };
 
   return (
@@ -127,7 +152,7 @@ export default function ProductDetailScreen() {
           <View style={styles.titleRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{product.name}</Text>
-              {product.category ? <Text style={styles.category}>{product.category}</Text> : null}
+              {categoryLabel ? <Text style={styles.category}>{categoryLabel}</Text> : null}
             </View>
             <StatusBadge status={product.status || 'ACTIVE'} />
           </View>
@@ -137,21 +162,22 @@ export default function ProductDetailScreen() {
             {stock != null ? <Text style={styles.stock}>{stock} available</Text> : null}
           </View>
 
-          {product.locationName || product.distanceKm != null ? (
+          {locationLabel || product.distanceKm != null ? (
             <View style={styles.metaRow}>
               <Ionicons name="location-outline" size={14} color={Colors.primary} />
               <Text style={styles.metaText}>
-                {product.locationName || ''}
+                {locationLabel || ''}
                 {product.distanceKm != null ? ` · ${product.distanceKm} km away` : ''}
               </Text>
             </View>
           ) : null}
-          {product.rating != null ? (
-            <View style={styles.metaRow}>
-              <Ionicons name="star" size={14} color={Colors.gold} />
-              <Text style={styles.metaText}>{Number(product.rating).toFixed(1)} rating</Text>
-            </View>
-          ) : null}
+
+          <View style={styles.metaRow}>
+            <Ionicons name="star" size={14} color={hasRatings ? Colors.gold : Colors.textMuted} />
+            <Text style={styles.metaText}>
+              {hasRatings ? `${Number(ratingVal).toFixed(1)} rating` : 'No ratings yet'}
+            </Text>
+          </View>
 
           {product.description ? (
             <View style={styles.section}>
@@ -161,7 +187,12 @@ export default function ProductDetailScreen() {
           ) : null}
 
           {farmerName ? (
-            <TouchableOpacity style={styles.farmerRow} onPress={() => farmerId && router.push(`/shared/farmer/${farmerId}` as any)}>
+            <TouchableOpacity
+              style={styles.farmerRow}
+              onPress={() =>
+                farmerId && router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })
+              }
+            >
               <Ionicons name="storefront-outline" size={18} color={Colors.primary} />
               <View style={{ flex: 1, marginLeft: Spacing.sm }}>
                 <Text style={styles.farmerLabel}>Sold by</Text>
@@ -192,10 +223,9 @@ export default function ProductDetailScreen() {
             onPress={addToCart}
           />
           <Button
-            title={ordering ? 'Ordering…' : 'Buy Now'}
+            title="Buy Now"
             variant="outline"
-            onPress={orderNow}
-            loading={ordering}
+            onPress={buyNow}
           />
         </View>
         <TouchableOpacity style={styles.chatBtn} onPress={messageFarmer} disabled={messaging}>
@@ -254,7 +284,6 @@ const styles = StyleSheet.create({
   },
   qtyBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   qtyText: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, minWidth: 24, textAlign: 'center' },
-  orderBtn: { flex: 1 },
   chatBtn: {
     width: 46, height: 46, borderRadius: Radius.full,
     borderWidth: 1, borderColor: Colors.primary, alignItems: 'center', justifyContent: 'center',
