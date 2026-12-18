@@ -12,7 +12,7 @@ function productImage(p: ProductListing): string | null {
     const first = imgs[0];
     return typeof first === 'string' ? first : first?.url || null;
   }
-  return null;
+  return p.imageUrl || null;
 }
 
 export function ProductCard({
@@ -62,9 +62,9 @@ export function ProductCard({
             ETB {typeof price === 'number' ? price.toLocaleString() : price}
             <Text style={styles.productUnit}> /{unit}</Text>
           </Text>
-          {product.stockQuantity != null || product.availableQuantity != null ? (
+          {product.stockQuantity != null || product.availableQuantity != null || product.availableStock != null ? (
             <Text style={styles.stockText}>
-              {product.stockQuantity ?? product.availableQuantity} left
+              {product.availableStock ?? product.stockQuantity ?? product.availableQuantity} left
             </Text>
           ) : null}
         </View>
@@ -82,18 +82,28 @@ export function FarmerCard({
   onPress?: () => void;
   onSave?: () => void;
 }) {
+  const displayName = farmer.name || farmer.fullName || farmer.farmName || 'Farmer';
+  const effectiveRating = farmer.averageRating ?? farmer.rating ?? null;
+  const hasRatings = effectiveRating != null && effectiveRating > 0 && (farmer.reviewsCount ?? 1) > 0;
   return (
     <TouchableOpacity style={styles.farmerCard} onPress={onPress} activeOpacity={0.85}>
       <View style={styles.farmerTop}>
-        <Avatar uri={farmer.avatarUrl} name={farmer.name || farmer.farmName} size={48} />
+        <Avatar uri={farmer.avatarUrl} name={displayName} size={48} />
         <View style={{ flex: 1, marginLeft: Spacing.md }}>
-          <Text style={styles.farmerName} numberOfLines={1}>{farmer.name}</Text>
-          {farmer.farmName ? <Text style={styles.productMeta} numberOfLines={1}>{farmer.farmName}</Text> : null}
+          <Text style={styles.farmerName} numberOfLines={1}>{displayName}</Text>
+          {farmer.farmName && farmer.farmName !== displayName ? (
+            <Text style={styles.productMeta} numberOfLines={1}>{farmer.farmName}</Text>
+          ) : null}
           <View style={styles.ratingRow}>
-            <Ionicons name="star" size={12} color={Colors.gold} />
+            <Ionicons
+              name="star"
+              size={12}
+              color={hasRatings ? Colors.gold : Colors.textMuted}
+            />
             <Text style={styles.ratingText}>
-              {farmer.rating ? Number(farmer.rating).toFixed(1) : '0.0'}
-              {farmer.reviewsCount != null ? ` (${farmer.reviewsCount})` : ''}
+              {hasRatings
+                ? `${Number(effectiveRating).toFixed(1)}${farmer.reviewsCount != null ? ` (${farmer.reviewsCount})` : ''}`
+                : 'No ratings yet'}
             </Text>
             {farmer.distanceDisplay || farmer.distanceKm != null ? (
               <Text style={styles.productMeta}> · {farmer.distanceDisplay || `${farmer.distanceKm} km`}</Text>
@@ -131,8 +141,14 @@ export function OrderCard({
   onPress?: () => void;
   subtitle?: string;
 }) {
-  const items = order.items || [];
-  const total = order.totalAmount ?? order.subtotal ?? 0;
+  const items = order.items || order.orderItems || [];
+  const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
+  const itemSummary =
+    items.length > 0
+      ? items.map((i) => `${i.productName || i.name || 'Item'} ×${i.quantity ?? 1}`).join(', ')
+      : order.productName
+      ? `${order.productName}${order.quantity != null ? ` ×${order.quantity}` : ''}`
+      : `${order.itemsCount ?? 0} item(s)`;
   return (
     <TouchableOpacity style={styles.orderCard} onPress={onPress} activeOpacity={0.85}>
       <View style={styles.orderTop}>
@@ -147,9 +163,7 @@ export function OrderCard({
       </View>
       <View style={styles.orderBottom}>
         <Text style={styles.productMeta} numberOfLines={1}>
-          {items.length > 0
-            ? items.map((i) => `${i.productName || i.name || 'Item'} ×${i.quantity ?? 1}`).join(', ')
-            : `${order.itemsCount ?? 0} item(s)`}
+          {itemSummary}
         </Text>
         <Text style={styles.orderTotal}>ETB {Number(total).toLocaleString()}</Text>
       </View>

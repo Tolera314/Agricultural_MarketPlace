@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import { AuthUser, Role } from '../types';
 import {
   ACCESS_TOKEN_KEY,
   REFRESH_TOKEN_KEY,
@@ -8,11 +9,34 @@ import {
 
 const USER_KEY = 'agrimarket_user';
 
-export async function saveSession(tokens: {
-  accessToken?: string | null;
-  token?: string | null;
-  refreshToken?: string | null;
-}, user: any) {
+const VALID_ROLES: ReadonlySet<Role> = new Set([
+  'FARMER',
+  'BUYER',
+  'DELIVERY_WORKER',
+  'ADMIN',
+  'SUPERADMIN',
+]);
+
+export function isValidStoredUser(value: unknown): value is AuthUser {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<AuthUser>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.length > 0 &&
+    typeof candidate.fullName === 'string' &&
+    typeof candidate.role === 'string' &&
+    VALID_ROLES.has(candidate.role as Role)
+  );
+}
+
+export async function saveSession(
+  tokens: {
+    accessToken?: string | null;
+    token?: string | null;
+    refreshToken?: string | null;
+  },
+  user: AuthUser | null
+): Promise<void> {
   const access = tokens.accessToken || tokens.token || null;
   const refresh = tokens.refreshToken || null;
   if (access) {
@@ -28,7 +52,7 @@ export async function saveSession(tokens: {
   }
 }
 
-export async function loadSession(): Promise<{ user: any | null }> {
+export async function loadSession(): Promise<{ user: AuthUser | null; hasTokens: boolean }> {
   try {
     const [access, refresh, userRaw] = await Promise.all([
       SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
@@ -37,13 +61,25 @@ export async function loadSession(): Promise<{ user: any | null }> {
     ]);
     if (access) setAccessToken(access);
     if (refresh) setRefreshToken(refresh);
-    return { user: userRaw ? JSON.parse(userRaw) : null };
+
+    let parsedUser: AuthUser | null = null;
+    if (userRaw) {
+      const candidate: unknown = JSON.parse(userRaw);
+      if (isValidStoredUser(candidate)) {
+        parsedUser = candidate;
+      }
+    }
+
+    return {
+      user: parsedUser,
+      hasTokens: Boolean(access || refresh),
+    };
   } catch {
-    return { user: null };
+    return { user: null, hasTokens: false };
   }
 }
 
-export async function clearSession() {
+export async function clearSession(): Promise<void> {
   setAccessToken(null);
   setRefreshToken(null);
   await Promise.all([

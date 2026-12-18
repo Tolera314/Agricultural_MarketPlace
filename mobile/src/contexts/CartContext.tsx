@@ -24,18 +24,43 @@ interface CartContextValue {
 const CART_KEY = 'agrimarket_cart';
 const CartContext = createContext<CartContextValue | null>(null);
 
+function isValidCartItem(value: unknown): value is CartItem {
+  if (!value || typeof value !== 'object') return false;
+  const c = value as Partial<CartItem>;
+  return (
+    typeof c.listingId === 'string' &&
+    c.listingId.length > 0 &&
+    typeof c.name === 'string' &&
+    typeof c.unitPrice === 'number' &&
+    Number.isFinite(c.unitPrice) &&
+    c.unitPrice >= 0 &&
+    typeof c.quantity === 'number' &&
+    Number.isFinite(c.quantity) &&
+    c.quantity > 0
+  );
+}
+
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const raw = await SecureStore.getItemAsync(CART_KEY);
-        if (raw) setItems(JSON.parse(raw));
-      } catch {}
-      setHydrated(true);
-    })();
+    let active = true;
+    SecureStore.getItemAsync(CART_KEY)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const parsed: unknown = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setItems(parsed.filter(isValidCartItem));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -44,6 +69,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items, hydrated]);
 
   const addItem = useCallback((item: Omit<CartItem, 'quantity'>, quantity = 1) => {
+    if (quantity <= 0 || !Number.isFinite(quantity)) return;
     setItems((prev) => {
       const idx = prev.findIndex((i) => i.listingId === item.listingId);
       if (idx >= 0) {
@@ -85,7 +111,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
 
-export function useCart() {
+export function useCart(): CartContextValue {
   const ctx = useContext(CartContext);
   if (!ctx) throw new Error('useCart must be used within CartProvider');
   return ctx;

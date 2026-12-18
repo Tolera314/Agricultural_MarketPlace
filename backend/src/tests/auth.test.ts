@@ -25,6 +25,8 @@ import {
   forgotPassword,
   verifyPasswordResetCode,
   resetPasswordWithCode,
+  updateUserProfile,
+  changeUserPassword,
 } from '../services/auth.service.js';
 
 let passed = 0;
@@ -229,7 +231,47 @@ async function runAuthTests() {
   }
   assert(oldPassFailed, 'Old password fails authentication');
 
+  // =========================================================================
+  // 8. Self-Service Profile Update & Authenticated Password Change
+  // =========================================================================
+  console.log('\n--- 8. Self-Service Profile Update & Authenticated Password Change ---');
+  const updatedProfile = await updateUserProfile(dbUser!.id, {
+    fullName: 'Abebe Updated Farmer',
+    phone: '0987654321',
+  });
+  assert(
+    updatedProfile.fullName === 'Abebe Updated Farmer' && updatedProfile.phone === '+251987654321',
+    'updateUserProfile updates fullName and normalizes Ethiopian phone number'
+  );
+
+  let wrongCurrentRejected = false;
+  try {
+    await changeUserPassword(dbUser!.id, {
+      currentPassword: 'WrongCurrentPassword1!',
+      newPassword: 'EvenNewerPassword2026!',
+    });
+  } catch (err: any) {
+    wrongCurrentRejected = err.status === 401;
+  }
+  assert(wrongCurrentRejected, 'changeUserPassword rejects incorrect current password with 401');
+
+  const changedPass = await changeUserPassword(dbUser!.id, {
+    currentPassword: newPassword,
+    newPassword: 'EvenNewerPassword2026!',
+  });
+  assert(
+    changedPass.success === true && Boolean(changedPass.accessToken) && Boolean(changedPass.refreshToken),
+    'changeUserPassword rotates active tokens and returns fresh session tokens'
+  );
+
+  const postChangeUser = await prisma.user.findUnique({ where: { id: dbUser!.id } });
+  assert(postChangeUser!.tokenVersion === 3, 'user.tokenVersion incremented to 3 after changeUserPassword');
+
+  const postChangeLogin = await loginUser('+251987654321', 'EvenNewerPassword2026!');
+  assert(postChangeLogin.user.id === dbUser!.id, 'Signs in with updated normalized phone & changed password');
+
   // Cleanup test user
+  await prisma.auditLog.deleteMany({ where: { actorId: dbUser!.id } });
   await prisma.refreshToken.deleteMany({ where: { userId: dbUser!.id } });
   await prisma.oTPVerification.deleteMany({ where: { userId: dbUser!.id } });
   await prisma.user.delete({ where: { id: dbUser!.id } });

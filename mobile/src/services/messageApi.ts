@@ -1,19 +1,40 @@
+import {
+  ChatMessage,
+  Conversation,
+  ConversationDetailResponse,
+  Envelope,
+} from '../types';
 import { apiFetch } from './api';
 
 export const messageApi = {
-  conversations: () => apiFetch('/api/messages/conversations'),
+  conversations: () =>
+    apiFetch<Envelope<Conversation[] | { conversations?: Conversation[] }>>(
+      '/api/messages/conversations'
+    ),
+
   startConversation: (farmerId: string, initialMessage?: string) =>
-    apiFetch('/api/messages/conversations', {
+    apiFetch<Envelope<Conversation & { conversationId?: string }>>('/api/messages/conversations', {
       method: 'POST',
       body: JSON.stringify({ farmerId, initialMessage }),
     }),
+
   messages: (conversationId: string) =>
-    apiFetch(`/api/messages/conversations/${conversationId}`),
+    apiFetch<Envelope<ConversationDetailResponse | ChatMessage[]>>(
+      `/api/messages/conversations/${encodeURIComponent(conversationId)}`
+    ),
+
   sendMessage: (conversationId: string, content: string) =>
-    apiFetch(`/api/messages/conversations/${conversationId}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({ content }),
-    }),
+    apiFetch<Envelope<ChatMessage>>(
+      `/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      }
+    ),
+
   markRead: (conversationId: string) =>
-    apiFetch(`/api/messages/conversations/${conversationId}/read`, { method: 'PATCH' }),
+    apiFetch<Envelope<{ readCount?: number }>>(
+      `/api/messages/conversations/${encodeURIComponent(conversationId)}/read`,
+      { method: 'PATCH' }
+    ),
 };
