@@ -1,6 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { LiveSocketLocationEvent, TrackingCoordinate } from '../types';
-import { API_BASE_URL, getAccessToken } from './api';
+import { API_BASE_URL, getAccessToken, refreshSessionTokens } from './api';
 
 export type SocketConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 
@@ -63,7 +63,17 @@ export interface TrackingEventHandlers {
 let socket: Socket | null = null;
 let socketToken: string | null = null;
 let currentState: SocketConnectionState = 'disconnected';
+let refreshingSocketAuth = false;
 const stateListeners = new Set<(state: SocketConnectionState) => void>();
+const activeRoomTargets = new Map<string, TrackingJoinTarget>();
+
+function roomKey(target: TrackingJoinTarget): string {
+  return JSON.stringify({
+    deliveryId: target.deliveryId || '',
+    orderId: target.orderId || '',
+    shipmentId: target.shipmentId || '',
+  });
+}
 
 function notifyState(next: SocketConnectionState): void {
   currentState = next;
@@ -74,7 +84,12 @@ export function getSocketState(): SocketConnectionState {
   return currentState;
 }
 
+export function getJoinedRoomCount(): number {
+  return activeRoomTargets.size;
+}
+
 export function disconnectSocket(): void {
+  activeRoomTargets.clear();
   if (socket) {
     socket.removeAllListeners();
     socket.disconnect();
@@ -116,22 +131,46 @@ export function ensureTrackingSocket(): Socket | null {
 
   socket.on('connect', () => {
     notifyState('connected');
+    // Re-subscribe automatically to every active tracking room across reconnects.
+    if (socket) {
+      for (const target of activeRoomTargets.values()) {
+        socket.emit('tracking:join', target);
+      }
+    }
   });
 
   socket.on('disconnect', () => {
     notifyState('disconnected');
   });
 
-  socket.on('connect_error', () => {
+  socket.on('connect_error', async (err: Error) => {
+    notifyState('reconnecting');
+    const msg = String(err?.message || '').toUpperCase();
+    const isAuthErr = msg.includes('TOKEN') || msg.includes('AUTH') || msg.includes('EXPIRED') || msg.includes('INVALID');
+    if (isAuthErr && !refreshingSocketAuth) {
+      refreshingSocketAuth = true;
+      try {
+        const refreshed = await refreshSessionTokens();
+        const latestToken = getAccessToken();
+        if (refreshed && socket && latestToken) {
+          socketToken = latestToken;
+          socket.auth = { token: latestToken };
+          socket.connect();
+        }
+      } finally {
+        refreshingSocketAuth = false;
+      }
+      return;
+    }
+
     const latestToken = getAccessToken();
     if (socket && latestToken && latestToken !== socketToken) {
       socketToken = latestToken;
       socket.auth = { token: latestToken };
     }
-    notifyState('reconnecting');
   });
 
-  socket.io.on('reconnect_attempt', () => {
+  socket.io?.on?.('reconnect_attempt', () => {
     const latestToken = getAccessToken();
     if (socket && latestToken) {
       socketToken = latestToken;
@@ -146,6 +185,8 @@ export function ensureTrackingSocket(): Socket | null {
 export async function joinTrackingRoom(
   target: TrackingJoinTarget
 ): Promise<AckEnvelope & TrackingSnapshotEvent> {
+  activeRoomTargets.set(roomKey(target), target);
+
   const s = ensureTrackingSocket();
   if (!s) {
     return { ok: false, error: 'NO_AUTH', message: 'Not authenticated' };
@@ -180,6 +221,7 @@ export async function joinTrackingRoom(
 }
 
 export function leaveTrackingRoom(target: TrackingJoinTarget): void {
+  activeRoomTargets.delete(roomKey(target));
   if (!socket?.connected) return;
   socket.emit('tracking:leave', target);
 }

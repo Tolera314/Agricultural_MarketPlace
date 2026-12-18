@@ -6,8 +6,22 @@ import { useAuth } from '../../contexts/AuthContext';
 import { authApi } from '../../services/authApi';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Avatar, Button, Card, Divider, Input, ScreenHeader } from '../../components/ui';
+import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { Colors, FontSize, Spacing } from '../../constants/theme';
 import { AuthTokensPayload, AuthUser } from '../../types';
+
+export const MAX_AVATAR_BYTES = 3 * 1024 * 1024;
+const ALLOWED_AVATAR_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+
+export function validateAvatarAsset(asset: { fileSize?: number | null; mimeType?: string | null }): string | null {
+  if (typeof asset.fileSize === 'number' && asset.fileSize > MAX_AVATAR_BYTES) {
+    return 'Profile photo must be 3 MB or smaller.';
+  }
+  if (asset.mimeType && !ALLOWED_AVATAR_MIMES.has(asset.mimeType.toLowerCase())) {
+    return 'Only JPEG, PNG, or WebP images are supported.';
+  }
+  return null;
+}
 
 export default function AccountSettingsScreen() {
   const router = useRouter();
@@ -38,9 +52,15 @@ export default function AccountSettingsScreen() {
     });
     if (res.canceled || !res.assets[0]) return;
 
+    const asset = res.assets[0];
+    const validationErr = validateAvatarAsset({ fileSize: asset.fileSize, mimeType: asset.mimeType });
+    if (validationErr) {
+      Alert.alert('Invalid photo', validationErr);
+      return;
+    }
+
     setAvatarBusy(true);
     try {
-      const asset = res.assets[0];
       await authApi.uploadAvatar({
         uri: asset.uri,
         name: asset.fileName || `avatar-${Date.now()}.jpg`,
@@ -180,6 +200,15 @@ export default function AccountSettingsScreen() {
         <Button title="Update Password" variant="secondary" loading={savingPassword} onPress={() => void savePassword()} />
       </Card>
 
+      <Card style={{ marginTop: Spacing.md }}>
+        <Text style={styles.sectionTitle}>Connected Sign-In</Text>
+        <Divider />
+        <Text style={styles.hint}>
+          Link your Google account so you can also sign in with Google using the same verified email.
+        </Text>
+        <GoogleAuthButton mode="link" onLinked={() => void refreshUser()} />
+      </Card>
+
       <Button
         title="Sign Out All Devices"
         variant="danger"
@@ -198,4 +227,5 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
   avatarRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
   avatarBtns: { flex: 1, gap: Spacing.sm },
+  hint: { fontSize: FontSize.xs, color: Colors.textSecondary, marginBottom: Spacing.md },
 });

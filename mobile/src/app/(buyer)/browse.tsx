@@ -1,15 +1,20 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
+import { locationApi } from '../../services/locationApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { extractList } from '../../utils/format';
+import { extractList, unwrapResponse } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard, ProductCard } from '../../components/cards';
+import { LocationMap, MapMarkerItem } from '../../components/map/LocationMap';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { CategoryItem, FarmerSummary, ProductListing } from '../../types';
+import { CategoryItem, FarmerSummary, NearbyFarmersGeoResponse, ProductListing } from '../../types';
+
+const BROWSE_RADII = [5, 10, 20] as const;
 
 type Tab = 'products' | 'farmers';
 type SortOption = 'nearest' | 'price_asc' | 'price_desc';
@@ -27,27 +32,66 @@ export default function BuyerBrowseScreen() {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortOption>('nearest');
+  const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [radiusKm, setRadiusKm] = useState<number>(10);
+  const [showMap, setShowMap] = useState(false);
 
   const category = selectedCategory ?? params.category ?? '';
   const debouncedQuery = useDebouncedValue(query, 350);
 
+  useEffect(() => {
+    let active = true;
+    Location.getForegroundPermissionsAsync()
+      .then((perm) => (perm.status === 'granted' ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) : null))
+      .then((pos) => {
+        if (active && pos) {
+          setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const fetchMarketplace = useCallback(async (): Promise<BrowseData> => {
-    const [p, f, c] = await Promise.all([
+    const [p, geoF, fallbackF, c] = await Promise.all([
       buyerApi.products({
         search: debouncedQuery.trim() || undefined,
         category: category || undefined,
         sortBy,
+        lat: gps?.latitude,
+        lng: gps?.longitude,
+        radius: gps ? radiusKm : undefined,
       }),
-      buyerApi.farmers().catch(() => null),
+      gps
+        ? locationApi.nearbyFarmers({ latitude: gps.latitude, longitude: gps.longitude, radiusKm, limit: 30 }).catch(() => null)
+        : Promise.resolve(null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude, radiusKm).catch(() => null),
       buyerApi.categories().catch(() => null),
     ]);
+    const geoPayload = unwrapResponse<NearbyFarmersGeoResponse>(geoF);
+    const farmers: FarmerSummary[] = geoPayload?.farmers
+      ? geoPayload.farmers.map((f) => ({
+          id: f.farmerId,
+          fullName: f.fullName,
+          farmName: f.farmName ?? undefined,
+          locationName: f.farmLocation ?? undefined,
+          isVerified: f.isVerified,
+          rating: f.ratingAverage ?? undefined,
+          productCount: f.activeProductCount,
+          distanceKm: f.straightLineDistanceKm,
+          latitude: f.farmLatitude,
+          longitude: f.farmLongitude,
+        }))
+      : extractList<FarmerSummary>(fallbackF, 'farmers');
     const rawCats = extractList<CategoryItem | string>(c, 'categories');
     return {
       products: extractList<ProductListing>(p, 'products', 'items'),
-      farmers: extractList<FarmerSummary>(f, 'farmers'),
+      farmers,
       categories: rawCats.map((item) => (typeof item === 'string' ? item : item.name)).filter(Boolean),
     };
-  }, [debouncedQuery, category, sortBy]);
+  }, [debouncedQuery, category, sortBy, gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchMarketplace,
@@ -63,10 +107,48 @@ export default function BuyerBrowseScreen() {
     return <ErrorView message={error} onRetry={reload} />;
   }
 
+  const detectGps = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') return;
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
+    } catch {
+      // Ignore transient GPS read error
+    }
+  };
+
+  const mapMarkers: MapMarkerItem[] = [
+    ...(gps
+      ? [{ id: 'buyer-me', latitude: gps.latitude, longitude: gps.longitude, title: 'Your Location', role: 'BUYER' as const }]
+      : []),
+    ...farmers
+      .filter((f) => typeof f.latitude === 'number' && typeof f.longitude === 'number')
+      .map((f) => ({
+        id: f.id || f.userId || f.farmName || 'f',
+        latitude: f.latitude!,
+        longitude: f.longitude!,
+        title: f.farmName || f.fullName || f.name || 'Farmer',
+        subtitle: f.distanceKm != null ? `${f.distanceKm.toFixed(1)} km away` : undefined,
+        role: 'FARMER' as const,
+      })),
+  ];
+
   return (
     <View style={styles.screen}>
       <View style={styles.headerPad}>
-        <Text style={styles.title}>Marketplace</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm }}>
+          <Text style={[styles.title, { marginBottom: 0 }]}>Marketplace</Text>
+          <TouchableOpacity
+            onPress={() => (gps && tab === 'farmers' ? setShowMap((v) => !v) : void detectGps())}
+            style={styles.sortBtn}
+          >
+            <Ionicons name={showMap && tab === 'farmers' ? 'list-outline' : 'locate-outline'} size={15} color={Colors.primary} />
+            <Text style={styles.sortText}>
+              {gps ? (tab === 'farmers' ? (showMap ? 'List' : 'Map') : `${radiusKm} km GPS`) : 'Near Me'}
+            </Text>
+          </TouchableOpacity>
+        </View>
         <View style={styles.searchWrap}>
           <Ionicons name="search" size={16} color={Colors.textMuted} />
           <TextInput
@@ -81,7 +163,23 @@ export default function BuyerBrowseScreen() {
               <Ionicons name="close-circle" size={16} color={Colors.textMuted} />
             </TouchableOpacity>
           ) : null}
-        </View>
+          {tab === 'farmers' && gps && (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
+              {BROWSE_RADII.map((r) => (
+                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
+                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {showMap && (
+              <View style={{ marginBottom: Spacing.sm }}>
+                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
+              </View>
+            )}
+          </>
+        )}
+      </View>
         <View style={styles.tabsRow}>
           {(['products', 'farmers'] as Tab[]).map((t) => (
             <TouchableOpacity key={t} style={[styles.tab, tab === t && styles.tabActive]} onPress={() => setTab(t)}>
@@ -102,7 +200,23 @@ export default function BuyerBrowseScreen() {
               {sortBy === 'nearest' ? 'Nearest' : sortBy === 'price_asc' ? 'Price ↑' : 'Price ↓'}
             </Text>
           </TouchableOpacity>
-        </View>
+          {tab === 'farmers' && gps && (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
+              {BROWSE_RADII.map((r) => (
+                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
+                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {showMap && (
+              <View style={{ marginBottom: Spacing.sm }}>
+                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
+              </View>
+            )}
+          </>
+        )}
+      </View>
         {tab === 'products' && categories.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
             <TouchableOpacity style={[styles.chip, !category && styles.chipActive]} onPress={() => setSelectedCategory('')}>
@@ -114,6 +228,22 @@ export default function BuyerBrowseScreen() {
               </TouchableOpacity>
             ))}
           </ScrollView>
+        )}
+        {tab === 'farmers' && gps && (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
+              {BROWSE_RADII.map((r) => (
+                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
+                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {showMap && (
+              <View style={{ marginBottom: Spacing.sm }}>
+                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
+              </View>
+            )}
+          </>
         )}
       </View>
 

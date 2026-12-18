@@ -14,6 +14,7 @@ export interface MapMarkerItem {
   title: string;
   subtitle?: string;
   role: MapPinRole;
+  heading?: number | null;
   onPress?: () => void;
 }
 
@@ -149,12 +150,15 @@ export function LocationMap({
 
         {validMarkers.map((m) => {
           const meta = PIN_META[m.role] ?? PIN_META.USER;
+          const hasHeading = typeof m.heading === 'number' && Number.isFinite(m.heading);
           return (
             <Marker
               key={m.id}
               coordinate={{ latitude: m.latitude, longitude: m.longitude }}
               title={m.title}
               description={m.subtitle}
+              rotation={hasHeading ? m.heading! : undefined}
+              flat={hasHeading}
               onPress={m.onPress}
               tracksViewChanges={false}
             >

@@ -10,13 +10,17 @@ const MOCK_MODULES = {
   'react-native': `
     import React from 'react';
     export const Platform = { OS: 'android' };
-    export const StyleSheet = { create: (s) => s };
+    export const StyleSheet = { create: (s) => s, absoluteFill: {} };
     export const View = (p) => React.createElement('div', p, p.children);
+    export const ScrollView = (p) => React.createElement('div', p, p.children);
+    export const KeyboardAvoidingView = (p) => React.createElement('div', p, p.children);
+    export const Modal = (p) => p.visible ? React.createElement('div', { 'data-modal': 'true' }, p.children) : null;
     export const Text = (p) => React.createElement('span', p, p.children);
     export const TouchableOpacity = (p) => React.createElement('button', p, p.children);
     export const Pressable = (p) => React.createElement('button', p, p.children);
     export const ActivityIndicator = () => React.createElement('span', { 'data-loading': 'true' });
     export const TextInput = (p) => React.createElement('input', p);
+    export const Switch = (p) => React.createElement('input', { type: 'checkbox', checked: Boolean(p.value) });
     export const Alert = { alert: () => {} };
   `,
   'expo-secure-store': `
@@ -82,6 +86,72 @@ const MOCK_MODULES = {
   'expo-task-manager': `
     export const isTaskDefined = () => true;
     export const defineTask = () => {};
+  `,
+  'expo-image-picker': `
+    export const requestMediaLibraryPermissionsAsync = async () => ({ granted: true });
+    export const launchImageLibraryAsync = async () => ({ canceled: true, assets: [] });
+  `,
+  'expo-web-browser': `
+    export const maybeCompleteAuthSession = () => {};
+  `,
+  'expo-auth-session/providers/google': `
+    export const useIdTokenAuthRequest = () => [null, null, async () => ({ type: 'cancel' })];
+  `,
+  'socket.io-client': `
+    let lastSocket = null;
+    export function __getLastMockSocket() { return lastSocket; }
+    export function io(url, opts) {
+      const listeners = new Map();
+      const ioListeners = new Map();
+      const emitted = [];
+      const sock = {
+        url,
+        auth: opts?.auth ? { ...opts.auth } : {},
+        connected: true,
+        emitted,
+        io: {
+          on(ev, fn) {
+            if (!ioListeners.has(ev)) ioListeners.set(ev, new Set());
+            ioListeners.get(ev).add(fn);
+          },
+        },
+        on(ev, fn) {
+          if (!listeners.has(ev)) listeners.set(ev, new Set());
+          listeners.get(ev).add(fn);
+        },
+        once(ev, fn) {
+          const wrap = (...args) => {
+            sock.off(ev, wrap);
+            fn(...args);
+          };
+          sock.on(ev, wrap);
+        },
+        off(ev, fn) {
+          listeners.get(ev)?.delete(fn);
+        },
+        removeAllListeners() {
+          listeners.clear();
+          ioListeners.clear();
+        },
+        connect() {
+          sock.connected = true;
+        },
+        disconnect() {
+          sock.connected = false;
+        },
+        emit(ev, payload, cb) {
+          emitted.push({ ev, payload });
+          if (typeof cb === 'function') cb({ ok: true });
+        },
+        async trigger(ev, arg) {
+          for (const fn of Array.from(listeners.get(ev) || [])) {
+            await fn(arg);
+          }
+        },
+      };
+      lastSocket = sock;
+      return sock;
+    }
   `,
 };
 

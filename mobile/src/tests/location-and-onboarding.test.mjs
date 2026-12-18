@@ -19,11 +19,19 @@ import {
   MAX_OFFLINE_QUEUE_SIZE,
   setLocationQueueStorage,
 } from '../services/locationQueue.ts';
-import { ApiClientError, setAccessToken } from '../services/api.ts';
+import { ApiClientError, setAccessToken, setRefreshToken } from '../services/api.ts';
 import { authApi } from '../services/authApi.ts';
 import { locationApi } from '../services/locationApi.ts';
 import { onboardingApi } from '../services/onboardingApi.ts';
+import {
+  disconnectSocket,
+  getJoinedRoomCount,
+  joinTrackingRoom,
+  leaveTrackingRoom,
+} from '../services/socketClient.ts';
+import { __getLastMockSocket } from 'socket.io-client';
 import { homeRouteForRole } from '../app/index.tsx';
+import { MAX_AVATAR_BYTES, validateAvatarAsset } from '../app/shared/account-settings.tsx';
 import { LocationStatusBadge } from '../components/map/LocationStatusBadge.tsx';
 import { LiveTrackingMap } from '../components/map/LiveTrackingMap.tsx';
 
@@ -255,4 +263,80 @@ test('LocationStatusBadge and LiveTrackingMap render live telemetry and honest E
   );
   assert.match(withEtaHtml, /16 min \(5\.2 km road\)/);
   assert.match(withEtaHtml, /4\.0 km straight-line/);
+});
+
+test('socketClient authenticates JWT, auto-rejoins tracking rooms on reconnect, and refreshes expired tokens', async () => {
+  const originalFetch = globalThis.fetch;
+  let refreshCalled = 0;
+
+  setAccessToken('jwt-initial');
+  setRefreshToken('refresh-initial');
+
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/api/auth/refresh')) {
+      refreshCalled += 1;
+      return jsonResponse(200, {
+        success: true,
+        data: { accessToken: 'jwt-refreshed', refreshToken: 'refresh-rotated' },
+      });
+    }
+    return jsonResponse(200, { success: true });
+  };
+
+  try {
+    const ack = await joinTrackingRoom({ deliveryId: 'del-99' });
+    assert.equal(ack.ok, true);
+    assert.equal(getJoinedRoomCount(), 1);
+
+    const sock = __getLastMockSocket();
+    assert.ok(sock);
+    assert.equal(sock.auth.token, 'jwt-initial');
+    assert.ok(sock.emitted.some((e) => e.ev === 'tracking:join' && e.payload.deliveryId === 'del-99'));
+
+    // Simulate reconnect -> socketClient automatically re-joins active room(s)
+    sock.emitted.length = 0;
+    await sock.trigger('connect');
+    assert.ok(sock.emitted.some((e) => e.ev === 'tracking:join' && e.payload.deliveryId === 'del-99'));
+
+    // Simulate TOKEN_EXPIRED handshake error -> socketClient refreshes JWT and updates socket.auth.token
+    await sock.trigger('connect_error', new Error('TOKEN_EXPIRED'));
+    assert.equal(refreshCalled, 1);
+    assert.equal(sock.auth.token, 'jwt-refreshed');
+
+    leaveTrackingRoom({ deliveryId: 'del-99' });
+    assert.equal(getJoinedRoomCount(), 0);
+    assert.ok(sock.emitted.some((e) => e.ev === 'tracking:leave' && e.payload.deliveryId === 'del-99'));
+  } finally {
+    disconnectSocket();
+    globalThis.fetch = originalFetch;
+    setAccessToken(null);
+    setRefreshToken(null);
+  }
+});
+
+test('validateAvatarAsset rejects oversized/invalid images and authApi.uploadAvatar sends "avatar" FormData field', async () => {
+  assert.match(String(validateAvatarAsset({ fileSize: MAX_AVATAR_BYTES + 1, mimeType: 'image/jpeg' })), /3 MB/);
+  assert.match(String(validateAvatarAsset({ fileSize: 500_000, mimeType: 'application/pdf' })), /JPEG, PNG, or WebP/);
+  assert.equal(validateAvatarAsset({ fileSize: 500_000, mimeType: 'image/webp' }), null);
+
+  const originalFetch = globalThis.fetch;
+  let uploadedBody = null;
+  let uploadedUrl = '';
+
+  setAccessToken('jwt-user');
+  globalThis.fetch = async (url, init) => {
+    uploadedUrl = String(url);
+    uploadedBody = init?.body;
+    return jsonResponse(200, { success: true, data: { avatarUrl: 'https://cdn.example/avatar.jpg' } });
+  };
+
+  try {
+    await authApi.uploadAvatar({ uri: 'file:///tmp/photo.jpg', name: 'photo.jpg', type: 'image/jpeg' });
+    assert.match(uploadedUrl, /\/api\/auth\/profile\/avatar$/);
+    assert.ok(uploadedBody instanceof FormData);
+    assert.ok(uploadedBody.has('avatar'));
+  } finally {
+    globalThis.fetch = originalFetch;
+    setAccessToken(null);
+  }
 });

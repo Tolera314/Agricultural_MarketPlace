@@ -186,6 +186,11 @@ async function tryRefresh(): Promise<boolean> {
   return refreshPromise;
 }
 
+/** Force a single-flight token refresh for WebSocket/background reconnect flows. */
+export function refreshSessionTokens(): Promise<boolean> {
+  return tryRefresh();
+}
+
 /**
  * Append a React Native file asset to FormData without unsafe casts across services.
  */

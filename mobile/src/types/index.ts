@@ -273,6 +273,7 @@ export interface TrackingCoordinate {
   longitude: number;
   address?: string | null;
   accuracy?: number | null;
+  heading?: number | null;
   recordedAt?: string | null;
   freshnessStatus?: string | null;
 }

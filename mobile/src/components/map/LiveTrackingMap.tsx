@@ -91,6 +91,7 @@ export function LiveTrackingMap({
           latitude: ev.latitude,
           longitude: ev.longitude,
           accuracy: ev.accuracy ?? null,
+          heading: ev.heading ?? null,
           recordedAt: ev.recordedAt,
           freshnessStatus: ev.freshnessStatus ?? 'LIVE',
         });
@@ -174,6 +175,7 @@ export function LiveTrackingMap({
         title: snapshot?.courier?.name || 'Delivery Driver',
         subtitle: snapshot?.courier?.vehicleType || 'Live position',
         role: 'DRIVER',
+        heading: effectiveWorker.heading,
       });
     }
     return out;
