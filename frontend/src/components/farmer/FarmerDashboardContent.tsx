@@ -1185,7 +1185,7 @@ export default function FarmerDashboardContent({
           </div>
 
           {/* ── Bottom Info Strip ──────────────────────────── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {/* Local Market */}
             <div className="bg-[#EDF7F1] dark:bg-[#0D2118] rounded-2xl border border-emerald-100 dark:border-white/5 shadow-sm px-4 py-3.5 flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -1204,6 +1204,25 @@ export default function FarmerDashboardContent({
               >
                 Change
               </button>
+            </div>
+
+            {/* Daily Activity Posts CTA */}
+            <div className="bg-[#EDF7F1] dark:bg-[#0D2118] rounded-2xl border border-emerald-100 dark:border-white/5 shadow-sm px-4 py-3.5 flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-emerald-100 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 shrink-0">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-gray-800 dark:text-white">Farm Activity Feed</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                  Share planting &amp; harvest updates with buyers
+                </p>
+              </div>
+              <Link
+                href="/dashboard/farmer/posts"
+                className="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors"
+              >
+                Post
+              </Link>
             </div>
 
             {/* Tip */}

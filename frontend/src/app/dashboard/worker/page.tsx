@@ -59,6 +59,9 @@ import { workerApi } from '@/lib/workerApi';
 import { getAccessToken, logout } from '@/lib/auth';
 import { flushOfflineQueue, getOfflineQueue } from '@/lib/offlineQueue';
 import { useWorkerLocationBroadcast } from '@/hooks/useLiveTracking';
+import { RatingSummary } from '@/components/ratings/RatingSummary';
+import { RatingDistribution } from '@/components/ratings/RatingDistribution';
+import { RatingReviewList } from '@/components/ratings/RatingReviewList';
 import {
   LocationMap,
   DeliveryWorkerMarker,
@@ -1091,6 +1094,59 @@ function DashboardSection({
             onEdit={onOpenVehicleModal}
           />
         </div>
+      </div>
+
+      {/* Delivery Reputation & Verified Customer Feedback */}
+      <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-5 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-[#142E24] dark:text-white">
+              Customer Delivery Ratings &amp; Reviews
+            </h2>
+            <p className="text-xs text-[#618173] dark:text-[#86ABA0]">
+              Calculated solely from completed deliveries rated by verified buyers.
+            </p>
+          </div>
+          {data?.worker?.id && (
+            <Link
+              href={`/workers/${encodeURIComponent(data.worker.id)}`}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#075C3B] dark:text-[#34D399] hover:underline"
+            >
+              View Public Reputation →
+            </Link>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+          <RatingSummary
+            summary={data?.ratingSummary}
+            averageRating={metrics?.averageRating ?? metrics?.rating}
+            totalReviews={metrics?.ratingCount ?? 0}
+          />
+          <RatingDistribution
+            distribution={
+              data?.ratingSummary?.distribution ||
+              metrics?.ratingDistribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 }
+            }
+            totalReviews={data?.ratingSummary?.totalReviews ?? metrics?.ratingCount ?? 0}
+          />
+        </div>
+
+        {data?.recentReviews && data.recentReviews.length > 0 && (
+          <RatingReviewList
+            reviews={data.recentReviews.slice(0, 3).map((r) => ({
+              ...r,
+              orderId: null,
+              targetUserId: data.worker.id,
+              targetRole: 'DELIVERY_WORKER' as const,
+              reply: null,
+              repliedAt: null,
+              isVerified: true,
+              updatedAt: r.createdAt,
+              productName: null,
+            }))}
+          />
+        )}
       </div>
     </div>
   );

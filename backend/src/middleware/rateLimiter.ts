@@ -124,3 +124,31 @@ export const apiRateLimiter = new MemoryRateLimiter({
   windowMs: 5 * 60 * 1000,
   message: 'Request rate limit exceeded. Please slow down briefly.',
 }).middleware();
+
+// 6. Farmer Activity Post Publishing Limiter: max 15 posts per 15 minutes per user/IP
+export const postRateLimiter = new MemoryRateLimiter({
+  maxRequests: 15,
+  windowMs: 15 * 60 * 1000,
+  message: 'You are publishing posts too quickly. Please wait a few minutes before posting again.',
+}).middleware((req) => req.auth?.sub || 'anon');
+
+// 7. Social Engagement (Likes & Comments) Limiter: max 60 actions per 5 minutes per user
+export const socialInteractionRateLimiter = new MemoryRateLimiter({
+  maxRequests: 60,
+  windowMs: 5 * 60 * 1000,
+  message: 'Too many likes or comments in a short period. Please slow down briefly.',
+}).middleware((req) => `${req.auth?.sub || 'anon'}:${req.path}`);
+
+// 8. Verified Rating Submission/Update Limiter: max 20 actions per 15 minutes per user
+export const ratingRateLimiter = new MemoryRateLimiter({
+  maxRequests: 20,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many rating submissions. Please wait briefly before retrying.',
+}).middleware((req) => req.auth?.sub || 'anon');
+
+// 9. Safety & Content Report Submission Limiter: max 10 reports per 15 minutes per user
+export const reportRateLimiter = new MemoryRateLimiter({
+  maxRequests: 10,
+  windowMs: 15 * 60 * 1000,
+  message: 'You have submitted several reports recently. Our moderation team is reviewing them.',
+}).middleware((req) => req.auth?.sub || 'anon');

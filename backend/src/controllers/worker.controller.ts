@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
+import { RatingTargetRole } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import {
   haversineKm,
@@ -10,6 +11,7 @@ import {
 import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
 import { getPlatformSettings } from '../services/governance.service.js';
 import { locationService } from '../services/location.service.js';
+import { RatingService } from '../services/rating.service.js';
 import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../socket.js';
 
 /** Compute straight-line route distance in km when valid coordinates exist */
@@ -115,11 +117,10 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
       },
     });
 
-    // Worker rating (average of reviews targeting this user)
-    const ratingAgg = await prisma.review.aggregate({
-      where: { targetUserId: workerId },
-      _avg: { rating: true },
-      _count: { rating: true },
+    // Worker rating (strictly isolated DELIVERY_WORKER published reviews)
+    const workerRatings = await RatingService.listUserRatings(workerId, RatingTargetRole.DELIVERY_WORKER, {
+      page: 1,
+      limit: 10,
     });
 
     // Recent activity (last 6 delivery events for this worker's jobs)
@@ -156,7 +157,7 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
         _count: { id: true },
       }),
       prisma.report.count({
-        where: { reporterId: workerId, status: { in: ['OPEN', 'INVESTIGATING'] } },
+        where: { reporterId: workerId, status: { in: ['PENDING', 'UNDER_REVIEW'] } },
       }),
       prisma.shipment.count({
         where: {
@@ -217,8 +218,10 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
           todayDeliveries: todayJobs.length,
           completedToday,
           todayEarnings,
-          rating: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(1)) : 0,
-          ratingCount: ratingAgg._count.rating || 0,
+          rating: workerRatings.summary.averageRating ?? 0,
+          averageRating: workerRatings.summary.averageRating,
+          ratingCount: workerRatings.summary.totalReviews,
+          ratingDistribution: workerRatings.summary.distribution,
           pendingCodBalance: Number(pendingCod._sum.amount || 0),
           pendingCodCount: pendingCod._count.id,
           activeIncidents: incidentCount,
@@ -280,6 +283,8 @@ export async function getDashboard(req: Request, res: Response, next: NextFuncti
           dropoffAddress: e.job.dropoffAddress,
           deliveryFee: e.job.order.deliveryFee,
         })),
+        ratingSummary: workerRatings.summary,
+        recentReviews: workerRatings.reviews,
       },
     });
   } catch (err) {
@@ -975,7 +980,7 @@ export async function reportDeliveryIncident(req: Request, res: Response, next: 
           reporterId: workerId,
           relatedOrderId: job.orderId,
           reason: reasonCode,
-          status: 'OPEN',
+          status: 'PENDING',
           description: `Worker: ${workerId}\nOrder: ${job.orderId}\nReason: ${reasonCode}\nDetails: ${description}`,
         },
       });
