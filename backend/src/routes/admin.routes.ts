@@ -23,6 +23,10 @@ import {
   getSettings,
   updatePricingRule,
   getAuditLogs,
+  getModerationReports,
+  getModerationReportDetail,
+  moderateReportAction,
+  moderateReviewAction,
 } from '../controllers/admin.controller.js';
 
 const router = Router();
@@ -75,5 +79,11 @@ router.patch('/settings/pricing-rules/:id', updatePricingRule);
 
 // Immutable Audit Logs
 router.get('/audit-logs', getAuditLogs);
+
+// Private Safety & Content Moderation Queue
+router.get('/moderation/reports', getModerationReports);
+router.get('/moderation/reports/:reportId', getModerationReportDetail);
+router.patch('/moderation/reports/:reportId', moderateReportAction);
+router.patch('/moderation/reviews/:reviewId', moderateReviewAction);
 
 export default router;
