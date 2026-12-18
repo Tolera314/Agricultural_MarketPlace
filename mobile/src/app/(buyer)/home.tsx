@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, unwrapResponse } from '../../utils/format';
 import { ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { BuyerDashboard, FarmerSummary, Order, ProductListing } from '../../types';
 
 const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
@@ -18,52 +21,54 @@ const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Spices', icon: 'flame-outline' },
 ];
 
+interface HomeData {
+  dash: BuyerDashboard | null;
+  farmers: FarmerSummary[];
+  products: ProductListing[];
+  orders: Order[];
+}
+
 export default function BuyerHomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { count: cartCount } = useCart();
-  const [dash, setDash] = useState<any>(null);
-  const [farmers, setFarmers] = useState<any[]>([]);
-  const [products, setProducts] = useState<any[]>([]);
-  const [orders, setOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const [d, f, p, o] = await Promise.all([
-        buyerApi.dashboard().catch(() => null),
-        buyerApi.farmers().catch(() => null),
-        buyerApi.products({ limit: 10 }).catch(() => null),
-        buyerApi.orders().catch(() => null),
-      ]);
-      const dd = d?.data ?? d;
-      setDash(dd);
-      setFarmers(Array.isArray((f?.data ?? f)) ? (f?.data ?? f) : (f?.data ?? f)?.farmers || []);
-      setProducts(Array.isArray((p?.data ?? p)) ? (p?.data ?? p) : (p?.data ?? p)?.products || (p?.data ?? p)?.items || []);
-      setOrders(Array.isArray((o?.data ?? o)) ? (o?.data ?? o) : (o?.data ?? o)?.orders || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const fetchHome = useCallback(async (): Promise<HomeData> => {
+    const [d, f, p, o] = await Promise.all([
+      buyerApi.dashboard().catch(() => null),
+      buyerApi.farmers().catch(() => null),
+      buyerApi.products({ limit: 10 }).catch(() => null),
+      buyerApi.orders().catch(() => null),
+    ]);
+    return {
+      dash: unwrapResponse<BuyerDashboard>(d),
+      farmers: extractList<FarmerSummary>(f, 'farmers'),
+      products: extractList<ProductListing>(p, 'products', 'items'),
+      orders: extractList<Order>(o, 'orders'),
+    };
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading marketplace…" />;
-  if (error && !dash) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchHome,
+    'Failed to load marketplace.'
+  );
 
-  const stats = dash?.stats || {};
-  const activeOrders = orders.filter((o) => !['DELIVERED', 'CANCELLED', 'COMPLETED'].includes(o.status)).length;
+  if (loading && !data) return <LoadingView label="Loading marketplace…" />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
+
+  const metrics = data?.dash?.metrics;
+  const farmers = data?.farmers ?? [];
+  const products = data?.products ?? [];
+  const orders = data?.orders ?? [];
+  const activeOrders =
+    metrics?.ongoingDeliveries ??
+    orders.filter((o) => !['DELIVERED', 'CANCELLED', 'COMPLETED', 'REFUNDED'].includes(o.status)).length;
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
       <View style={styles.headerRow}>
         <View style={{ flex: 1 }}>
@@ -71,25 +76,23 @@ export default function BuyerHomeScreen() {
           <Text style={styles.sub}>Fresh produce from Ethiopian farmers</Text>
         </View>
         <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart' as any)}>
+          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart')}>
             <Ionicons name="cart-outline" size={20} color={Colors.text} />
             {cartCount > 0 ? (
               <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount}</Text></View>
             ) : null}
           </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications' as any)}>
+          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
             <Ionicons name="notifications-outline" size={20} color={Colors.text} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Search shortcut */}
-      <TouchableOpacity style={styles.searchBar} onPress={() => router.push('/(buyer)/browse' as any)}>
+      <TouchableOpacity style={styles.searchBar} onPress={() => router.push('/(buyer)/browse')}>
         <Ionicons name="search" size={16} color={Colors.textMuted} />
         <Text style={styles.searchText}>Search produce, farmers, categories…</Text>
       </TouchableOpacity>
 
-      {/* Promo banner */}
       <View style={styles.promoBanner}>
         <View style={{ flex: 1 }}>
           <Text style={styles.promoTitle}>Fresh from Ethiopian farms</Text>
@@ -98,10 +101,13 @@ export default function BuyerHomeScreen() {
         <Ionicons name="leaf" size={36} color="rgba(255,255,255,0.85)" />
       </View>
 
-      {/* Category shortcuts */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
         {CATEGORIES.map((c) => (
-          <TouchableOpacity key={c.label} style={styles.catChip} onPress={() => router.push({ pathname: '/(buyer)/browse', params: { category: c.label } } as any)}>
+          <TouchableOpacity
+            key={c.label}
+            style={styles.catChip}
+            onPress={() => router.push({ pathname: '/(buyer)/browse', params: { category: c.label } })}
+          >
             <Ionicons name={c.icon} size={18} color={Colors.primary} />
             <Text style={styles.catText}>{c.label}</Text>
           </TouchableOpacity>
@@ -109,68 +115,79 @@ export default function BuyerHomeScreen() {
       </ScrollView>
 
       <View style={styles.statsRow}>
-        <StatCard label="Orders" value={stats.totalOrders ?? orders.length} icon="receipt" />
+        <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
         <StatCard label="Active" value={activeOrders} icon="navigate" tint="#DBEAFE" />
-        <StatCard label="Favorites" value={stats.favorites ?? '—'} icon="heart" tint="#FEE2E2" />
+        <StatCard label="Saved Farmers" value={metrics?.savedFarmers ?? '—'} icon="heart" tint="#FEE2E2" />
       </View>
 
-      {/* Nearby farmers */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Farmers Near You</Text>
       </View>
       {farmers.length === 0 ? (
         <Text style={styles.muted}>No verified farmers in your area yet.</Text>
       ) : (
-        farmers.slice(0, 5).map((f: any) => (
-          <FarmerCard
-            key={f.id || f.userId}
-            farmer={f}
-            onPress={() => router.push(`/shared/farmer/${f.id || f.userId}` as any)}
-            onSave={async () => {
-              try { await buyerApi.toggleSavedFarmer(f.id || f.userId); load(); } catch {}
-            }}
-          />
-        ))
+        farmers.slice(0, 5).map((f) => {
+          const farmerId = f.id || f.userId || '';
+          return (
+            <FarmerCard
+              key={farmerId}
+              farmer={f}
+              onPress={() => router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })}
+              onSave={async () => {
+                if (!farmerId) return;
+                try {
+                  await buyerApi.toggleSavedFarmer(farmerId);
+                  reload();
+                } catch {}
+              }}
+            />
+          );
+        })
       )}
       {farmers.length > 5 ? (
-        <TouchableOpacity onPress={() => router.push('/shared/farmers' as any)} style={{ marginTop: Spacing.sm }}>
+        <TouchableOpacity onPress={() => router.push('/shared/farmers')} style={{ marginTop: Spacing.sm }}>
           <Text style={styles.seeAll}>View all farmers →</Text>
         </TouchableOpacity>
       ) : null}
 
-      {/* Fresh products */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Fresh This Week</Text>
-        <TouchableOpacity onPress={() => router.push('/(buyer)/browse' as any)}>
+        <TouchableOpacity onPress={() => router.push('/(buyer)/browse')}>
           <Text style={styles.seeAll}>Browse all</Text>
         </TouchableOpacity>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.sm }}>
-        {products.slice(0, 10).map((p: any) => (
+        {products.slice(0, 10).map((p) => (
           <ProductCard
             key={p.id}
             product={p}
             showFarmer
-            onPress={() => router.push(`/shared/product/${p.id}` as any)}
+            onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: p.id } })}
             onFavorite={async () => {
-              try { await buyerApi.toggleFavorite(p.id); load(); } catch {}
+              try {
+                await buyerApi.toggleFavorite(p.id);
+                reload();
+              } catch {}
             }}
           />
         ))}
       </ScrollView>
 
-      {/* Recent orders */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Recent Orders</Text>
-        <TouchableOpacity onPress={() => router.push('/(buyer)/orders' as any)}>
+        <TouchableOpacity onPress={() => router.push('/(buyer)/orders')}>
           <Text style={styles.seeAll}>See all</Text>
         </TouchableOpacity>
       </View>
       {orders.length === 0 ? (
         <Text style={styles.muted}>No orders yet — start shopping from the Market tab.</Text>
       ) : (
-        orders.slice(0, 3).map((o: any) => (
-          <OrderCard key={o.id} order={o} onPress={() => router.push(`/shared/order/${o.id}` as any)} />
+        orders.slice(0, 3).map((o) => (
+          <OrderCard
+            key={o.id}
+            order={o}
+            onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: o.id } })}
+          />
         ))
       )}
       <View style={{ height: 100 }} />

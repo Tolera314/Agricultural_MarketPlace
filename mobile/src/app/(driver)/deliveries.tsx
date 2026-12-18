@@ -1,60 +1,64 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { workerApi } from '../../services/workerApi';
+import { DeliveryStatusUpdateExtra, workerApi } from '../../services/workerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { DeliveryJob } from '../../types';
-
-function unwrap(res: any): any { return res?.data ?? res; }
-function addr(a: any): string {
-  if (!a) return '—';
-  if (typeof a === 'string') return a;
-  return [a.name, a.street, a.city, a.kebele, a.woreda, a.region].filter(Boolean).join(', ') || a.address || '—';
-}
+import { CorridorBatch, DeliveryJob, DeliveryStatusFilter } from '../../types';
 
 const NEXT_STATUS: Record<string, { status: string; label: string }[]> = {
-  ASSIGNED: [{ status: 'PICKED_UP', label: 'Picked Up' }],
-  PICKED_UP: [{ status: 'IN_TRANSIT', label: 'In Transit' }],
-  IN_TRANSIT: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
-  OUT_FOR_DELIVERY: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
+  ASSIGNED: [{ status: 'HEADING_TO_PICKUP', label: 'Head to Pickup' }],
+  HEADING_TO_PICKUP: [{ status: 'PICKED_UP', label: 'Picked Up' }],
+  PICKED_UP: [{ status: 'EN_ROUTE', label: 'Start Delivery' }],
+  EN_ROUTE: [{ status: 'OPEN_COMPLETE', label: 'Complete Delivery' }],
 };
+
+const FILTERS: DeliveryStatusFilter[] = [
+  'ALL',
+  'ASSIGNED',
+  'HEADING_TO_PICKUP',
+  'PICKED_UP',
+  'EN_ROUTE',
+  'DELIVERED',
+];
+
+interface DeliveriesPayload {
+  items: DeliveryJob[];
+  batches: CorridorBatch[];
+}
 
 export default function DriverDeliveriesScreen() {
   const router = useRouter();
-  const [items, setItems] = useState<DeliveryJob[]>([]);
-  const [filter, setFilter] = useState('ALL');
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<DeliveryStatusFilter>('ALL');
   const [acting, setActing] = useState<string | null>(null);
-  const [batches, setBatches] = useState<any[]>([]);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const [d, b] = await Promise.all([
-        workerApi.deliveries().catch(() => null),
-        workerApi.corridorBatches().catch(() => null),
-      ]);
-      const dd = unwrap(d);
-      setItems(Array.isArray(dd) ? dd : dd?.deliveries || dd?.jobs || []);
-      const bd = unwrap(b);
-      setBatches(Array.isArray(bd) ? bd : bd?.batches || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load deliveries.');
-    } finally {
-      setLoading(false); setRefreshing(false);
-    }
+  const fetchDeliveries = useCallback(async (): Promise<DeliveriesPayload> => {
+    const [d, b] = await Promise.all([
+      workerApi.deliveries(),
+      workerApi.corridorBatches().catch(() => null),
+    ]);
+    return {
+      items: extractList<DeliveryJob>(d, 'deliveries', 'jobs'),
+      batches: extractList<CorridorBatch>(b, 'batches'),
+    };
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading deliveries…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchDeliveries,
+    'Failed to load deliveries.'
+  );
+  const items = data?.items ?? [];
+  const batches = data?.batches ?? [];
 
-  const filtered = filter === 'ALL' ? items : items.filter((d) => String(d.status).toUpperCase() === filter);
+  if (loading && !data) return <LoadingView label="Loading deliveries…" />;
+  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
+
+  const filtered =
+    filter === 'ALL' ? items : items.filter((d) => String(d.status).toUpperCase() === filter);
 
   const shareLocation = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
@@ -63,7 +67,10 @@ export default function DriverDeliveriesScreen() {
       return;
     }
     const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    Alert.alert('Location', `Position captured: ${loc.coords.latitude.toFixed(5)}, ${loc.coords.longitude.toFixed(5)}. Location sharing happens automatically during active deliveries.`);
+    Alert.alert(
+      'Location',
+      `Position captured: ${loc.coords.latitude.toFixed(5)}, ${loc.coords.longitude.toFixed(5)}. Location telemetry sync will be expanded in the live tracking update.`
+    );
   };
 
   const setStatus = (job: DeliveryJob, status: string, label: string) => {
@@ -74,22 +81,24 @@ export default function DriverDeliveriesScreen() {
         onPress: async () => {
           setActing(job.id);
           try {
-            // Attach GPS when transitioning to transit/delivered if permitted
-            let extra: any = {};
-            if (['IN_TRANSIT', 'DELIVERED'].includes(status)) {
+            const extra: DeliveryStatusUpdateExtra = {};
+            if (['EN_ROUTE', 'PICKED_UP'].includes(status)) {
               const { status: perm } = await Location.getForegroundPermissionsAsync();
               if (perm === 'granted') {
                 try {
                   const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-                  extra = { latitude: loc.coords.latitude, longitude: loc.coords.longitude };
+                  extra.latitude = loc.coords.latitude;
+                  extra.longitude = loc.coords.longitude;
                 } catch {}
               }
             }
             await workerApi.updateDeliveryStatus(job.id, status, extra);
-            load();
-          } catch (e: any) {
-            Alert.alert('Update failed', e?.message || 'Could not update status.');
-          } finally { setActing(null); }
+            reload();
+          } catch (e: unknown) {
+            Alert.alert('Update failed', getErrorMessage(e, 'Could not update status.'));
+          } finally {
+            setActing(null);
+          }
         },
       },
     ]);
@@ -108,7 +117,7 @@ export default function DriverDeliveriesScreen() {
           }
         />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {['ALL', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'].map((f) => (
+          {FILTERS.map((f) => (
             <TouchableOpacity key={f} style={[styles.chip, filter === f && styles.chipActive]} onPress={() => setFilter(f)}>
               <Text style={[styles.chipText, filter === f && styles.chipTextActive]}>{f.replace(/_/g, ' ')}</Text>
             </TouchableOpacity>
@@ -120,21 +129,25 @@ export default function DriverDeliveriesScreen() {
         data={filtered}
         keyExtractor={(d) => d.id}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
         ListHeaderComponent={
           batches.length > 0 ? (
             <View style={styles.batchBox} key="batches">
               <Text style={styles.batchTitle}>Corridor Batches ({batches.length})</Text>
               <Text style={styles.batchSub}>Grouped nearby deliveries — accept to claim the whole batch.</Text>
-              {batches.slice(0, 2).map((b: any, i: number) => (
-                <View key={b.id || i} style={styles.batchRow}>
+              {batches.slice(0, 2).map((b, i) => (
+                <View key={b.id || `batch-${i}`} style={styles.batchRow}>
                   <Text style={styles.batchName}>{b.name || `Batch ${i + 1}`} · {b.jobIds?.length ?? b.stops ?? '?'} stops</Text>
                   <Button
                     title="Accept"
                     variant="secondary"
                     onPress={async () => {
-                      try { await workerApi.acceptCorridorBatch(b.jobIds || []); load(); }
-                      catch (e: any) { Alert.alert('Error', e?.message || 'Accept failed.'); }
+                      try {
+                        await workerApi.acceptCorridorBatch(b.jobIds || []);
+                        reload();
+                      } catch (e: unknown) {
+                        Alert.alert('Error', getErrorMessage(e, 'Accept failed.'));
+                      }
                     }}
                     style={{ paddingVertical: 6, paddingHorizontal: Spacing.md }}
                   />
@@ -147,22 +160,27 @@ export default function DriverDeliveriesScreen() {
         renderItem={({ item }) => {
           const drop = item.dropoffAddress || item.deliveryAddress || item.dropoff;
           const pick = item.pickupAddress || item.pickup;
+          const nextActions = NEXT_STATUS[String(item.status).toUpperCase()] || [];
           return (
-            <TouchableOpacity style={styles.card} onPress={() => router.push(`/shared/delivery/${item.id}` as any)} activeOpacity={0.85}>
+            <TouchableOpacity
+              style={styles.card}
+              onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: item.id } })}
+              activeOpacity={0.85}
+            >
               <View style={styles.cardTop}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{item.orderNumber || `Delivery ${String(item.id).slice(0, 8)}`}</Text>
-                  <Text style={styles.cardSub}>{item.recipientName || item.customerName || 'Recipient'}</Text>
+                  <Text style={styles.cardTitle}>{item.product || item.orderNumber || `Delivery ${String(item.id).slice(0, 8)}`}</Text>
+                  <Text style={styles.cardSub}>{item.recipientName || item.buyerName || item.customerName || 'Recipient'}</Text>
                 </View>
                 <StatusBadge status={item.status} />
               </View>
               <View style={styles.addrRow}>
                 <Ionicons name="cube-outline" size={13} color={Colors.textMuted} />
-                <Text style={styles.addrText} numberOfLines={1}>{addr(pick)}</Text>
+                <Text style={styles.addrText} numberOfLines={1}>{formatAddress(pick)}</Text>
               </View>
               <View style={styles.addrRow}>
                 <Ionicons name="flag-outline" size={13} color={Colors.primary} />
-                <Text style={[styles.addrText, { color: Colors.text }]} numberOfLines={1}>{addr(drop)}</Text>
+                <Text style={[styles.addrText, { color: Colors.text }]} numberOfLines={1}>{formatAddress(drop)}</Text>
               </View>
               <View style={styles.metaRow}>
                 {item.codAmount != null || item.totalAmount != null ? (
@@ -170,19 +188,28 @@ export default function DriverDeliveriesScreen() {
                 ) : null}
                 {item.distanceKm != null ? <Text style={styles.dist}>{item.distanceKm} km</Text> : null}
               </View>
-              {(NEXT_STATUS[String(item.status).toUpperCase()] || []).length > 0 && (
+              {nextActions.length > 0 && (
                 <View style={styles.actionsRow}>
-                  {(NEXT_STATUS[String(item.status).toUpperCase()] || []).map((a) => (
+                  {nextActions.map((a) => (
                     <Button
                       key={a.status}
                       title={acting === item.id ? 'Updating…' : a.label}
-                      variant={a.status === 'DELIVERED' ? 'primary' : 'secondary'}
+                      variant={a.status === 'OPEN_COMPLETE' ? 'primary' : 'secondary'}
                       loading={acting === item.id}
-                      onPress={() => setStatus(item, a.status, a.label)}
+                      onPress={() =>
+                        a.status === 'OPEN_COMPLETE'
+                          ? router.push({ pathname: '/shared/delivery/[id]', params: { id: item.id } })
+                          : setStatus(item, a.status, a.label)
+                      }
                       style={styles.actionBtn}
                     />
                   ))}
-                  <Button title="Details" variant="outline" onPress={() => router.push(`/shared/delivery/${item.id}` as any)} style={styles.actionBtn} />
+                  <Button
+                    title="Details"
+                    variant="outline"
+                    onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: item.id } })}
+                    style={styles.actionBtn}
+                  />
                 </View>
               )}
             </TouchableOpacity>

@@ -1,56 +1,52 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, FlatList, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { buyerApi } from '../../services/buyerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { OrderCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { Order } from '../../types';
+import { ChapaInitResponse, Order } from '../../types';
 
-const FILTERS = ['ALL', 'PENDING', 'CONFIRMED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'];
+const FILTERS = ['ALL', 'PENDING_PAYMENT', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'];
+const TRACKABLE_STATUSES = new Set(['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'PARTIALLY_DELIVERED']);
+const CANCELLABLE_STATUSES = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED']);
 
 export default function BuyerOrdersScreen() {
   const router = useRouter();
-  const [items, setItems] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('ALL');
   const [paying, setPaying] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const res: any = await buyerApi.orders();
-      const d = res?.data ?? res;
-      setItems(Array.isArray(d) ? d : d?.orders || []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load orders.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
+  const fetchOrders = useCallback(async (): Promise<Order[]> => {
+    const res = await buyerApi.orders();
+    return extractList<Order>(res, 'orders');
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-  if (loading) return <LoadingView label="Loading orders…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={load} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchOrders,
+    'Failed to load orders.'
+  );
+  const items = data ?? [];
+
+  if (loading && !data) return <LoadingView label="Loading orders…" />;
+  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   const filtered = filter === 'ALL' ? items : items.filter((o) => o.status === filter);
 
   const payNow = async (o: Order) => {
     setPaying(o.id);
     try {
-      const res: any = await buyerApi.initializeChapa(o.id);
-      const d = res?.data ?? res;
+      const res = await buyerApi.initializeChapa(o.id);
+      const d = unwrapResponse<ChapaInitResponse>(res);
       const url = d?.checkoutUrl || d?.paymentUrl || d?.url;
       if (url) {
-        Linking.openURL(url);
+        await Linking.openURL(url);
       } else {
         Alert.alert('Payment', 'Payment link unavailable. Check payment status on the website.');
       }
-    } catch (e: any) {
-      Alert.alert('Payment failed', e?.message || 'Could not start payment.');
+    } catch (e: unknown) {
+      Alert.alert('Payment failed', getErrorMessage(e, 'Could not start payment.'));
     } finally {
       setPaying(null);
     }
@@ -60,10 +56,15 @@ export default function BuyerOrdersScreen() {
     Alert.alert('Cancel order', 'Cancel this order? Reserved stock will be released.', [
       { text: 'Keep', style: 'cancel' },
       {
-        text: 'Cancel Order', style: 'destructive',
+        text: 'Cancel Order',
+        style: 'destructive',
         onPress: async () => {
-          try { await buyerApi.cancelOrder(o.id); load(); }
-          catch (e: any) { Alert.alert('Cannot cancel', e?.message || 'This order can no longer be cancelled.'); }
+          try {
+            await buyerApi.cancelOrder(o.id);
+            reload();
+          } catch (e: unknown) {
+            Alert.alert('Cannot cancel', getErrorMessage(e, 'This order can no longer be cancelled.'));
+          }
         },
       },
     ]);
@@ -85,19 +86,29 @@ export default function BuyerOrdersScreen() {
         data={filtered}
         keyExtractor={(o) => o.id}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
         ListEmptyComponent={<EmptyState icon="receipt-outline" title="No orders" subtitle="Place your first order from the Market tab." />}
         renderItem={({ item }) => (
           <View>
-            <OrderCard order={item} onPress={() => router.push(`/shared/order/${item.id}` as any)} />
+            <OrderCard
+              order={item}
+              onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: item.id } })}
+            />
             <View style={styles.actionsRow}>
               {item.paymentStatus === 'PENDING' || item.paymentStatus === 'UNPAID' ? (
                 <Button title={paying === item.id ? 'Processing…' : 'Pay Now'} onPress={() => payNow(item)} loading={paying === item.id} style={styles.actionBtn} />
               ) : null}
-              {['PENDING', 'CONFIRMED'].includes(item.status) ? (
-                <Button title="Track" variant="outline" onPress={() => router.push(`/shared/order/${item.id}?tracking=1` as any)} style={styles.actionBtn} />
+              {TRACKABLE_STATUSES.has(item.status) ? (
+                <Button
+                  title="Track"
+                  variant="outline"
+                  onPress={() =>
+                    router.push({ pathname: '/shared/order/[id]', params: { id: item.id, tracking: '1' } })
+                  }
+                  style={styles.actionBtn}
+                />
               ) : null}
-              {['PENDING', 'CONFIRMED'].includes(item.status) ? (
+              {CANCELLABLE_STATUSES.has(item.status) ? (
                 <Button title="Cancel" variant="danger" onPress={() => cancel(item)} style={styles.actionBtn} />
               ) : null}
             </View>

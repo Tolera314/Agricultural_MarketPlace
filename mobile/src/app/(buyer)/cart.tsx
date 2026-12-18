@@ -25,7 +25,7 @@ export default function CartScreen() {
             icon="cart-outline"
             title="Your cart is empty"
             subtitle="Browse the Market tab and add fresh produce."
-            action={<Button title="Browse Market" onPress={() => router.push('/(buyer)/browse' as any)} style={{ marginTop: Spacing.md }} />}
+            action={<Button title="Browse Market" onPress={() => router.push('/(buyer)/browse')} style={{ marginTop: Spacing.md }} />}
           />
         }
         renderItem={({ item }) => (
@@ -63,7 +63,7 @@ export default function CartScreen() {
             <Text style={styles.subtotalLabel}>Subtotal</Text>
             <Text style={styles.subtotal}>ETB {subtotal.toLocaleString()}</Text>
           </View>
-          <Button title="Checkout" onPress={() => router.push('/(buyer)/checkout' as any)} style={styles.checkoutBtn} />
+          <Button title="Checkout" onPress={() => router.push('/(buyer)/checkout')} style={styles.checkoutBtn} />
         </View>
       )}
       <View style={{ height: items.length > 0 ? 0 : 40 }} />

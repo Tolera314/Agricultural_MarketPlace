@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -65,16 +65,31 @@ export function SupportAssistant({
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
   const listRef = useRef<FlatList<Msg>>(null);
+  const nextIdRef = useRef(1);
+  const replyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+    };
+  }, []);
+
+  const allocId = (prefix: 'u' | 'b') => {
+    const id = `${prefix}-${nextIdRef.current}`;
+    nextIdRef.current += 1;
+    return id;
+  };
 
   const send = (text?: string) => {
     const content = (text ?? input).trim();
     if (!content) return;
     setInput('');
-    const userMsg: Msg = { id: `u${Date.now()}`, from: 'user', text: content };
+    const userMsg: Msg = { id: allocId('u'), from: 'user', text: content };
     setMessages((m) => [...m, userMsg]);
     setTyping(true);
-    setTimeout(() => {
-      setMessages((m) => [...m, { id: `b${Date.now()}`, from: 'bot', text: botReply(content) }]);
+    if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+    replyTimerRef.current = setTimeout(() => {
+      setMessages((m) => [...m, { id: allocId('b'), from: 'bot', text: botReply(content) }]);
       setTyping(false);
     }, 500);
   };
@@ -82,7 +97,7 @@ export function SupportAssistant({
   const escalate = () => {
     const transcript = messages.filter((m) => m.from === 'user').map((m) => m.text).join('\n');
     onEscalate?.(transcript || input || 'Mobile app support request');
-    setMessages((m) => [...m, { id: `b${Date.now()}`, from: 'bot', text: 'I\'ve passed your conversation to our support team. They will follow up with you shortly.' }]);
+    setMessages((m) => [...m, { id: allocId('b'), from: 'bot', text: 'I\'ve passed your conversation to our support team. They will follow up with you shortly.' }]);
   };
 
   return (

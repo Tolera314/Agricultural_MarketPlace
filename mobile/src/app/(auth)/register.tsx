@@ -40,8 +40,8 @@ export default function RegisterScreen() {
       router.push({
         pathname: '/(auth)/verify-otp',
         params: { identifier: phone.trim() },
-      } as any);
-    } catch (err: any) {
+      });
+    } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Registration failed. Please try again.');
     } finally {
       setLoading(false);

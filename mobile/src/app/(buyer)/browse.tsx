@@ -1,58 +1,67 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { buyerApi } from '../../services/buyerApi';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
+import { extractList } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard, ProductCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { CategoryItem, FarmerSummary, ProductListing } from '../../types';
 
 type Tab = 'products' | 'farmers';
+type SortOption = 'nearest' | 'price_asc' | 'price_desc';
+
+interface BrowseData {
+  products: ProductListing[];
+  farmers: FarmerSummary[];
+  categories: string[];
+}
 
 export default function BuyerBrowseScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ category?: string }>();
   const [tab, setTab] = useState<Tab>('products');
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<string>(params.category || '');
-  const [sortBy, setSortBy] = useState('nearest');
-  const [products, setProducts] = useState<any[]>([]);
-  const [farmers, setFarmers] = useState<any[]>([]);
-  const [categories, setCategories] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<SortOption>('nearest');
 
-  const load = useCallback(async (q = query, cat = category, sort = sortBy) => {
-    try {
-      setError(null);
-      const [p, f, c] = await Promise.all([
-        buyerApi.products({ search: q || undefined, category: cat || undefined, sortBy: sort }).catch(() => null),
-        buyerApi.farmers().catch(() => null),
-        buyerApi.categories().catch(() => null),
-      ]);
-      const pd = p?.data ?? p;
-      setProducts(Array.isArray(pd) ? pd : pd?.products || pd?.items || []);
-      const fd = f?.data ?? f;
-      setFarmers(Array.isArray(fd) ? fd : fd?.farmers || []);
-      const cd = c?.data ?? c;
-      setCategories(Array.isArray(cd) ? cd.map((x: any) => x.name || x) : []);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load marketplace.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [query, category, sortBy]);
+  const category = selectedCategory ?? params.category ?? '';
+  const debouncedQuery = useDebouncedValue(query, 350);
 
-  // Debounced reload on filter changes; `load` is stable per query/category/sortBy.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { const t = setTimeout(() => load(), 350); return () => clearTimeout(t); }, [query, category, sortBy]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, []);
+  const fetchMarketplace = useCallback(async (): Promise<BrowseData> => {
+    const [p, f, c] = await Promise.all([
+      buyerApi.products({
+        search: debouncedQuery.trim() || undefined,
+        category: category || undefined,
+        sortBy,
+      }),
+      buyerApi.farmers().catch(() => null),
+      buyerApi.categories().catch(() => null),
+    ]);
+    const rawCats = extractList<CategoryItem | string>(c, 'categories');
+    return {
+      products: extractList<ProductListing>(p, 'products', 'items'),
+      farmers: extractList<FarmerSummary>(f, 'farmers'),
+      categories: rawCats.map((item) => (typeof item === 'string' ? item : item.name)).filter(Boolean),
+    };
+  }, [debouncedQuery, category, sortBy]);
 
-  if (loading) return <LoadingView label="Loading marketplace…" />;
-  if (error && products.length === 0 && farmers.length === 0) return <ErrorView message={error} onRetry={() => load()} />;
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchMarketplace,
+    'Failed to load marketplace.'
+  );
+
+  const products = data?.products ?? [];
+  const farmers = data?.farmers ?? [];
+  const categories = data?.categories ?? [];
+
+  if (loading && !data) return <LoadingView label="Loading marketplace…" />;
+  if (error && products.length === 0 && farmers.length === 0) {
+    return <ErrorView message={error} onRetry={reload} />;
+  }
 
   return (
     <View style={styles.screen}>
@@ -68,28 +77,39 @@ export default function BuyerBrowseScreen() {
             onChangeText={setQuery}
           />
           {query ? (
-            <TouchableOpacity onPress={() => setQuery('')}><Ionicons name="close-circle" size={16} color={Colors.textMuted} /></TouchableOpacity>
+            <TouchableOpacity onPress={() => setQuery('')}>
+              <Ionicons name="close-circle" size={16} color={Colors.textMuted} />
+            </TouchableOpacity>
           ) : null}
         </View>
         <View style={styles.tabsRow}>
           {(['products', 'farmers'] as Tab[]).map((t) => (
             <TouchableOpacity key={t} style={[styles.tab, tab === t && styles.tabActive]} onPress={() => setTab(t)}>
-              <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>{t === 'products' ? 'Products' : 'Farmers'}</Text>
+              <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
+                {t === 'products' ? 'Products' : 'Farmers'}
+              </Text>
             </TouchableOpacity>
           ))}
           <View style={{ flex: 1 }} />
-          <TouchableOpacity onPress={() => setSortBy((s) => s === 'nearest' ? 'price_asc' : s === 'price_asc' ? 'price_desc' : 'nearest')} style={styles.sortBtn}>
+          <TouchableOpacity
+            onPress={() =>
+              setSortBy((s) => (s === 'nearest' ? 'price_asc' : s === 'price_asc' ? 'price_desc' : 'nearest'))
+            }
+            style={styles.sortBtn}
+          >
             <Ionicons name="swap-vertical" size={14} color={Colors.primary} />
-            <Text style={styles.sortText}>{sortBy === 'nearest' ? 'Nearest' : sortBy === 'price_asc' ? 'Price ↑' : 'Price ↓'}</Text>
+            <Text style={styles.sortText}>
+              {sortBy === 'nearest' ? 'Nearest' : sortBy === 'price_asc' ? 'Price ↑' : 'Price ↓'}
+            </Text>
           </TouchableOpacity>
         </View>
         {tab === 'products' && categories.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
-            <TouchableOpacity style={[styles.chip, !category && styles.chipActive]} onPress={() => setCategory('')}>
+            <TouchableOpacity style={[styles.chip, !category && styles.chipActive]} onPress={() => setSelectedCategory('')}>
               <Text style={[styles.chipText, !category && styles.chipTextActive]}>All</Text>
             </TouchableOpacity>
             {categories.slice(0, 12).map((c) => (
-              <TouchableOpacity key={c} style={[styles.chip, category === c && styles.chipActive]} onPress={() => setCategory(c)}>
+              <TouchableOpacity key={c} style={[styles.chip, category === c && styles.chipActive]} onPress={() => setSelectedCategory(c)}>
                 <Text style={[styles.chipText, category === c && styles.chipTextActive]}>{c}</Text>
               </TouchableOpacity>
             ))}
@@ -104,15 +124,18 @@ export default function BuyerBrowseScreen() {
           numColumns={2}
           columnWrapperStyle={{ gap: Spacing.md }}
           contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
           ListEmptyComponent={<EmptyState icon="leaf-outline" title="No products found" subtitle="Try a different search or category." />}
           renderItem={({ item }) => (
             <ProductCard
               product={item}
               showFarmer
-              onPress={() => router.push(`/shared/product/${item.id}` as any)}
+              onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: item.id } })}
               onFavorite={async () => {
-                try { await buyerApi.toggleFavorite(item.id); load(); } catch {}
+                try {
+                  await buyerApi.toggleFavorite(item.id);
+                  reload();
+                } catch {}
               }}
             />
           )}
@@ -120,19 +143,28 @@ export default function BuyerBrowseScreen() {
       ) : (
         <FlatList
           data={farmers}
-          keyExtractor={(f) => f.id || f.userId}
+          keyExtractor={(f) => f.id || f.userId || f.farmName || 'farmer'}
           contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
           ListEmptyComponent={<EmptyState icon="people-outline" title="No farmers found" />}
-          renderItem={({ item }) => (
-            <FarmerCard
-              farmer={item}
-              onPress={() => router.push(`/shared/farmer/${item.id || item.userId}` as any)}
-              onSave={async () => {
-                try { await buyerApi.toggleSavedFarmer(item.id || item.userId); load(); } catch {}
-              }}
-            />
-          )}
+          renderItem={({ item }) => {
+            const farmerId = item.id || item.userId || '';
+            return (
+              <FarmerCard
+                farmer={item}
+                onPress={() =>
+                  farmerId && router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })
+                }
+                onSave={async () => {
+                  if (!farmerId) return;
+                  try {
+                    await buyerApi.toggleSavedFarmer(farmerId);
+                    reload();
+                  } catch {}
+                }}
+              />
+            );
+          }}
         />
       )}
     </View>

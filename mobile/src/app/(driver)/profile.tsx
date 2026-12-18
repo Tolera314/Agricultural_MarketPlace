@@ -1,34 +1,85 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
-import { authApi } from '../../services/authApi';
 import { workerApi } from '../../services/workerApi';
-import { Avatar, Button, Card, Divider, Input, Row } from '../../components/ui';
+import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { getErrorMessage, unwrapResponse } from '../../utils/format';
+import { Avatar, Button, Card, Divider, Input, LoadingView, Row, StatusBadge } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { WorkerProfile } from '../../types';
+
+const AVAILABILITIES = ['ONLINE', 'OFFLINE', 'BUSY'] as const;
 
 export default function DriverProfileScreen() {
   const router = useRouter();
   const { user, logout, refreshUser } = useAuth();
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ fullName: user?.fullName || '', phone: user?.phone || '', email: user?.email || '' });
-  const [work, setWork] = useState({ vehicleType: '', vehiclePlate: '', licenseNumber: '' });
+  const [work, setWork] = useState({
+    vehicleType: '',
+    vehiclePlate: '',
+    vehicleCapacityKg: '',
+    availability: 'OFFLINE',
+  });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const save = async () => {
-    setSaving(true); setMsg(null);
-    try {
-      await authApi.updateProfile({ fullName: form.fullName || undefined, phone: form.phone || undefined, email: form.email || undefined });
-      if (work.vehicleType || work.vehiclePlate || work.licenseNumber) {
-        await workerApi.updateProfile(work).catch(() => null);
-      }
-      await refreshUser();
-      setMsg('Profile updated.'); setEditing(false);
-    } catch (e: any) { setMsg(e?.message || 'Update failed.'); }
-    finally { setSaving(false); }
+  const fetchProfile = useCallback(async (): Promise<WorkerProfile | null> => {
+    const res = await workerApi.profile();
+    const d = unwrapResponse<{ profile?: WorkerProfile } & WorkerProfile>(res);
+    return d?.profile ?? d ?? null;
+  }, []);
+
+  const { data: workerProfile, loading, reload } = useAsyncResource(
+    fetchProfile,
+    'Failed to load worker profile.'
+  );
+
+  const toggleEdit = () => {
+    if (!editing && workerProfile) {
+      setWork({
+        vehicleType: workerProfile.vehicleType || '',
+        vehiclePlate: workerProfile.vehiclePlate || '',
+        vehicleCapacityKg:
+          workerProfile.vehicleCapacityKg != null ? String(workerProfile.vehicleCapacityKg) : '',
+        availability: workerProfile.availability || 'OFFLINE',
+      });
+    }
+    setEditing((v) => !v);
   };
+
+  const save = async () => {
+    setSaving(true);
+    setMsg(null);
+    try {
+      let parsedCapacity: number | undefined;
+      if (work.vehicleCapacityKg.trim()) {
+        const cap = Number(work.vehicleCapacityKg);
+        if (!Number.isFinite(cap) || cap <= 0) {
+          Alert.alert('Invalid capacity', 'Enter a positive vehicle capacity in kg.');
+          setSaving(false);
+          return;
+        }
+        parsedCapacity = cap;
+      }
+      await workerApi.updateProfile({
+        availability: work.availability || undefined,
+        vehicleType: work.vehicleType.trim() || undefined,
+        vehiclePlate: work.vehiclePlate.trim() || undefined,
+        vehicleCapacityKg: parsedCapacity,
+      });
+      await Promise.all([refreshUser(), Promise.resolve(reload())]);
+      setMsg('Worker profile updated.');
+      setEditing(false);
+    } catch (e: unknown) {
+      setMsg(getErrorMessage(e, 'Update failed.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading && !workerProfile) return <LoadingView label="Loading profile…" />;
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -38,7 +89,7 @@ export default function DriverProfileScreen() {
           <Text style={styles.name}>{user?.fullName || 'Driver'}</Text>
           <Text style={styles.sub}>{user?.phone || user?.email || ''}</Text>
         </View>
-        <TouchableOpacity style={styles.editBtn} onPress={() => setEditing((v) => !v)}>
+        <TouchableOpacity style={styles.editBtn} onPress={toggleEdit}>
           <Ionicons name={editing ? 'close' : 'create-outline'} size={18} color={Colors.primary} />
         </TouchableOpacity>
       </View>
@@ -51,54 +102,87 @@ export default function DriverProfileScreen() {
         <Info icon="call-outline" label="Phone" value={user?.phone || '—'} />
         <Info icon="mail-outline" label="Email" value={user?.email || '—'} />
         <Info icon="shield-checkmark-outline" label="Verified" value={user?.isVerified ? 'Yes' : 'No'} />
-        <Info icon="key-outline" label="Role" value={user?.role || 'WORKER'} />
+        <Info icon="key-outline" label="Role" value={user?.role || 'DELIVERY_WORKER'} />
+      </Card>
+
+      <Card style={{ marginTop: Spacing.md }}>
+        <View style={styles.cardHeader}>
+          <Text style={styles.sectionTitle}>Vehicle & Availability</Text>
+          {workerProfile?.availability ? <StatusBadge status={workerProfile.availability} /> : null}
+        </View>
+        <Divider />
+        <Info icon="car-outline" label="Vehicle type" value={workerProfile?.vehicleType || '—'} />
+        <Info icon="pricetag-outline" label="Plate number" value={workerProfile?.vehiclePlate || '—'} />
+        <Info
+          icon="scale-outline"
+          label="Capacity"
+          value={workerProfile?.vehicleCapacityKg != null ? `${workerProfile.vehicleCapacityKg} kg` : '—'}
+        />
       </Card>
 
       {editing && (
-        <Card>
-          <Text style={styles.sectionTitle}>Edit Profile</Text>
+        <Card style={{ marginTop: Spacing.md }}>
+          <Text style={styles.sectionTitle}>Update Vehicle & Status</Text>
           <Divider />
-          <Input label="Full name" value={form.fullName} onChangeText={(v) => setForm({ ...form, fullName: v })} />
-          <Input label="Phone" value={form.phone} onChangeText={(v) => setForm({ ...form, phone: v })} keyboardType="phone-pad" />
-          <Input label="Email" value={form.email} onChangeText={(v) => setForm({ ...form, email: v })} keyboardType="email-address" autoCapitalize="none" />
-          <Input label="Vehicle type" value={work.vehicleType} onChangeText={(v) => setWork({ ...work, vehicleType: v })} placeholder="e.g. Bajaj, Truck" />
+          <Text style={styles.availLabel}>Availability</Text>
+          <View style={styles.availRow}>
+            {AVAILABILITIES.map((av) => {
+              const active = work.availability === av;
+              return (
+                <TouchableOpacity
+                  key={av}
+                  style={[styles.availChip, active && styles.availChipActive]}
+                  onPress={() => setWork((w) => ({ ...w, availability: av }))}
+                >
+                  <Text style={[styles.availText, active && styles.availTextActive]}>{av}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <Input label="Vehicle type" value={work.vehicleType} onChangeText={(v) => setWork({ ...work, vehicleType: v })} placeholder="e.g. Bajaj, Van, Truck" />
           <Input label="Plate number" value={work.vehiclePlate} onChangeText={(v) => setWork({ ...work, vehiclePlate: v })} />
-          <Input label="License number" value={work.licenseNumber} onChangeText={(v) => setWork({ ...work, licenseNumber: v })} />
-          <Button title="Save" onPress={save} loading={saving} />
+          <Input label="Max capacity (kg)" value={work.vehicleCapacityKg} onChangeText={(v) => setWork({ ...work, vehicleCapacityKg: v })} keyboardType="numeric" />
+          <Button title="Save Changes" onPress={save} loading={saving} />
         </Card>
       )}
 
-      <Card>
+      <Card style={{ marginTop: Spacing.md }}>
         <Text style={styles.sectionTitle}>Quick Links</Text>
         <Divider />
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/(driver)/deliveries' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/(driver)/deliveries')}>
           <Ionicons name="navigate-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Delivery History</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/(driver)/earnings' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/(driver)/earnings')}>
           <Ionicons name="cash-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Earnings & Reconciliation</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/notifications' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/notifications')}>
           <Ionicons name="notifications-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Notifications</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
-        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/support' as any)}>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/support')}>
           <Ionicons name="help-buoy-outline" size={18} color={Colors.primary} />
           <Text style={styles.linkText}>Contact Support</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
       </Card>
 
-      <Button title="Sign Out" variant="danger" icon="log-out-outline" onPress={() =>
-        Alert.alert('Sign out', 'Sign out of AgriMarket?', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
-        ])
-      } style={{ marginTop: Spacing.lg }} />
+      <Button
+        title="Sign Out"
+        variant="danger"
+        icon="log-out-outline"
+        onPress={() =>
+          Alert.alert('Sign out', 'Sign out of AgriMarket?', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Sign Out', style: 'destructive', onPress: () => logout() },
+          ])
+        }
+        style={{ marginTop: Spacing.lg }}
+      />
       <View style={{ height: 100 }} />
     </ScrollView>
   );
@@ -122,7 +206,17 @@ const styles = StyleSheet.create({
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary },
   editBtn: { width: 38, height: 38, borderRadius: Radius.full, backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
   msg: { fontSize: FontSize.sm, color: Colors.success, fontWeight: '600', marginBottom: Spacing.md },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
+  availLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: Spacing.xs },
+  availRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  availChip: {
+    paddingHorizontal: Spacing.md, paddingVertical: 7, borderRadius: Radius.full,
+    backgroundColor: Colors.surfaceAlt, borderWidth: 1, borderColor: Colors.border,
+  },
+  availChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  availText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
+  availTextActive: { color: '#fff' },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 10 },
   linkText: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
 });
