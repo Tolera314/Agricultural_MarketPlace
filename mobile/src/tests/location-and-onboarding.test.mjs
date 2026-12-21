@@ -32,6 +32,7 @@ import {
 import { __getLastMockSocket } from 'socket.io-client';
 import { homeRouteForRole } from '../app/index.tsx';
 import { MAX_AVATAR_BYTES, validateAvatarAsset } from '../app/shared/account-settings.tsx';
+import { KpiTile, VerificationBanner } from '../components/dashboard.tsx';
 import { LocationStatusBadge } from '../components/map/LocationStatusBadge.tsx';
 import { LiveTrackingMap } from '../components/map/LiveTrackingMap.tsx';
 
@@ -207,13 +208,47 @@ test('Shared backend contracts: locationApi, onboardingApi, and authApi send exp
   }
 });
 
-test('homeRouteForRole enforces onboarding guard before role dashboard routing', () => {
+test('homeRouteForRole enforces onboarding guard and routes submitted/completed users directly to dashboards', () => {
   assert.equal(homeRouteForRole('BUYER', 'PENDING_ROLE'), '/(onboarding)/select-role');
   assert.equal(homeRouteForRole('FARMER', 'IN_PROGRESS'), '/(onboarding)/farmer-kyc');
   assert.equal(homeRouteForRole('DELIVERY_WORKER', 'IN_PROGRESS'), '/(onboarding)/worker-kyc');
-  assert.equal(homeRouteForRole('FARMER', 'PENDING_VERIFICATION'), '/(onboarding)/verification-status');
-  assert.equal(homeRouteForRole('DELIVERY_WORKER', 'REJECTED'), '/(onboarding)/verification-status');
+  assert.equal(homeRouteForRole('BUYER', 'IN_PROGRESS'), '/(buyer)/home');
+  assert.equal(homeRouteForRole('FARMER', 'PENDING_VERIFICATION'), '/(farmer)/dashboard');
+  assert.equal(homeRouteForRole('DELIVERY_WORKER', 'PENDING_VERIFICATION'), '/(driver)/dashboard');
+  assert.equal(homeRouteForRole('FARMER', 'REJECTED'), '/(farmer)/dashboard');
   assert.equal(homeRouteForRole('FARMER', 'COMPLETED'), '/(farmer)/dashboard');
+  assert.equal(homeRouteForRole('BUYER', 'COMPLETED'), '/(buyer)/home');
+  assert.equal(homeRouteForRole('DELIVERY_WORKER', 'COMPLETED'), '/(driver)/dashboard');
+});
+
+test('VerificationBanner and KpiTile render role dashboard verification alerts and metrics cleanly', () => {
+  const pendingHtml = renderToStaticMarkup(
+    React.createElement(VerificationBanner, {
+      status: 'PENDING',
+      justSubmitted: true,
+      onPress: () => {},
+    })
+  );
+  assert.match(pendingHtml, /KYC Submitted — Pending Review/);
+
+  const verifiedHtml = renderToStaticMarkup(
+    React.createElement(VerificationBanner, {
+      status: 'VERIFIED',
+      justSubmitted: false,
+      onPress: () => {},
+    })
+  );
+  assert.equal(verifiedHtml, '');
+
+  const tileHtml = renderToStaticMarkup(
+    React.createElement(KpiTile, {
+      label: 'Today Earnings',
+      value: 'ETB 2,400',
+      icon: 'cash',
+    })
+  );
+  assert.match(tileHtml, /Today Earnings/);
+  assert.match(tileHtml, /2,400/);
 });
 
 test('LocationStatusBadge and LiveTrackingMap render live telemetry and honest ETA states', () => {
