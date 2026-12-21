@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -15,7 +16,7 @@ import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/c
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerDashboard, FarmerSummary, Order, ProductListing } from '../../types';
 
-const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const FALLBACK_CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
   { label: 'Fruits', icon: 'flower-outline' },
   { label: 'Grains', icon: 'grid-outline' },
@@ -24,11 +25,20 @@ const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Spices', icon: 'flame-outline' },
 ];
 
+const RADIUS_OPTIONS = [5, 10, 15, 20];
+
 interface HomeData {
   dash: BuyerDashboard | null;
   farmers: FarmerSummary[];
   products: ProductListing[];
   orders: Order[];
+}
+
+function timeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
 }
 
 export default function BuyerHomeScreen() {
@@ -37,6 +47,7 @@ export default function BuyerHomeScreen() {
   const { user } = useAuth();
   const { count: cartCount } = useCart();
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [radiusKm, setRadiusKm] = useState(10);
 
   useEffect(() => {
     let active = true;
@@ -60,7 +71,7 @@ export default function BuyerHomeScreen() {
   const fetchHome = useCallback(async (): Promise<HomeData> => {
     const [d, f, p, o] = await Promise.all([
       buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null),
-      buyerApi.farmers(gps?.latitude, gps?.longitude, 20).catch(() => null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude, gps ? radiusKm : undefined).catch(() => null),
       buyerApi.products({ limit: 10 }).catch(() => null),
       buyerApi.orders().catch(() => null),
     ]);
@@ -70,7 +81,7 @@ export default function BuyerHomeScreen() {
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
     };
-  }, [gps?.latitude, gps?.longitude]);
+  }, [gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,

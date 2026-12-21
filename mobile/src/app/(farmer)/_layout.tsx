@@ -74,6 +74,7 @@ export default function FarmerLayout() {
       />
       <Tabs.Screen name="product-new" options={{ href: null }} />
       <Tabs.Screen name="product-edit" options={{ href: null }} />
+      <Tabs.Screen name="earnings" options={{ href: null }} />
     </Tabs>
   );
 }

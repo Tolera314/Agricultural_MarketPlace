@@ -20,6 +20,15 @@ interface DriverHomeData {
   profile: WorkerProfile | null;
   active: DeliveryJob | null;
   offers: DeliveryOffer[];
+  unreadNotifs: number;
+}
+
+const ACTIVE_STATUSES = ['HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE', 'ASSIGNED'];
+
+function activityTitle(status?: string): string {
+  const s = (status || '').toUpperCase();
+  if (s === 'DELIVERED') return 'Delivery completed';
+  return `Delivery ${s.replace(/_/g, ' ').toLowerCase() || 'update'}`;
 }
 
 const DUTY_STATES = ['ONLINE', 'BUSY', 'OFFLINE'] as const;
@@ -37,6 +46,7 @@ export default function DriverDashboardScreen() {
       workerApi.profile().catch(() => null),
       workerApi.activeDelivery().catch(() => null),
       workerApi.offers().catch(() => null),
+      workerApi.notifications().catch(() => null),
     ]);
     const dash = unwrapResponse<WorkerDashboard>(d);
     const profEnvelope = unwrapResponse<{ profile?: WorkerProfile } & WorkerProfile>(p);
@@ -48,11 +58,13 @@ export default function DriverDashboardScreen() {
       else if ('job' in activePayload && activePayload.job) activeJob = activePayload.job;
       else if ('id' in activePayload) activeJob = activePayload as DeliveryJob;
     }
+    const notifs = extractList<Notification>(n, 'notifications', 'items');
     return {
       dash,
       profile,
       active: activeJob,
       offers: extractList<DeliveryOffer>(o, 'offers'),
+      unreadNotifs: notifs.filter((x) => !x.isRead && !x.readAt).length,
     };
   }, []);
 
@@ -70,7 +82,7 @@ export default function DriverDashboardScreen() {
   const pendingCod = metrics?.pendingCodBalance ?? 0;
 
   const tracker = useDriverLocationTracker({
-    enabled: Boolean(active?.id && ['HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'].includes(activeStatus)),
+    enabled: Boolean(active?.id && ACTIVE_STATUSES.includes(activeStatus)),
     deliveryJobId: active?.id,
   });
 
@@ -130,6 +142,11 @@ export default function DriverDashboardScreen() {
             </TouchableOpacity>
             <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
               <Ionicons name="notifications-outline" size={20} color={Colors.text} />
+              {(data?.unreadNotifs ?? 0) > 0 ? (
+                <View style={styles.notifBadge}>
+                  <Text style={styles.notifBadgeText}>{data!.unreadNotifs > 9 ? '9+' : data!.unreadNotifs}</Text>
+                </View>
+              ) : null}
             </TouchableOpacity>
           </View>
 
@@ -320,7 +337,44 @@ export default function DriverDashboardScreen() {
                       <Text style={styles.rejectText}>Decline</Text>
                     </TouchableOpacity>
                   </View>
-                </View>
+                );
+              })}
+            </>
+          )}
+
+          {recentActivity.length > 0 && (
+            <>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>Recent Activity</Text>
+                <TouchableOpacity onPress={() => router.push('/(driver)/deliveries')}>
+                  <Text style={styles.seeAll}>View all</Text>
+                </TouchableOpacity>
+              </View>
+              {recentActivity.map((a) => (
+                <Card key={a.id} style={styles.activityCard}>
+                  <View style={styles.activityIcon}>
+                    <Ionicons
+                      name={a.status === 'DELIVERED' ? 'checkmark-circle' : 'bicycle'}
+                      size={18}
+                      color={a.status === 'DELIVERED' ? Colors.success : Colors.primary}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.activityTitle}>{activityTitle(a.status)}</Text>
+                    <Text style={styles.activitySub} numberOfLines={1}>
+                      {a.product || 'Produce'}
+                      {a.dropoffAddress ? ` · ${a.dropoffAddress}` : ''}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    {a.deliveryFee != null ? (
+                      <Text style={styles.activityFee}>ETB {Number(a.deliveryFee).toLocaleString()}</Text>
+                    ) : null}
+                    <Text style={styles.activityTime}>
+                      {a.occurredAt ? new Date(a.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
+                    </Text>
+                  </View>
+                </Card>
               ))}
             </>
           ) : null}
@@ -463,9 +517,13 @@ const styles = StyleSheet.create({
   offerSub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
   offerRoute: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 4 },
   offerActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  acceptBtn: { flex: 1, backgroundColor: Colors.primary, borderRadius: Radius.lg, paddingVertical: 10, alignItems: 'center' },
+  acceptBtn: {
+    flex: 1, backgroundColor: Colors.primary, borderRadius: Radius.lg, paddingVertical: 10, alignItems: 'center',
+  },
   acceptText: { color: '#fff', fontWeight: '800', fontSize: FontSize.sm },
-  rejectBtn: { flex: 1, borderWidth: 1, borderColor: Colors.danger, borderRadius: Radius.lg, paddingVertical: 10, alignItems: 'center' },
+  rejectBtn: {
+    flex: 1, borderWidth: 1, borderColor: Colors.danger, borderRadius: Radius.lg, paddingVertical: 10, alignItems: 'center',
+  },
   rejectText: { color: Colors.danger, fontWeight: '800', fontSize: FontSize.sm },
   quickFooter: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
   quickLink: {
