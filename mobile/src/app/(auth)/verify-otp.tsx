@@ -13,6 +13,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
+import { homeRouteForRole } from '../index';
 
 export default function VerifyOtpScreen() {
   const router = useRouter();
@@ -36,8 +37,9 @@ export default function VerifyOtpScreen() {
     try {
       const data = await verifyOTP(id, code.trim());
       if (data?.accessToken || data?.token || data?.user) {
-        await adoptSession(data);
-        router.replace('/');
+        const adopted = await adoptSession(data);
+        const nextUser = adopted ?? data.user;
+        router.replace(homeRouteForRole(nextUser?.role, nextUser?.onboardingStatus));
       } else {
         router.replace('/(auth)/login');
       }

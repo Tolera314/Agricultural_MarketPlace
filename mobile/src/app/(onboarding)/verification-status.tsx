@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
+import { homeRouteForRole } from '../index';
 import { onboardingApi } from '../../services/onboardingApi';
 import { unwrapResponse } from '../../utils/format';
 import { Button, Card, ScreenHeader, StatusBadge } from '../../components/ui';
@@ -11,6 +13,7 @@ import { OnboardingStatusResponse } from '../../types';
 
 export default function VerificationStatusScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, refreshUser, logout } = useAuth();
   const [statusData, setStatusData] = useState<OnboardingStatusResponse | null>(null);
   const [checking, setChecking] = useState(false);
@@ -24,7 +27,7 @@ export default function VerificationStatusScreen() {
         setStatusData(d);
         if (d.onboardingStatus === 'COMPLETED') {
           await refreshUser();
-          router.replace('/');
+          router.replace(homeRouteForRole(d.role, d.onboardingStatus));
         }
       }
     } catch {
@@ -45,7 +48,7 @@ export default function VerificationStatusScreen() {
           setStatusData(d);
           if (d.onboardingStatus === 'COMPLETED') {
             await refreshUser();
-            if (active) router.replace('/');
+            if (active) router.replace(homeRouteForRole(d.role, d.onboardingStatus));
           }
         }
       })
@@ -61,7 +64,10 @@ export default function VerificationStatusScreen() {
   const rejected = verificationStatus === 'REJECTED' || onboardingStatus === 'REJECTED';
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+    >
       <ScreenHeader
         title="Application Review"
         subtitle={role ? `${role.replace(/_/g, ' ')} verification` : undefined}
@@ -118,17 +124,9 @@ export default function VerificationStatusScreen() {
         )}
 
         <Button
-          title="Open Dashboard Preview"
+          title="Go to My Dashboard"
           variant="outline"
-          onPress={() =>
-            router.replace(
-              role === 'FARMER'
-                ? '/(farmer)/dashboard'
-                : role === 'DELIVERY_WORKER'
-                ? '/(driver)/dashboard'
-                : '/(buyer)/home'
-            )
-          }
+          onPress={() => router.replace(homeRouteForRole(role, onboardingStatus))}
         />
 
         <Button

@@ -1,17 +1,19 @@
+import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, unwrapResponse } from '../../utils/format';
-import { ErrorView, LoadingView } from '../../components/ui';
+import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
+import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerDashboard, FarmerSummary, Order, ProductListing } from '../../types';
-import React, { useCallback, useEffect, useState } from 'react';
 
 const CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
@@ -31,6 +33,7 @@ interface HomeData {
 
 export default function BuyerHomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { count: cartCount } = useCart();
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -38,7 +41,11 @@ export default function BuyerHomeScreen() {
   useEffect(() => {
     let active = true;
     Location.getForegroundPermissionsAsync()
-      .then((perm) => (perm.status === 'granted' ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) : null))
+      .then((perm) =>
+        perm.status === 'granted'
+          ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+          : null
+      )
       .then((pos) => {
         if (active && pos) {
           setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
@@ -65,6 +72,11 @@ export default function BuyerHomeScreen() {
     };
   }, [gps?.latitude, gps?.longitude]);
 
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
+    fetchHome,
+    'Failed to load marketplace.'
+  );
+
   const detectNearbyGps = async () => {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
@@ -76,57 +88,80 @@ export default function BuyerHomeScreen() {
     }
   };
 
-  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
-    fetchHome,
-    'Failed to load marketplace.'
-  );
-
-  if (loading && !data) return <LoadingView label="Loading marketplace…" />;
+  if (loading && !data) return <DashboardSkeleton />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
   const metrics = data?.dash?.metrics;
+  const unreadCount = data?.dash?.unreadNotificationsCount ?? 0;
   const farmers = data?.farmers ?? [];
   const products = data?.products ?? [];
   const orders = data?.orders ?? [];
-  const activeOrders =
-    metrics?.ongoingDeliveries ??
-    orders.filter((o) => !['DELIVERED', 'CANCELLED', 'COMPLETED', 'REFUNDED'].includes(o.status)).length;
+  const activeOrdersList = orders.filter(
+    (o) => !['DELIVERED', 'CANCELLED', 'COMPLETED', 'REFUNDED'].includes(String(o.status).toUpperCase())
+  );
+  const activeOrders = metrics?.ongoingDeliveries ?? activeOrdersList.length;
+  const spotlightOrder = activeOrdersList.find((o) => Boolean(o.deliveryJobId)) ?? activeOrdersList[0] ?? null;
 
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: Math.max(insets.top + Spacing.sm, Spacing.lg) },
+      ]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
       <View style={styles.headerRow}>
-        <View style={{ flex: 1 }}>
+        <Avatar uri={user?.avatarUrl} name={user?.fullName} size={44} />
+        <View style={{ flex: 1, marginLeft: Spacing.md }}>
           <Text style={styles.greeting}>Hello, {user?.fullName?.split(' ')[0] || 'Buyer'}</Text>
-          <Text style={styles.sub}>Fresh produce from Ethiopian farmers</Text>
+          <TouchableOpacity onPress={detectNearbyGps} style={styles.locPill} activeOpacity={0.8}>
+            <Ionicons name="location" size={12} color={gps ? Colors.success : Colors.primary} />
+            <Text style={styles.locPillText}>{gps ? 'GPS Active · Near You' : 'Enable GPS Nearby'}</Text>
+          </TouchableOpacity>
         </View>
         <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart')}>
             <Ionicons name="cart-outline" size={20} color={Colors.text} />
             {cartCount > 0 ? (
-              <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount}</Text></View>
+              <View style={styles.cartBadge}>
+                <Text style={styles.cartBadgeText}>{cartCount}</Text>
+              </View>
             ) : null}
           </TouchableOpacity>
           <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
             <Ionicons name="notifications-outline" size={20} color={Colors.text} />
+            {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
           </TouchableOpacity>
         </View>
       </View>
 
-      <TouchableOpacity style={styles.searchBar} onPress={() => router.push('/(buyer)/browse')}>
-        <Ionicons name="search" size={16} color={Colors.textMuted} />
-        <Text style={styles.searchText}>Search produce, farmers, categories…</Text>
+      <TouchableOpacity style={styles.searchBar} onPress={() => router.push('/(buyer)/browse')} activeOpacity={0.85}>
+        <Ionicons name="search" size={17} color={Colors.textMuted} />
+        <Text style={styles.searchText}>Search fresh produce, farmers, categories…</Text>
+        <Ionicons name="options-outline" size={16} color={Colors.primary} />
       </TouchableOpacity>
 
-      <View style={styles.promoBanner}>
+      <View style={styles.heroCard}>
+        <View style={styles.heroDecor} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.promoTitle}>Fresh from Ethiopian farms</Text>
-          <Text style={styles.promoSub}>Buy direct · Fair prices · Verified growers</Text>
+          <View style={styles.heroTag}>
+            <Ionicons name="sparkles" size={11} color="#D1FAE5" />
+            <Text style={styles.heroTagText}>FARM-DIRECT MARKETPLACE</Text>
+          </View>
+          <Text style={styles.heroTitle}>Fresh from Ethiopian farms</Text>
+          <Text style={styles.heroSub}>Fair harvest pricing · Verified growers · Live tracking</Text>
+          <View style={styles.heroBtns}>
+            <TouchableOpacity style={styles.heroCta} onPress={() => router.push('/(buyer)/browse')}>
+              <Text style={styles.heroCtaText}>Explore Produce</Text>
+              <Ionicons name="arrow-forward" size={14} color={Colors.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.heroGhost} onPress={() => router.push('/shared/farmers')}>
+              <Ionicons name="map-outline" size={14} color="#fff" />
+              <Text style={styles.heroGhostText}>Farmer Map</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-        <Ionicons name="leaf" size={36} color="rgba(255,255,255,0.85)" />
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
@@ -136,7 +171,7 @@ export default function BuyerHomeScreen() {
             style={styles.catChip}
             onPress={() => router.push({ pathname: '/(buyer)/browse', params: { category: c.label } })}
           >
-            <Ionicons name={c.icon} size={18} color={Colors.primary} />
+            <Ionicons name={c.icon} size={17} color={Colors.primary} />
             <Text style={styles.catText}>{c.label}</Text>
           </TouchableOpacity>
         ))}
@@ -144,46 +179,70 @@ export default function BuyerHomeScreen() {
 
       <View style={styles.statsRow}>
         <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
-        <StatCard label="Active" value={activeOrders} icon="navigate" tint="#DBEAFE" />
-        <StatCard label="Saved Farmers" value={metrics?.savedFarmers ?? '—'} icon="heart" tint="#FEE2E2" />
+        <StatCard label="In Delivery" value={activeOrders} icon="navigate" tint="#DBEAFE" />
+        <StatCard label="Saved Farms" value={metrics?.savedFarmers ?? '—'} icon="heart" tint="#FEE2E2" />
       </View>
 
+      {spotlightOrder ? (
+        <TouchableOpacity
+          style={styles.trackSpotlight}
+          activeOpacity={0.85}
+          onPress={() =>
+            router.push({
+              pathname: '/shared/order/[id]',
+              params: { id: spotlightOrder.id, tracking: '1' },
+            })
+          }
+        >
+          <View style={styles.trackIcon}>
+            <Ionicons name="bicycle" size={20} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.trackTitle}>
+              Active Order · {spotlightOrder.orderNumber || String(spotlightOrder.id).slice(0, 8)}
+            </Text>
+            <Text style={styles.trackSub}>Tap to open live delivery map & route ETA</Text>
+          </View>
+          <StatusBadge status={spotlightOrder.status} />
+        </TouchableOpacity>
+      ) : null}
+
       <View style={styles.sectionHeader}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={styles.sectionTitle}>Farmers Near You</Text>
+        <Text style={styles.sectionTitle}>Farmers Near You</Text>
+        <View style={styles.sectionActions}>
           <TouchableOpacity onPress={detectNearbyGps}>
-            <Text style={styles.seeAll}>{gps ? 'GPS Sorted · Refresh' : 'Use GPS'}</Text>
+            <Text style={styles.seeAll}>{gps ? 'Refresh GPS' : 'Use GPS'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/shared/farmers')}>
+            <Text style={styles.seeAll}>Map & All</Text>
           </TouchableOpacity>
         </View>
       </View>
       {farmers.length === 0 ? (
         <Text style={styles.muted}>No verified farmers in your area yet.</Text>
       ) : (
-        farmers.slice(0, 5).map((f) => {
-          const farmerId = f.id || f.userId || '';
-          return (
-            <FarmerCard
-              key={farmerId}
-              farmer={f}
-              onPress={() => router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })}
-              onSave={async () => {
-                if (!farmerId) return;
-                try {
-                  await buyerApi.toggleSavedFarmer(farmerId);
-                  reload();
-                } catch {}
-              }}
-            />
-          );
-        })
+        <View style={{ gap: Spacing.sm }}>
+          {farmers.slice(0, 4).map((f) => {
+            const farmerId = f.id || f.userId || '';
+            return (
+              <FarmerCard
+                key={farmerId}
+                farmer={f}
+                onPress={() => router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })}
+                onSave={async () => {
+                  if (!farmerId) return;
+                  try {
+                    await buyerApi.toggleSavedFarmer(farmerId);
+                    reload();
+                  } catch {}
+                }}
+              />
+            );
+          })}
+        </View>
       )}
-      {farmers.length > 5 ? (
-        <TouchableOpacity onPress={() => router.push('/shared/farmers')} style={{ marginTop: Spacing.sm }}>
-          <Text style={styles.seeAll}>View all farmers →</Text>
-        </TouchableOpacity>
-      ) : null}
 
-      <View style={styles.sectionHeader}>
+      <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
         <Text style={styles.sectionTitle}>Fresh This Week</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/browse')}>
           <Text style={styles.seeAll}>Browse all</Text>
@@ -206,24 +265,29 @@ export default function BuyerHomeScreen() {
         ))}
       </ScrollView>
 
-      <View style={styles.sectionHeader}>
+      <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
         <Text style={styles.sectionTitle}>Recent Orders</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/orders')}>
           <Text style={styles.seeAll}>See all</Text>
         </TouchableOpacity>
       </View>
       {orders.length === 0 ? (
-        <Text style={styles.muted}>No orders yet — start shopping from the Market tab.</Text>
+        <View style={styles.emptyCard}>
+          <Ionicons name="bag-handle-outline" size={26} color={Colors.textMuted} />
+          <Text style={styles.muted}>No orders yet — explore harvests from the Market tab.</Text>
+        </View>
       ) : (
-        orders.slice(0, 3).map((o) => (
-          <OrderCard
-            key={o.id}
-            order={o}
-            onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: o.id } })}
-          />
-        ))
+        <View style={{ gap: Spacing.sm }}>
+          {orders.slice(0, 3).map((o) => (
+            <OrderCard
+              key={o.id}
+              order={o}
+              onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: o.id } })}
+            />
+          ))}
+        </View>
       )}
-      <View style={{ height: 100 }} />
+      <View style={{ height: Spacing.xxxl }} />
     </ScrollView>
   );
 }
@@ -233,39 +297,151 @@ const styles = StyleSheet.create({
   content: { padding: Spacing.lg },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.md },
   greeting: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text },
-  sub: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  locPill: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  locPillText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
   iconBtn: {
-    width: 40, height: 40, borderRadius: Radius.full, backgroundColor: Colors.surface,
-    borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cartBadge: {
-    position: 'absolute', top: -4, right: -4, backgroundColor: Colors.danger,
-    borderRadius: Radius.full, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3,
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: Colors.danger,
+    borderRadius: Radius.full,
+    minWidth: 17,
+    height: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
   },
   cartBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  unreadDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.danger,
+  },
   searchBar: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surface,
-    borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
-    paddingHorizontal: Spacing.lg, paddingVertical: 12, marginBottom: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 12,
+    marginBottom: Spacing.md,
   },
-  searchText: { color: Colors.textMuted, fontSize: FontSize.sm },
-  promoBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
-    backgroundColor: Colors.primary, borderRadius: Radius.xl,
-    padding: Spacing.lg, marginBottom: Spacing.md,
+  searchText: { flex: 1, color: Colors.textMuted, fontSize: FontSize.sm },
+  heroCard: {
+    overflow: 'hidden',
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.xxl,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    shadowColor: '#052E16',
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
-  promoTitle: { color: '#fff', fontSize: FontSize.lg, fontWeight: '800' },
-  promoSub: { color: '#D1FAE5', fontSize: FontSize.xs, marginTop: 2 },
+  heroDecor: {
+    position: 'absolute',
+    right: -30,
+    top: -30,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  heroTag: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 4 },
+  heroTagText: { fontSize: 10, fontWeight: '800', color: '#D1FAE5', letterSpacing: 0.8 },
+  heroTitle: { color: '#fff', fontSize: FontSize.xl, fontWeight: '800' },
+  heroSub: { color: '#D1FAE5', fontSize: FontSize.xs, marginTop: 3 },
+  heroBtns: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
+  heroCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#fff',
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+  },
+  heroCtaText: { color: Colors.primary, fontSize: FontSize.xs, fontWeight: '800' },
+  heroGhost: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+  },
+  heroGhostText: { color: '#fff', fontSize: FontSize.xs, fontWeight: '700' },
   catRow: { gap: Spacing.sm, paddingBottom: Spacing.md },
   catChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: Colors.surface, borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border,
-    paddingHorizontal: Spacing.md, paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
   },
   catText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text },
-  statsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.lg },
-  sectionHeader: { marginBottom: Spacing.sm, marginTop: Spacing.sm },
+  statsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  trackSpotlight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.infoBg,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.info + '33',
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
+  },
+  trackIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.info,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  trackTitle: { fontSize: FontSize.sm, fontWeight: '800', color: '#1E3A8A' },
+  trackSub: { fontSize: FontSize.xs, color: '#1D4ED8', marginTop: 1 },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  sectionActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text },
-  seeAll: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary, marginTop: 4 },
-  muted: { fontSize: FontSize.sm, color: Colors.textMuted, paddingVertical: Spacing.md },
+  seeAll: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
+  emptyCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  muted: { fontSize: FontSize.sm, color: Colors.textMuted, textAlign: 'center' },
 });

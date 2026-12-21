@@ -1,13 +1,15 @@
 import React, { useCallback } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { farmerApi } from '../../services/farmerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, unwrapResponse } from '../../utils/format';
-import { Avatar, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
-import { StatCard, OrderCard } from '../../components/cards';
+import { Avatar, ErrorView } from '../../components/ui';
+import { DashboardSkeleton, KpiTile, VerificationBanner } from '../../components/dashboard';
+import { OrderCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { FarmerDashboard, Order } from '../../types';
 
@@ -18,6 +20,8 @@ interface FarmerOverviewData {
 
 export default function FarmerDashboardScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { onboardingSubmitted } = useLocalSearchParams<{ onboardingSubmitted?: string }>();
   const { user } = useAuth();
 
   const fetchOverview = useCallback(async (): Promise<FarmerOverviewData> => {
@@ -36,7 +40,7 @@ export default function FarmerDashboardScreen() {
     'Failed to load dashboard.'
   );
 
-  if (loading && !data) return <LoadingView label="Loading your farm…" />;
+  if (loading && !data) return <DashboardSkeleton />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
   const metrics = data?.dashboard?.metrics;
@@ -44,63 +48,143 @@ export default function FarmerDashboardScreen() {
   const profile = data?.dashboard?.profile;
   const verification = profile?.verificationStatus;
   const totalRevenue = metrics?.totalRevenue ?? 0;
+  const reviewsCount = metrics?.reviewsCount ?? 0;
+  const averageRating = metrics?.averageRating ?? metrics?.rating ?? null;
+  const hasRatings = averageRating != null && averageRating > 0 && reviewsCount > 0;
+  const farmLocationText = [profile?.woreda, profile?.region].filter(Boolean).join(', ');
 
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: Math.max(insets.top + Spacing.sm, Spacing.lg) },
+      ]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
       <View style={styles.headerRow}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-          <Avatar uri={user?.avatarUrl} name={user?.fullName} size={44} />
+        <TouchableOpacity
+          style={styles.profileHead}
+          onPress={() => router.push('/(farmer)/profile')}
+          activeOpacity={0.85}
+        >
+          <Avatar uri={user?.avatarUrl} name={user?.fullName} size={46} />
           <View style={{ marginLeft: Spacing.md, flex: 1 }}>
-            <Text style={styles.greeting}>Hello, {user?.fullName?.split(' ')[0] || 'Farmer'}</Text>
-            <Text style={styles.farmName} numberOfLines={1}>{profile?.farmName || 'Your Farm'}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.greeting} numberOfLines={1}>
+                Hello, {user?.fullName?.split(' ')[0] || 'Farmer'}
+              </Text>
+              {verification === 'VERIFIED' ? (
+                <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
+              ) : null}
+            </View>
+            <Text style={styles.farmName} numberOfLines={1}>
+              {profile?.farmName || 'Your Farm'}
+              {farmLocationText ? ` · ${farmLocationText}` : ''}
+            </Text>
           </View>
-        </View>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
           <Ionicons name="notifications-outline" size={20} color={Colors.text} />
         </TouchableOpacity>
       </View>
 
-      {verification && verification !== 'VERIFIED' ? (
-        <TouchableOpacity style={styles.verifyBanner} onPress={() => router.push('/(farmer)/profile')}>
-          <Ionicons name="shield-checkmark-outline" size={18} color={Colors.warning} />
-          <Text style={styles.verifyText}>
-            Verification: {String(verification).replace(/_/g, ' ')} — tap to view status
-          </Text>
-        </TouchableOpacity>
-      ) : null}
+      <VerificationBanner
+        status={verification}
+        note={profile?.verificationNote}
+        justSubmitted={onboardingSubmitted === '1'}
+        onPress={() => router.push('/(onboarding)/verification-status')}
+      />
 
-      <ScreenHeader title="Farm Overview" subtitle="Real-time snapshot of your marketplace activity" />
-
-      <View style={styles.statsGrid}>
-        <StatCard label="Products" value={metrics?.totalProducts ?? 0} icon="leaf" />
-        <StatCard label="Active" value={metrics?.activeProducts ?? 0} icon="checkmark-circle" tint="#DCFCE7" />
-        <StatCard label="Pending Orders" value={metrics?.pendingOrders ?? 0} icon="time" tint="#FEF3C7" />
-        <StatCard label="Total Orders" value={metrics?.totalOrders ?? 0} icon="trophy" tint="#DBEAFE" />
-      </View>
-
-      {totalRevenue > 0 ? (
-        <View style={styles.salesCard}>
-          <Ionicons name="cash" size={20} color={Colors.primary} />
-          <View style={{ marginLeft: Spacing.md }}>
-            <Text style={styles.salesLabel}>Total Revenue</Text>
-            <Text style={styles.salesValue}>ETB {Number(totalRevenue).toLocaleString()}</Text>
+      <View style={styles.heroCard}>
+        <View style={styles.heroDecor} />
+        <View style={styles.heroTop}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroLabel}>TOTAL FARM REVENUE</Text>
+            <Text style={styles.heroRevenue}>ETB {Number(totalRevenue).toLocaleString()}</Text>
+          </View>
+          <View style={styles.ratingPill}>
+            <Ionicons name="star" size={13} color="#FBBF24" />
+            <Text style={styles.ratingText}>
+              {hasRatings ? `${Number(averageRating).toFixed(1)} (${reviewsCount})` : 'No reviews yet'}
+            </Text>
           </View>
         </View>
-      ) : null}
 
-      <View style={styles.quickRow}>
-        <TouchableOpacity style={styles.quickBtn} onPress={() => router.push('/(farmer)/products')}>
-          <Ionicons name="add-circle" size={20} color="#fff" />
-          <Text style={styles.quickText}>Add Product</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.quickBtnSecondary} onPress={() => router.push('/(farmer)/orders')}>
-          <Ionicons name="cart-outline" size={18} color={Colors.primary} />
-          <Text style={[styles.quickText, { color: Colors.primary }]}>View Orders</Text>
-        </TouchableOpacity>
+        <View style={styles.heroActions}>
+          <TouchableOpacity
+            style={styles.heroPrimaryBtn}
+            onPress={() => router.push('/(farmer)/product-new')}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="add-circle" size={17} color={Colors.primary} />
+            <Text style={styles.heroPrimaryText}>Add Produce</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.heroSecondaryBtn}
+            onPress={() => router.push('/(farmer)/orders')}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="receipt-outline" size={16} color="#fff" />
+            <Text style={styles.heroSecondaryText}>Orders ({metrics?.pendingOrders ?? 0})</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <View style={styles.kpiGrid}>
+        <KpiTile
+          label="Listed Products"
+          value={metrics?.totalProducts ?? 0}
+          icon="leaf"
+          onPress={() => router.push('/(farmer)/products')}
+        />
+        <KpiTile
+          label="Active Stock"
+          value={metrics?.activeProducts ?? 0}
+          icon="checkmark-circle"
+          tint="#DCFCE7"
+          iconColor="#15803D"
+          onPress={() => router.push('/(farmer)/products')}
+        />
+        <KpiTile
+          label="Pending Orders"
+          value={metrics?.pendingOrders ?? 0}
+          icon="time"
+          tint="#FEF3C7"
+          iconColor="#B45309"
+          onPress={() => router.push('/(farmer)/orders')}
+        />
+        <KpiTile
+          label="Total Orders"
+          value={metrics?.totalOrders ?? 0}
+          icon="trophy"
+          tint="#DBEAFE"
+          iconColor="#1D4ED8"
+          onPress={() => router.push('/(farmer)/orders')}
+        />
+      </View>
+
+      <View style={styles.shortcutsCard}>
+        <Shortcut
+          icon="add-outline"
+          label="New Crop"
+          onPress={() => router.push('/(farmer)/product-new')}
+        />
+        <Shortcut
+          icon="cube-outline"
+          label="My Listings"
+          onPress={() => router.push('/(farmer)/products')}
+        />
+        <Shortcut
+          icon="chatbubbles-outline"
+          label="Messages"
+          onPress={() => router.push('/(farmer)/messages')}
+        />
+        <Shortcut
+          icon="location-outline"
+          label="Farm Pin"
+          onPress={() => router.push('/(farmer)/profile')}
+        />
       </View>
 
       <View style={styles.sectionHeader}>
@@ -112,20 +196,45 @@ export default function FarmerDashboardScreen() {
       {recentOrders.length === 0 ? (
         <View style={styles.emptyInline}>
           <Ionicons name="receipt-outline" size={28} color={Colors.textMuted} />
-          <Text style={styles.emptyInlineText}>No orders yet — they will appear here when buyers purchase your produce.</Text>
+          <Text style={styles.emptyInlineText}>
+            No orders yet — they will appear here as soon as buyers purchase your produce.
+          </Text>
         </View>
       ) : (
-        recentOrders.slice(0, 3).map((o) => (
-          <OrderCard
-            key={o.id}
-            order={o}
-            onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: o.id } })}
-          />
-        ))
+        <View style={{ gap: Spacing.sm }}>
+          {recentOrders.slice(0, 4).map((o) => (
+            <OrderCard
+              key={o.id}
+              order={o}
+              onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: o.id } })}
+            />
+          ))}
+        </View>
       )}
 
-      <View style={{ height: 100 }} />
+      <View style={{ height: Spacing.xxxl }} />
     </ScrollView>
+  );
+}
+
+function Shortcut({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity style={styles.shortcutItem} onPress={onPress} activeOpacity={0.8}>
+      <View style={styles.shortcutIcon}>
+        <Ionicons name={icon} size={19} color={Colors.primary} />
+      </View>
+      <Text style={styles.shortcutLabel} numberOfLines={1}>
+        {label}
+      </Text>
+    </TouchableOpacity>
   );
 }
 
@@ -133,44 +242,113 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background },
   content: { padding: Spacing.lg },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.md },
-  greeting: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text },
-  farmName: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  profileHead: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  greeting: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text },
+  farmName: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary, marginTop: 2 },
   iconBtn: {
-    width: 40, height: 40, borderRadius: Radius.full,
-    backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
-    alignItems: 'center', justifyContent: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  verifyBanner: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: Colors.warningBg, borderRadius: Radius.lg,
-    padding: Spacing.md, marginBottom: Spacing.md,
+  heroCard: {
+    overflow: 'hidden',
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.xxl,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    shadowColor: '#052E16',
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
-  verifyText: { flex: 1, fontSize: FontSize.xs, fontWeight: '600', color: '#92400E' },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.md },
-  salesCard: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: Colors.surface, borderRadius: Radius.xl,
-    borderWidth: 1, borderColor: Colors.border, padding: Spacing.lg, marginBottom: Spacing.md,
+  heroDecor: {
+    position: 'absolute',
+    right: -28,
+    top: -28,
+    width: 124,
+    height: 124,
+    borderRadius: 62,
+    backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  salesLabel: { fontSize: FontSize.xs, color: Colors.textSecondary },
-  salesValue: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.primary },
-  quickRow: { flexDirection: 'row', gap: Spacing.md, marginBottom: Spacing.xl },
-  quickBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: Colors.primary, borderRadius: Radius.lg, paddingVertical: 12,
+  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  heroLabel: { fontSize: 10, fontWeight: '800', color: '#A7F3D0', letterSpacing: 0.8 },
+  heroRevenue: { fontSize: FontSize.xxxl, fontWeight: '800', color: '#fff', marginTop: 4 },
+  ratingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 5,
   },
-  quickBtnSecondary: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    backgroundColor: Colors.surface, borderRadius: Radius.lg, paddingVertical: 12,
-    borderWidth: 1, borderColor: Colors.primary,
+  ratingText: { color: '#fff', fontSize: FontSize.xs, fontWeight: '700' },
+  heroActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.lg },
+  heroPrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#fff',
+    borderRadius: Radius.lg,
+    paddingVertical: 10,
   },
-  quickText: { color: '#fff', fontWeight: '700', fontSize: FontSize.sm },
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md },
+  heroPrimaryText: { color: Colors.primary, fontWeight: '800', fontSize: FontSize.sm },
+  heroSecondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    borderRadius: Radius.lg,
+    paddingVertical: 10,
+  },
+  heroSecondaryText: { color: '#fff', fontWeight: '700', fontSize: FontSize.sm },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.md },
+  shortcutsCard: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
+  },
+  shortcutItem: { flex: 1, alignItems: 'center', gap: 6 },
+  shortcutIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shortcutLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
   sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text },
-  seeAll: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary },
+  seeAll: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
   emptyInline: {
-    backgroundColor: Colors.surface, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
-    padding: Spacing.xl, alignItems: 'center', gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   emptyInlineText: { fontSize: FontSize.sm, color: Colors.textSecondary, textAlign: 'center' },
 });

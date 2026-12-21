@@ -1,15 +1,25 @@
 import React from 'react';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
-import { Colors } from '../../constants/theme';
-import { LoadingView } from '../../components/ui';
+import { DashboardSkeleton } from '../../components/dashboard';
+import { Colors, FontSize } from '../../constants/theme';
+import { homeRouteForRole } from '../index';
 
 export default function DriverLayout() {
   const { user, isLoading } = useAuth();
-  if (isLoading) return <LoadingView />;
+  const insets = useSafeAreaInsets();
+
+  if (isLoading) return <DashboardSkeleton />;
   if (!user) return <Redirect href="/(auth)/login" />;
-  if (user.role !== 'DELIVERY_WORKER') return <Redirect href="/" />;
+  if (
+    user.onboardingStatus === 'PENDING_ROLE' ||
+    user.onboardingStatus === 'IN_PROGRESS' ||
+    user.role !== 'DELIVERY_WORKER'
+  ) {
+    return <Redirect href={homeRouteForRole(user.role, user.onboardingStatus)} />;
+  }
 
   return (
     <Tabs
@@ -17,7 +27,14 @@ export default function DriverLayout() {
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textMuted,
-        tabBarStyle: { backgroundColor: Colors.surface, borderTopColor: Colors.border },
+        tabBarLabelStyle: { fontSize: FontSize.xs, fontWeight: '700' },
+        tabBarStyle: {
+          backgroundColor: Colors.surface,
+          borderTopColor: Colors.border,
+          height: 58 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: Math.max(insets.bottom, 8),
+        },
       }}
     >
       <Tabs.Screen
