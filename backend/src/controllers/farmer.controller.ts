@@ -89,6 +89,8 @@ export async function getFarmerDashboard(req: Request, res: Response, next: Next
           verificationStatus: profile.verificationStatus,
           verificationNote: profile.verificationNote,
           isVerified,
+          region: profile.region,
+          woreda: profile.woreda,
         },
         metrics: {
           totalProducts,

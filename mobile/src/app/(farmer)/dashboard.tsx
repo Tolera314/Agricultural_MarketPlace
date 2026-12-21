@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,11 +11,29 @@ import { Avatar, ErrorView } from '../../components/ui';
 import { DashboardSkeleton, KpiTile, VerificationBanner } from '../../components/dashboard';
 import { OrderCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { FarmerDashboard, Order } from '../../types';
+import {
+  FarmerDashboard,
+  FarmerEarnings,
+  Notification,
+  Order,
+  ProductListing,
+} from '../../types';
 
 interface FarmerOverviewData {
   dashboard: FarmerDashboard | null;
   recentOrders: Order[];
+  products: ProductListing[];
+  notifications: Notification[];
+  earnings: FarmerEarnings | null;
+}
+
+function productImage(p: ProductListing): string | null {
+  const imgs = p.images;
+  if (Array.isArray(imgs) && imgs.length > 0) {
+    const first = imgs[0];
+    return typeof first === 'string' ? first : first?.url || null;
+  }
+  return p.imageUrl || null;
 }
 
 export default function FarmerDashboardScreen() {
@@ -23,15 +41,22 @@ export default function FarmerDashboardScreen() {
   const insets = useSafeAreaInsets();
   const { onboardingSubmitted } = useLocalSearchParams<{ onboardingSubmitted?: string }>();
   const { user } = useAuth();
+  const [chartReload, setChartReload] = useState(0);
 
   const fetchOverview = useCallback(async (): Promise<FarmerOverviewData> => {
-    const [dashRes, ordersRes] = await Promise.all([
+    const [dashRes, ordersRes, prodsRes, notifsRes, earnRes] = await Promise.all([
       farmerApi.dashboard(),
       farmerApi.orders().catch(() => null),
+      farmerApi.products().catch(() => null),
+      farmerApi.notifications().catch(() => null),
+      farmerApi.earnings().catch(() => null),
     ]);
     return {
       dashboard: unwrapResponse<FarmerDashboard>(dashRes),
       recentOrders: extractList<Order>(ordersRes, 'orders', 'items'),
+      products: extractList<ProductListing>(prodsRes, 'products', 'items'),
+      notifications: extractList<Notification>(notifsRes, 'notifications', 'items'),
+      earnings: unwrapResponse<FarmerEarnings>(earnRes),
     };
   }, []);
 
@@ -45,6 +70,7 @@ export default function FarmerDashboardScreen() {
 
   const metrics = data?.dashboard?.metrics;
   const recentOrders = data?.recentOrders ?? [];
+  const products = data?.products ?? [];
   const profile = data?.dashboard?.profile;
   const verification = profile?.verificationStatus;
   const totalRevenue = metrics?.totalRevenue ?? 0;
@@ -86,6 +112,11 @@ export default function FarmerDashboardScreen() {
         </TouchableOpacity>
         <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
           <Ionicons name="notifications-outline" size={20} color={Colors.text} />
+          {unreadNotifs > 0 ? (
+            <View style={styles.notifBadge}>
+              <Text style={styles.notifBadgeText}>{unreadNotifs > 9 ? '9+' : unreadNotifs}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
       </View>
 
@@ -186,6 +217,28 @@ export default function FarmerDashboardScreen() {
           onPress={() => router.push('/(farmer)/profile')}
         />
       </View>
+
+      {earnings ? (
+        <TouchableOpacity
+          style={styles.earningsCard}
+          onPress={() => router.push('/(farmer)/earnings')}
+          activeOpacity={0.85}
+        >
+          <View style={styles.earningsCol}>
+            <Text style={styles.earningsLabel}>Available Balance</Text>
+            <Text style={styles.earningsValue}>
+              ETB {Number(earnings.availableBalance ?? 0).toLocaleString()}
+            </Text>
+          </View>
+          <View style={styles.earningsCol}>
+            <Text style={styles.earningsLabel}>Pending Settlement</Text>
+            <Text style={styles.earningsPending}>
+              ETB {Number(earnings.pendingSettlement ?? 0).toLocaleString()}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+        </TouchableOpacity>
+      ) : null}
 
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Recent Orders</Text>
@@ -351,4 +404,25 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   emptyInlineText: { fontSize: FontSize.sm, color: Colors.textSecondary, textAlign: 'center' },
+  productCard: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm },
+  productThumb: {
+    width: 52, height: 52, borderRadius: Radius.lg,
+    backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center',
+  },
+  productThumbImg: { overflow: 'hidden' },
+  productName: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
+  productPrice: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.primary, marginTop: 1 },
+  productMeta: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
+  manageBtn: {
+    backgroundColor: '#173F35', borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.md, paddingVertical: 8,
+  },
+  manageBtnText: { color: '#fff', fontSize: FontSize.xs, fontWeight: '800' },
+  infoRow: { marginTop: Spacing.xs, marginBottom: Spacing.sm },
+  infoCard: { flexDirection: 'row', alignItems: 'center' },
+  infoTitle: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.text },
+  infoSub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 1 },
+  infoAction: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
+  tipCard: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
+  tipText: { flex: 1, fontSize: FontSize.xs, color: Colors.textSecondary, lineHeight: 16 },
 });
