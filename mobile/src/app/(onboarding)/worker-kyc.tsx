@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { onboardingApi } from '../../services/onboardingApi';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
@@ -26,6 +27,7 @@ const ID_TYPES = [
 
 export default function WorkerKycScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { adoptSession } = useAuth();
 
   const [vehicleType, setVehicleType] = useState<OnboardingVehicleType>('MOTORCYCLE');
@@ -132,7 +134,7 @@ export default function WorkerKycScreen() {
       });
       const data = unwrapResponse<AuthTokensPayload>(res);
       if (data) await adoptSession(data);
-      router.replace('/(onboarding)/verification-status');
+      router.replace({ pathname: '/(driver)/dashboard', params: { onboardingSubmitted: '1' } });
     } catch (e: unknown) {
       Alert.alert('Submission failed', getErrorMessage(e, 'Could not submit application.'));
     } finally {
@@ -141,7 +143,11 @@ export default function WorkerKycScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+      keyboardShouldPersistTaps="handled"
+    >
       <ScreenHeader title="Delivery Fleet KYC" subtitle="Configure your vehicle & verification documents" />
 
       <Card>

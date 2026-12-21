@@ -10,7 +10,7 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.agrimarket.app"
+      "bundleIdentifier": "com.agrimarket.app",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "AgriMarket uses your location to show nearby farmers, products, and live delivery tracking.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "AgriMarket uses background location only while you are an active delivery driver sharing live route progress.",

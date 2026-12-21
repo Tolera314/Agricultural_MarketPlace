@@ -22,6 +22,23 @@ const MOCK_MODULES = {
     export const TextInput = (p) => React.createElement('input', p);
     export const Switch = (p) => React.createElement('input', { type: 'checkbox', checked: Boolean(p.value) });
     export const Alert = { alert: () => {} };
+    class AnimVal {
+      constructor(v) { this.val = v; }
+    }
+    export const Animated = {
+      Value: AnimVal,
+      View: (p) => React.createElement('div', p, p.children),
+      timing: () => ({ start: () => {} }),
+      sequence: () => ({ start: () => {} }),
+      loop: () => ({ start: () => {}, stop: () => {} }),
+    };
+    export const Easing = { inOut: (f) => f, ease: (t) => t };
+  `,
+  'react-native-safe-area-context': `
+    import React from 'react';
+    export const SafeAreaProvider = (p) => React.createElement(React.Fragment, null, p.children);
+    export const SafeAreaView = (p) => React.createElement('div', p, p.children);
+    export const useSafeAreaInsets = () => ({ top: 24, bottom: 16, left: 0, right: 0 });
   `,
   'expo-secure-store': `
     const store = new Map();
