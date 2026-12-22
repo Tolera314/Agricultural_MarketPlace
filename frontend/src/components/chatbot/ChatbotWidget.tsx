@@ -342,9 +342,9 @@ export function ChatbotWidget() {
           type="button"
           onClick={() => setIsOpen(true)}
           aria-label="Open AgriMarket AI Assistant"
-          className="fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#173F35] hover:bg-[#0F2C24] text-white px-4 py-3 shadow-xl border border-emerald-400/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+          className="fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white px-4 py-3 shadow-xl border border-emerald-400/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
         >
-          <Bot className="w-5 h-5 text-emerald-300" />
+          <Bot className="w-5 h-5 text-white/90" />
           <span className="text-xs font-extrabold tracking-tight hidden sm:inline">Ask AI</span>
         </button>
       )}

@@ -250,7 +250,7 @@ export function LocationShareWidget({
                 <button
                   type="button"
                   onClick={() => setModalOpen(true)}
-                  className="px-3.5 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                 >
                   <MapPin className="w-3.5 h-3.5" />
                   <span>Update GPS</span>
@@ -271,7 +271,7 @@ export function LocationShareWidget({
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
+              className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
             >
               <MapPin className="w-3.5 h-3.5" />
               <span>Share My Location</span>
