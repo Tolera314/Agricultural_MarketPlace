@@ -3,7 +3,7 @@
 import React from 'react';
 import { Star } from 'lucide-react';
 import type { RatingSummaryData } from '@/lib/ratingApi';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 interface RatingSummaryProps {
   summary?: RatingSummaryData | null;
@@ -20,7 +20,7 @@ export function RatingSummary({
   compact = false,
   label,
 }: RatingSummaryProps) {
-  const { t } = useLanguage();
+  const t = useT();
   const count = summary?.totalReviews ?? totalReviews ?? 0;
   const avg = count > 0 ? (summary?.averageRating ?? averageRating ?? null) : null;
 

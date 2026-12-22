@@ -9,6 +9,7 @@ import {
   type FarmerPostItem,
 } from '@/lib/socialApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
+import { useT } from '@/context/LanguageContext';
 
 interface PostComposerProps {
   isVerified: boolean;
@@ -24,6 +25,7 @@ export function PostComposer({
   verificationStatus = 'PENDING',
   onPostPublished,
 }: PostComposerProps) {
+  const t = useT();
   const [contentType, setContentType] = useState<'TEXT' | 'IMAGE'>('TEXT');
   const [activityCategory, setActivityCategory] = useState<ActivityCategory>('HARVESTING');
   const [textContent, setTextContent] = useState('');
@@ -49,13 +51,13 @@ export function PostComposer({
     if (!file) return;
 
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setError('Please choose a JPEG, PNG, or WebP image file.');
+      setError(t('social.badImageType'));
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     if (file.size > MAX_UPLOAD_BYTES) {
-      setError('Image size must be 5 MB or smaller.');
+      setError(t('social.imageTooLarge'));
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -71,15 +73,15 @@ export function PostComposer({
 
     const cleanedText = textContent.trim();
     if (contentType === 'TEXT' && !cleanedText) {
-      setError('Please describe your farm activity before publishing.');
+      setError(t('social.describeActivity'));
       return;
     }
     if (contentType === 'IMAGE' && !selectedFile) {
-      setError('Please select a photo for an image activity post.');
+      setError(t('social.selectPhoto'));
       return;
     }
     if (cleanedText.length > 1500) {
-      setError('Activity update must be 1,500 characters or fewer.');
+      setError(t('social.textTooLong'));
       return;
     }
 
@@ -98,7 +100,7 @@ export function PostComposer({
           imageUrl = uploaded.imageUrl;
           imagePublicId = uploaded.imagePublicId;
         } catch {
-          throw new Error('Unable to upload the image. Please try again.');
+          throw new Error(t('social.uploadImageError'));
         }
       }
 
@@ -113,13 +115,13 @@ export function PostComposer({
       setTextContent('');
       clearImage();
       setContentType('TEXT');
-      setSuccessMsg('Your post was published successfully.');
+      setSuccessMsg(t('social.postPublished'));
       onPostPublished(created);
     } catch (err: any) {
       setError(
-        err?.message === 'Unable to upload the image. Please try again.'
-          ? 'Unable to upload the image. Please try again.'
-          : getHumanReadableErrorMessage(err, 'Unable to publish your post right now.')
+        err?.message === t('social.uploadImageError')
+          ? t('social.uploadImageError')
+          : getHumanReadableErrorMessage(err, t('social.publishError'))
       );
     } finally {
       setSubmitting(false);
@@ -135,11 +137,10 @@ export function PostComposer({
         </div>
         <div>
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Farmer verification required to publish activity updates
+            {t('social.verifyRequired')}
           </h3>
           <p className="mt-1 text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
-            Your farm verification status is currently{' '}
-            <span className="font-semibold">{verificationStatus}</span>. Once an administrator approves your farm profile, you can publish daily updates and photos here.
+            {t('social.verifyBody', { status: verificationStatus })}
           </p>
         </div>
       </div>
@@ -154,10 +155,10 @@ export function PostComposer({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-            Share Daily Farm Activity
+            {t('social.shareTitle')}
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Show buyers how your crops grow from planting to harvest.
+            {t('social.shareSubtitle')}
           </p>
         </div>
 
@@ -175,7 +176,7 @@ export function PostComposer({
             }`}
           >
             <FileText className="h-3.5 w-3.5" />
-            Text Update
+            {t('social.textUpdate')}
           </button>
           <button
             type="button"
@@ -190,7 +191,7 @@ export function PostComposer({
             }`}
           >
             <ImageIcon className="h-3.5 w-3.5" />
-            Photo Update
+            {t('social.photoUpdate')}
           </button>
         </div>
       </div>
@@ -200,7 +201,7 @@ export function PostComposer({
           htmlFor="activity-category"
           className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1"
         >
-          Activity Stage
+          {t('social.activityStage')}
         </label>
         <select
           id="activity-category"
@@ -209,9 +210,9 @@ export function PostComposer({
           disabled={submitting}
           className="w-full sm:w-64 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-emerald-600 focus:outline-none"
         >
-          {Object.entries(ACTIVITY_CATEGORY_LABELS).map(([k, label]) => (
+          {Object.keys(ACTIVITY_CATEGORY_LABELS).map((k) => (
             <option key={k} value={k}>
-              {label}
+              {t(`social.cat.${k}` as never, ACTIVITY_CATEGORY_LABELS[k as ActivityCategory])}
             </option>
           ))}
         </select>
@@ -222,7 +223,7 @@ export function PostComposer({
           htmlFor="post-text-input"
           className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1"
         >
-          {contentType === 'IMAGE' ? 'Photo caption (optional)' : 'Activity update'}
+          {contentType === 'IMAGE' ? t('social.captionLabel') : t('social.updateLabel')}
         </label>
         <textarea
           id="post-text-input"
@@ -234,7 +235,7 @@ export function PostComposer({
             if (successMsg) setSuccessMsg(null);
           }}
           disabled={submitting}
-          placeholder="Example: Irrigated 2 hectares of Roma tomatoes this morning. Harvest starts next Tuesday!"
+          placeholder={t('social.postPlaceholder')}
           className="w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-600 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
         />
         <div className="mt-1 text-right text-[11px] text-zinc-400">
@@ -258,14 +259,14 @@ export function PostComposer({
             <div className="relative overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-950">
               <img
                 src={previewUrl}
-                alt="Selected farm activity preview"
+                alt={t('social.previewAlt')}
                 className="w-full max-h-72 object-cover"
               />
               <button
                 type="button"
                 onClick={clearImage}
                 disabled={submitting}
-                aria-label="Remove selected image"
+                aria-label={t('social.removeImage')}
                 className="absolute top-2.5 right-2.5 rounded-full bg-black/70 hover:bg-black text-white p-1.5"
               >
                 <X className="h-4 w-4" />
@@ -278,10 +279,10 @@ export function PostComposer({
             >
               <Upload className="h-7 w-7 text-emerald-700 dark:text-emerald-400 mb-2" />
               <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-                Tap to choose a farm photo
+                {t('social.choosePhoto')}
               </span>
               <span className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                1 image per post • JPEG, PNG, or WebP up to 5 MB
+                {t('social.photoHint')}
               </span>
             </label>
           )}
@@ -319,10 +320,10 @@ export function PostComposer({
         >
           {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
           {uploadStage === 'uploading'
-            ? 'Uploading photo...'
+            ? t('social.uploading')
             : uploadStage === 'publishing'
-            ? 'Publishing...'
-            : 'Publish Update'}
+            ? t('social.publishing')
+            : t('social.publish')}
         </button>
       </div>
     </form>

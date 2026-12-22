@@ -10,7 +10,7 @@ import { buyerApi } from '@/lib/buyerApi';
 import { paymentApi } from '@/lib/paymentApi';
 import { ETHIOPIAN_CITIES } from '@/lib/logisticsApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -32,7 +32,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onClearCart,
 }) => {
   const { user, isAuthenticated } = useAuth();
-  const { t } = useLanguage();
+  const t = useT();
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [buyerName, setBuyerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');

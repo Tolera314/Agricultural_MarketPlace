@@ -289,3 +289,18 @@ export function useLanguage(): LanguageContextValue {
 export function useOptionalLanguage(): LanguageContextValue | null {
   return useContext(LanguageContext) ?? null;
 }
+
+/**
+ * Provider-safe translation hook. Falls back to English when no
+ * LanguageProvider is present (e.g. standalone SSR tests).
+ */
+export function useT(): LanguageContextValue['t'] {
+  const ctx = useOptionalLanguage();
+  return useMemo(
+    () =>
+      ctx?.t ??
+      ((key: TranslationKey | (string & {}), fallbackOrVars?: TranslateFallbackOrVars, vars?: TranslationVars) =>
+        translateWithLang('en', key, fallbackOrVars, vars)),
+    [ctx]
+  );
+}

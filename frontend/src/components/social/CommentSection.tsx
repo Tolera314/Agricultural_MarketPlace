@@ -6,6 +6,7 @@ import { Loader2, Send } from 'lucide-react';
 import { socialApi, type PostCommentItem } from '@/lib/socialApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { CommentItem } from './CommentItem';
+import { useT } from '@/context/LanguageContext';
 
 interface CommentSectionProps {
   postId: string;
@@ -30,6 +31,7 @@ export function CommentSection({
   onReportComment,
   expanded = false,
 }: CommentSectionProps) {
+  const t = useT();
   const [comments, setComments] = useState<PostCommentItem[]>(initialComments);
   const [count, setCount] = useState<number>(totalCount);
   const [allLoaded, setAllLoaded] = useState<boolean>(totalCount <= initialComments.length);
@@ -58,7 +60,7 @@ export function CommentSection({
       setHasMore(page.hasMore);
       setAllLoaded(true);
     } catch (err: any) {
-      setError(getHumanReadableErrorMessage(err, 'Unable to load comments right now.'));
+      setError(getHumanReadableErrorMessage(err, t('social.loadCommentsError')));
     } finally {
       setLoadingMore(false);
     }
@@ -69,11 +71,11 @@ export function CommentSection({
     if (!viewerId) return;
     const text = draft.trim();
     if (!text) {
-      setError('Please write a comment before submitting.');
+      setError(t('social.commentRequired'));
       return;
     }
     if (text.length > 1000) {
-      setError('Comment must be 1,000 characters or fewer.');
+      setError(t('social.commentTooLong'));
       return;
     }
 
@@ -89,7 +91,7 @@ export function CommentSection({
       setCount(res.commentCount);
       onCommentCountChange?.(res.commentCount);
     } catch (err: any) {
-      setError(getHumanReadableErrorMessage(err, 'Unable to post comment. Please try again.'));
+      setError(getHumanReadableErrorMessage(err, t('social.postCommentError')));
     } finally {
       setSubmitting(false);
     }
@@ -103,7 +105,7 @@ export function CommentSection({
       setCount(res.commentCount);
       onCommentCountChange?.(res.commentCount);
     } catch (err: any) {
-      setError(getHumanReadableErrorMessage(err, 'Unable to delete this comment.'));
+      setError(getHumanReadableErrorMessage(err, t('social.deleteCommentError')));
     }
   }
 
@@ -120,7 +122,7 @@ export function CommentSection({
           className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
         >
           {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          {allLoaded ? 'Load more comments' : `View all ${count} comments`}
+          {allLoaded ? t('social.loadMoreComments') : t('social.viewAllComments', { count: String(count) })}
         </button>
       )}
 
@@ -147,7 +149,7 @@ export function CommentSection({
 
       {expanded && comments.length === 0 && (
         <p className="text-xs text-zinc-500 dark:text-zinc-400 py-1">
-          No comments yet. Start the conversation!
+          {t('social.noComments')}
         </p>
       )}
 
@@ -166,14 +168,14 @@ export function CommentSection({
               onChange={(e) => setDraft(e.target.value)}
               maxLength={1000}
               disabled={submitting}
-              placeholder="Write a helpful question or comment..."
-              aria-label="Write a comment"
+              placeholder={t('social.commentPlaceholder')}
+              aria-label={t('social.writeComment')}
               className="flex-1 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-600 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none"
             />
             <button
               type="submit"
               disabled={submitting || !draft.trim()}
-              aria-label="Submit comment"
+              aria-label={t('social.submitComment')}
               className="inline-flex items-center justify-center rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-3 py-2 text-white transition-colors"
             >
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
@@ -184,9 +186,9 @@ export function CommentSection({
         expanded && (
           <div className="text-xs text-zinc-500 dark:text-zinc-400 pt-1">
             <Link href="/login" className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">
-              Sign in
+              {t('auth.required.signIn')}
             </Link>{' '}
-            to like or comment on farmer updates.
+            {t('social.signInToInteract')}
           </div>
         )
       )}

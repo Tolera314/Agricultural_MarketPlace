@@ -14,6 +14,7 @@ import { PostHeader } from './PostHeader';
 import { PostContent } from './PostContent';
 import { PostActions } from './PostActions';
 import { CommentSection } from './CommentSection';
+import { useT } from '@/context/LanguageContext';
 
 interface PostCardProps {
   post: FarmerPostItem;
@@ -36,6 +37,7 @@ export function PostCard({
   onReportPost,
   onReportComment,
 }: PostCardProps) {
+  const t = useT();
   const [likeCount, setLikeCount] = useState(post.likeCount);
   const [viewerHasLiked, setViewerHasLiked] = useState(post.viewerHasLiked);
   const [commentCount, setCommentCount] = useState(post.commentCount);
@@ -64,7 +66,7 @@ export function PostCard({
 
   async function handleToggleLike() {
     if (!viewerId) {
-      setFeedbackError('Please sign in to like farmer posts.');
+      setFeedbackError(t('social.signInToLike'));
       return;
     }
     if (likePending) return;
@@ -93,7 +95,7 @@ export function PostCard({
       setViewerHasLiked(prevLiked);
       setLikeCount(prevCount);
       setFeedbackError(
-        getHumanReadableErrorMessage(err, 'Unable to update your like right now.')
+        getHumanReadableErrorMessage(err, t('social.likeError'))
       );
     } finally {
       setLikePending(false);
@@ -104,7 +106,7 @@ export function PostCard({
     e.preventDefault();
     const cleaned = editText.trim();
     if (post.contentType === 'TEXT' && !cleaned) {
-      setFeedbackError('Text post content cannot be empty.');
+      setFeedbackError(t('social.emptyTextError'));
       return;
     }
 
@@ -118,7 +120,7 @@ export function PostCard({
       setEditing(false);
       onPostUpdated?.(updated);
     } catch (err: any) {
-      setFeedbackError(getHumanReadableErrorMessage(err, 'Unable to update this post.'));
+      setFeedbackError(getHumanReadableErrorMessage(err, t('social.updatePostError')));
     } finally {
       setSavingEdit(false);
     }
@@ -131,7 +133,7 @@ export function PostCard({
       await socialApi.deletePost(post.id);
       onPostDeleted?.(post.id);
     } catch (err: any) {
-      setFeedbackError(getHumanReadableErrorMessage(err, 'Unable to delete this post.'));
+      setFeedbackError(getHumanReadableErrorMessage(err, t('social.deletePostError')));
       setDeleting(false);
     }
   }
@@ -161,7 +163,7 @@ export function PostCard({
       {confirmDelete && (
         <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/30 p-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs sm:text-sm text-rose-800 dark:text-rose-200 font-medium">
-            Remove this activity post from public view?
+            {t('social.deleteConfirm')}
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -170,7 +172,7 @@ export function PostCard({
               disabled={deleting}
               className="px-3 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-medium text-zinc-700 dark:text-zinc-200"
             >
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -179,7 +181,7 @@ export function PostCard({
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium"
             >
               {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Delete Post
+              {t('social.deletePostBtn')}
             </button>
           </div>
         </div>
@@ -189,7 +191,7 @@ export function PostCard({
         <form onSubmit={handleSaveEdit} className="mt-3 space-y-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/30 dark:bg-emerald-950/20 p-3.5">
           <div>
             <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-              Activity Category
+              {t('social.activityCategory')}
             </label>
             <select
               value={editCategory}
@@ -197,17 +199,17 @@ export function PostCard({
               disabled={savingEdit}
               className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
             >
-              <option value="">General activity</option>
-              {Object.entries(ACTIVITY_CATEGORY_LABELS).map(([k, label]) => (
+              <option value="">{t('social.generalActivity')}</option>
+              {Object.entries(ACTIVITY_CATEGORY_LABELS).map(([k]) => (
                 <option key={k} value={k}>
-                  {label}
+                  {t(`social.cat.${k}` as never, ACTIVITY_CATEGORY_LABELS[k as ActivityCategory])}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
-              Update Description
+              {t('social.updateDescription')}
             </label>
             <textarea
               rows={3}
@@ -226,7 +228,7 @@ export function PostCard({
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
               <X className="h-3.5 w-3.5" />
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -234,7 +236,7 @@ export function PostCard({
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium"
             >
               {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-              Save Changes
+              {t('social.saveChanges')}
             </button>
           </div>
         </form>

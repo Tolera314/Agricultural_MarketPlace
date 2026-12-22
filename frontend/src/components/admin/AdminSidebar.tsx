@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { adminApi } from '@/lib/adminApi';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 import {
   LayoutDashboard,
@@ -53,7 +53,7 @@ interface AdminSidebarProps {
 
 export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
   const pathname = usePathname();
-  const { t } = useLanguage();
+  const t = useT();
   const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
 
   useEffect(() => {

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { REPORT_REASON_OPTIONS, type ReportReasonCategory } from '@/lib/reportApi';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 const REASON_KEY_MAP: Record<ReportReasonCategory, string> = {
   FRAUD_OR_SUSPICIOUS: 'fraud_or_suspicious',
@@ -26,7 +26,7 @@ export function ReportReasonSelector({
   onChange,
   disabled = false,
 }: ReportReasonSelectorProps) {
-  const { t } = useLanguage();
+  const t = useT();
   return (
     <fieldset className="space-y-2" disabled={disabled}>
       <legend className="block text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-1.5">
