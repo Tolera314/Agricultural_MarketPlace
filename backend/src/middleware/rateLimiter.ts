@@ -152,3 +152,17 @@ export const reportRateLimiter = new MemoryRateLimiter({
   windowMs: 15 * 60 * 1000,
   message: 'You have submitted several reports recently. Our moderation team is reviewing them.',
 }).middleware((req) => req.auth?.sub || 'anon');
+
+// 10. AI Assistant Messaging & Streaming Limiter: max 30 prompts per 5 minutes per user/IP
+export const aiChatRateLimiter = new MemoryRateLimiter({
+  maxRequests: 30,
+  windowMs: 5 * 60 * 1000,
+  message: 'You are sending assistant messages too quickly. Please wait a minute before asking another question.',
+}).middleware((req) => req.auth?.sub || 'guest');
+
+// 11. Admin AI Knowledge Ingestion Limiter: max 6 sync operations per 15 minutes
+export const aiKnowledgeIngestRateLimiter = new MemoryRateLimiter({
+  maxRequests: 6,
+  windowMs: 15 * 60 * 1000,
+  message: 'Too many knowledge base synchronization runs in a short period. Please wait a few minutes.',
+}).middleware((req) => req.auth?.sub || 'admin');
