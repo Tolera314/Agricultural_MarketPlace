@@ -13,8 +13,11 @@ import {
   setTokensRefreshedHandler,
 } from '../services/api.ts';
 import { authApi } from '../services/authApi.ts';
+import { buyerApi } from '../services/buyerApi.ts';
+import { socialApi } from '../services/socialApi.ts';
 import { workerApi } from '../services/workerApi.ts';
 import { farmerApi } from '../services/farmerApi.ts';
+import { SUPPORTED_LANGUAGES, getLanguageMeta, normalizeLanguage, t } from '../lib/i18n.ts';
 
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), {
@@ -163,4 +166,78 @@ test('workerApi.earnings uses supported month period and farmerApi uses backend-
     globalThis.fetch = originalFetch;
     setAccessToken(null);
   }
+});
+
+test('guest checkoutCalculate works without auth and buyerApi.syncCart + authApi.updatePreferences match backend contracts', async () => {
+  const originalFetch = globalThis.fetch;
+  const captured = [];
+
+  setAccessToken(null);
+  globalThis.fetch = async (url, init) => {
+    captured.push({
+      url: String(url),
+      method: init?.method || 'GET',
+      headers: init?.headers || {},
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    return jsonResponse(200, { success: true, data: {} });
+  };
+
+  try {
+    await buyerApi.checkoutCalculate([{ listingId: 'list-1', quantity: 3 }], undefined, {
+      destinationCity: 'Adama',
+      destinationLat: 8.54,
+      destinationLng: 39.27,
+    });
+
+    setAccessToken('buyer-token');
+    await buyerApi.syncCart([{ listingId: 'list-1', quantity: 3 }]);
+    await authApi.updatePreferences({ preferredLanguage: 'am', orderSmsUpdates: false });
+    await socialApi.submitReport({
+      targetType: 'FARMER',
+      targetId: 'farmer-1',
+      reason: 'FRAUD_OR_SUSPICIOUS_ACTIVITY',
+    });
+
+    assert.match(captured[0].url, /\/api\/buyer\/checkout\/calculate$/);
+    assert.equal(captured[0].headers.Authorization, undefined);
+    assert.deepEqual(captured[0].body, {
+      items: [{ listingId: 'list-1', quantity: 3 }],
+      destinationCity: 'Adama',
+      destinationLat: 8.54,
+      destinationLng: 39.27,
+    });
+
+    assert.match(captured[1].url, /\/api\/buyer\/cart\/sync$/);
+    assert.equal(captured[1].method, 'POST');
+    assert.equal(captured[1].headers.Authorization, 'Bearer buyer-token');
+    assert.deepEqual(captured[1].body, { items: [{ listingId: 'list-1', quantity: 3 }] });
+
+    assert.match(captured[2].url, /\/api\/auth\/preferences$/);
+    assert.equal(captured[2].method, 'PUT');
+    assert.deepEqual(captured[2].body, { preferredLanguage: 'am', orderSmsUpdates: false });
+
+    assert.match(captured[3].url, /\/api\/reports$/);
+    assert.equal(captured[3].method, 'POST');
+  } finally {
+    globalThis.fetch = originalFetch;
+    setAccessToken(null);
+  }
+});
+
+test('mobile i18n advertises English full coverage and partial preview fallback for Amharic and Afaan Oromo', () => {
+  assert.deepEqual(
+    SUPPORTED_LANGUAGES.map((l) => [l.code, l.coverage]),
+    [
+      ['en', 'complete'],
+      ['am', 'partial'],
+      ['om', 'partial'],
+    ]
+  );
+  assert.equal(normalizeLanguage('fr'), 'en');
+  assert.equal(getLanguageMeta('om').coverage, 'partial');
+  assert.ok(getLanguageMeta('am').notice);
+  assert.equal(t('am', 'settings.preferencesTitle'), 'ቋንቋ እና ማሳወቂያዎች');
+  assert.equal(t('om', 'checkout.payWithChapa'), 'Chapa’n Online Kaffali (Telebirr, CBE Birr, Kaardii)');
+  assert.equal(t('am', 'guest.signInPromptTitle'), 'Sign in to continue');
 });

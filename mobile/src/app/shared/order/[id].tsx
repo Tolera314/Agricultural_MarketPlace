@@ -6,6 +6,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { farmerApi } from '../../../services/farmerApi';
 import { workerApi } from '../../../services/workerApi';
+import { socialApi } from '../../../services/socialApi';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Button, Card, Divider, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
@@ -158,6 +159,19 @@ export default function OrderDetailScreen() {
         />
       ) : null}
 
+      {isBuyer && order.deliveryOtp && !CANCELLED && upperStatus !== 'DELIVERED' ? (
+        <Card style={{ marginBottom: Spacing.md, borderColor: Colors.primary }}>
+          <Text style={styles.sectionTitle}>Delivery Release PIN</Text>
+          <Divider />
+          <Text style={{ fontSize: 28, fontWeight: '900', letterSpacing: 6, color: Colors.primary, textAlign: 'center', marginVertical: 4 }}>
+            {order.deliveryOtp}
+          </Text>
+          <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center' }}>
+            Share this PIN with your verified driver only after inspecting your produce at drop-off.
+          </Text>
+        </Card>
+      ) : null}
+
       <Card style={{ marginBottom: Spacing.md }}>
         <Text style={styles.sectionTitle}>Items</Text>
         <Divider />
@@ -211,7 +225,7 @@ export default function OrderDetailScreen() {
         <Info label="Delivery address" value={formatAddress(order.deliveryAddress)} />
       </Card>
 
-      {isBuyer && ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(order.status) && (
+      {isBuyer && ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING'].includes(order.status) && (
         <Button
           title="Cancel Order"
           variant="danger"
@@ -221,6 +235,78 @@ export default function OrderDetailScreen() {
             { text: 'Cancel Order', style: 'destructive', onPress: () => act(() => buyerApi.cancelOrder(order.id), 'Order cancelled.') },
           ])}
         />
+      )}
+      {isBuyer && (upperStatus === 'DELIVERED' || upperStatus === 'PARTIALLY_DELIVERED') && (
+        <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+          <Button
+            title="Rate Farmer or Driver"
+            variant="outline"
+            icon="star-outline"
+            loading={busy}
+            onPress={() => {
+              const promptStars = (label: string, onPick: (stars: number) => void) => {
+                Alert.alert(`Rate ${label}`, 'Select a star rating (1 to 5):', [
+                  { text: '5 ★ Excellent', onPress: () => onPick(5) },
+                  { text: '4 ★ Good', onPress: () => onPick(4) },
+                  { text: '3 ★ Okay', onPress: () => onPick(3) },
+                  { text: '2 ★ Poor', onPress: () => onPick(2) },
+                  { text: '1 ★ Very Poor', onPress: () => onPick(1) },
+                  { text: 'Cancel', style: 'cancel' },
+                ]);
+              };
+              void (async () => {
+                try {
+                  const res = await socialApi.getOrderRatingEligibility(order.id);
+                  const elig = unwrapResponse<{
+                    farmer?: { targetUserId: string; canRate: boolean; name?: string } | null;
+                    deliveryWorker?: { targetUserId: string; canRate: boolean; name?: string } | null;
+                  }>(res);
+                  const actions: { text: string; onPress?: () => void; style?: 'cancel' }[] = [];
+                  if (elig?.farmer?.canRate && elig.farmer.targetUserId) {
+                    const tid = elig.farmer.targetUserId;
+                    actions.push({
+                      text: `Rate ${elig.farmer.name || 'Farmer'}`,
+                      onPress: () =>
+                        promptStars(elig.farmer?.name || 'Farmer', (stars) =>
+                          void act(
+                            () => socialApi.submitFarmerRating({ orderId: order.id, targetUserId: tid, rating: stars }),
+                            `Farmer rated ${stars}★!`
+                          )
+                        ),
+                    });
+                  }
+                  if (elig?.deliveryWorker?.canRate && elig.deliveryWorker.targetUserId) {
+                    const wid = elig.deliveryWorker.targetUserId;
+                    actions.push({
+                      text: `Rate ${elig.deliveryWorker.name || 'Driver'}`,
+                      onPress: () =>
+                        promptStars(elig.deliveryWorker?.name || 'Driver', (stars) =>
+                          void act(
+                            () => socialApi.submitDeliveryWorkerRating({ orderId: order.id, targetUserId: wid, rating: stars }),
+                            `Delivery worker rated ${stars}★!`
+                          )
+                        ),
+                    });
+                  }
+                  if (actions.length === 0) {
+                    Alert.alert('Ratings', 'You have already rated all eligible participants for this order.');
+                    return;
+                  }
+                  actions.push({ text: 'Cancel', style: 'cancel' });
+                  Alert.alert('Submit Rating', 'Choose who to rate for this completed order:', actions);
+                } catch (e: unknown) {
+                  Alert.alert('Error', getErrorMessage(e, 'Could not load rating options.'));
+                }
+              })();
+            }}
+          />
+          <Button
+            title="Report Order Issue"
+            variant="outline"
+            icon="flag-outline"
+            onPress={() => router.push({ pathname: '/shared/support', params: { orderId: order.id } })}
+          />
+        </View>
       )}
       {isFarmer && ['APPROVED', 'CONFIRMED', 'PREPARING'].includes(order.status) && (
         <View style={{ gap: Spacing.sm }}>

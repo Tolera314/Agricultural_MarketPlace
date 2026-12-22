@@ -60,9 +60,9 @@ function SimulateChapaContent() {
               <div className="w-16 h-16 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto animate-bounce">
                 <CheckCircle2 className="w-10 h-10" />
               </div>
-              <h3 className="text-lg font-bold text-emerald-800 dark:text-emerald-300">Payment Successful!</h3>
+              <h3 className="text-lg font-bold text-emerald-800 dark:text-emerald-300">Sandbox Payment Triggered</h3>
               <p className="text-xs text-[#68766C] dark:text-[#88A89A]">
-                Transaction verified by Chapa. Redirecting to your confirmed order...
+                Redirecting back to verify your transaction with AgriMarket backend...
               </p>
             </div>
           ) : (

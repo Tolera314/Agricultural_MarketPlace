@@ -886,16 +886,26 @@ export async function handleUpdateProfile(req: Request, res: Response, next: Nex
       });
     }
 
-    const { fullName, email, phone } = req.body || {};
-    if (fullName === undefined && email === undefined && phone === undefined) {
+    const { fullName, email, phone, preferredLanguage, orderSmsUpdates } = req.body || {};
+    if (
+      fullName === undefined &&
+      email === undefined &&
+      phone === undefined &&
+      preferredLanguage === undefined &&
+      orderSmsUpdates === undefined
+    ) {
       return res.status(400).json({
         success: false,
-        error: { message: "Provide at least one profile field to update." },
+        error: { message: "Provide at least one profile or preference field to update." },
       });
     }
 
     const meta = extractRequestMeta(req);
-    const updatedUser = await updateUserProfile(userId, { fullName, email, phone }, meta);
+    const updatedUser = await updateUserProfile(
+      userId,
+      { fullName, email, phone, preferredLanguage, orderSmsUpdates },
+      meta
+    );
 
     return res.status(200).json({
       success: true,
@@ -956,6 +966,91 @@ export async function handleChangePassword(req: Request, res: Response, next: Ne
         token: result.accessToken,
         ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
         rememberMe: true,
+      },
+    });
+  } catch (error: any) {
+    if (error.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: {
+          field: error.field,
+          message: error.message,
+        },
+      });
+    }
+    return next(error);
+  }
+}
+
+/**
+ * GET /api/auth/preferences
+ * Returns persisted user language and order SMS notification preferences.
+ */
+export async function handleGetPreferences(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { field: "auth", message: "Authentication required." },
+      });
+    }
+
+    const user = await getUserById(userId);
+    return res.status(200).json({
+      success: true,
+      data: {
+        preferredLanguage: user.preferredLanguage,
+        orderSmsUpdates: user.orderSmsUpdates,
+      },
+    });
+  } catch (error: any) {
+    if (error.status) {
+      return res.status(error.status).json({
+        success: false,
+        error: { message: error.message },
+      });
+    }
+    return next(error);
+  }
+}
+
+/**
+ * PUT / PATCH /api/auth/preferences
+ * Updates persisted user language & order SMS preferences on UserProfile.
+ */
+export async function handleUpdatePreferences(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { field: "auth", message: "Authentication required." },
+      });
+    }
+
+    const { preferredLanguage, orderSmsUpdates } = req.body || {};
+    if (preferredLanguage === undefined && orderSmsUpdates === undefined) {
+      return res.status(400).json({
+        success: false,
+        error: { message: "Provide preferredLanguage or orderSmsUpdates to update." },
+      });
+    }
+
+    const meta = extractRequestMeta(req);
+    const updatedUser = await updateUserProfile(
+      userId,
+      { preferredLanguage, orderSmsUpdates },
+      meta
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Preferences saved successfully.",
+      data: {
+        preferredLanguage: updatedUser.preferredLanguage,
+        orderSmsUpdates: updatedUser.orderSmsUpdates,
+        user: updatedUser,
       },
     });
   } catch (error: any) {

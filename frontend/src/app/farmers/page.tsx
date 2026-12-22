@@ -50,6 +50,8 @@ export default function FarmersDirectoryPage() {
   // Authentication required modal for guests initiating chats
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authRedirectUrl, setAuthRedirectUrl] = useState<string>('/farmers');
+  const [roleNotice, setRoleNotice] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   const handleTalkWithFarmer = (farmer: DisplayFarmer, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -58,14 +60,20 @@ export default function FarmersDirectoryPage() {
       setShowAuthModal(true);
       return;
     }
+    if (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
+      setRoleNotice(`Direct farmer messaging requires a Customer (Buyer) account. You are signed in as ${user.role}.`);
+      setTimeout(() => setRoleNotice(null), 4000);
+      return;
+    }
     router.push(`/dashboard/buyer?tab=messages&farmerId=${farmer.id}`);
   };
 
-  const loadFarmers = async () => {
+  const loadFarmers = async (customCoords?: { lat: number; lng: number } | null) => {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await buyerApi.getNearbyFarmers();
+      const targetCoords = customCoords === undefined ? coords : customCoords;
+      const res = await buyerApi.getNearbyFarmers(targetCoords?.lat, targetCoords?.lng);
       if (res?.data && Array.isArray(res.data)) {
         const mapped: DisplayFarmer[] = res.data.map((f: any) => ({
           id: f.id,
@@ -177,7 +185,7 @@ export default function FarmersDirectoryPage() {
             <h3 className="font-bold text-rose-700 dark:text-rose-300 text-base">Unable to load verified farmers</h3>
             <p className="text-xs text-[#638275] dark:text-[#7A9C8D] max-w-sm mx-auto">{error}</p>
             <button
-              onClick={loadFarmers}
+              onClick={() => loadFarmers()}
               className="px-4 py-2 rounded-xl bg-[#2E7D32] hover:bg-[#1B5E20] text-white text-xs font-bold cursor-pointer"
             >
               Retry

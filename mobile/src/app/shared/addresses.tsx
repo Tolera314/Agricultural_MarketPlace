@@ -20,6 +20,7 @@ const INITIAL_FORM = {
 
 export default function AddressesScreen() {
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pinCoords, setPinCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -46,7 +47,7 @@ export default function AddressesScreen() {
     }
     setSaving(true);
     try {
-      await buyerApi.createAddress({
+      const payload = {
         label: form.label.trim() || 'Home',
         streetAddress: form.streetAddress.trim(),
         city: form.city.trim() || 'Addis Ababa',
@@ -55,8 +56,14 @@ export default function AddressesScreen() {
         latitude: pinCoords?.latitude,
         longitude: pinCoords?.longitude,
         isDefault: form.isDefault,
-      });
+      };
+      if (editingId) {
+        await buyerApi.updateAddress(editingId, payload);
+      } else {
+        await buyerApi.createAddress(payload);
+      }
       setShowForm(false);
+      setEditingId(null);
       setPinCoords(null);
       setForm(INITIAL_FORM);
       reload();
@@ -64,6 +71,15 @@ export default function AddressesScreen() {
       Alert.alert('Error', getErrorMessage(e, 'Could not save address.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const setDefault = async (a: BuyerAddress) => {
+    try {
+      await buyerApi.updateAddress(a.id, { isDefault: true });
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not set default address.'));
     }
   };
 
@@ -101,7 +117,7 @@ export default function AddressesScreen() {
 
       {showForm && (
         <Card style={styles.formCard}>
-          <Text style={styles.formTitle}>New Address</Text>
+          <Text style={styles.formTitle}>{editingId ? 'Edit Address' : 'New Address'}</Text>
           <Input label="Label (Home, Office, …)" value={form.label} onChangeText={(v) => setForm({ ...form, label: v })} />
           <Input label="Street address *" value={form.streetAddress} onChangeText={(v) => setForm({ ...form, streetAddress: v })} placeholder="Street, building, landmark" />
           <Input label="Subcity" value={form.subcity} onChangeText={(v) => setForm({ ...form, subcity: v })} placeholder="e.g. Bole" />
@@ -137,9 +153,38 @@ export default function AddressesScreen() {
                 <Text style={styles.addrLine}>{formatAddress(item)}</Text>
                 {item.deliveryNotes ? <Text style={styles.addrLine}>{item.deliveryNotes}</Text> : null}
               </View>
-              <TouchableOpacity onPress={() => remove(item)} hitSlop={8}>
-                <Ionicons name="trash-outline" size={18} color={Colors.danger} />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
+                {!item.isDefault ? (
+                  <TouchableOpacity onPress={() => void setDefault(item)} hitSlop={8}>
+                    <Text style={{ fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700' }}>Default</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  onPress={() => {
+                    setEditingId(item.id);
+                    setForm({
+                      label: item.label || 'Home',
+                      streetAddress: item.streetAddress || '',
+                      city: item.city || 'Addis Ababa',
+                      subcity: item.subcity || '',
+                      deliveryNotes: item.deliveryNotes || '',
+                      isDefault: Boolean(item.isDefault),
+                    });
+                    setPinCoords(
+                      typeof item.latitude === 'number' && typeof item.longitude === 'number'
+                        ? { latitude: item.latitude, longitude: item.longitude }
+                        : null
+                    );
+                    setShowForm(true);
+                  }}
+                  hitSlop={8}
+                >
+                  <Ionicons name="create-outline" size={18} color={Colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => remove(item)} hitSlop={8}>
+                  <Ionicons name="trash-outline" size={18} color={Colors.danger} />
+                </TouchableOpacity>
+              </View>
             </View>
           </Card>
         )}

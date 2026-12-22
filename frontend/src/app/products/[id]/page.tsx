@@ -113,12 +113,12 @@ export default function ProductDetailPage() {
       farmerLocation: `${productData.distanceDisplay || '2.5 km'} away`,
       price: productData.pricePerUnit || productData.price || 60,
       unit: productData.unit || 'kg',
-      availableQty: productData.stockQuantity || 100,
+      availableQty: productData.availableStock ?? productData.stockQuantity ?? 0,
       minimumOrder: productData.minOrderQty || 1,
       harvestDate: 'Fresh Morning Harvest',
       cultivationMethod: 'Certified Organic',
-      originCity: productData.originCity || 'Addis Ababa',
-      isIntercityEligible: true,
+      originCity: productData.originCity || productData.farmer?.locationName || 'Ethiopia',
+      isIntercityEligible: Boolean(productData.intercityEligible),
       image:
         productData.imageUrl ||
         (productData.images && productData.images[0]?.url) ||

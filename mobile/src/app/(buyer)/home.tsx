@@ -70,10 +70,10 @@ export default function BuyerHomeScreen() {
 
   const fetchHome = useCallback(async (): Promise<HomeData> => {
     const [d, f, p, o] = await Promise.all([
-      buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null),
+      user ? buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null) : Promise.resolve(null),
       buyerApi.farmers(gps?.latitude, gps?.longitude, gps ? radiusKm : undefined).catch(() => null),
       buyerApi.products({ limit: 10 }).catch(() => null),
-      buyerApi.orders().catch(() => null),
+      user ? buyerApi.orders().catch(() => null) : Promise.resolve(null),
     ]);
     return {
       dash: unwrapResponse<BuyerDashboard>(d),
@@ -81,7 +81,7 @@ export default function BuyerHomeScreen() {
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
     };
-  }, [gps, radiusKm]);
+  }, [user, gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,
@@ -123,15 +123,17 @@ export default function BuyerHomeScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
       <View style={styles.headerRow}>
-        <Avatar uri={user?.avatarUrl} name={user?.fullName} size={44} />
+        <Avatar uri={user?.avatarUrl} name={user?.fullName || 'Guest'} size={44} />
         <View style={{ flex: 1, marginLeft: Spacing.md }}>
-          <Text style={styles.greeting}>Hello, {user?.fullName?.split(' ')[0] || 'Buyer'}</Text>
+          <Text style={styles.greeting}>
+            {user ? `Hello, ${user.fullName?.split(' ')[0] || 'Buyer'}` : `${timeGreeting()}, Guest`}
+          </Text>
           <TouchableOpacity onPress={detectNearbyGps} style={styles.locPill} activeOpacity={0.8}>
             <Ionicons name="location" size={12} color={gps ? Colors.success : Colors.primary} />
             <Text style={styles.locPillText}>{gps ? 'GPS Active · Near You' : 'Enable GPS Nearby'}</Text>
           </TouchableOpacity>
         </View>
-        <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+        <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart')}>
             <Ionicons name="cart-outline" size={20} color={Colors.text} />
             {cartCount > 0 ? (
@@ -140,10 +142,24 @@ export default function BuyerHomeScreen() {
               </View>
             ) : null}
           </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
-            <Ionicons name="notifications-outline" size={20} color={Colors.text} />
-            {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
-          </TouchableOpacity>
+          {user ? (
+            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
+              <Ionicons name="notifications-outline" size={20} color={Colors.text} />
+              {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={{
+                paddingHorizontal: Spacing.md,
+                paddingVertical: 8,
+                borderRadius: Radius.full,
+                backgroundColor: Colors.primary,
+              }}
+              onPress={() => router.push('/(auth)/login')}
+            >
+              <Text style={{ color: '#fff', fontSize: FontSize.xs, fontWeight: '800' }}>Sign In</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -176,7 +192,7 @@ export default function BuyerHomeScreen() {
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
-        {CATEGORIES.map((c) => (
+        {FALLBACK_CATEGORIES.map((c) => (
           <TouchableOpacity
             key={c.label}
             style={styles.catChip}
@@ -188,11 +204,13 @@ export default function BuyerHomeScreen() {
         ))}
       </ScrollView>
 
-      <View style={styles.statsRow}>
-        <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
-        <StatCard label="In Delivery" value={activeOrders} icon="navigate" tint="#DBEAFE" />
-        <StatCard label="Saved Farms" value={metrics?.savedFarmers ?? '—'} icon="heart" tint="#FEE2E2" />
-      </View>
+      {user ? (
+        <View style={styles.statsRow}>
+          <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
+          <StatCard label="In Delivery" value={activeOrders} icon="navigate" tint="#DBEAFE" />
+          <StatCard label="Saved Farms" value={metrics?.savedFarmers ?? 0} icon="heart" tint="#FEE2E2" />
+        </View>
+      ) : null}
 
       {spotlightOrder ? (
         <TouchableOpacity

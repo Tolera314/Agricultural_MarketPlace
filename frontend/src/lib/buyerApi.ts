@@ -196,4 +196,23 @@ export const buyerApi = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+
+  getCart: () => apiFetch<any>('/api/buyer/cart'),
+
+  replaceCart: (items: Array<{ listingId: string; quantity: number }>) =>
+    apiFetch<any>('/api/buyer/cart', {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    }),
+
+  syncCart: (items: Array<{ listingId: string; quantity: number }>) =>
+    apiFetch<any>('/api/buyer/cart/sync', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+
+  clearServerCart: () =>
+    apiFetch<any>('/api/buyer/cart', {
+      method: 'DELETE',
+    }),
 };

@@ -41,11 +41,12 @@ function SelectRoleContent() {
 
         // If user already finished onboarding
         if (status.onboardingStatus === 'COMPLETED') {
-          if (status.role === 'FARMER') router.replace('/dashboard/farmer');
-          else if (status.role === 'DELIVERY_WORKER') router.replace('/dashboard/worker');
-          else if (status.role === 'SUPERADMIN') router.replace('/dashboard/superadmin');
-          else if (status.role === 'ADMIN') router.replace('/dashboard/admin');
-          else router.replace('/dashboard/buyer');
+          router.replace(
+            getDashboardRouteForUser(
+              { role: status.role, onboardingStatus: 'COMPLETED' },
+              safeRedirect
+            )
+          );
           return;
         }
 

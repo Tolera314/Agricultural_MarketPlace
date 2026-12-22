@@ -278,7 +278,7 @@ After OTP verification or first Google sign-in while `onboardingStatus === 'PEND
 
 ### 6.4 Sign Out & Global Device Revocation
 - **Single-Device Sign Out (`POST /api/auth/logout`):** Revokes the current `agrimarket_refresh` token in DB, clears `agrimarket_refresh`, `accessToken`, and `agrimarket_session`, clears `localStorage` user/remember caches, and navigates to `/login`.
-- **All-Devices Sign Out (`POST /api/auth/logout-all`, `requireAuth`):** Transactionally revokes all active `RefreshToken` rows for the user and increments `User.tokenVersion`. *(Implemented in backend `auth.routes.ts` and client `auth.ts`/`AuthContext`; Buyer Settings UI currently wires the single Sign Out button).*
+- **All-Devices Sign Out (`POST /api/auth/logout-all`, `apiRateLimiter`, `requireAuth`):** Transactionally revokes all active `RefreshToken` rows for the user and increments `User.tokenVersion`. Wired in both Web Buyer Settings (`Sign Out All Devices`) and Mobile Account Settings (`Sign Out All`).
 
 ---
 
@@ -378,9 +378,9 @@ Evaluated automatically when destination differs from origin city, `totalWeightK
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Needs Admin Approval | Any | `PENDING_APPROVAL` | `PENDING` | Reserved (`reservedQuantity += qty`), `reservationExpiresAt` (+30m default) | `AdminApproval(PENDING)` created; `ORDER_PENDING_APPROVAL` notification sent |
 | Instant / No Approval | `CASH_ON_DELIVERY` | `CONFIRMED` | `PENDING` *(collected at handover)* | Immediately committed (`commitReservation`) | 6-digit OTP created (`24h` local / `7d` inter-city); `dispatchOrder` (local) or `createShipmentFromOrder` (inter-city) triggered |
-| Instant / No Approval | `CHAPA`, `TELEBIRR`, `CBEBIRR`, `BANK_TRANSFER` | `PENDING_PAYMENT` | `PENDING` | Reserved (`reservationExpiresAt` +30m default) | Awaits payment completion; frontend auto-launches Chapa when `paymentMethod === 'CHAPA'` |
+| Instant / No Approval | `CHAPA` *(legacy `TELEBIRR`/`CBEBIRR`/`BANK_TRANSFER` normalized to `CHAPA`)* | `PENDING_PAYMENT` | `PENDING` | Reserved (`reservationExpiresAt` +30m default; auto-released every 60s by `backend/src/index.ts`) | Awaits payment completion via Chapa hosted checkout (`POST /api/payment/chapa/initialize`); supports Telebirr, CBE Birr, and Card inside Chapa |
 
-*(Note: Dashboard Cart offers 4 payment buttons defaulting to `TELEBIRR`, whereas global `CartDrawer` offers `CHAPA` and `CASH_ON_DELIVERY`. Dedicated Chapa gateway initialization is implemented for `CHAPA`).*
+*(All online payments route exclusively through **Chapa** across both Web and Mobile. Standalone `TELEBIRR` / `CBEBIRR` buttons have been removed).*
 
 ---
 
@@ -415,14 +415,16 @@ sequenceDiagram
     API->>Log: dispatchOrder (local) or createShipmentFromOrder (inter-city)
 ```
 
-### 9.1 Initializing & Resuming Chapa Payment
+### 9.1 Initializing, Resuming & Retrying Chapa Payment
 - **Trigger 1 (Immediate Checkout):** When order is created with `paymentMethod: 'CHAPA'` and `status !== 'PENDING_APPROVAL'`, client calls `POST /api/payment/chapa/initialize`.
-- **Trigger 2 (Deferred Payment on Approved Inter-City Orders / Retries):** In `My Orders` tab, any order matching `paymentStatus !== 'COMPLETED'`, `status in ['PENDING_PAYMENT', 'APPROVED']`, and `paymentMethod === 'CHAPA'` renders an amber **`Complete Payment`** button to launch/resume Chapa checkout.
+- **Trigger 2 (Deferred Payment / Retry on Failed or Expired Attempts):** In `My Orders` (Web & Mobile), any unpaid non-COD order in `['PENDING_PAYMENT', 'APPROVED', 'CONFIRMED']` renders **`Complete Payment`** (or **`Retry Payment`** when `paymentStatus` is `FAILED`/`EXPIRED`/`CANCELLED`). Retrying reuses the **same `orderId`**, atomically re-reserves stock if previously released by payment failure/expiry, mints a fresh `txRef`, and records the attempt history without creating duplicate orders.
 - **Guards (`initializeChapaPayment`):**
   - Verifies ownership (`order.buyerId === req.auth.sub`, or `ADMIN`/`SUPERADMIN`).
-  - Blocks `PENDING_APPROVAL` (`400 APPROVAL_REQUIRED`), `CANCELLED`, `REFUNDED`, or already `COMPLETED` payments.
+  - Validates `returnUrl` against `FRONTEND_URL` origin or the `agrimarket://` mobile scheme.
+  - Blocks `PENDING_APPROVAL` (`400 APPROVAL_REQUIRED`), non-retryable `CANCELLED` / `REFUNDED`, or already `COMPLETED` payments.
   - Mints `txRef = AGRI-CHAPA-<ORDER6>-<TIMESTAMP>`, upserts `Payment(PENDING)`, sets `Order.status = 'PENDING_PAYMENT'`.
-  - When `CHAPA_SECRET_KEY` starts with `CHASECK`, initializes live hosted checkout via Chapa API (`callback_url`, `return_url`). Otherwise falls back to local sandbox URL `/checkout/simulate-chapa?tx_ref=...&orderId=...&amount=...`.
+  - When `CHAPA_SECRET_KEY` starts with `CHASECK`, initializes live hosted checkout via Chapa API (`callback_url`, `return_url`). In `NODE_ENV=production`, gateway failures return `502` rather than falling back to the sandbox URL; non-production environments fall back to `/checkout/simulate-chapa?tx_ref=...&orderId=...&amount=...`.
+  - Neither Web nor Mobile marks an order as paid/confirmed on client redirect parameters alone or on Chapa initialization failure. Both display retry controls for the saved order while backend verification decides final status.
 
 ### 9.2 Sandbox Simulation Page (`/checkout/simulate-chapa`)
 - Displays amount (`ETB`), channel selector (`Telebirr`, `CBE Birr`, `Bank Card`), input field, and `txRef`.
@@ -613,13 +615,12 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 - Requires `subject`, `message`, optional `category` (`ORDER_ISSUE`, `PAYMENT_INQUIRY`, `PRODUCE_QUALITY`, `GENERAL`), and optional `orderId`.
 - Persists `SupportTicket` with `status: 'OPEN'`.
 
-### 14.3 Buyer Profile, Settings & Avatar APIs
-- **Profile Tab (`profile`):** Renders `UserAvatar`, fullName, phone, and static `Addis Ababa` market city as read-only fields (`disabled`).
-- **Settings Tab (`settings`):**
-  - **Language:** `English (US)` (`en`), `Amharic (አማርኛ)` (`am`), `Oromo (Afaan Oromoo)` (`om`) saved to `localStorage` (`agri_buyer_lang`).
-  - **Order SMS Updates:** Checkbox toggle saved to `localStorage` (`agri_buyer_sms`).
-  - **Sign Out:** Invokes `logout()`.
-- **Avatar Management API (`auth.routes.ts` -> `POST` & `DELETE /api/auth/profile/avatar`):** Auth-required Cloudinary upload (memory buffer validation, `<= 3 MB`, stores under `agrimarket/avatars`, deletes previous asset cleanly on replacement/delete). *(See Section 16 for UI wiring status).*
+### 14.3 Buyer Profile, Backend Preferences, i18n & Avatar Management
+- **Profile Tab (`profile`):** Editable Full Name, Phone, and Email (`PUT /api/auth/profile`), Password Change form (`PUT /api/auth/password`), and Cloudinary Profile Photo Upload/Remove (`POST` & `DELETE /api/auth/profile/avatar`, `<= 3 MB`, stored under `agrimarket/avatars`).
+- **Settings Tab (`settings`) — PostgreSQL Source of Truth (`UserProfile.preferredLanguage`, `UserProfile.orderSmsUpdates`):**
+  - **Language (`GET/PUT/PATCH /api/auth/preferences`):** Supports `en` (**Full**), `am` (**Preview** — Amharic), and `om` (**Preview** — Afaan Oromo) using the extensible dictionary modules `frontend/src/lib/i18n.ts` and `mobile/src/lib/i18n.ts`. `localStorage` (`agrimarket_lang`) is used only as a fast optional UX cache; PostgreSQL `UserProfile` is authoritative across Web & Mobile. Partial coverage notices are shown honestly whenever `am` or `om` is selected.
+  - **Order SMS Updates (`orderSmsUpdates`):** Persisted boolean on `UserProfile`. When disabled (`false`), `NotificationService.notifyUserLogisticsEvent()` suppresses optional order/logistics SMS dispatches while **never** suppressing essential security or OTP authentication SMS.
+  - **Account Sessions:** Wires both `Sign Out` (`await logout()`) and `Sign Out All Devices` (`await logoutAll()`).
 
 ### 14.4 Administrative Buyer Moderation (`AdminService.updateBuyerStatus`)
 - Admins & SuperAdmins manage buyer accounts via `/dashboard/admin/buyers` (`GET /api/admin/buyers`, `PATCH /api/admin/buyers/:id/status`).
@@ -636,14 +637,14 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 ### 15.1 Progressive Web App & Auth-Safe Service Worker (`frontend/public/sw.js` & `PwaInstallPrompt.tsx`)
 - **Pre-cached Shell (`agrimarket-static-v2`):** `/`, `/offline`, `/manifest.webmanifest`, icons, signup landscape hero.
 - **Security Isolation Rule (`PRIVATE_ROUTE_PREFIXES`):** Navigations under `/dashboard`, `/onboarding`, `/admin`, `/orders`, `/profile`, `/messages`, `/settings`, `/worker`, `/farmer`, `/buyer` are **NEVER cached** (`cache: 'no-store'`). When offline, the browser safely falls back to **`/offline`** (which shows cached draft assurance and `"Check Connection"` retry) without ever caching or leaking another user's private order/dashboard data.
-- **Public Nav Cache & Asset Caching:** Public pages (`/`, `/login`, `/signup`, `/verify-otp`, `/forgot-password`, `/reset-password`, `/offline`) update cache on 200 OK and fall back when offline; static `/_next/static/`, `/images/`, `/icons/`, `/fonts/` use Stale-While-Revalidate.
+- **Public Nav Cache & Asset Caching:** Public pages (`/`, `/products`, `/farmers`, `/login`, `/signup`, `/verify-otp`, `/forgot-password`, `/reset-password`, `/offline`) update cache on 200 OK and fall back when offline; static `/_next/static/`, `/images/`, `/icons/`, `/fonts/` use Stale-While-Revalidate.
 - **Network Passthrough:** `/api/*`, non-GET methods, cross-origin hosts (e.g., Chapa, backend API host), `_rsc` payloads, and WebSockets bypass cache completely.
 - **Online/Offline UX (`PwaInstallPrompt`):** Fixed amber status ribbon while `navigator.onLine === false`, emerald reconnect toast on `online` event, and deferred `beforeinstallprompt` install banner (dismissible for 7 days via `localStorage` `agrimarket_pwa_install_dismissed`).
 
 ### 15.2 API Rate Limiting Tiers (`backend/src/middleware/rateLimiter.ts`)
 | Limiter | Applied Endpoints | Max Requests | Window | Key Scope |
 | :--- | :--- | :--- | :--- | :--- |
-| `authRateLimiter` | `/api/auth/login`, `/register`, `/google`, `/google/link`, `/demo-worker` | `20` | `15 min` | Client IP |
+| `authRateLimiter` | `/api/auth/login`, `/register`, `/google`, `/google/link` | `20` | `15 min` | Client IP |
 | `refreshRateLimiter` | `/api/auth/refresh` | `120` | `15 min` | Client IP |
 | `passwordRecoveryLimiter` | `/api/auth/forgot-password`, `/reset-password` | `5` | `15 min` | IP + Identifier |
 | `otpVerificationLimiter` | `/api/auth/verify-otp`, `/resend-otp`, `/verify-reset-code` | `6` | `15 min` | IP + Identifier |
@@ -652,20 +653,15 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 
 ---
 
-## 16. Implemented Boundaries & Unwired Backend Capabilities
+## 16. Cross-Platform Parity & Remaining Scope
 
-The following items represent verified asymmetries between backend/helper layers and the current buyer frontend UI:
-
-1. **Product/Farmer Review Submission:** `prisma.review` scores (`rating`, `reviewsCount`) are computed and displayed across product/farmer pages and Saved Farmers, and Farmers can list/reply to reviews via `/dashboard/farmer/reviews`. However, there is currently **no `POST /api/buyer/reviews` endpoint or buyer review submission modal** in the buyer routes or dashboard UI.
-2. **Two Unsynced Cart Stores:** Public browsing pages (`/`, `/products`, `/products/[id]`, `/farmers`, `/farmers/[id]`) read/write `CartContext` (`localStorage` key `agrimarket_guest_cart` rendered by `CartDrawer`), whereas `/dashboard/buyer` maintains independent React state (`cart` seeded via `?buyNow=<id>` or in-dashboard `+ Add`). Items added as a guest before clicking `AuthRequiredModal` on `?buyNow=` vs `?checkout=true` follow their respective cart surfaces.
-3. **Digital Payment Methods (`TELEBIRR`, `CBEBIRR`):** In `/dashboard/buyer` checkout UI, the default selected button is `TELEBIRR` alongside `CBEBIRR`, `CHAPA`, and `CASH_ON_DELIVERY`. On the backend, non-`CHAPA` digital methods create `PENDING_PAYMENT` orders cleanly, whereas gateway session initialization, webhooks, and the **"Complete Payment"** retry button target **`CHAPA`** (`POST /api/payment/chapa/initialize`).
-4. **Profile Avatar & Location Widgets:** `POST`/`DELETE /api/auth/profile/avatar` and `/api/location/{share,my-latest,my-history}` (along with UI components `LocationShareWidget` & `LocationConsentModal`) are implemented, while the Buyer `Profile` tab currently renders read-only profile fields (`disabled`) without an avatar upload or GPS consent widget mounted.
-5. **Address Editing, Notification Read Toggle, Global Logout, Incident Reporting & Reservation Cleanup:**
-   - `buyerApi.updateAddress` (`PUT /api/buyer/addresses/:addressId`) is implemented but the Addresses UI renders Add & Delete only.
-   - `buyerApi.markNotificationRead` (`PATCH /api/buyer/notifications/:notifId/read`) is implemented while notification cards in the buyer drawer currently render without click-to-mark-read handlers.
-   - `logoutAll` (`POST /api/auth/logout-all`) is exported in `AuthContext`/`auth.ts` while Settings UI wires single-device `logout`.
-   - `POST /api/logistics/shipments/:id/incidents` allows `BUYER` shipment participants (`logistics.routes.ts`), while UI incident modals currently live in the Worker portal; buyers flag inter-city delivery issues via **Verify Scale Weight** (`POST /api/logistics/shipments/deliver`) or **Contact Support** (`POST /api/buyer/support`).
-   - `inventoryService.releaseExpiredReservations()` implements batch expiry cleanup (`PENDING_PAYMENT` / `PENDING_APPROVAL`), though no background cron scheduler in `app.ts` invokes it automatically yet.
+1. **Unified Chapa Payment Lifecycle (Web + Mobile + Backend):** All online payments flow solely through **Chapa** hosted checkout (`CHAPA` + `CASH_ON_DELIVERY`). Legacy `TELEBIRR`/`CBEBIRR` inputs normalize to `CHAPA` server-side; standalone wallet buttons were removed from Web & Mobile. Payment retry runs on the same `orderId` without creating duplicate orders.
+2. **Synchronized Guest & Authenticated Cart (`buyer_cart_items`):**
+   - **Web:** `CartContext` (`localStorage` key `agrimarket_guest_cart`) is shared by landing pages, `/products`, `/farmers`, `CartDrawer`, and `/dashboard/buyer`. On login, `POST /api/buyer/cart/sync` merges guest items into PostgreSQL `buyer_cart_items`, and subsequent mutations sync via `PUT/DELETE /api/buyer/cart`.
+   - **Mobile:** Guests open directly into `(buyer)/home` without a login wall, browse products/farmers/posts/ratings, and manage a persistent guest cart in `SecureStore` (`agrimarket_cart`). Checkout, orders, favorites, ratings/reviews, post likes, reports, and account settings require login (with `?redirect=` returning buyers straight to checkout after auth and syncing the guest cart via `POST /api/buyer/cart/sync`).
+3. **Backend-Persisted Preferences & Incremental i18n:** `UserProfile.preferredLanguage` (`en` / `am` / `om`) and `UserProfile.orderSmsUpdates` (`boolean`) persist in PostgreSQL and sync via `GET/PUT/PATCH /api/auth/preferences` across Web & Mobile. `en` has full coverage; `am` and `om` are labeled honestly as **Preview** dictionaries until complete app-wide translation strings are authored.
+4. **Ratings, Farmer Activity Posts, Reporting & Buyer Self-Service:** Both Web and Mobile surface Farmer Posts (`/api/posts/farmer/:farmerId`, like toggle), separate Farmer/Delivery Worker Ratings (`/api/ratings/*`), private Reporting (`/api/reports`), editable Profile/Avatar/Password, Address Edit & Set Default, Notification mark-read, Order-linked Support Tickets, Transit Incident reporting (`POST /api/logistics/shipments/:id/incidents`), and Global `Sign Out All Devices` (`POST /api/auth/logout-all`).
+5. **Reservation Expiry Scheduler:** `backend/src/index.ts` schedules `inventoryService.releaseExpiredReservations()` every 60 seconds with non-overlapping execution and graceful shutdown cleanup.
 
 ---
 
@@ -712,4 +708,7 @@ The following items represent verified asymmetries between backend/helper layers
 | **Bookmarks** | `GET/POST toggle` on `/saved-farmers` & `/favorites` | `BUYER, ADMIN, SUPERADMIN` | Persistent farmer & product bookmark management |
 | **Messaging** | `POST/GET /api/messages/conversations`, `/conversations/:id/messages`, `PATCH .../read` | `BUYER, FARMER, ADMIN, SUPERADMIN` | Buyer–farmer persistent chat threads, auto-read & unread counts |
 | **Notifications & Support** | `GET /api/buyer/notifications`, `PATCH .../read`, `POST /api/buyer/support` | `BUYER, ADMIN, SUPERADMIN` | Notification feed & support ticket submission (`OPEN`) |
-| **Auth & Account** | `/api/auth/*`, `/api/onboarding/select-role`, `/api/location/*`, `/api/auth/profile/avatar` | Public / Auth | Registration, OTP, Google OAuth/Link, JWT refresh rotation, password reset, `BUYER` role completion, location GDPR & Cloudinary avatar APIs |
+| **Cart Sync** | `GET/PUT/DELETE /api/buyer/cart`, `POST /api/buyer/cart/sync` | `BUYER, ADMIN, SUPERADMIN` | Persistent PostgreSQL cart CRUD & guest-cart merge upon authentication |
+| **Social & Reputation** | `GET /api/posts/farmer/:farmerId`, `POST /api/posts/:postId/toggle-like`, `GET /api/ratings/{farmers,workers}/:id`, `GET /api/ratings/eligibility/:orderId`, `POST /api/ratings/{farmer,delivery-worker}`, `POST /api/reports` | Public read / Auth write | Farmer activity posts, likes, separate farmer & worker ratings, and private safety reporting |
+| **Preferences & Account** | `GET/PUT/PATCH /api/auth/preferences`, `PUT /api/auth/profile`, `PUT /api/auth/password`, `POST/DELETE /api/auth/profile/avatar`, `POST /api/auth/logout-all` | Auth | Persisted language/SMS preferences, editable profile, password rotation, avatar upload, and global session revocation |
+| **Auth & Onboarding** | `/api/auth/*`, `/api/onboarding/select-role`, `/api/locations/*` | Public / Auth | Registration, OTP, Google OAuth/Link, JWT refresh rotation, password reset, `BUYER` role completion & location APIs |

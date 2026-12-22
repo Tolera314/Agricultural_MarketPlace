@@ -1,0 +1,101 @@
+import { ApiResponse } from '../types';
+import { apiFetch } from './api';
+
+export interface FarmerPostItem {
+  id: string;
+  farmerId: string;
+  contentType: 'TEXT' | 'IMAGE';
+  textContent?: string | null;
+  imageUrl?: string | null;
+  likesCount?: number;
+  commentsCount?: number;
+  likedByMe?: boolean;
+  isLiked?: boolean;
+  createdAt: string;
+}
+
+export interface RatingSummaryPayload {
+  averageRating: number | null;
+  totalReviews: number;
+  distribution?: Record<string, number>;
+}
+
+export interface RatingReviewItem {
+  id: string;
+  rating: number;
+  review?: string | null;
+  createdAt: string;
+  customer?: { fullName?: string | null } | null;
+}
+
+export interface OrderRatingEligibility {
+  eligible: boolean;
+  farmer?: {
+    targetUserId: string;
+    name?: string;
+    canRate: boolean;
+    alreadyRated?: boolean;
+  } | null;
+  deliveryWorker?: {
+    targetUserId: string;
+    name?: string;
+    canRate: boolean;
+    alreadyRated?: boolean;
+  } | null;
+}
+
+export type ReportTargetType = 'FARMER' | 'DELIVERY_WORKER' | 'POST' | 'COMMENT';
+
+export const socialApi = {
+  getFarmerPosts: (farmerId: string, cursor?: string, limit = 10) => {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (cursor) q.set('cursor', cursor);
+    return apiFetch<ApiResponse<{ posts?: FarmerPostItem[]; items?: FarmerPostItem[]; nextCursor?: string | null }>>(
+      `/api/posts/farmer/${encodeURIComponent(farmerId)}?${q.toString()}`,
+      {},
+      { auth: false }
+    );
+  },
+
+  togglePostLike: (postId: string) =>
+    apiFetch<ApiResponse<{ liked?: boolean; likesCount?: number }>>(
+      `/api/posts/${encodeURIComponent(postId)}/toggle-like`,
+      { method: 'POST' }
+    ),
+
+  getFarmerRatings: (farmerId: string, page = 1, limit = 10) =>
+    apiFetch<ApiResponse<{ summary?: RatingSummaryPayload; reviews?: RatingReviewItem[] }>>(
+      `/api/ratings/farmers/${encodeURIComponent(farmerId)}?page=${page}&limit=${limit}`,
+      {},
+      { auth: false }
+    ),
+
+  getOrderRatingEligibility: (orderId: string) =>
+    apiFetch<ApiResponse<OrderRatingEligibility>>(
+      `/api/ratings/eligibility/${encodeURIComponent(orderId)}`
+    ),
+
+  submitFarmerRating: (payload: { orderId: string; targetUserId: string; rating: number; review?: string }) =>
+    apiFetch<ApiResponse<{ id: string }>>('/api/ratings/farmer', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  submitDeliveryWorkerRating: (payload: { orderId: string; targetUserId: string; rating: number; review?: string }) =>
+    apiFetch<ApiResponse<{ id: string }>>('/api/ratings/delivery-worker', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  submitReport: (payload: {
+    targetType: ReportTargetType;
+    targetId: string;
+    reason: string;
+    explanation?: string;
+    relatedOrderId?: string;
+  }) =>
+    apiFetch<ApiResponse<{ id: string }>>('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};

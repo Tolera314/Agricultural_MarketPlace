@@ -31,10 +31,16 @@ interface FeaturedProductItem {
 
 interface FreshAndSeasonalProductsProps {
   onAddToCart?: (product: Product) => void;
+  searchQuery?: string;
+  selectedCategory?: string;
+  onClearFilters?: () => void;
 }
 
 export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> = ({
   onAddToCart,
+  searchQuery = '',
+  selectedCategory = 'all',
+  onClearFilters,
 }) => {
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
@@ -52,7 +58,14 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await buyerApi.searchProducts({ limit: 8 });
+      const normalizedSearch = searchQuery.trim();
+      const normalizedCategory =
+        selectedCategory && selectedCategory !== 'all' ? selectedCategory : undefined;
+      const res = await buyerApi.searchProducts({
+        limit: 8,
+        search: normalizedSearch || undefined,
+        category: normalizedCategory,
+      });
       if (res?.data && Array.isArray(res.data)) {
         const mapped: FeaturedProductItem[] = res.data.map((p: any) => ({
           id: p.id,
@@ -83,15 +96,54 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [searchQuery, selectedCategory]);
 
   useEffect(() => {
-    loadLiveFeatured();
-  }, [loadLiveFeatured]);
+    const timer = setTimeout(() => {
+      loadLiveFeatured();
+    }, searchQuery.trim() ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [loadLiveFeatured, searchQuery]);
 
-  const toggleFavorite = (id: string, e: React.MouseEvent) => {
+  useEffect(() => {
+    if (!isAuthenticated || !user || (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN')) {
+      setFavorites({});
+      return;
+    }
+    buyerApi
+      .getFavorites()
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const map: Record<string, boolean> = {};
+        list.forEach((fav: any) => {
+          const fid = fav.listingId || fav.id || fav.listing?.id;
+          if (fid) map[fid] = true;
+        });
+        setFavorites(map);
+      })
+      .catch(() => {});
+  }, [isAuthenticated, user]);
+
+  const toggleFavorite = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setFavorites((prev) => ({ ...prev, [id]: !prev[id] }));
+    if (!isAuthenticated || !user) {
+      setAuthRedirectUrl('/dashboard/buyer?tab=favorites');
+      setShowAuthModal(true);
+      return;
+    }
+    if (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
+      return;
+    }
+    const prevVal = Boolean(favorites[id]);
+    setFavorites((prev) => ({ ...prev, [id]: !prevVal }));
+    try {
+      const res = await buyerApi.toggleFavorite(id);
+      if (typeof res?.data?.isFavorited === 'boolean') {
+        setFavorites((prev) => ({ ...prev, [id]: res.data.isFavorited }));
+      }
+    } catch {
+      setFavorites((prev) => ({ ...prev, [id]: prevVal }));
+    }
   };
 
   const createProduct = (item: FeaturedProductItem): Product => ({
@@ -212,8 +264,21 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
           </button>
         </div>
       ) : productsList.length === 0 ? (
-        <div className="p-8 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] text-center text-xs text-[#638275] dark:text-[#7A9C8D]">
-          No active farm listings available right now. Check back soon as local harvests are posted.
+        <div className="p-8 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] text-center space-y-3 text-xs text-[#638275] dark:text-[#7A9C8D]">
+          <p>
+            {searchQuery.trim() || selectedCategory !== 'all'
+              ? 'No active farm listings match your current search or category filter.'
+              : 'No active farm listings available right now. Check back soon as local harvests are posted.'}
+          </p>
+          {(searchQuery.trim() || selectedCategory !== 'all') && onClearFilters && (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="px-4 py-1.5 rounded-xl bg-[#173F35] text-white font-semibold hover:bg-[#103028] cursor-pointer"
+            >
+              Clear Filters
+            </button>
+          )}
         </div>
       ) : (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4 lg:gap-5">
