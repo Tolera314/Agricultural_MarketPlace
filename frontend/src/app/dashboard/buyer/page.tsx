@@ -60,6 +60,7 @@ import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi'
 import { RatingSummary } from '@/components/ratings/RatingSummary';
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
+import { LocationShareWidget } from '@/components/location/LocationShareWidget';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import {
   LocationMap,
@@ -287,8 +288,12 @@ function BuyerDashboardContent(props: any) {
     cargoCondition: 'SATISFACTORY',
     buyerNotes: '',
     photoEvidenceUrl: '',
+    raiseDispute: false,
   });
   const [isSubmittingVerification, setIsSubmittingVerification] = useState(false);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<{ id: string; orderNumber?: string } | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
   const [copiedOtp, setCopiedOtp] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [addressForm, setAddressForm] = useState({
@@ -798,14 +803,28 @@ function BuyerDashboardContent(props: any) {
   };
 
   // ─── Order Cancellation ─────────────────────────────────────
-  const handleCancelOrder = async (orderId: string) => {
-    if (!confirm('Are you sure you want to cancel this order?')) return;
+  const handleCancelOrder = (order: any) => {
+    setCancelReason('');
+    setCancelOrderTarget({ id: order.id, orderNumber: order.orderNumber });
+  };
+
+  const confirmCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelOrderTarget) return;
+    setIsCancellingOrder(true);
     try {
-      await buyerApi.cancelOrder(orderId, 'Cancelled from buyer dashboard.');
+      await buyerApi.cancelOrder(
+        cancelOrderTarget.id,
+        cancelReason.trim() || 'Cancelled from buyer dashboard.'
+      );
       showNotification('Order cancelled successfully.');
+      setCancelOrderTarget(null);
+      setCancelReason('');
       fetchAllData();
     } catch (err: any) {
       showNotification(err.message || 'Cannot cancel order.', 'error');
+    } finally {
+      setIsCancellingOrder(false);
     }
   };
 
@@ -826,6 +845,11 @@ function BuyerDashboardContent(props: any) {
           status: shipData.status,
           originCity: shipData.originCity,
           destinationCity: shipData.destinationCity,
+          scheduledPickupDate: shipData.scheduledPickupDate,
+          estimatedArrivalDate: shipData.estimatedArrivalDate,
+          cargoWeightKg: shipData.cargoWeightKg,
+          allocatedTransportCost: shipData.allocatedTransportCost,
+          pickups: shipData.pickups || [],
           worker: shipData.worker,
           events: shipData.events || [],
           incidents: shipData.incidents || [],
@@ -873,6 +897,7 @@ function BuyerDashboardContent(props: any) {
         cargoCondition: 'SATISFACTORY',
         buyerNotes: '',
         photoEvidenceUrl: '',
+        raiseDispute: false,
       });
     } catch {
       showNotification('Unable to prepare delivery verification modal.', 'error');
@@ -918,6 +943,7 @@ function BuyerDashboardContent(props: any) {
         cargoCondition: verifyForm.cargoCondition,
         buyerNotes: verifyForm.buyerNotes,
         photoEvidenceUrl: verifyForm.photoEvidenceUrl || undefined,
+        raiseDispute: verifyForm.raiseDispute || undefined,
       });
       showNotification('Delivery and scale receipt verified successfully!');
       setVerifyDeliveryModal(null);
@@ -2168,9 +2194,9 @@ function BuyerDashboardContent(props: any) {
                         )}
 
                         {/* Order cancellation permitted only in pre-transit status */}
-                        {['PENDING_APPROVAL', 'PENDING_PAYMENT', 'APPROVED', 'CONFIRMED', 'PREPARING'].includes(order.status) && (
+                        {['PENDING_APPROVAL', 'PENDING_PAYMENT', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status) && (
                           <button
-                            onClick={() => handleCancelOrder(order.id)}
+                            onClick={() => handleCancelOrder(order)}
                             className="px-3.5 py-1.5 rounded-xl border border-red-300 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors cursor-pointer"
                           >
                             Cancel
@@ -2595,6 +2621,16 @@ function BuyerDashboardContent(props: any) {
                     </button>
                   </div>
                 </form>
+              </div>
+
+              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-3">
+                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                  Location Sharing &amp; Consent
+                </h3>
+                <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+                  Manage live GPS sharing consent for nearby farmer discovery and delivery handoff accuracy.
+                </p>
+                <LocationShareWidget variant="card" />
               </div>
             </div>
           )}
@@ -3024,9 +3060,41 @@ function BuyerDashboardContent(props: any) {
             {/* Carrier / Vehicle Information */}
             <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-2 text-xs">
               {trackingOrder.isIntercity && (trackingOrder.originCity || trackingOrder.destinationCity) && (
-                <div className="flex items-center justify-between text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0] pb-1 border-b border-[#E5EDE7] dark:border-[#1A3528]">
-                  <span>{trackingOrder.originCity || 'Origin'} → {trackingOrder.destinationCity || 'Destination'}</span>
-                  {trackingOrder.trackingNumber && <span className="font-mono">{trackingOrder.trackingNumber}</span>}
+                <div className="space-y-1 pb-2 border-b border-[#E5EDE7] dark:border-[#1A3528]">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0]">
+                    <span>{trackingOrder.originCity || 'Origin'} → {trackingOrder.destinationCity || 'Destination'}</span>
+                    {trackingOrder.trackingNumber && <span className="font-mono">{trackingOrder.trackingNumber}</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-[10px] text-[#68766C] dark:text-[#88A89A]">
+                    {trackingOrder.scheduledPickupDate && (
+                      <span>Pickup: {new Date(trackingOrder.scheduledPickupDate).toLocaleDateString()}</span>
+                    )}
+                    {trackingOrder.estimatedArrivalDate && (
+                      <span>ETA: {new Date(trackingOrder.estimatedArrivalDate).toLocaleDateString()}</span>
+                    )}
+                    {typeof trackingOrder.allocatedTransportCost === 'number' && (
+                      <span className="font-semibold text-[#075C3B] dark:text-[#34D399]">
+                        Allocated Freight: ETB {trackingOrder.allocatedTransportCost.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {trackingOrder.isIntercity && Array.isArray(trackingOrder.pickups) && trackingOrder.pickups.length > 0 && (
+                <div className="space-y-1 pb-2 border-b border-[#E5EDE7] dark:border-[#1A3528]">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#517663] dark:text-[#88B8A0]">
+                    Farm-Gate Pickup Stops ({trackingOrder.pickups.length})
+                  </div>
+                  {trackingOrder.pickups.map((stop: any, sIdx: number) => (
+                    <div key={stop.id || sIdx} className="flex items-center justify-between text-[11px]">
+                      <span className="truncate pr-2">
+                        #{stop.pickupSequence || sIdx + 1} · {stop.pickupAddress || 'Producer Gate'}
+                      </span>
+                      <span className="text-[10px] font-bold text-[#075C3B] dark:text-[#34D399] shrink-0">
+                        {String(stop.status || 'PENDING').replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
               <div className="flex items-center justify-between">
@@ -3387,6 +3455,18 @@ function BuyerDashboardContent(props: any) {
                   className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
                 />
               </div>
+
+              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={verifyForm.raiseDispute}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, raiseDispute: e.target.checked })}
+                  className="mt-0.5 w-4 h-4 accent-rose-600 cursor-pointer"
+                />
+                <span className="text-[11px] text-rose-800 dark:text-rose-300 leading-snug">
+                  <strong>Flag Cargo Dispute (Hold Carrier Settlement):</strong> Hold escrow payout for admin review even if measured shortage is under 0.5 kg.
+                </span>
+              </label>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5EDE7] dark:border-[#132A20]">
                 <button
@@ -3907,6 +3987,58 @@ function BuyerDashboardContent(props: any) {
         target={reportTarget}
         onClose={() => setReportTarget(null)}
       />
+
+      {cancelOrderTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true">
+          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
+              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                Cancel Order {cancelOrderTarget.orderNumber ? `#${cancelOrderTarget.orderNumber}` : ''}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCancelOrderTarget(null)}
+                className="p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={confirmCancelOrder} className="space-y-3 text-xs">
+              <p className="text-[#517663] dark:text-[#88B8A0]">
+                Reserved stock will be released immediately back to the farm. Only pre-transit orders can be cancelled.
+              </p>
+              <div>
+                <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                  Reason (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Changed delivery schedule or ordered wrong quantity"
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelOrderTarget(null)}
+                  className="px-4 py-2 border rounded-xl font-semibold cursor-pointer"
+                >
+                  Keep Order
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancellingOrder}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl font-bold cursor-pointer"
+                >
+                  {isCancellingOrder ? 'Cancelling...' : 'Confirm Cancellation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Native-style Mobile Bottom Tab Bar */}
       <BuyerBottomNav

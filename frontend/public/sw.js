@@ -36,6 +36,8 @@ const PUBLIC_CACHEABLE_NAV_ROUTES = [
   '/',
   '/products',
   '/farmers',
+  '/privacy',
+  '/terms',
   '/login',
   '/signup',
   '/verify-otp',

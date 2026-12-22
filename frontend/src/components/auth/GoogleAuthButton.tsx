@@ -206,13 +206,18 @@ export function GoogleAuthButton({
 
   const performOAuthRedirect = () => {
     const redirectUri = `${window.location.origin}/auth/google/callback`;
+    const queryRedirect = new URLSearchParams(window.location.search).get('redirect');
+    const stateParam =
+      queryRedirect && queryRedirect.startsWith('/') && !queryRedirect.startsWith('//')
+        ? `&state=${encodeURIComponent(queryRedirect)}`
+        : '';
     const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
       clientId
     )}&redirect_uri=${encodeURIComponent(
       redirectUri
     )}&response_type=code&scope=${encodeURIComponent(
       'openid email profile'
-    )}&prompt=select_account&access_type=online`;
+    )}&prompt=select_account&access_type=online${stateParam}`;
 
     window.location.href = oauthUrl;
   };

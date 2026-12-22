@@ -23,7 +23,12 @@ function GoogleCallbackContent() {
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const routeUser = (user: AuthUser, redirectUrl?: string) => {
-    const candidate = redirectUrl && redirectUrl !== '/dashboard' ? redirectUrl : null;
+    const stateRedirect = searchParams.get('state');
+    const safeState =
+      stateRedirect && stateRedirect.startsWith('/') && !stateRedirect.startsWith('//') && !stateRedirect.includes('://')
+        ? stateRedirect
+        : null;
+    const candidate = safeState || (redirectUrl && redirectUrl !== '/dashboard' ? redirectUrl : null);
     const destination = getDashboardRouteForUser(user, candidate);
     setRedirectTarget(destination);
     setStatus('success');

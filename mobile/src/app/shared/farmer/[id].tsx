@@ -1,12 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { messageApi } from '../../../services/messageApi';
-import { socialApi, type FarmerPostItem, type RatingReviewItem, type RatingSummaryPayload } from '../../../services/socialApi';
+import {
+  socialApi,
+  type FarmerPostComment,
+  type FarmerPostItem,
+  type RatingReviewItem,
+  type RatingSummaryPayload,
+} from '../../../services/socialApi';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Avatar, Button, ErrorView, LoadingView, StatusBadge } from '../../../components/ui';
@@ -30,6 +36,11 @@ export default function FarmerDetailScreen() {
   const { isAuthenticated, user } = useAuth();
   const [messaging, setMessaging] = useState(false);
   const [activeTab, setActiveTab] = useState<ProfileTab>('products');
+  const [commentsPost, setCommentsPost] = useState<FarmerPostItem | null>(null);
+  const [commentsList, setCommentsList] = useState<FarmerPostComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
 
   const fetchFarmer = useCallback(async (): Promise<FarmerPageData> => {
     const [res, postsRes, ratingsRes] = await Promise.all([
@@ -106,6 +117,89 @@ export default function FarmerDetailScreen() {
       );
     } catch (e: unknown) {
       Alert.alert('Error', getErrorMessage(e, 'Could not update like.'));
+    }
+  };
+
+  const openCommentsModal = async (post: FarmerPostItem) => {
+    setCommentsPost(post);
+    setCommentsList([]);
+    setCommentText('');
+    setCommentsLoading(true);
+    try {
+      const res = await socialApi.getPostComments(post.id, 30);
+      const payload = unwrapResponse<{ comments?: FarmerPostComment[]; items?: FarmerPostComment[] }>(res);
+      const list = Array.isArray(payload?.comments)
+        ? payload.comments
+        : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+      setCommentsList(list);
+    } catch {
+      setCommentsList([]);
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  const submitPostComment = async () => {
+    if (!commentsPost) return;
+    if (!isAuthenticated) {
+      setCommentsPost(null);
+      router.push({ pathname: '/(auth)/login', params: { redirect: `/shared/farmer/${id}` } });
+      return;
+    }
+    const content = commentText.trim();
+    if (!content) return;
+    setCommentSubmitting(true);
+    try {
+      const res = await socialApi.createPostComment(commentsPost.id, content);
+      const created = unwrapResponse<{ comment?: FarmerPostComment } & Partial<FarmerPostComment>>(res);
+      const nextComment: FarmerPostComment = created?.comment ?? {
+        id: created?.id || `c-${Date.now()}`,
+        postId: commentsPost.id,
+        authorId: user?.id || '',
+        content,
+        createdAt: new Date().toISOString(),
+        author: { id: user?.id, fullName: user?.fullName || 'You', role: user?.role },
+      };
+      setCommentsList((prev) => [...prev, nextComment]);
+      setCommentText('');
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              posts: prev.posts.map((p) =>
+                p.id === commentsPost.id ? { ...p, commentsCount: (p.commentsCount ?? 0) + 1 } : p
+              ),
+            }
+          : prev
+      );
+    } catch (e: unknown) {
+      Alert.alert('Comment failed', getErrorMessage(e, 'Could not post comment.'));
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const deleteOwnComment = async (commentId: string) => {
+    if (!commentsPost) return;
+    try {
+      await socialApi.deletePostComment(commentId);
+      setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              posts: prev.posts.map((p) =>
+                p.id === commentsPost.id
+                  ? { ...p, commentsCount: Math.max(0, (p.commentsCount ?? 1) - 1) }
+                  : p
+              ),
+            }
+          : prev
+      );
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not delete comment.'));
     }
   };
 
@@ -322,19 +416,30 @@ export default function FarmerDetailScreen() {
                     />
                   ) : null}
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <TouchableOpacity
-                      onPress={() => void togglePostLike(post.id)}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
-                    >
-                      <Ionicons
-                        name={post.likedByMe || post.isLiked ? 'heart' : 'heart-outline'}
-                        size={17}
-                        color={post.likedByMe || post.isLiked ? Colors.danger : Colors.textSecondary}
-                      />
-                      <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
-                        {post.likesCount ?? 0} likes · {post.commentsCount ?? 0} comments
-                      </Text>
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
+                      <TouchableOpacity
+                        onPress={() => void togglePostLike(post.id)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                      >
+                        <Ionicons
+                          name={post.likedByMe || post.isLiked ? 'heart' : 'heart-outline'}
+                          size={17}
+                          color={post.likedByMe || post.isLiked ? Colors.danger : Colors.textSecondary}
+                        />
+                        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
+                          {post.likesCount ?? 0} likes
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => void openCommentsModal(post)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                      >
+                        <Ionicons name="chatbubble-outline" size={16} color={Colors.textSecondary} />
+                        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
+                          {post.commentsCount ?? 0} comments
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                     <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>
                       {new Date(post.createdAt).toLocaleDateString()}
                     </Text>
@@ -384,6 +489,105 @@ export default function FarmerDetailScreen() {
         )}
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      <Modal
+        visible={Boolean(commentsPost)}
+        animationType="slide"
+        onRequestClose={() => setCommentsPost(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: Colors.background, paddingTop: 48 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: Spacing.lg,
+              paddingBottom: Spacing.md,
+              borderBottomWidth: 1,
+              borderBottomColor: Colors.border,
+            }}
+          >
+            <Text style={{ fontSize: FontSize.lg, fontWeight: '800', color: Colors.text }}>
+              Post Comments ({commentsPost?.commentsCount ?? commentsList.length})
+            </Text>
+            <TouchableOpacity onPress={() => setCommentsPost(null)}>
+              <Ionicons name="close" size={22} color={Colors.text} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm, flexGrow: 1 }}>
+            {commentsLoading ? (
+              <Text style={styles.muted}>Loading comments…</Text>
+            ) : commentsList.length === 0 ? (
+              <Text style={styles.muted}>No comments yet. Be the first to ask about this harvest!</Text>
+            ) : (
+              commentsList.map((c) => {
+                const isAuthor = user?.id && c.authorId === user.id;
+                return (
+                  <View
+                    key={c.id}
+                    style={{
+                      backgroundColor: Colors.surface,
+                      borderRadius: Radius.lg,
+                      borderWidth: 1,
+                      borderColor: Colors.border,
+                      padding: Spacing.md,
+                      gap: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.text }}>
+                        {c.author?.fullName || 'Community Member'}
+                      </Text>
+                      {isAuthor ? (
+                        <TouchableOpacity onPress={() => void deleteOwnComment(c.id)}>
+                          <Text style={{ fontSize: FontSize.xs, color: Colors.danger, fontWeight: '700' }}>Delete</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                    <Text style={{ fontSize: FontSize.sm, color: Colors.textSecondary }}>{c.content}</Text>
+                    <Text style={{ fontSize: 10, color: Colors.textMuted }}>
+                      {new Date(c.createdAt).toLocaleString()}
+                    </Text>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: Spacing.sm,
+              padding: Spacing.md,
+              borderTopWidth: 1,
+              borderTopColor: Colors.border,
+              backgroundColor: Colors.surface,
+            }}
+          >
+            <TextInput
+              value={commentText}
+              onChangeText={setCommentText}
+              placeholder={isAuthenticated ? 'Write a comment…' : 'Sign in to comment…'}
+              placeholderTextColor={Colors.textMuted}
+              style={{
+                flex: 1,
+                borderWidth: 1,
+                borderColor: Colors.border,
+                borderRadius: Radius.lg,
+                paddingHorizontal: Spacing.md,
+                paddingVertical: 10,
+                fontSize: FontSize.sm,
+                color: Colors.text,
+              }}
+            />
+            <Button
+              title={commentSubmitting ? '…' : 'Send'}
+              loading={commentSubmitting}
+              onPress={() => void submitPostComment()}
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

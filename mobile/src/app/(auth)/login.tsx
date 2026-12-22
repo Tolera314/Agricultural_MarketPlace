@@ -114,10 +114,27 @@ export default function LoginScreen() {
 
           <View style={styles.footerRow}>
             <Text style={styles.footerText}>New to AgriMarket?</Text>
-            <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
+            <TouchableOpacity
+              onPress={() =>
+                router.push(
+                  redirect
+                    ? { pathname: '/(auth)/register', params: { redirect } }
+                    : '/(auth)/register'
+                )
+              }
+            >
               <Text style={styles.link}>Create account</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={{ marginTop: Spacing.md, alignItems: 'center' }}
+            onPress={() => router.replace('/(buyer)/home')}
+          >
+            <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary }}>
+              Browse Marketplace as Guest →
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <Text style={styles.hint}>

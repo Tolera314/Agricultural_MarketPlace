@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import { Ionicons } from '@expo/vector-icons';
@@ -35,6 +35,7 @@ export interface GoogleAuthButtonProps {
 
 function ConfiguredGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { user: currentUser, loginWithGoogle, linkGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
   const [pendingLink, setPendingLink] = useState<PendingLinkState | null>(null);
@@ -91,7 +92,11 @@ function ConfiguredGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonP
     loginWithGoogle(credential, redirectUri)
       .then((user) => {
         if (active) {
-          router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+          const safeRedirect =
+            redirect && redirect.startsWith('/') && !redirect.startsWith('//') && user.role === 'BUYER'
+              ? (redirect as Href)
+              : null;
+          router.replace(safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus));
         }
       })
       .catch((err: unknown) => {
@@ -145,7 +150,11 @@ function ConfiguredGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonP
         onLinked?.();
         Alert.alert('Linked', 'Google account linked successfully.');
       } else {
-        router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+        const safeRedirect =
+          redirect && redirect.startsWith('/') && !redirect.startsWith('//') && user.role === 'BUYER'
+            ? (redirect as Href)
+            : null;
+        router.replace(safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus));
       }
     } catch (err: unknown) {
       setLinkError(err instanceof Error ? err.message : 'Password verification failed.');

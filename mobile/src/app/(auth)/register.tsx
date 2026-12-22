@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
@@ -17,6 +17,7 @@ import { ApiClientError } from '../../services/api';
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { register } = useAuth();
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -40,7 +41,7 @@ export default function RegisterScreen() {
       });
       router.push({
         pathname: '/(auth)/verify-otp',
-        params: { identifier: phone.trim() },
+        params: { identifier: phone.trim(), ...(redirect ? { redirect } : {}) },
       });
     } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Registration failed. Please try again.');

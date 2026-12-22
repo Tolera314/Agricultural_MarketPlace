@@ -52,6 +52,7 @@ export default function FarmersDirectoryPage() {
   const [authRedirectUrl, setAuthRedirectUrl] = useState<string>('/farmers');
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
   const handleTalkWithFarmer = (farmer: DisplayFarmer, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -104,6 +105,32 @@ export default function FarmersDirectoryPage() {
     loadFarmers();
   }, []);
 
+  const handleToggleGps = () => {
+    if (coords) {
+      setCoords(null);
+      setGpsStatus(null);
+      loadFarmers(null);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('GPS is unavailable in this browser.');
+      return;
+    }
+    setGpsStatus('Locating...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setCoords(next);
+        setGpsStatus('Ranked from your GPS location');
+        loadFarmers(next);
+      },
+      () => {
+        setGpsStatus('Location permission denied. Using default market center.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
   const filteredFarmers = farmers.filter((f) => {
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
@@ -141,25 +168,39 @@ export default function FarmersDirectoryPage() {
         </div>
 
         {/* Search Bar */}
-        <div className="bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] p-4 sm:p-5 mb-8 shadow-xs flex items-center gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#638275] dark:text-[#7A9C8D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search farmers by name, farm name, or produce..."
-              className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-2 focus:ring-[#2E7D32]"
-            />
-          </div>
-          {searchQuery && (
+        <div className="bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] p-4 sm:p-5 mb-8 shadow-xs space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-[#638275] dark:text-[#7A9C8D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search farmers by name, farm name, or produce..."
+                className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-2 focus:ring-[#2E7D32]"
+              />
+            </div>
             <button
-              onClick={() => setSearchQuery('')}
-              className="px-3 py-2 text-xs text-[#638275] hover:text-[#11382B] dark:hover:text-white"
+              type="button"
+              onClick={handleToggleGps}
+              className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
+                coords
+                  ? 'border-[#2E7D32] bg-[#E8F5E9] dark:bg-[#163327] text-[#173F35] dark:text-[#34D399]'
+                  : 'border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#173F35] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#163327]'
+              }`}
             >
-              Clear
+              {coords ? 'GPS Active (Clear)' : 'Near Me (Use GPS)'}
             </button>
-          )}
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="px-3 py-2 text-xs text-[#638275] hover:text-[#11382B] dark:hover:text-white cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {gpsStatus && <p className="text-[11px] text-[#4A675B] dark:text-[#88A89A]">{gpsStatus}</p>}
         </div>
 
         {/* Nearest-First Ranking Indicator */}

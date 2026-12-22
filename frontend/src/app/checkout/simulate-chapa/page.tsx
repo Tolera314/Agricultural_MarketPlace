@@ -4,6 +4,7 @@ import React, { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { ShieldCheck, CheckCircle2, ArrowRight, Loader2, CreditCard, Smartphone } from 'lucide-react';
 import { paymentApi } from '@/lib/paymentApi';
+import { RouteGuard } from '@/components/auth/RouteGuard';
 
 function SimulateChapaContent() {
   const searchParams = useSearchParams();
@@ -168,9 +169,11 @@ function SimulateChapaContent() {
 
 export default function SimulateChapaPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading Chapa Gateway...</div>}>
-      <SimulateChapaContent />
-    </Suspense>
+    <RouteGuard allowedRoles={['BUYER', 'ADMIN', 'SUPERADMIN']}>
+      <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading Chapa Gateway...</div>}>
+        <SimulateChapaContent />
+      </Suspense>
+    </RouteGuard>
   );
 }
 

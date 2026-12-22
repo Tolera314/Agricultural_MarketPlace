@@ -44,6 +44,15 @@ export interface OrderRatingEligibility {
   } | null;
 }
 
+export interface FarmerPostComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  content: string;
+  createdAt: string;
+  author?: { id?: string; fullName?: string | null; role?: string | null } | null;
+}
+
 export type ReportTargetType = 'FARMER' | 'DELIVERY_WORKER' | 'POST' | 'COMMENT';
 
 export const socialApi = {
@@ -61,6 +70,28 @@ export const socialApi = {
     apiFetch<ApiResponse<{ liked?: boolean; likesCount?: number }>>(
       `/api/posts/${encodeURIComponent(postId)}/toggle-like`,
       { method: 'POST' }
+    ),
+
+  getPostComments: (postId: string, limit = 20) =>
+    apiFetch<ApiResponse<{ comments?: FarmerPostComment[]; items?: FarmerPostComment[]; nextCursor?: string | null }>>(
+      `/api/posts/${encodeURIComponent(postId)}/comments?limit=${limit}`,
+      {},
+      { auth: false }
+    ),
+
+  createPostComment: (postId: string, content: string) =>
+    apiFetch<ApiResponse<{ comment?: FarmerPostComment } & Partial<FarmerPostComment>>>(
+      `/api/posts/${encodeURIComponent(postId)}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content }),
+      }
+    ),
+
+  deletePostComment: (commentId: string) =>
+    apiFetch<ApiResponse<null>>(
+      `/api/posts/comments/${encodeURIComponent(commentId)}`,
+      { method: 'DELETE' }
     ),
 
   getFarmerRatings: (farmerId: string, page = 1, limit = 10) =>

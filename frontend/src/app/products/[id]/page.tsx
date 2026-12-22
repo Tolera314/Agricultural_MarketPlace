@@ -59,6 +59,9 @@ export default function ProductDetailPage() {
         const res = await buyerApi.getProductDetails(productId);
         if (isMounted && res?.data) {
           setProductData(res.data);
+          const minQty = Math.max(1, Number(res.data.minOrderQty || 1));
+          const maxQty = Math.max(minQty, Number(res.data.availableStock ?? res.data.stockQuantity ?? minQty));
+          setQuantity((q) => Math.min(maxQty, Math.max(minQty, q)));
         } else {
           setProductData(null);
           setError('Product listing was not found or is currently inactive.');
@@ -116,7 +119,7 @@ export default function ProductDetailPage() {
       availableQty: productData.availableStock ?? productData.stockQuantity ?? 0,
       minimumOrder: productData.minOrderQty || 1,
       harvestDate: 'Fresh Morning Harvest',
-      cultivationMethod: 'Certified Organic',
+      cultivationMethod: productData.cultivationMethod || (productData.isOrganic ? 'Certified Organic' : 'Heirloom / Natural'),
       originCity: productData.originCity || productData.farmer?.locationName || 'Ethiopia',
       isIntercityEligible: Boolean(productData.intercityEligible),
       image:
@@ -380,7 +383,7 @@ export default function ProductDetailPage() {
                 <span className="text-xs font-bold text-[#11382B] dark:text-[#EDF7F1]">Quantity ({productData.unit})</span>
                 <div className="flex items-center border border-[#E5EDE4] dark:border-[#1E3A2F] rounded-xl bg-white dark:bg-[#11221C]">
                   <button
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                    onClick={() => setQuantity((q) => Math.max(productData.minOrderQty || 1, q - 1))}
                     className="px-3 py-1.5 text-sm font-bold text-[#11382B] dark:text-[#EDF7F1] hover:bg-[#FAF8F5] dark:hover:bg-[#162D24] rounded-l-xl cursor-pointer"
                   >
                     -
@@ -389,7 +392,7 @@ export default function ProductDetailPage() {
                     {quantity}
                   </span>
                   <button
-                    onClick={() => setQuantity((q) => Math.min(productData.stockQuantity || 999, q + 1))}
+                    onClick={() => setQuantity((q) => Math.min(productData.availableStock ?? productData.stockQuantity ?? 999, q + 1))}
                     className="px-3 py-1.5 text-sm font-bold text-[#11382B] dark:text-[#EDF7F1] hover:bg-[#FAF8F5] dark:hover:bg-[#162D24] rounded-r-xl cursor-pointer"
                   >
                     +

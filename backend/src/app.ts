@@ -225,8 +225,8 @@ app.use('/api/ratings', apiRateLimiter, ratingRouter);
 app.use('/api/reports', apiRateLimiter, reportRouter);
 
 // Public Chapa Webhook Direct Aliases (supports both legacy and custom webhook configurations)
-app.post('/api/v1/subscriptions/webhook', handleChapaWebhook);
-app.post('/api/v1/payment/chapa/webhook', handleChapaWebhook);
+app.post('/api/v1/subscriptions/webhook', paymentRateLimiter, handleChapaWebhook);
+app.post('/api/v1/payment/chapa/webhook', paymentRateLimiter, handleChapaWebhook);
 
 // Catch-all 404 JSON handler (prevents default HTML 404 with default-src 'none')
 app.use((req: Request, res: Response) => {
