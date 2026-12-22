@@ -23,25 +23,27 @@ import {
 } from 'lucide-react';
 import { logout } from '@/lib/auth';
 import { farmerApi } from '@/lib/farmerApi';
+import { useLanguage } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 export interface FarmerNavItem {
   id: string;
-  label: string;
+  labelKey: TranslationKey;
   href: string;
   icon: React.ElementType;
 }
 
 export const FARMER_NAV_ITEMS: FarmerNavItem[] = [
-  { id: 'dashboard',  label: 'Overview',      href: '/dashboard/farmer',            icon: LayoutDashboard },
-  { id: 'products',   label: 'My Products',   href: '/dashboard/farmer/products',   icon: Package },
-  { id: 'orders',     label: 'Orders',        href: '/dashboard/farmer/orders',     icon: ShoppingCart },
-  { id: 'deliveries', label: 'Deliveries',    href: '/dashboard/farmer/deliveries', icon: Truck },
-  { id: 'earnings',   label: 'Earnings',      href: '/dashboard/farmer/earnings',   icon: DollarSign },
-  { id: 'profile',    label: 'Farm Profile',    href: '/dashboard/farmer/profile',    icon: User },
-  { id: 'posts',      label: 'Activity Posts',  href: '/dashboard/farmer/posts',      icon: Sprout },
-  { id: 'reviews',    label: 'Reviews',         href: '/dashboard/farmer/reviews',    icon: Star },
-  { id: 'messages',   label: 'Messages',      href: '/dashboard/farmer/messages',   icon: MessageSquare },
-  { id: 'settings',   label: 'Settings',      href: '/dashboard/farmer/settings',   icon: Settings },
+  { id: 'dashboard',  labelKey: 'nav.overview',      href: '/dashboard/farmer',            icon: LayoutDashboard },
+  { id: 'products',   labelKey: 'farmer.nav.myProducts',   href: '/dashboard/farmer/products',   icon: Package },
+  { id: 'orders',     labelKey: 'admin.nav.orders',        href: '/dashboard/farmer/orders',     icon: ShoppingCart },
+  { id: 'deliveries', labelKey: 'nav.deliveries',    href: '/dashboard/farmer/deliveries', icon: Truck },
+  { id: 'earnings',   labelKey: 'nav.earnings',      href: '/dashboard/farmer/earnings',   icon: DollarSign },
+  { id: 'profile',    labelKey: 'farmer.nav.farmProfile',    href: '/dashboard/farmer/profile',    icon: User },
+  { id: 'posts',      labelKey: 'farmer.nav.activityPosts',  href: '/dashboard/farmer/posts',      icon: Sprout },
+  { id: 'reviews',    labelKey: 'farmer.nav.reviews',         href: '/dashboard/farmer/reviews',    icon: Star },
+  { id: 'messages',   labelKey: 'nav.messages',      href: '/dashboard/farmer/messages',   icon: MessageSquare },
+  { id: 'settings',   labelKey: 'nav.settings',      href: '/dashboard/farmer/settings',   icon: Settings },
 ];
 
 interface FarmerSidebarProps {
@@ -58,8 +60,9 @@ export default function FarmerSidebar({
   onClose,
 }: FarmerSidebarProps) {
   const pathname = usePathname();
+  const { t } = useLanguage();
   const [supportOpen, setSupportOpen] = useState(false);
-  const [supportSubject, setSupportSubject] = useState('Farmer Support Inquiry');
+  const [supportSubject, setSupportSubject] = useState('');
   const [supportMessage, setSupportMessage] = useState('');
   const [supportSending, setSupportSending] = useState(false);
   const [supportError, setSupportError] = useState<string | null>(null);
@@ -72,7 +75,7 @@ export default function FarmerSidebar({
     setSupportError(null);
     try {
       await farmerApi.submitSupportTicket({
-        subject: supportSubject.trim() || 'Farmer Support Inquiry',
+        subject: supportSubject.trim() || t('support.defaultSubject'),
         message: supportMessage.trim(),
       });
       setSupportSuccess(true);
@@ -82,7 +85,7 @@ export default function FarmerSidebar({
         setSupportOpen(false);
       }, 1500);
     } catch (err: any) {
-      setSupportError(err?.message || 'Failed to submit support request.');
+      setSupportError(err?.message || t('support.submitError'));
     } finally {
       setSupportSending(false);
     }
@@ -103,7 +106,7 @@ export default function FarmerSidebar({
           <div>
             <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
             <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Farmer Portal
+              {t('footer.farmerPortal')}
             </p>
           </div>
         </Link>
@@ -111,7 +114,7 @@ export default function FarmerSidebar({
           <button
             onClick={onClose}
             className="lg:hidden text-white/70 hover:text-white cursor-pointer"
-            aria-label="Close menu"
+            aria-label={t('common.closeMenu')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -143,7 +146,7 @@ export default function FarmerSidebar({
             >
               <div className="flex items-center gap-3">
                 <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
-                <span>{item.label}</span>
+                <span>{t(item.labelKey)}</span>
               </div>
             </Link>
           );
@@ -153,7 +156,7 @@ export default function FarmerSidebar({
       {/* Need Help Card & Logout */}
       <div className="p-3.5 border-t border-[#064E3F] space-y-2.5">
         <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53]">
-          <p className="text-[11px] font-bold text-white mb-2">Need Help?</p>
+          <p className="text-[11px] font-bold text-white mb-2">{t('common.needHelp')}</p>
           <button
             type="button"
             onClick={() => {
@@ -165,7 +168,7 @@ export default function FarmerSidebar({
             className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
           >
             <Headphones className="w-3.5 h-3.5 text-emerald-300" />
-            <span>Contact Support</span>
+            <span>{t('common.contactSupport')}</span>
           </button>
         </div>
         <button
@@ -174,7 +177,7 @@ export default function FarmerSidebar({
           className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold text-rose-200 hover:bg-rose-950/50 hover:text-white transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
+          <span>{t('nav.signOut')}</span>
         </button>
       </div>
     </div>
@@ -209,7 +212,7 @@ export default function FarmerSidebar({
             <div className="px-6 py-4 bg-[#003D31] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Headphones className="w-5 h-5 text-emerald-300" />
-                <h3 className="text-sm font-bold">Farmer Support Desk</h3>
+                <h3 className="text-sm font-bold">{t('support.deskTitle')}</h3>
               </div>
               <button
                 type="button"
@@ -222,22 +225,22 @@ export default function FarmerSidebar({
 
             <form onSubmit={handleSubmitSupport} className="p-5 space-y-3.5 text-xs">
               <div>
-                <label className="block font-bold mb-1">Topic / Subject</label>
+                <label className="block font-bold mb-1">{t('support.subject')}</label>
                 <input
                   required
-                  value={supportSubject}
+                  value={supportSubject || t('support.defaultSubject')}
                   onChange={(e) => setSupportSubject(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] bg-[#F4F8F6] dark:bg-[#12281E]"
                 />
               </div>
               <div>
-                <label className="block font-bold mb-1">How can our team help you?</label>
+                <label className="block font-bold mb-1">{t('support.helpPrompt')}</label>
                 <textarea
                   required
                   rows={4}
                   value={supportMessage}
                   onChange={(e) => setSupportMessage(e.target.value)}
-                  placeholder="Describe payout, listing, order, or verification questions..."
+                  placeholder={t('support.placeholder')}
                   className="w-full p-3 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] bg-[#F4F8F6] dark:bg-[#12281E]"
                 />
               </div>
@@ -248,7 +251,7 @@ export default function FarmerSidebar({
               )}
               {supportSuccess && (
                 <p className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4" /> Support ticket submitted! Our ops team will reply.
+                  <CheckCircle2 className="w-4 h-4" /> {t('support.success')}
                 </p>
               )}
               <div className="flex justify-end gap-2 pt-1">
@@ -257,7 +260,7 @@ export default function FarmerSidebar({
                   onClick={() => setSupportOpen(false)}
                   className="px-4 py-2 rounded-xl border border-[#D7E6DD] dark:border-[#1E4130] font-bold cursor-pointer"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -265,7 +268,7 @@ export default function FarmerSidebar({
                   className="px-4 py-2 rounded-xl bg-[#027A5B] hover:bg-[#038C68] disabled:opacity-60 text-white font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   {supportSending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  <span>{supportSending ? 'Sending...' : 'Submit Ticket'}</span>
+                  <span>{supportSending ? t('support.sending') : t('support.submit')}</span>
                 </button>
               </div>
             </form>
