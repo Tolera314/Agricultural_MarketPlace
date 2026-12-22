@@ -76,6 +76,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
 
+      - name: Install Buyer Preferences & Cart Sync Database Constraints
+        run: npx prisma db execute --file prisma/migrations/20261221_buyer_preferences_and_cart/migration.sql
+        env:
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
+
       - name: Seed CI Database
         run: npm run seed
         env:

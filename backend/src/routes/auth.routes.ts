@@ -12,6 +12,8 @@ import {
   handleResetPassword,
   handleGetMe,
   handleUpdateProfile,
+  handleGetPreferences,
+  handleUpdatePreferences,
   handleChangePassword,
   handleGoogleAuth,
   handleGoogleLink,
@@ -26,6 +28,7 @@ import {
   refreshRateLimiter,
   passwordRecoveryLimiter,
   otpVerificationLimiter,
+  apiRateLimiter,
 } from "../middleware/rateLimiter.js";
 
 const router = Router();
@@ -39,9 +42,12 @@ router.post("/resend-otp", otpVerificationLimiter, handleResendOTP);
 router.post("/login", authRateLimiter, handleLogin);
 router.post("/refresh", refreshRateLimiter, handleRefreshToken);
 router.post("/logout", handleLogout);
-router.post("/logout-all", requireAuth, handleLogoutAll);
+router.post("/logout-all", apiRateLimiter, requireAuth, handleLogoutAll);
 router.get("/me", requireAuth, handleGetMe);
-router.put("/profile", requireAuth, handleUpdateProfile);
+router.put("/profile", apiRateLimiter, requireAuth, handleUpdateProfile);
+router.get("/preferences", apiRateLimiter, requireAuth, handleGetPreferences);
+router.put("/preferences", apiRateLimiter, requireAuth, handleUpdatePreferences);
+router.patch("/preferences", apiRateLimiter, requireAuth, handleUpdatePreferences);
 router.put("/password", requireAuth, passwordRecoveryLimiter, handleChangePassword);
 
 // Password recovery and reset

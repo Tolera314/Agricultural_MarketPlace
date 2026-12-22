@@ -1,15 +1,26 @@
 import React from 'react';
 import { Redirect, Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
-import { Colors } from '../../constants/theme';
-import { LoadingView } from '../../components/ui';
+import { DashboardSkeleton } from '../../components/dashboard';
+import { Colors, FontSize } from '../../constants/theme';
+import { homeRouteForRole } from '../index';
 
 export default function BuyerLayout() {
   const { user, isLoading } = useAuth();
-  if (isLoading) return <LoadingView />;
-  if (!user) return <Redirect href="/(auth)/login" />;
-  if (user.role !== 'BUYER') return <Redirect href="/" />;
+  const insets = useSafeAreaInsets();
+
+  if (isLoading) return <DashboardSkeleton />;
+  // Allow unauthenticated guests to browse Market, Products, Farmers, and Guest Cart.
+  if (
+    user &&
+    (user.onboardingStatus === 'PENDING_ROLE' ||
+      user.onboardingStatus === 'IN_PROGRESS' ||
+      user.role !== 'BUYER')
+  ) {
+    return <Redirect href={homeRouteForRole(user.role, user.onboardingStatus)} />;
+  }
 
   return (
     <Tabs
@@ -17,7 +28,14 @@ export default function BuyerLayout() {
         headerShown: false,
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textMuted,
-        tabBarStyle: { backgroundColor: Colors.surface, borderTopColor: Colors.border },
+        tabBarLabelStyle: { fontSize: FontSize.xs, fontWeight: '700' },
+        tabBarStyle: {
+          backgroundColor: Colors.surface,
+          borderTopColor: Colors.border,
+          height: 58 + insets.bottom,
+          paddingTop: 6,
+          paddingBottom: Math.max(insets.bottom, 8),
+        },
       }}
     >
       <Tabs.Screen
@@ -44,7 +62,7 @@ export default function BuyerLayout() {
       <Tabs.Screen
         name="favorites"
         options={{
-          title: 'Favorites',
+          title: 'Saved',
           tabBarIcon: ({ color, size }) => <Ionicons name="heart" size={size} color={color as string} />,
         }}
       />

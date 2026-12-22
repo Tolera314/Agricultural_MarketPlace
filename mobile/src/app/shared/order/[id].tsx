@@ -1,22 +1,41 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { farmerApi } from '../../../services/farmerApi';
 import { workerApi } from '../../../services/workerApi';
+import { socialApi } from '../../../services/socialApi';
+import { logisticsApi, type BuyerShipmentResponse } from '../../../services/logisticsApi';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
-import { Button, Card, Divider, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
-import { Colors, FontSize, Spacing } from '../../../constants/theme';
+import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
+import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
 import { DeliveryJob, DeliveryTrackingSnapshot, Order } from '../../../types';
 import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
 
 interface OrderDetailData {
   order: Order | null;
   track: DeliveryTrackingSnapshot | null;
+  shipment: BuyerShipmentResponse | null;
 }
+
+const CARGO_CONDITIONS = [
+  { id: 'SATISFACTORY', label: 'Satisfactory (Undamaged)' },
+  { id: 'MINOR_DAMAGE', label: 'Minor Packaging Abrasion' },
+  { id: 'DAMAGED', label: 'Damaged Cargo (Auto-Dispute)' },
+  { id: 'SPOILED', label: 'Spoiled / Temp Issue (Auto-Dispute)' },
+] as const;
+
+const INCIDENT_TYPES = [
+  { id: 'DAMAGE', label: 'Cargo Damage' },
+  { id: 'DELAY', label: 'Delay' },
+  { id: 'TEMPERATURE_EXCURSION', label: 'Cold-Chain Issue' },
+  { id: 'SHORTAGE', label: 'Shortage' },
+  { id: 'OTHER', label: 'Other' },
+] as const;
 
 const STEPS = ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] as const;
 const STEP_LABELS: Record<(typeof STEPS)[number], string> = {
@@ -32,6 +51,22 @@ export default function OrderDetailScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
+
+  const [verifyOpen, setVerifyOpen] = useState(false);
+  const [verifyOtp, setVerifyOtp] = useState('');
+  const [receivedKg, setReceivedKg] = useState('');
+  const [cargoCondition, setCargoCondition] = useState('SATISFACTORY');
+  const [verifyNotes, setVerifyNotes] = useState('');
+  const [photoProofUrl, setPhotoProofUrl] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [raiseDispute, setRaiseDispute] = useState(false);
+
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [incidentType, setIncidentType] = useState('DAMAGE');
+  const [incidentDesc, setIncidentDesc] = useState('');
+
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
 
   const role = user?.role;
   const isBuyer = role === 'BUYER';
@@ -68,11 +103,19 @@ export default function OrderDetailScreen() {
     }
 
     let track: DeliveryTrackingSnapshot | null = null;
-    if ((tracking === '1' || isBuyer) && isBuyer) {
-      const trackRes = await buyerApi.orderTracking(id).catch(() => null);
+    let shipment: BuyerShipmentResponse | null = null;
+    if (isBuyer) {
+      const [trackRes, shipRes] = await Promise.all([
+        tracking === '1' ? buyerApi.orderTracking(id).catch(() => null) : Promise.resolve(null),
+        logisticsApi.getBuyerShipment(id).catch(() => null),
+      ]);
       track = unwrapResponse<DeliveryTrackingSnapshot>(trackRes);
+      const rawShip = unwrapResponse<BuyerShipmentResponse>(shipRes);
+      if (rawShip && (rawShip.shipmentCreated !== false || rawShip.shipmentOrderId)) {
+        shipment = rawShip;
+      }
     }
-    return { order, track };
+    return { order, track, shipment };
   }, [id, tracking, isBuyer, isFarmer, isWorker]);
 
   const { data, loading, error, reload } = useAsyncResource(
@@ -81,6 +124,7 @@ export default function OrderDetailScreen() {
   );
   const order = data?.order ?? null;
   const track = data?.track ?? null;
+  const shipment = data?.shipment ?? null;
 
   if (loading && !data) return <LoadingView label="Loading order…" />;
   if (error || !order) return <ErrorView message={error || 'Order not found.'} onRetry={reload} />;
@@ -158,6 +202,125 @@ export default function OrderDetailScreen() {
         />
       ) : null}
 
+      {isBuyer && shipment ? (
+        <Card style={{ marginBottom: Spacing.md }}>
+          <View style={styles.trackHeader}>
+            <Text style={styles.sectionTitle}>Inter-City Freight Waybill</Text>
+            <StatusBadge status={shipment.status || order.status} />
+          </View>
+          <Divider />
+          {shipment.originCity || shipment.destinationCity ? (
+            <Info label="Corridor" value={`${shipment.originCity || 'Origin'} → ${shipment.destinationCity || 'Destination'}`} />
+          ) : null}
+          {shipment.trackingNumber ? <Info label="Waybill #" value={shipment.trackingNumber} /> : null}
+          {shipment.scheduledPickupDate ? (
+            <Info label="Scheduled pickup" value={new Date(shipment.scheduledPickupDate).toLocaleDateString()} />
+          ) : null}
+          {shipment.estimatedArrivalDate ? (
+            <Info label="Estimated arrival" value={new Date(shipment.estimatedArrivalDate).toLocaleDateString()} />
+          ) : null}
+          {typeof shipment.allocatedTransportCost === 'number' ? (
+            <Info label="Allocated freight" value={`ETB ${shipment.allocatedTransportCost.toLocaleString()}`} />
+          ) : null}
+          {shipment.worker ? (
+            <Info
+              label="Carrier"
+              value={`${shipment.worker.fullName}${shipment.worker.deliveryProfile?.vehiclePlate ? ` · ${shipment.worker.deliveryProfile.vehiclePlate}` : ''}${shipment.worker.deliveryProfile?.hasRefrigeration ? ' (Cold-Chain)' : ''}`}
+            />
+          ) : null}
+          {Array.isArray(shipment.pickups) && shipment.pickups.length > 0 ? (
+            <View style={{ marginTop: Spacing.xs }}>
+              <Text style={styles.infoLabel}>Pickup Stops ({shipment.pickups.length})</Text>
+              {shipment.pickups.map((stop, idx) => (
+                <Text key={stop.id || idx} style={{ fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 }}>
+                  #{stop.pickupSequence || idx + 1} · {stop.pickupAddress} ({String(stop.status).replace(/_/g, ' ')})
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {Array.isArray(shipment.events) && shipment.events.length > 0 ? (
+            <View style={{ marginTop: Spacing.sm }}>
+              <Text style={styles.infoLabel}>Shipment Events</Text>
+              {shipment.events.slice(0, 5).map((ev, eIdx) => (
+                <Text key={ev.id || eIdx} style={{ fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 }}>
+                  • {ev.status.replace(/_/g, ' ')}
+                  {ev.notes ? ` — ${ev.notes}` : ''}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {Array.isArray(shipment.incidents) && shipment.incidents.length > 0 ? (
+            <View style={{ marginTop: Spacing.sm, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: Colors.dangerBg }}>
+              <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.danger }}>
+                Reported Incidents ({shipment.incidents.length})
+              </Text>
+              {shipment.incidents.map((inc, iIdx) => (
+                <Text key={inc.id || iIdx} style={{ fontSize: FontSize.xs, color: Colors.danger, marginTop: 2 }}>
+                  • {inc.title || inc.incidentType || 'Incident'}: {inc.description || ''}
+                </Text>
+              ))}
+            </View>
+          ) : null}
+          {shipment.confirmation ? (
+            <View style={{ marginTop: Spacing.sm, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: Colors.primaryLight }}>
+              <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary }}>
+                Verified Scale Net: {shipment.confirmation.receivedQuantityKg ?? 0} kg
+                {(shipment.confirmation.shortageQuantityKg ?? 0) > 0
+                  ? ` (Shortage: ${shipment.confirmation.shortageQuantityKg} kg)`
+                  : ''}
+              </Text>
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {isBuyer && (order.deliveryOtp || shipment?.deliveryOtp) && !CANCELLED && upperStatus !== 'DELIVERED' ? (
+        <Card style={{ marginBottom: Spacing.md, borderColor: Colors.primary }}>
+          <Text style={styles.sectionTitle}>Delivery Release PIN</Text>
+          <Divider />
+          <Text style={{ fontSize: 28, fontWeight: '900', letterSpacing: 6, color: Colors.primary, textAlign: 'center', marginVertical: 4 }}>
+            {order.deliveryOtp || shipment?.deliveryOtp}
+          </Text>
+          <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center' }}>
+            Share this PIN with your verified driver only after inspecting your produce at drop-off.
+          </Text>
+        </Card>
+      ) : null}
+
+      {isBuyer &&
+      shipment?.shipmentOrderId &&
+      !shipment.confirmation &&
+      !['CANCELLED', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'PENDING_APPROVAL', 'PENDING_PAYMENT', 'REFUNDED'].includes(upperStatus) ? (
+        <View style={{ gap: Spacing.sm, marginBottom: Spacing.md }}>
+          <Button
+            title="Verify Scale Weight & Confirm OTP"
+            icon="scale-outline"
+            onPress={() => {
+              const expectedKg =
+                shipment.cargoWeightKg ??
+                (items.reduce((s, it) => s + Number(it.quantity ?? 0), 0) || 100);
+              setReceivedKg(String(expectedKg));
+              setVerifyOtp(order.deliveryOtp || shipment.deliveryOtp || '');
+              setCargoCondition('SATISFACTORY');
+              setVerifyNotes('');
+              setPhotoProofUrl('');
+              setRaiseDispute(false);
+              setVerifyOpen(true);
+            }}
+          />
+          <Button
+            title="Report Transit Incident"
+            variant="outline"
+            icon="warning-outline"
+            onPress={() => {
+              setIncidentType('DAMAGE');
+              setIncidentDesc('');
+              setIncidentOpen(true);
+            }}
+          />
+        </View>
+      ) : null}
+
       <Card style={{ marginBottom: Spacing.md }}>
         <Text style={styles.sectionTitle}>Items</Text>
         <Divider />
@@ -211,16 +374,88 @@ export default function OrderDetailScreen() {
         <Info label="Delivery address" value={formatAddress(order.deliveryAddress)} />
       </Card>
 
-      {isBuyer && ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(order.status) && (
+      {isBuyer && ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(upperStatus) && (
         <Button
           title="Cancel Order"
           variant="danger"
           loading={busy}
-          onPress={() => Alert.alert('Cancel order', 'Cancel this order?', [
-            { text: 'Keep', style: 'cancel' },
-            { text: 'Cancel Order', style: 'destructive', onPress: () => act(() => buyerApi.cancelOrder(order.id), 'Order cancelled.') },
-          ])}
+          onPress={() => {
+            setCancelReason('');
+            setCancelOpen(true);
+          }}
         />
+      )}
+      {isBuyer && (upperStatus === 'DELIVERED' || upperStatus === 'PARTIALLY_DELIVERED') && (
+        <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+          <Button
+            title="Rate Farmer or Driver"
+            variant="outline"
+            icon="star-outline"
+            loading={busy}
+            onPress={() => {
+              const promptStars = (label: string, onPick: (stars: number) => void) => {
+                Alert.alert(`Rate ${label}`, 'Select a star rating (1 to 5):', [
+                  { text: '5 ★ Excellent', onPress: () => onPick(5) },
+                  { text: '4 ★ Good', onPress: () => onPick(4) },
+                  { text: '3 ★ Okay', onPress: () => onPick(3) },
+                  { text: '2 ★ Poor', onPress: () => onPick(2) },
+                  { text: '1 ★ Very Poor', onPress: () => onPick(1) },
+                  { text: 'Cancel', style: 'cancel' },
+                ]);
+              };
+              void (async () => {
+                try {
+                  const res = await socialApi.getOrderRatingEligibility(order.id);
+                  const elig = unwrapResponse<{
+                    farmer?: { targetUserId: string; canRate: boolean; name?: string } | null;
+                    deliveryWorker?: { targetUserId: string; canRate: boolean; name?: string } | null;
+                  }>(res);
+                  const actions: { text: string; onPress?: () => void; style?: 'cancel' }[] = [];
+                  if (elig?.farmer?.canRate && elig.farmer.targetUserId) {
+                    const tid = elig.farmer.targetUserId;
+                    actions.push({
+                      text: `Rate ${elig.farmer.name || 'Farmer'}`,
+                      onPress: () =>
+                        promptStars(elig.farmer?.name || 'Farmer', (stars) =>
+                          void act(
+                            () => socialApi.submitFarmerRating({ orderId: order.id, targetUserId: tid, rating: stars }),
+                            `Farmer rated ${stars}★!`
+                          )
+                        ),
+                    });
+                  }
+                  if (elig?.deliveryWorker?.canRate && elig.deliveryWorker.targetUserId) {
+                    const wid = elig.deliveryWorker.targetUserId;
+                    actions.push({
+                      text: `Rate ${elig.deliveryWorker.name || 'Driver'}`,
+                      onPress: () =>
+                        promptStars(elig.deliveryWorker?.name || 'Driver', (stars) =>
+                          void act(
+                            () => socialApi.submitDeliveryWorkerRating({ orderId: order.id, targetUserId: wid, rating: stars }),
+                            `Delivery worker rated ${stars}★!`
+                          )
+                        ),
+                    });
+                  }
+                  if (actions.length === 0) {
+                    Alert.alert('Ratings', 'You have already rated all eligible participants for this order.');
+                    return;
+                  }
+                  actions.push({ text: 'Cancel', style: 'cancel' });
+                  Alert.alert('Submit Rating', 'Choose who to rate for this completed order:', actions);
+                } catch (e: unknown) {
+                  Alert.alert('Error', getErrorMessage(e, 'Could not load rating options.'));
+                }
+              })();
+            }}
+          />
+          <Button
+            title="Report Order Issue"
+            variant="outline"
+            icon="flag-outline"
+            onPress={() => router.push({ pathname: '/shared/support', params: { orderId: order.id } })}
+          />
+        </View>
       )}
       {isFarmer && ['APPROVED', 'CONFIRMED', 'PREPARING'].includes(order.status) && (
         <View style={{ gap: Spacing.sm }}>
@@ -237,6 +472,238 @@ export default function OrderDetailScreen() {
         />
       )}
       <View style={{ height: 40 }} />
+
+      <Modal visible={verifyOpen} animationType="slide" onRequestClose={() => setVerifyOpen(false)}>
+        <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          <View style={styles.trackHeader}>
+            <Text style={styles.sectionTitle}>Verify Cargo &amp; Scale Weight</Text>
+            <TouchableOpacity onPress={() => setVerifyOpen(false)}>
+              <Ionicons name="close" size={22} color={Colors.text} />
+            </TouchableOpacity>
+          </View>
+          <Divider />
+          <Input
+            label="Measured Net Weight Received (kg) *"
+            value={receivedKg}
+            onChangeText={setReceivedKg}
+            keyboardType="decimal-pad"
+            placeholder="0"
+          />
+          <Text style={[styles.infoLabel, { marginBottom: Spacing.xs }]}>Cargo Condition</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: Spacing.md }}>
+            {CARGO_CONDITIONS.map((cond) => {
+              const active = cargoCondition === cond.id;
+              return (
+                <TouchableOpacity
+                  key={cond.id}
+                  onPress={() => setCargoCondition(cond.id)}
+                  style={{
+                    paddingHorizontal: Spacing.md,
+                    paddingVertical: 7,
+                    borderRadius: Radius.full,
+                    borderWidth: 1,
+                    borderColor: active ? Colors.primary : Colors.border,
+                    backgroundColor: active ? Colors.primaryLight : Colors.surface,
+                  }}
+                >
+                  <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? Colors.primary : Colors.textSecondary }}>
+                    {cond.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <Text style={styles.infoLabel}>6-Digit Release OTP *</Text>
+            <TouchableOpacity
+              onPress={() => {
+                void (async () => {
+                  try {
+                    const res = await logisticsApi.regenerateOtp(order.id);
+                    const fresh = unwrapResponse<{ deliveryOtp?: string }>(res)?.deliveryOtp;
+                    if (fresh) {
+                      setVerifyOtp(fresh);
+                      Alert.alert('OTP Refreshed', `Fresh delivery PIN: ${fresh}`);
+                      reload();
+                    }
+                  } catch (e: unknown) {
+                    Alert.alert('Refresh failed', getErrorMessage(e, 'Could not refresh OTP.'));
+                  }
+                })();
+              }}
+            >
+              <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary }}>
+                Refresh Expired/Locked OTP
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <Input
+            value={verifyOtp}
+            onChangeText={setVerifyOtp}
+            keyboardType="number-pad"
+            maxLength={6}
+            placeholder="6-digit OTP"
+          />
+          <Button
+            title={uploadingProof ? 'Uploading Photo…' : photoProofUrl ? 'Scale Photo Attached ✓' : 'Upload Scale Photo (Optional)'}
+            variant="outline"
+            loading={uploadingProof}
+            style={{ marginBottom: Spacing.md }}
+            onPress={() => {
+              void (async () => {
+                const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                if (!perm.granted) return;
+                const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+                if (picked.canceled || !picked.assets[0]) return;
+                setUploadingProof(true);
+                try {
+                  const asset = picked.assets[0];
+                  const upRes = await logisticsApi.uploadMedia({
+                    uri: asset.uri,
+                    name: asset.fileName || `scale-${Date.now()}.jpg`,
+                    type: asset.mimeType || 'image/jpeg',
+                  });
+                  const uploaded = unwrapResponse<{ secureUrl?: string }>(upRes);
+                  if (uploaded?.secureUrl) setPhotoProofUrl(uploaded.secureUrl);
+                } catch (e: unknown) {
+                  Alert.alert('Upload failed', getErrorMessage(e, 'Could not upload evidence photo.'));
+                } finally {
+                  setUploadingProof(false);
+                }
+              })();
+            }}
+          />
+          <Input
+            label="Inspector Notes (Optional)"
+            value={verifyNotes}
+            onChangeText={setVerifyNotes}
+            multiline
+            placeholder="Scale reading or condition notes…"
+          />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.lg }}>
+            <Text style={{ flex: 1, fontSize: FontSize.xs, color: Colors.danger, fontWeight: '700', paddingRight: Spacing.sm }}>
+              Flag Cargo Dispute (hold payout for admin review)
+            </Text>
+            <Switch value={raiseDispute} onValueChange={setRaiseDispute} />
+          </View>
+          <Button
+            title="Submit Delivery Verification"
+            loading={busy}
+            onPress={() => {
+              const kg = Number(receivedKg);
+              if (!Number.isFinite(kg) || kg < 0) {
+                Alert.alert('Invalid weight', 'Enter a non-negative scale weight.');
+                return;
+              }
+              if (!verifyOtp.trim() || !shipment?.shipmentOrderId) {
+                Alert.alert('Missing OTP', 'Enter your 6-digit release PIN.');
+                return;
+              }
+              void act(async () => {
+                await logisticsApi.verifyDelivery({
+                  shipmentOrderId: shipment.shipmentOrderId!,
+                  otpCode: verifyOtp.trim(),
+                  receivedQuantityKg: kg,
+                  cargoCondition,
+                  buyerNotes: verifyNotes.trim() || undefined,
+                  photoEvidenceUrl: photoProofUrl || undefined,
+                  raiseDispute: raiseDispute || undefined,
+                });
+                setVerifyOpen(false);
+              }, 'Delivery verification submitted.');
+            }}
+          />
+        </ScrollView>
+      </Modal>
+
+      <Modal visible={incidentOpen} transparent animationType="fade" onRequestClose={() => setIncidentOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.lg }}>
+          <Card style={{ gap: Spacing.sm }}>
+            <Text style={styles.sectionTitle}>Report Transit Incident</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs }}>
+              {INCIDENT_TYPES.map((t) => {
+                const active = incidentType === t.id;
+                return (
+                  <TouchableOpacity
+                    key={t.id}
+                    onPress={() => setIncidentType(t.id)}
+                    style={{
+                      paddingHorizontal: Spacing.md,
+                      paddingVertical: 6,
+                      borderRadius: Radius.full,
+                      borderWidth: 1,
+                      borderColor: active ? Colors.primary : Colors.border,
+                      backgroundColor: active ? Colors.primaryLight : Colors.surfaceAlt,
+                    }}
+                  >
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? Colors.primary : Colors.textSecondary }}>
+                      {t.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <Input
+              label="Description *"
+              value={incidentDesc}
+              onChangeText={setIncidentDesc}
+              multiline
+              placeholder="Describe cargo damage, delay, or issue…"
+            />
+            <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+              <Button title="Cancel" variant="outline" onPress={() => setIncidentOpen(false)} style={{ flex: 1 }} />
+              <Button
+                title="Submit"
+                loading={busy}
+                style={{ flex: 1 }}
+                onPress={() => {
+                  if (!incidentDesc.trim() || !shipment?.shipmentOrderId) return;
+                  void act(async () => {
+                    await logisticsApi.reportIncident(shipment.shipmentOrderId!, {
+                      type: incidentType,
+                      title: `Buyer Report: ${incidentType.replace(/_/g, ' ')}`,
+                      description: incidentDesc.trim(),
+                    });
+                    setIncidentOpen(false);
+                  }, 'Incident reported to logistics team.');
+                }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
+
+      <Modal visible={cancelOpen} transparent animationType="fade" onRequestClose={() => setCancelOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.lg }}>
+          <Card style={{ gap: Spacing.sm }}>
+            <Text style={styles.sectionTitle}>Cancel Order</Text>
+            <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary }}>
+              Reserved stock will be released immediately back to the farmer.
+            </Text>
+            <Input
+              label="Reason (optional)"
+              value={cancelReason}
+              onChangeText={setCancelReason}
+              placeholder="e.g. Changed delivery date"
+            />
+            <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+              <Button title="Keep Order" variant="outline" onPress={() => setCancelOpen(false)} style={{ flex: 1 }} />
+              <Button
+                title="Confirm Cancel"
+                variant="danger"
+                loading={busy}
+                style={{ flex: 1 }}
+                onPress={() => {
+                  void act(async () => {
+                    await buyerApi.cancelOrder(order.id, cancelReason.trim() || undefined);
+                    setCancelOpen(false);
+                  }, 'Order cancelled.');
+                }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }

@@ -7,16 +7,17 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
+import { homeRouteForRole } from '../index';
 
 export default function VerifyOtpScreen() {
   const router = useRouter();
-  const { identifier } = useLocalSearchParams<{ identifier?: string }>();
+  const { identifier, redirect } = useLocalSearchParams<{ identifier?: string; redirect?: string }>();
   const { verifyOTP, resendOTP, adoptSession } = useAuth();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -36,8 +37,13 @@ export default function VerifyOtpScreen() {
     try {
       const data = await verifyOTP(id, code.trim());
       if (data?.accessToken || data?.token || data?.user) {
-        await adoptSession(data);
-        router.replace('/');
+        const adopted = await adoptSession(data);
+        const nextUser = adopted ?? data.user;
+        const safeRedirect =
+          redirect && redirect.startsWith('/') && !redirect.startsWith('//') && nextUser?.role === 'BUYER'
+            ? (redirect as Href)
+            : null;
+        router.replace(safeRedirect ?? homeRouteForRole(nextUser?.role, nextUser?.onboardingStatus));
       } else {
         router.replace('/(auth)/login');
       }

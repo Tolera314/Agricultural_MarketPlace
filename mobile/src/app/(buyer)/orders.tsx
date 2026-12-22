@@ -1,6 +1,7 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useAuth } from '../../contexts/AuthContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
@@ -9,25 +10,65 @@ import { OrderCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ChapaInitResponse, Order } from '../../types';
 
-const FILTERS = ['ALL', 'PENDING_PAYMENT', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'];
+const FILTERS = ['ALL', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'];
 const TRACKABLE_STATUSES = new Set(['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'PARTIALLY_DELIVERED']);
-const CANCELLABLE_STATUSES = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED']);
+const CANCELLABLE_STATUSES = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING']);
 
 export default function BuyerOrdersScreen() {
   const router = useRouter();
+  const { tx_ref: txRefParam } = useLocalSearchParams<{ tx_ref?: string }>();
+  const { isAuthenticated } = useAuth();
   const [filter, setFilter] = useState('ALL');
   const [paying, setPaying] = useState<string | null>(null);
 
   const fetchOrders = useCallback(async (): Promise<Order[]> => {
+    if (!isAuthenticated) return [];
     const res = await buyerApi.orders();
     return extractList<Order>(res, 'orders');
-  }, []);
+  }, [isAuthenticated]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchOrders,
     'Failed to load orders.'
   );
   const items = data ?? [];
+
+  useEffect(() => {
+    if (!isAuthenticated || !txRefParam) return;
+    buyerApi
+      .verifyChapa(txRefParam)
+      .then(() => {
+        Alert.alert('Payment Verified', 'Chapa payment confirmed by backend.');
+      })
+      .catch((err: unknown) => {
+        Alert.alert('Verification Pending', getErrorMessage(err, 'Could not verify payment yet.'));
+      })
+      .finally(() => {
+        reload();
+      });
+  }, [isAuthenticated, txRefParam, reload]);
+
+  if (!isAuthenticated) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.headerPad}>
+          <ScreenHeader title="My Orders" subtitle="Track purchases and deliveries" />
+        </View>
+        <EmptyState
+          icon="receipt-outline"
+          title="Sign in to view orders"
+          subtitle="Sign in or create an account to see order history and live tracking."
+          action={
+            <Button
+              title="Sign In"
+              onPress={() => router.push({ pathname: '/(auth)/login', params: { redirect: '/(buyer)/orders' } })}
+              style={{ marginTop: Spacing.md }}
+            />
+          }
+        />
+      </View>
+    );
+  }
 
   if (loading && !data) return <LoadingView label="Loading orders…" />;
   if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
@@ -95,8 +136,22 @@ export default function BuyerOrdersScreen() {
               onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: item.id } })}
             />
             <View style={styles.actionsRow}>
-              {item.paymentStatus === 'PENDING' || item.paymentStatus === 'UNPAID' ? (
-                <Button title={paying === item.id ? 'Processing…' : 'Pay Now'} onPress={() => payNow(item)} loading={paying === item.id} style={styles.actionBtn} />
+              {item.paymentMethod !== 'CASH_ON_DELIVERY' &&
+              item.paymentStatus !== 'COMPLETED' &&
+              item.paymentStatus !== 'PAID' &&
+              ['PENDING_PAYMENT', 'APPROVED', 'CONFIRMED'].includes(item.status) ? (
+                <Button
+                  title={
+                    paying === item.id
+                      ? 'Processing…'
+                      : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(item.paymentStatus || '')
+                      ? 'Retry Payment'
+                      : 'Pay Now'
+                  }
+                  onPress={() => payNow(item)}
+                  loading={paying === item.id}
+                  style={styles.actionBtn}
+                />
               ) : null}
               {TRACKABLE_STATUSES.has(item.status) ? (
                 <Button

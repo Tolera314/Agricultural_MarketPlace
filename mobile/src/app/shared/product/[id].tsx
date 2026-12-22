@@ -110,10 +110,7 @@ export default function ProductDetailScreen() {
   };
 
   const addToCart = () => {
-    if (!isAuthenticated) {
-      Alert.alert('Sign in', 'Sign in to add items to your cart.');
-      return;
-    }
+    // Allow guests to build their temporary local cart without forced login.
     pushItemToCart();
     setAddedToCart(true);
     if (addedTimerRef.current) clearTimeout(addedTimerRef.current);
@@ -121,11 +118,11 @@ export default function ProductDetailScreen() {
   };
 
   const buyNow = () => {
+    pushItemToCart();
     if (!isAuthenticated) {
-      Alert.alert('Sign in', 'Sign in to place orders.');
+      router.push({ pathname: '/(auth)/login', params: { redirect: '/(buyer)/checkout' } });
       return;
     }
-    pushItemToCart();
     router.push('/(buyer)/checkout');
   };
 

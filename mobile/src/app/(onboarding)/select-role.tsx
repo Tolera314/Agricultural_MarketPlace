@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
+import { homeRouteForRole } from '../index';
 import { onboardingApi } from '../../services/onboardingApi';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, ScreenHeader } from '../../components/ui';
@@ -45,6 +47,8 @@ const ROLES: RoleCardConfig[] = [
 
 export default function SelectRoleScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
+  const insets = useSafeAreaInsets();
   const { adoptSession, logout } = useAuth();
   const [selected, setSelected] = useState<SelectableRole>('BUYER');
   const [busy, setBusy] = useState(false);
@@ -54,10 +58,8 @@ export default function SelectRoleScreen() {
       const res = await onboardingApi.getStatus();
       const status = unwrapResponse<OnboardingStatusResponse>(res);
       if (!status) return;
-      if (status.onboardingStatus === 'COMPLETED') {
-        router.replace('/');
-      } else if (status.onboardingStatus === 'PENDING_VERIFICATION' || status.onboardingStatus === 'REJECTED') {
-        router.replace('/(onboarding)/verification-status');
+      if (status.onboardingStatus !== 'PENDING_ROLE') {
+        router.replace(homeRouteForRole(status.role, status.onboardingStatus));
       }
     } catch {
       // Allow manual selection if status check fails transiently
@@ -77,7 +79,9 @@ export default function SelectRoleScreen() {
         await adoptSession(data);
       }
       if (selected === 'BUYER') {
-        router.replace('/(buyer)/home');
+        const safeRedirect =
+          redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? (redirect as Href) : null;
+        router.replace(safeRedirect ?? '/(buyer)/home');
       } else if (selected === 'FARMER') {
         router.replace('/(onboarding)/farmer-kyc');
       } else {
@@ -91,7 +95,10 @@ export default function SelectRoleScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+    >
       <ScreenHeader
         title="Choose Your Account Role"
         subtitle="Select how you will use AgriMarket Ethiopia"

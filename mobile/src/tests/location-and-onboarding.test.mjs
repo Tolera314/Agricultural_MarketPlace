@@ -31,7 +31,16 @@ import {
 } from '../services/socketClient.ts';
 import { __getLastMockSocket } from 'socket.io-client';
 import { homeRouteForRole } from '../app/index.tsx';
+import {
+  buildGoogleAuthUrl,
+  consumePendingGoogleAuth,
+  consumePendingGoogleLink,
+  describeGoogleAuthError,
+  resolvePostGoogleRoute,
+  stashPendingGoogleLink,
+} from '../services/googleRedirect.ts';
 import { MAX_AVATAR_BYTES, validateAvatarAsset } from '../app/shared/account-settings.tsx';
+import { KpiTile, VerificationBanner } from '../components/dashboard.tsx';
 import { LocationStatusBadge } from '../components/map/LocationStatusBadge.tsx';
 import { LiveTrackingMap } from '../components/map/LiveTrackingMap.tsx';
 
@@ -207,13 +216,47 @@ test('Shared backend contracts: locationApi, onboardingApi, and authApi send exp
   }
 });
 
-test('homeRouteForRole enforces onboarding guard before role dashboard routing', () => {
+test('homeRouteForRole enforces onboarding guard and routes submitted/completed users directly to dashboards', () => {
   assert.equal(homeRouteForRole('BUYER', 'PENDING_ROLE'), '/(onboarding)/select-role');
   assert.equal(homeRouteForRole('FARMER', 'IN_PROGRESS'), '/(onboarding)/farmer-kyc');
   assert.equal(homeRouteForRole('DELIVERY_WORKER', 'IN_PROGRESS'), '/(onboarding)/worker-kyc');
-  assert.equal(homeRouteForRole('FARMER', 'PENDING_VERIFICATION'), '/(onboarding)/verification-status');
-  assert.equal(homeRouteForRole('DELIVERY_WORKER', 'REJECTED'), '/(onboarding)/verification-status');
+  assert.equal(homeRouteForRole('BUYER', 'IN_PROGRESS'), '/(buyer)/home');
+  assert.equal(homeRouteForRole('FARMER', 'PENDING_VERIFICATION'), '/(farmer)/dashboard');
+  assert.equal(homeRouteForRole('DELIVERY_WORKER', 'PENDING_VERIFICATION'), '/(driver)/dashboard');
+  assert.equal(homeRouteForRole('FARMER', 'REJECTED'), '/(farmer)/dashboard');
   assert.equal(homeRouteForRole('FARMER', 'COMPLETED'), '/(farmer)/dashboard');
+  assert.equal(homeRouteForRole('BUYER', 'COMPLETED'), '/(buyer)/home');
+  assert.equal(homeRouteForRole('DELIVERY_WORKER', 'COMPLETED'), '/(driver)/dashboard');
+});
+
+test('VerificationBanner and KpiTile render role dashboard verification alerts and metrics cleanly', () => {
+  const pendingHtml = renderToStaticMarkup(
+    React.createElement(VerificationBanner, {
+      status: 'PENDING',
+      justSubmitted: true,
+      onPress: () => {},
+    })
+  );
+  assert.match(pendingHtml, /KYC Submitted — Pending Review/);
+
+  const verifiedHtml = renderToStaticMarkup(
+    React.createElement(VerificationBanner, {
+      status: 'VERIFIED',
+      justSubmitted: false,
+      onPress: () => {},
+    })
+  );
+  assert.equal(verifiedHtml, '');
+
+  const tileHtml = renderToStaticMarkup(
+    React.createElement(KpiTile, {
+      label: 'Today Earnings',
+      value: 'ETB 2,400',
+      icon: 'cash',
+    })
+  );
+  assert.match(tileHtml, /Today Earnings/);
+  assert.match(tileHtml, /2,400/);
 });
 
 test('LocationStatusBadge and LiveTrackingMap render live telemetry and honest ETA states', () => {
@@ -339,4 +382,55 @@ test('validateAvatarAsset rejects oversized/invalid images and authApi.uploadAva
     globalThis.fetch = originalFetch;
     setAccessToken(null);
   }
+});
+
+test('Google OAuth native redirect state, single-use link stash, and safe BUYER redirect routing preserve onboarding guards', async () => {
+  const authUrl = await buildGoogleAuthUrl('signin', '/(buyer)/checkout');
+  const parsed = new URL(authUrl);
+  assert.equal(parsed.origin + parsed.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+  assert.equal(parsed.searchParams.get('response_type'), 'code');
+  assert.equal(parsed.searchParams.get('prompt'), 'select_account');
+
+  const pending = consumePendingGoogleAuth();
+  assert.ok(pending);
+  assert.equal(pending.mode, 'signin');
+  assert.equal(pending.redirect, '/(buyer)/checkout');
+  assert.equal(consumePendingGoogleAuth(), null);
+
+  const statePayload = JSON.parse(pending.state);
+  assert.ok(typeof statePayload.n === 'string' && statePayload.n.length > 0);
+  assert.equal(statePayload.r, 'agrimarket:///auth/google');
+
+  stashPendingGoogleLink({
+    credential: 'mock-id-token',
+    redirectUri: 'https://api.agrimarket.et/api/auth/google/mobile-callback',
+    email: 'buyer@agrimarket.et',
+    message: 'Enter password to link account.',
+  });
+  const link = consumePendingGoogleLink();
+  assert.equal(link?.credential, 'mock-id-token');
+  assert.equal(link?.email, 'buyer@agrimarket.et');
+  assert.equal(consumePendingGoogleLink(), null);
+
+  assert.equal(
+    resolvePostGoogleRoute({ role: 'BUYER', onboardingStatus: 'COMPLETED' }, '/(buyer)/checkout'),
+    '/(buyer)/checkout'
+  );
+  assert.equal(
+    resolvePostGoogleRoute({ role: 'BUYER', onboardingStatus: 'PENDING_ROLE' }, '/(buyer)/checkout'),
+    '/(onboarding)/select-role'
+  );
+  assert.equal(
+    resolvePostGoogleRoute({ role: 'BUYER', onboardingStatus: 'COMPLETED' }, '//evil.example'),
+    '/(buyer)/home'
+  );
+  assert.equal(
+    resolvePostGoogleRoute({ role: 'BUYER', onboardingStatus: 'COMPLETED' }, 'https://evil.example'),
+    '/(buyer)/home'
+  );
+  assert.equal(
+    resolvePostGoogleRoute({ role: 'FARMER', onboardingStatus: 'COMPLETED' }, '/(buyer)/checkout'),
+    '/(farmer)/dashboard'
+  );
+  assert.match(describeGoogleAuthError('redirect_uri_mismatch'), /EXPO_PUBLIC_GOOGLE_REDIRECT_URI/);
 });

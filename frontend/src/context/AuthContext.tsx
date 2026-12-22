@@ -10,13 +10,16 @@ import {
   logout as authLogout,
   logoutAll as authLogoutAll,
   refreshSession,
+  setCurrentUser,
 } from '@/lib/auth';
+import { writeCachedLanguage, normalizeLanguage } from '@/lib/i18n';
 
 interface AuthContextType extends AuthState {
   login: (identifier: string, pass: string, remember?: boolean) => Promise<{ success: boolean; user?: AuthUser; error?: string; field?: string }>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   refresh: () => Promise<string | null>;
+  setUser: (user: AuthUser) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -33,6 +36,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // 1. Subscribe to auth changes
     const unsubscribe = subscribeToAuth((newState) => {
       setAuthState(newState);
+      if (newState.user?.preferredLanguage) {
+        writeCachedLanguage(normalizeLanguage(newState.user.preferredLanguage));
+      }
     });
 
     // 2. Perform silent session restoration from HttpOnly cookie
@@ -70,6 +76,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return refreshSession();
   };
 
+  const setUser = (updatedUser: AuthUser) => {
+    setCurrentUser(updatedUser);
+    if (updatedUser.preferredLanguage) {
+      writeCachedLanguage(normalizeLanguage(updatedUser.preferredLanguage));
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -78,6 +91,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
         logoutAll,
         refresh,
+        setUser,
       }}
     >
       {children}

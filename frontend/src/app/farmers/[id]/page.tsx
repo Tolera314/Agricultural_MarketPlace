@@ -70,6 +70,11 @@ export default function FarmerProfilePage() {
       setShowAuthModal(true);
       return;
     }
+    if (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
+      setRoleNotice(`Direct farmer messaging from this profile requires a Customer (Buyer) account. You are signed in as ${user.role}.`);
+      setTimeout(() => setRoleNotice(null), 4000);
+      return;
+    }
     router.push(`/dashboard/buyer?tab=messages&farmerId=${farmerId}`);
   };
 
@@ -133,12 +138,12 @@ export default function FarmerProfilePage() {
     farmerLocation: `${farmerData?.distanceDisplay || '2.5 km'} away`,
     price: item.pricePerUnit || item.price || 60,
     unit: item.unit || 'kg',
-    availableQty: item.stockQuantity || 100,
-    minimumOrder: 1,
+    availableQty: item.availableStock ?? item.stockQuantity ?? 0,
+    minimumOrder: item.minOrderQty || 1,
     harvestDate: 'Fresh Morning Harvest',
     cultivationMethod: 'Certified Organic',
-    originCity: farmerData?.locationName || 'Addis Ababa',
-    isIntercityEligible: true,
+    originCity: item.originCity || farmerData?.locationName || 'Ethiopia',
+    isIntercityEligible: Boolean(item.intercityEligible),
     image: item.imageUrl || (item.images && item.images[0]?.url) || '/images/prod_tomatoes.jpg',
     description: item.description || '',
     storageNotes: 'Keep in ventilated produce crate.',

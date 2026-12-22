@@ -1,10 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../contexts/AuthContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { messageApi } from '../../../services/messageApi';
+import {
+  socialApi,
+  type FarmerPostComment,
+  type FarmerPostItem,
+  type RatingReviewItem,
+  type RatingSummaryPayload,
+} from '../../../services/socialApi';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Avatar, Button, ErrorView, LoadingView, StatusBadge } from '../../../components/ui';
@@ -12,9 +20,14 @@ import { ProductCard } from '../../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
 import { FarmerDetailResponse, FarmerSummary, ProductListing } from '../../../types';
 
+type ProfileTab = 'products' | 'posts' | 'reviews';
+
 interface FarmerPageData {
   farmer: FarmerSummary;
   products: ProductListing[];
+  posts: FarmerPostItem[];
+  reviews: RatingReviewItem[];
+  ratingSummary: RatingSummaryPayload | null;
 }
 
 export default function FarmerDetailScreen() {
@@ -22,19 +35,43 @@ export default function FarmerDetailScreen() {
   const router = useRouter();
   const { isAuthenticated, user } = useAuth();
   const [messaging, setMessaging] = useState(false);
+  const [activeTab, setActiveTab] = useState<ProfileTab>('products');
+  const [commentsPost, setCommentsPost] = useState<FarmerPostItem | null>(null);
+  const [commentsList, setCommentsList] = useState<FarmerPostComment[]>([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
 
   const fetchFarmer = useCallback(async (): Promise<FarmerPageData> => {
-    const res = await buyerApi.farmerProfile(id);
-    const d = unwrapResponse<FarmerDetailResponse | FarmerSummary>(res);
-    if (d && 'farmer' in d && d.farmer) {
-      return {
-        farmer: d.farmer,
-        products: d.products || d.listings || [],
-      };
-    }
+    const [res, postsRes, ratingsRes] = await Promise.all([
+      buyerApi.farmerProfile(id),
+      socialApi.getFarmerPosts(id, undefined, 10).catch(() => null),
+      socialApi.getFarmerRatings(id, 1, 10).catch(() => null),
+    ]);
+    const d = unwrapResponse<FarmerDetailResponse | (FarmerSummary & { products?: ProductListing[]; listings?: ProductListing[] })>(res);
+    const hasNestedFarmer = d && 'farmer' in d && Boolean(d.farmer);
+    const farmerObj: FarmerSummary = hasNestedFarmer
+      ? (d as FarmerDetailResponse).farmer!
+      : ((d as FarmerSummary) ?? { id });
+    const productsList: ProductListing[] =
+      d && 'products' in d && Array.isArray(d.products)
+        ? d.products
+        : d && 'listings' in d && Array.isArray(d.listings)
+        ? d.listings
+        : [];
+    const postsPayload = unwrapResponse<{ posts?: FarmerPostItem[]; items?: FarmerPostItem[] }>(postsRes);
+    const postsList: FarmerPostItem[] = Array.isArray(postsPayload?.posts)
+      ? postsPayload.posts
+      : Array.isArray(postsPayload?.items)
+      ? postsPayload.items
+      : [];
+    const ratingsPayload = unwrapResponse<{ summary?: RatingSummaryPayload; reviews?: RatingReviewItem[] }>(ratingsRes);
     return {
-      farmer: (d as FarmerSummary) ?? { id },
-      products: [],
+      farmer: farmerObj,
+      products: productsList,
+      posts: postsList,
+      reviews: Array.isArray(ratingsPayload?.reviews) ? ratingsPayload.reviews : [],
+      ratingSummary: ratingsPayload?.summary ?? null,
     };
   }, [id]);
 
@@ -46,11 +83,167 @@ export default function FarmerDetailScreen() {
   if (loading && !data) return <LoadingView label="Loading farmer…" />;
   if (error || !data?.farmer) return <ErrorView message={error || 'Farmer not found.'} onRetry={reload} />;
 
-  const { farmer, products } = data;
+  const { farmer, products, posts, reviews, ratingSummary } = data;
   const farmerUserId = farmer.userId || farmer.id;
   const isOwn = user?.id === farmerUserId;
-  const effectiveRating = farmer.averageRating ?? farmer.rating ?? null;
-  const hasRatings = effectiveRating != null && effectiveRating > 0 && (farmer.reviewsCount ?? 1) > 0;
+  const effectiveRating = ratingSummary?.averageRating ?? farmer.averageRating ?? farmer.rating ?? null;
+  const totalReviews = ratingSummary?.totalReviews ?? farmer.reviewsCount ?? 0;
+  const hasRatings = effectiveRating != null && effectiveRating > 0 && totalReviews > 0;
+
+  const togglePostLike = async (postId: string) => {
+    if (!isAuthenticated) {
+      router.push({ pathname: '/(auth)/login', params: { redirect: `/shared/farmer/${id}` } });
+      return;
+    }
+    try {
+      const res = await socialApi.togglePostLike(postId);
+      const payload = unwrapResponse<{ liked?: boolean; likesCount?: number }>(res);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              posts: prev.posts.map((post) =>
+                post.id === postId
+                  ? {
+                      ...post,
+                      likedByMe: payload?.liked ?? !post.likedByMe,
+                      isLiked: payload?.liked ?? !post.isLiked,
+                      likesCount: payload?.likesCount ?? post.likesCount,
+                    }
+                  : post
+              ),
+            }
+          : prev
+      );
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not update like.'));
+    }
+  };
+
+  const openCommentsModal = async (post: FarmerPostItem) => {
+    setCommentsPost(post);
+    setCommentsList([]);
+    setCommentText('');
+    setCommentsLoading(true);
+    try {
+      const res = await socialApi.getPostComments(post.id, 30);
+      const payload = unwrapResponse<{ comments?: FarmerPostComment[]; items?: FarmerPostComment[] }>(res);
+      const list = Array.isArray(payload?.comments)
+        ? payload.comments
+        : Array.isArray(payload?.items)
+        ? payload.items
+        : [];
+      setCommentsList(list);
+    } catch {
+      setCommentsList([]);
+    } finally {
+      setCommentsLoading(false);
+    }
+  };
+
+  const submitPostComment = async () => {
+    if (!commentsPost) return;
+    if (!isAuthenticated) {
+      setCommentsPost(null);
+      router.push({ pathname: '/(auth)/login', params: { redirect: `/shared/farmer/${id}` } });
+      return;
+    }
+    const content = commentText.trim();
+    if (!content) return;
+    setCommentSubmitting(true);
+    try {
+      const res = await socialApi.createPostComment(commentsPost.id, content);
+      const created = unwrapResponse<{ comment?: FarmerPostComment } & Partial<FarmerPostComment>>(res);
+      const nextComment: FarmerPostComment = created?.comment ?? {
+        id: created?.id || `c-${Date.now()}`,
+        postId: commentsPost.id,
+        authorId: user?.id || '',
+        content,
+        createdAt: new Date().toISOString(),
+        author: { id: user?.id, fullName: user?.fullName || 'You', role: user?.role },
+      };
+      setCommentsList((prev) => [...prev, nextComment]);
+      setCommentText('');
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              posts: prev.posts.map((p) =>
+                p.id === commentsPost.id ? { ...p, commentsCount: (p.commentsCount ?? 0) + 1 } : p
+              ),
+            }
+          : prev
+      );
+    } catch (e: unknown) {
+      Alert.alert('Comment failed', getErrorMessage(e, 'Could not post comment.'));
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const deleteOwnComment = async (commentId: string) => {
+    if (!commentsPost) return;
+    try {
+      await socialApi.deletePostComment(commentId);
+      setCommentsList((prev) => prev.filter((c) => c.id !== commentId));
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              posts: prev.posts.map((p) =>
+                p.id === commentsPost.id
+                  ? { ...p, commentsCount: Math.max(0, (p.commentsCount ?? 1) - 1) }
+                  : p
+              ),
+            }
+          : prev
+      );
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not delete comment.'));
+    }
+  };
+
+  const reportFarmer = () => {
+    if (!isAuthenticated) {
+      router.push({ pathname: '/(auth)/login', params: { redirect: `/shared/farmer/${id}` } });
+      return;
+    }
+    Alert.alert('Report Farmer', 'Select a reason to notify AgriMarket moderation:', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Misleading / Fraud',
+        onPress: async () => {
+          try {
+            await socialApi.submitReport({
+              targetType: 'FARMER',
+              targetId: farmerUserId,
+              reason: 'FRAUD_OR_SUSPICIOUS_ACTIVITY',
+              explanation: 'Reported from mobile farmer profile.',
+            });
+            Alert.alert('Report submitted', 'Thank you. Our moderation team will review this report privately.');
+          } catch (e: unknown) {
+            Alert.alert('Error', getErrorMessage(e, 'Could not submit report.'));
+          }
+        },
+      },
+      {
+        text: 'Unprofessional Behavior',
+        onPress: async () => {
+          try {
+            await socialApi.submitReport({
+              targetType: 'FARMER',
+              targetId: farmerUserId,
+              reason: 'UNPROFESSIONAL_BEHAVIOR',
+              explanation: 'Reported from mobile farmer profile.',
+            });
+            Alert.alert('Report submitted', 'Thank you. Our moderation team will review this report privately.');
+          } catch (e: unknown) {
+            Alert.alert('Error', getErrorMessage(e, 'Could not submit report.'));
+          }
+        },
+      },
+    ]);
+  };
 
   const toggleSave = async () => {
     if (!isAuthenticated) {
@@ -132,38 +325,269 @@ export default function FarmerDetailScreen() {
         </View>
 
         {!isOwn && (
-          <View style={styles.actionsRow}>
+          <View style={[styles.actionsRow, { flexDirection: 'row', gap: Spacing.sm }]}>
             <Button title={messaging ? 'Opening…' : 'Message Farmer'} icon="chatbubble-ellipses-outline" onPress={message} loading={messaging} style={{ flex: 1 }} />
+            <Button title="Report" variant="outline" icon="flag-outline" onPress={reportFarmer} />
           </View>
         )}
 
-        <Text style={styles.sectionTitle}>Products ({products.length})</Text>
-        {products.length === 0 ? (
-          <Text style={styles.muted}>No active products listed.</Text>
+        <View style={{ flexDirection: 'row', paddingHorizontal: Spacing.lg, gap: Spacing.sm, marginBottom: Spacing.md }}>
+          {(
+            [
+              { key: 'products', label: `Products (${products.length})` },
+              { key: 'posts', label: `Posts (${posts.length})` },
+              { key: 'reviews', label: `Reviews (${totalReviews})` },
+            ] as const
+          ).map((t) => {
+            const active = activeTab === t.key;
+            return (
+              <TouchableOpacity
+                key={t.key}
+                onPress={() => setActiveTab(t.key)}
+                style={{
+                  paddingHorizontal: Spacing.md,
+                  paddingVertical: 8,
+                  borderRadius: Radius.full,
+                  borderWidth: 1,
+                  borderColor: active ? Colors.primary : Colors.border,
+                  backgroundColor: active ? Colors.primary : Colors.surface,
+                }}
+              >
+                <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? '#fff' : Colors.textSecondary }}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {activeTab === 'products' ? (
+          products.length === 0 ? (
+            <Text style={styles.muted}>No active products listed.</Text>
+          ) : (
+            <View style={styles.grid}>
+              {products.map((p) => (
+                <ProductCard
+                  key={p.id}
+                  product={p}
+                  showFarmer={false}
+                  onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: p.id } })}
+                  onFavorite={
+                    isAuthenticated
+                      ? async () => {
+                          try {
+                            await buyerApi.toggleFavorite(p.id);
+                            reload();
+                          } catch {}
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </View>
+          )
+        ) : activeTab === 'posts' ? (
+          posts.length === 0 ? (
+            <Text style={styles.muted}>No farm activity posts published yet.</Text>
+          ) : (
+            <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.md }}>
+              {posts.map((post) => (
+                <View
+                  key={post.id}
+                  style={{
+                    backgroundColor: Colors.surface,
+                    borderRadius: Radius.xl,
+                    borderWidth: 1,
+                    borderColor: Colors.border,
+                    padding: Spacing.md,
+                    gap: Spacing.sm,
+                  }}
+                >
+                  {post.textContent ? (
+                    <Text style={{ fontSize: FontSize.sm, color: Colors.text, lineHeight: 20 }}>
+                      {post.textContent}
+                    </Text>
+                  ) : null}
+                  {post.imageUrl ? (
+                    <Image
+                      source={{ uri: post.imageUrl }}
+                      style={{ width: '100%', height: 180, borderRadius: Radius.md }}
+                      contentFit="cover"
+                    />
+                  ) : null}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md }}>
+                      <TouchableOpacity
+                        onPress={() => void togglePostLike(post.id)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                      >
+                        <Ionicons
+                          name={post.likedByMe || post.isLiked ? 'heart' : 'heart-outline'}
+                          size={17}
+                          color={post.likedByMe || post.isLiked ? Colors.danger : Colors.textSecondary}
+                        />
+                        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
+                          {post.likesCount ?? 0} likes
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => void openCommentsModal(post)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
+                      >
+                        <Ionicons name="chatbubble-outline" size={16} color={Colors.textSecondary} />
+                        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
+                          {post.commentsCount ?? 0} comments
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>
+                      {new Date(post.createdAt).toLocaleDateString()}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )
         ) : (
-          <View style={styles.grid}>
-            {products.map((p) => (
-              <ProductCard
-                key={p.id}
-                product={p}
-                showFarmer={false}
-                onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: p.id } })}
-                onFavorite={
-                  isAuthenticated
-                    ? async () => {
-                        try {
-                          await buyerApi.toggleFavorite(p.id);
-                          reload();
-                        } catch {}
-                      }
-                    : undefined
-                }
-              />
-            ))}
+          <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.sm }}>
+            <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: Colors.text, marginBottom: Spacing.xs }}>
+              {hasRatings ? `Average Rating: ${Number(effectiveRating).toFixed(1)} / 5 (${totalReviews} reviews)` : 'No ratings yet'}
+            </Text>
+            {reviews.length === 0 ? (
+              <Text style={styles.muted}>No written reviews yet.</Text>
+            ) : (
+              reviews.map((rev) => (
+                <View
+                  key={rev.id}
+                  style={{
+                    backgroundColor: Colors.surface,
+                    borderRadius: Radius.xl,
+                    borderWidth: 1,
+                    borderColor: Colors.border,
+                    padding: Spacing.md,
+                    gap: 4,
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.text }}>
+                      {rev.customer?.fullName || 'Verified Buyer'}
+                    </Text>
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.gold }}>
+                      {'★'.repeat(Math.max(1, Math.min(5, rev.rating)))}
+                    </Text>
+                  </View>
+                  {rev.review ? (
+                    <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary }}>{rev.review}</Text>
+                  ) : null}
+                  <Text style={{ fontSize: 10, color: Colors.textMuted }}>
+                    {new Date(rev.createdAt).toLocaleDateString()}
+                  </Text>
+                </View>
+              ))
+            )}
           </View>
         )}
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      <Modal
+        visible={Boolean(commentsPost)}
+        animationType="slide"
+        onRequestClose={() => setCommentsPost(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: Colors.background, paddingTop: 48 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: Spacing.lg,
+              paddingBottom: Spacing.md,
+              borderBottomWidth: 1,
+              borderBottomColor: Colors.border,
+            }}
+          >
+            <Text style={{ fontSize: FontSize.lg, fontWeight: '800', color: Colors.text }}>
+              Post Comments ({commentsPost?.commentsCount ?? commentsList.length})
+            </Text>
+            <TouchableOpacity onPress={() => setCommentsPost(null)}>
+              <Ionicons name="close" size={22} color={Colors.text} />
+            </TouchableOpacity>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm, flexGrow: 1 }}>
+            {commentsLoading ? (
+              <Text style={styles.muted}>Loading comments…</Text>
+            ) : commentsList.length === 0 ? (
+              <Text style={styles.muted}>No comments yet. Be the first to ask about this harvest!</Text>
+            ) : (
+              commentsList.map((c) => {
+                const isAuthor = user?.id && c.authorId === user.id;
+                return (
+                  <View
+                    key={c.id}
+                    style={{
+                      backgroundColor: Colors.surface,
+                      borderRadius: Radius.lg,
+                      borderWidth: 1,
+                      borderColor: Colors.border,
+                      padding: Spacing.md,
+                      gap: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.text }}>
+                        {c.author?.fullName || 'Community Member'}
+                      </Text>
+                      {isAuthor ? (
+                        <TouchableOpacity onPress={() => void deleteOwnComment(c.id)}>
+                          <Text style={{ fontSize: FontSize.xs, color: Colors.danger, fontWeight: '700' }}>Delete</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                    <Text style={{ fontSize: FontSize.sm, color: Colors.textSecondary }}>{c.content}</Text>
+                    <Text style={{ fontSize: 10, color: Colors.textMuted }}>
+                      {new Date(c.createdAt).toLocaleString()}
+                    </Text>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: Spacing.sm,
+              padding: Spacing.md,
+              borderTopWidth: 1,
+              borderTopColor: Colors.border,
+              backgroundColor: Colors.surface,
+            }}
+          >
+            <TextInput
+              value={commentText}
+              onChangeText={setCommentText}
+              placeholder={isAuthenticated ? 'Write a comment…' : 'Sign in to comment…'}
+              placeholderTextColor={Colors.textMuted}
+              style={{
+                flex: 1,
+                borderWidth: 1,
+                borderColor: Colors.border,
+                borderRadius: Radius.lg,
+                paddingHorizontal: Spacing.md,
+                paddingVertical: 10,
+                fontSize: FontSize.sm,
+                color: Colors.text,
+              }}
+            />
+            <Button
+              title={commentSubmitting ? '…' : 'Send'}
+              loading={commentSubmitting}
+              onPress={() => void submitPostComment()}
+            />
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }

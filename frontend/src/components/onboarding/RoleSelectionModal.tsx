@@ -45,7 +45,18 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
       }
 
       if (role === 'BUYER') {
-        router.push('/dashboard/buyer');
+        const queryRedirect =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('redirect')
+            : null;
+        const safe =
+          queryRedirect &&
+          queryRedirect.startsWith('/') &&
+          !queryRedirect.startsWith('//') &&
+          !queryRedirect.includes('://')
+            ? queryRedirect
+            : '/dashboard/buyer';
+        router.push(safe);
       } else if (role === 'FARMER') {
         router.push('/onboarding/farmer');
       } else if (role === 'DELIVERY_WORKER') {
