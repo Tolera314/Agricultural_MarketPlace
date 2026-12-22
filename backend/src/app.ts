@@ -17,6 +17,7 @@ import deliveryRouter from './routes/delivery.routes.js';
 import postRouter from './routes/post.routes.js';
 import ratingRouter from './routes/rating.routes.js';
 import reportRouter from './routes/report.routes.js';
+import chatbotRouter from './routes/chatbot.routes.js';
 import { handleChapaWebhook } from './controllers/payment.controller.js';
 
 import cookieParser from 'cookie-parser';
@@ -132,6 +133,7 @@ app.get('/', (req: Request, res: Response) => {
       farmer: '/api/farmer',
       payment: '/api/payment',
       deliveries: '/api/deliveries',
+      chatbot: '/api/chatbot',
     },
   });
 });
@@ -223,6 +225,7 @@ app.use('/api/deliveries', apiRateLimiter, deliveryRouter);
 app.use('/api/posts', apiRateLimiter, postRouter);
 app.use('/api/ratings', apiRateLimiter, ratingRouter);
 app.use('/api/reports', apiRateLimiter, reportRouter);
+app.use('/api/chatbot', chatbotRouter);
 
 // Public Chapa Webhook Direct Aliases (supports both legacy and custom webhook configurations)
 app.post('/api/v1/subscriptions/webhook', paymentRateLimiter, handleChapaWebhook);

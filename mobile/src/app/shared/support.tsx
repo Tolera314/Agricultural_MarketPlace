@@ -51,37 +51,44 @@ export default function SupportScreen() {
   return (
     <View style={styles.screen}>
       <View style={{ padding: Spacing.lg, paddingBottom: 0 }}>
-        <ScreenHeader title="Contact Support" subtitle="Get help from the AgriMarket team" />
-        <Input
-          label="Subject"
-          value={subject}
-          onChangeText={setSubject}
-          placeholder="e.g. Delivery update, payment question, produce quality"
+        <ScreenHeader
+          title="AI Assistant & Support"
+          subtitle="Ask AgriMarket AI or open a support ticket"
         />
-        <View style={styles.catRow}>
-          {CATEGORIES.map((c) => {
-            const active = category === c.id;
-            return (
-              <TouchableOpacity
-                key={c.id}
-                onPress={() => setCategory(c.id)}
-                style={[styles.catPill, active && styles.catPillActive]}
-              >
-                <Text style={[styles.catText, active && styles.catTextActive]}>{c.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-        {user?.role === 'BUYER' ? (
-          <Input
-            label="Order ID (optional)"
-            value={orderId}
-            onChangeText={setOrderId}
-            placeholder="Paste related order ID if applicable"
-          />
+        {user ? (
+          <>
+            <Input
+              label="Subject"
+              value={subject}
+              onChangeText={setSubject}
+              placeholder="e.g. Delivery update, payment question, produce quality"
+            />
+            <View style={styles.catRow}>
+              {CATEGORIES.map((c) => {
+                const active = category === c.id;
+                return (
+                  <TouchableOpacity
+                    key={c.id}
+                    onPress={() => setCategory(c.id)}
+                    style={[styles.catPill, active && styles.catPillActive]}
+                  >
+                    <Text style={[styles.catText, active && styles.catTextActive]}>{c.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {user.role === 'BUYER' ? (
+              <Input
+                label="Order ID (optional)"
+                value={orderId}
+                onChangeText={setOrderId}
+                placeholder="Paste related order ID if applicable"
+              />
+            ) : null}
+          </>
         ) : null}
       </View>
-      <SupportAssistant role={role} busy={busy} onEscalate={escalate} />
+      <SupportAssistant role={role} busy={busy} onEscalate={user ? escalate : undefined} />
     </View>
   );
 }

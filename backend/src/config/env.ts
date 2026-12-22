@@ -1,7 +1,16 @@
 import path from 'path';
 import fs from 'fs';
+import dns from 'node:dns';
+import net from 'node:net';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+
+// Prefer IPv4 DNS resolution and disable Happy Eyeballs socket racing so external APIs
+// (Groq, Jina, Neon) do not stall when IPv6 traffic is unavailable on the host.
+dns.setDefaultResultOrder('ipv4first');
+if (typeof net.setDefaultAutoSelectFamily === 'function') {
+  net.setDefaultAutoSelectFamily(false);
+}
 
 /**
  * Robustly loads the centralized root .env file from the repository root,
