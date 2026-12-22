@@ -17,6 +17,7 @@ import {
   handleChangePassword,
   handleGoogleAuth,
   handleGoogleLink,
+  handleGoogleMobileCallback,
   handleUploadAvatar,
   handleDeleteAvatar,
 } from "../controllers/auth.controller.js";
@@ -57,6 +58,8 @@ router.post("/reset-password", passwordRecoveryLimiter, handleResetPassword);
 // Google OAuth authentication & account linking
 router.post("/google", authRateLimiter, handleGoogleAuth);
 router.post("/google/link", authRateLimiter, handleGoogleLink);
+// Public OAuth redirect hop for the mobile app — only bounces Google back into the app.
+router.get("/google/mobile-callback", handleGoogleMobileCallback);
 
 // Cloudinary Avatar Profile Management
 router.post("/profile/avatar", requireAuth, handleSingleUpload("avatar", uploadMemoryImage), handleUploadAvatar);

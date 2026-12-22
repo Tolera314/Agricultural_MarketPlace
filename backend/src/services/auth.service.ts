@@ -421,6 +421,9 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
         { id: identifier },
       ],
     },
+    include: {
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
+    },
   });
 
   if (!user) {
@@ -436,15 +439,7 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
       refreshToken: session.refreshToken,
       expiresAt: session.expiresAt,
       token: session.accessToken,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        phone: user.phone,
-        email: user.email,
-        role: user.role,
-        isVerified: true,
-        onboardingStatus: user.onboardingStatus,
-      },
+      user: serializeAuthUser(user),
       message: "Account already verified.",
     };
   }
@@ -1373,6 +1368,9 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
     (err as any).requiresLinkVerification = true;
     (err as any).email = email;
     (err as any).googleSub = sub;
+    // Return the verified Google ID token so clients that authenticated via an
+    // authorization code (single-use) can still complete the link flow.
+    (err as any).linkCredential = profile.idToken || null;
     throw err;
   }
 

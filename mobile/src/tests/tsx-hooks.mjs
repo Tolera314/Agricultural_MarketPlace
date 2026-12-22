@@ -71,6 +71,7 @@ const MOCK_MODULES = {
     export const router = { push: () => {}, replace: () => {}, back: () => {} };
     export const useRouter = () => router;
     export const useLocalSearchParams = () => ({});
+    export const useFocusEffect = () => {};
   `,
   '@react-native-async-storage/async-storage': `
     const store = new Map();
@@ -118,6 +119,20 @@ const MOCK_MODULES = {
   `,
   'expo-web-browser': `
     export const maybeCompleteAuthSession = () => {};
+    export const openBrowserAsync = async () => ({ type: 'cancel' });
+    export const openAuthSessionAsync = async () => ({ type: 'cancel' });
+    export const dismissBrowser = async () => {};
+  `,
+  'expo-crypto': `
+    export const randomUUID = () => '00000000-0000-4000-8000-000000000000';
+    export const getRandomBytesAsync = async (n) => new Uint8Array(n);
+  `,
+  'expo-linking': `
+    export const createURL = (path = '') => 'agrimarket:///' + String(path).replace(/^\\/+/, '');
+    export const openURL = async () => {};
+    export const canOpenURL = async () => true;
+    export const addEventListener = () => ({ remove: () => {} });
+    export const getInitialURL = async () => null;
   `,
   'expo-auth-session/providers/google': `
     export const useIdTokenAuthRequest = () => [null, null, async () => ({ type: 'cancel' })];
