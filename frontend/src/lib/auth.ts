@@ -10,6 +10,9 @@ export interface AuthUser {
   role: UserRole;
   isVerified: boolean;
   onboardingStatus?: string;
+  avatarUrl?: string | null;
+  preferredLanguage?: 'en' | 'am' | 'om';
+  orderSmsUpdates?: boolean;
   createdAt?: string;
 }
 
@@ -731,6 +734,228 @@ export async function linkGoogleAccount(
       success: false,
       error: 'Could not connect to the server. Please try again.',
     };
+  }
+}
+
+export interface ProfileUpdateInput {
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  preferredLanguage?: 'en' | 'am' | 'om';
+  orderSmsUpdates?: boolean;
+}
+
+export interface PreferencesUpdateInput {
+  preferredLanguage?: 'en' | 'am' | 'om';
+  orderSmsUpdates?: boolean;
+}
+
+export interface AuthMutationResult<T = AuthUser> {
+  success: boolean;
+  data?: T;
+  message?: string;
+  field?: string;
+  error?: string;
+}
+
+/**
+ * Update authenticated user's profile and optional preferences on the backend.
+ */
+export async function updateUserProfile(
+  payload: ProfileUpdateInput
+): Promise<AuthMutationResult<AuthUser>> {
+  try {
+    const res = await authFetch('/api/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        field: data?.error?.field,
+        error: data?.error?.message || 'Failed to update profile.',
+      };
+    }
+    const updatedUser: AuthUser | undefined = data?.data?.user;
+    if (updatedUser) {
+      setCurrentUser(updatedUser);
+    }
+    return {
+      success: true,
+      data: updatedUser,
+      message: data?.message || 'Profile updated successfully.',
+    };
+  } catch {
+    return { success: false, error: 'Network error while updating profile.' };
+  }
+}
+
+/**
+ * Fetch persisted language & SMS preferences from PostgreSQL UserProfile.
+ */
+export async function getUserPreferences(): Promise<
+  AuthMutationResult<{ preferredLanguage: 'en' | 'am' | 'om'; orderSmsUpdates: boolean }>
+> {
+  try {
+    const res = await authFetch('/api/auth/preferences', { method: 'GET' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data?.error?.message || 'Failed to load preferences.',
+      };
+    }
+    return {
+      success: true,
+      data: {
+        preferredLanguage: data?.data?.preferredLanguage || 'en',
+        orderSmsUpdates:
+          typeof data?.data?.orderSmsUpdates === 'boolean' ? data.data.orderSmsUpdates : true,
+      },
+    };
+  } catch {
+    return { success: false, error: 'Network error while loading preferences.' };
+  }
+}
+
+/**
+ * Persist language & order SMS preferences to PostgreSQL UserProfile.
+ */
+export async function updateUserPreferences(
+  payload: PreferencesUpdateInput
+): Promise<AuthMutationResult<AuthUser>> {
+  try {
+    const res = await authFetch('/api/auth/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        field: data?.error?.field,
+        error: data?.error?.message || 'Failed to save preferences.',
+      };
+    }
+    const updatedUser: AuthUser | undefined = data?.data?.user;
+    if (updatedUser) {
+      setCurrentUser(updatedUser);
+    } else if (memoryUser) {
+      setCurrentUser({
+        ...memoryUser,
+        ...(data?.data?.preferredLanguage ? { preferredLanguage: data.data.preferredLanguage } : {}),
+        ...(typeof data?.data?.orderSmsUpdates === 'boolean'
+          ? { orderSmsUpdates: data.data.orderSmsUpdates }
+          : {}),
+      });
+    }
+    return {
+      success: true,
+      data: updatedUser || memoryUser || undefined,
+      message: data?.message || 'Preferences saved successfully.',
+    };
+  } catch {
+    return { success: false, error: 'Network error while saving preferences.' };
+  }
+}
+
+/**
+ * Change authenticated user's password and rotate current session token.
+ */
+export async function changeUserPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<AuthMutationResult<void>> {
+  try {
+    const res = await authFetch('/api/auth/password', {
+      method: 'PUT',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        field: data?.error?.field,
+        error: data?.error?.message || 'Failed to update password.',
+      };
+    }
+    const newAccessToken: string | undefined = data?.data?.accessToken || data?.data?.token;
+    if (newAccessToken) {
+      setAccessToken(newAccessToken, 15 * 60, { rememberMe: true, silent: false });
+    }
+    return {
+      success: true,
+      message: data?.message || 'Password updated successfully.',
+    };
+  } catch {
+    return { success: false, error: 'Network error while updating password.' };
+  }
+}
+
+/**
+ * Upload profile avatar image using FormData (field name: "avatar").
+ */
+export async function uploadUserAvatar(file: File): Promise<AuthMutationResult<AuthUser>> {
+  try {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const res = await authFetch('/api/auth/profile/avatar', {
+      method: 'POST',
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data?.error?.message || 'Failed to upload profile photo.',
+      };
+    }
+    const avatarUrl: string | undefined = data?.data?.avatarUrl || data?.data?.user?.avatarUrl;
+    const updatedUser: AuthUser | undefined = data?.data?.user;
+    if (updatedUser) {
+      setCurrentUser(updatedUser);
+    } else if (memoryUser && avatarUrl) {
+      setCurrentUser({ ...memoryUser, avatarUrl });
+    }
+    return {
+      success: true,
+      data: updatedUser || memoryUser || undefined,
+      message: data?.message || 'Profile photo updated.',
+    };
+  } catch {
+    return { success: false, error: 'Network error while uploading profile photo.' };
+  }
+}
+
+/**
+ * Delete current user's profile avatar photo.
+ */
+export async function deleteUserAvatar(): Promise<AuthMutationResult<AuthUser>> {
+  try {
+    const res = await authFetch('/api/auth/profile/avatar', {
+      method: 'DELETE',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        error: data?.error?.message || 'Failed to remove profile photo.',
+      };
+    }
+    const updatedUser: AuthUser | undefined = data?.data?.user;
+    if (updatedUser) {
+      setCurrentUser(updatedUser);
+    } else if (memoryUser) {
+      setCurrentUser({ ...memoryUser, avatarUrl: null });
+    }
+    return {
+      success: true,
+      data: updatedUser || memoryUser || undefined,
+      message: data?.message || 'Profile photo removed.',
+    };
+  } catch {
+    return { success: false, error: 'Network error while removing profile photo.' };
   }
 }
 

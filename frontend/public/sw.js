@@ -34,6 +34,8 @@ const PRIVATE_ROUTE_PREFIXES = [
 // Public navigation routes that are safe to cache for offline access
 const PUBLIC_CACHEABLE_NAV_ROUTES = [
   '/',
+  '/products',
+  '/farmers',
   '/login',
   '/signup',
   '/verify-otp',

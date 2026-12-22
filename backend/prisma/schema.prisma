@@ -385,6 +385,7 @@ model User {
   savedFarmers      SavedFarmer[]         @relation("BuyerSavedFarmers")
   farmerFollowers   SavedFarmer[]         @relation("FarmerFollowers")
   productFavorites  ProductFavorite[]     @relation("BuyerFavorites")
+  cartItems         BuyerCartItem[]       @relation("BuyerCartItems")
   supportTickets    SupportTicket[]       @relation("BuyerTickets")
   farmerWithdrawals FarmerWithdrawal[]    @relation("FarmerWithdrawals")
   buyerConversations   Conversation[]    @relation("BuyerConversations")
@@ -407,14 +408,16 @@ model User {
 
 /// General profile metadata for any user role.
 model UserProfile {
-  id          String   @id @default(uuid())
-  userId      String   @unique
-  avatarUrl      String?
-  avatarPublicId String?
-  bio         String?
-  preferences Json?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                String   @id @default(uuid())
+  userId            String   @unique
+  avatarUrl         String?
+  avatarPublicId    String?
+  bio               String?
+  preferredLanguage String   @default("en")
+  orderSmsUpdates   Boolean  @default(true)
+  preferences       Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -644,6 +647,7 @@ model ProductListing {
   orderItems      OrderItem[]
   reviews         Review[]
   favorites       ProductFavorite[]
+  cartItems       BuyerCartItem[]
 
   @@index([farmerId])
   @@index([categoryId])
@@ -1316,6 +1320,23 @@ model ProductFavorite {
   @@unique([buyerId, listingId])
   @@index([buyerId])
   @@map("product_favorites")
+}
+
+/// Persistent authenticated buyer shopping bag items synchronized across web & mobile.
+model BuyerCartItem {
+  id         String         @id @default(uuid())
+  buyerId    String
+  listingId  String
+  quantity   Decimal        @db.Decimal(14, 3)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  buyer      User           @relation("BuyerCartItems", fields: [buyerId], references: [id], onDelete: Cascade)
+  listing    ProductListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@unique([buyerId, listingId])
+  @@index([buyerId])
+  @@map("buyer_cart_items")
 }
 
 /// Support tickets and order issue reports raised by the buyer.

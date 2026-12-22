@@ -9,6 +9,8 @@ export interface AuthUser {
   isVerified?: boolean;
   onboardingStatus?: string;
   avatarUrl?: string | null;
+  preferredLanguage?: 'en' | 'am' | 'om';
+  orderSmsUpdates?: boolean;
   createdAt?: string;
 }
 
@@ -205,6 +207,19 @@ export interface CheckoutCalculation {
   total?: number | null;
   grandTotal?: number | null;
   currency?: string;
+  fulfillmentType?: string;
+  isFulfillable?: boolean;
+  unfulfillableReason?: string;
+  requiresAdminApproval?: boolean;
+  transportBreakdown?: {
+    quotationToken?: string;
+    basePickupFee?: number;
+    distanceCharge?: number;
+    weightCharge?: number;
+    loadingFee?: number;
+    platformLogisticsCommission?: number;
+    multiStopSurcharge?: number;
+  } | null;
   totals?: {
     subtotal?: number;
     productSubtotal?: number;
@@ -223,6 +238,7 @@ export interface CreateOrderInput {
   deliveryLatitude?: number;
   deliveryLongitude?: number;
   destinationCity?: string;
+  quotationToken?: string;
   paymentMethod: string;
   buyerNotes?: string;
   idempotencyKey?: string;
@@ -265,6 +281,9 @@ export interface Order {
   pricePerUnit?: number;
   deliveryAddress?: AddressLike | string | null;
   deliveryJobId?: string | null;
+  deliveryOtp?: string | null;
+  tradeType?: string | null;
+  fulfillmentType?: string | null;
   items?: OrderItem[];
   orderItems?: OrderItem[];
   itemsCount?: number;

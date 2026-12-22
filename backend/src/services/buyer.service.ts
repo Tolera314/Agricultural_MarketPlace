@@ -66,13 +66,17 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
     }
   }
 
-  const resolvedLat = lat ?? 9.0125;
-  const resolvedLng = lng ?? 38.7636;
+  const resolvedLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : 9.0125;
+  const resolvedLng = typeof lng === 'number' && Number.isFinite(lng) ? lng : 38.7636;
 
   const [buyerUser, dbOrders, dbSaved, dbNotifs, nearbyFarmers, categories] = await Promise.all([
     prisma.user.findUnique({
       where: { id: ctx.userId },
-      select: { fullName: true, role: true },
+      select: {
+        fullName: true,
+        role: true,
+        userProfile: { select: { avatarUrl: true, preferredLanguage: true, orderSmsUpdates: true } },
+      },
     }),
     prisma.order.findMany({
       where: { buyerId: ctx.userId },
@@ -85,7 +89,7 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
     }),
     prisma.savedFarmer.count({ where: { buyerId: ctx.userId } }),
     prisma.notification.count({ where: { userId: ctx.userId, readAt: null } }),
-    getNearbyFarmers(resolvedLat, resolvedLng),
+    getNearbyFarmers(resolvedLat, resolvedLng, undefined, ctx.userId),
     getCategories(),
   ]);
 
@@ -137,7 +141,12 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
     buyerProfile: {
       fullName,
       role: buyerUser?.role || 'BUYER',
-      avatarUrl: null,
+      avatarUrl: buyerUser?.userProfile?.avatarUrl ?? null,
+      preferredLanguage: buyerUser?.userProfile?.preferredLanguage ?? 'en',
+      orderSmsUpdates:
+        typeof buyerUser?.userProfile?.orderSmsUpdates === 'boolean'
+          ? buyerUser.userProfile.orderSmsUpdates
+          : true,
       greeting: `Good day, ${firstName}!`,
       subtitle: 'Fresh products. Local farmers. Better food.',
     },
@@ -148,7 +157,8 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
 export async function getNearbyFarmers(
   userLat: number,
   userLng: number,
-  maxRadiusKm?: number
+  maxRadiusKm?: number,
+  buyerId?: string
 ) {
   const settings = await getPlatformSettings();
   const radiusKm =
@@ -185,7 +195,16 @@ export async function getNearbyFarmers(
 
   const profileMap = new Map(farmers.map((f) => [f.id, f]));
   const farmerUserIds = farmers.map((f) => f.userId);
-  const ratingMap = await RatingService.getFarmerSummariesBatch(farmerUserIds);
+  const [ratingMap, savedRows] = await Promise.all([
+    RatingService.getFarmerSummariesBatch(farmerUserIds),
+    buyerId
+      ? prisma.savedFarmer.findMany({
+          where: { buyerId, farmerId: { in: farmerUserIds } },
+          select: { farmerId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const savedSet = new Set(savedRows.map((s) => s.farmerId));
 
   return nearbyResult.farmers
     .map((match) => {
@@ -223,7 +242,7 @@ export async function getNearbyFarmers(
             : minPrice === maxPrice
             ? `ETB ${minPrice} /kg`
             : `ETB ${minPrice} - ${maxPrice} /kg`,
-        isSaved: false,
+        isSaved: savedSet.has(f.userId),
         avatarUrl: f.user.userProfile?.avatarUrl ?? null,
       };
     })
@@ -239,9 +258,10 @@ export async function searchProducts(options: {
   userLng?: number;
   minPrice?: number;
   maxPrice?: number;
+  limit?: number;
 }) {
-  const userLat = options.userLat || 9.0125;
-  const userLng = options.userLng || 38.7636;
+  const userLat = typeof options.userLat === 'number' && Number.isFinite(options.userLat) ? options.userLat : 9.0125;
+  const userLng = typeof options.userLng === 'number' && Number.isFinite(options.userLng) ? options.userLng : 38.7636;
   const query = options.search?.toLowerCase().trim();
   const cat = options.category?.toLowerCase().trim();
 
@@ -343,15 +363,21 @@ export async function searchProducts(options: {
 
   if (options.sortBy === 'price_asc') mapped.sort((a, b) => a.pricePerUnit - b.pricePerUnit);
   else if (options.sortBy === 'price_desc') mapped.sort((a, b) => b.pricePerUnit - a.pricePerUnit);
-  else mapped.sort((a, b) => a.distanceKm - b.distanceKm);
+  else if (options.sortBy === 'rating') {
+    mapped.sort((a, b) => b.rating - a.rating || b.reviewsCount - a.reviewsCount || a.distanceKm - b.distanceKm);
+  } else mapped.sort((a, b) => a.distanceKm - b.distanceKm);
 
-  return mapped;
+  return typeof options.limit === 'number' && options.limit > 0
+    ? mapped.slice(0, options.limit)
+    : mapped;
 }
 
 /** 3b. Single Product Details */
 export async function getProductDetails(productId: string, userLat = 9.0125, userLng = 38.7636) {
-  const listing = await prisma.productListing.findUnique({
-    where: { id: productId },
+  const safeLat = typeof userLat === 'number' && Number.isFinite(userLat) ? userLat : 9.0125;
+  const safeLng = typeof userLng === 'number' && Number.isFinite(userLng) ? userLng : 38.7636;
+  const listing = await prisma.productListing.findFirst({
+    where: { id: productId, status: 'ACTIVE' },
     include: {
       images: true,
       category: true,
@@ -380,7 +406,7 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
     }),
   ]);
 
-  const dist = haversineKm(userLat, userLng, listing.pickupLatitude, listing.pickupLongitude);
+  const dist = haversineKm(safeLat, safeLng, listing.pickupLatitude, listing.pickupLongitude);
   const stockQty = Number(listing.stockQuantity);
   const reservedQty = Number(listing.reservedQuantity || 0);
 
@@ -434,7 +460,14 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
 }
 
 /** 3c. Public Farmer Profile with Listings */
-export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userLng = 38.7636) {
+export async function getFarmerProfile(
+  farmerId: string,
+  userLat = 9.0125,
+  userLng = 38.7636,
+  buyerId?: string
+) {
+  const safeLat = typeof userLat === 'number' && Number.isFinite(userLat) ? userLat : 9.0125;
+  const safeLng = typeof userLng === 'number' && Number.isFinite(userLng) ? userLng : 38.7636;
   const profile = await prisma.farmerProfile.findFirst({
     where: { OR: [{ userId: farmerId }, { id: farmerId }] },
     include: {
@@ -449,9 +482,17 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
 
   if (!profile) return null;
 
-  const ratingSummary = await RatingService.getRatingSummary(profile.userId, RatingTargetRole.FARMER);
+  const [ratingSummary, savedRecord] = await Promise.all([
+    RatingService.getRatingSummary(profile.userId, RatingTargetRole.FARMER),
+    buyerId
+      ? prisma.savedFarmer.findUnique({
+          where: { buyerId_farmerId: { buyerId, farmerId: profile.userId } },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
 
-  const dist = haversineKm(userLat, userLng, profile.farmLatitude, profile.farmLongitude);
+  const dist = haversineKm(safeLat, safeLng, profile.farmLatitude, profile.farmLongitude);
   const products = profile.productListings.map((l) => ({
     id: l.id,
     name: l.name,
@@ -481,7 +522,7 @@ export async function getFarmerProfile(farmerId: string, userLat = 9.0125, userL
     averageRating: ratingSummary.averageRating,
     reviewsCount: ratingSummary.totalReviews,
     ratingDistribution: ratingSummary.distribution,
-    isSaved: false,
+    isSaved: Boolean(savedRecord),
     avatarUrl: profile.user.userProfile?.avatarUrl ?? null,
     activeProductsCount: products.length,
     products,
@@ -822,9 +863,36 @@ export async function createBuyerOrder(
       include: { items: true, deliveryJob: true, quotationSnapshot: true, adminApproval: true },
     });
     if (existing) {
+      if (existing.buyerId !== ctx.userId) {
+        throw new BusinessRuleError(
+          'Idempotency key is already bound to another account order.',
+          'IDEMPOTENCY_CONFLICT',
+          'idempotencyKey',
+          409
+        );
+      }
       return { order: existing, duplicatePrevented: true };
     }
   }
+
+  const VALID_PAYMENT_METHODS = [
+    'CASH_ON_DELIVERY',
+    'CHAPA',
+    'TELEBIRR',
+    'CBEBIRR',
+    'BANK_TRANSFER',
+    'OTHER_DIGITAL',
+  ] as const;
+  const requestedMethod = String(data.paymentMethod || 'CHAPA').trim().toUpperCase();
+  if (!VALID_PAYMENT_METHODS.includes(requestedMethod as any)) {
+    throw new BusinessRuleError(
+      'Unsupported payment method. Please pay via Chapa or Cash on Delivery.',
+      'INVALID_PAYMENT_METHOD',
+      'paymentMethod',
+      400
+    );
+  }
+  const canonicalPaymentMethod = requestedMethod === 'CASH_ON_DELIVERY' ? 'CASH_ON_DELIVERY' : 'CHAPA';
 
   const calc = await calculateCheckout(
     data.items,
@@ -915,8 +983,8 @@ export async function createBuyerOrder(
 
   // Attempt transactional PostgreSQL persistence
   const createdOrderId = await prisma.$transaction(async (tx) => {
-    const isCod = data.paymentMethod === 'CASH_ON_DELIVERY';
-    const isDigitalUnpaid = ['CHAPA', 'TELEBIRR', 'CBEBIRR', 'BANK_TRANSFER'].includes(data.paymentMethod);
+    const isCod = canonicalPaymentMethod === 'CASH_ON_DELIVERY';
+    const isDigitalUnpaid = !isCod;
     const isIntercity = calc.fulfillmentType === 'INTERCITY_BULK';
     const needsApproval = isIntercity && calc.requiresAdminApproval;
 
@@ -967,7 +1035,7 @@ export async function createBuyerOrder(
           taxAmount: calc.taxAmount,
           discountAmount: calc.discountAmount || 0,
           totalAmount: calc.totalAmount,
-          paymentMethod: data.paymentMethod as any,
+          paymentMethod: canonicalPaymentMethod as any,
           paymentStatus: initialPaymentStatus as any,
           idempotencyKey: data.idempotencyKey || null,
           buyerNotes: data.buyerNotes || null,
@@ -989,7 +1057,7 @@ export async function createBuyerOrder(
             create: {
               amount: calc.totalAmount,
               status: initialPaymentStatus as any,
-              paymentMethod: data.paymentMethod as any,
+              paymentMethod: canonicalPaymentMethod as any,
               idempotencyKey: data.idempotencyKey || null,
               paidAt: initialPaidAt,
             },
@@ -1039,6 +1107,13 @@ export async function createBuyerOrder(
         },
         select: {
           id: true,
+        },
+      });
+
+      await tx.buyerCartItem.deleteMany({
+        where: {
+          buyerId: ctx.userId,
+          listingId: { in: calc.items.map((i) => i.listingId) },
         },
       });
 
@@ -1397,6 +1472,17 @@ export async function updateBuyerAddress(
   if (existing.buyerId !== ctx.userId) {
     throw new ForbiddenError('You are not authorized to modify this address.', 'FORBIDDEN_ADDRESS');
   }
+  if (
+    (data.latitude !== undefined && (!Number.isFinite(data.latitude) || data.latitude < -90 || data.latitude > 90)) ||
+    (data.longitude !== undefined && (!Number.isFinite(data.longitude) || data.longitude < -180 || data.longitude > 180))
+  ) {
+    throw new BusinessRuleError(
+      'Invalid geographic coordinates supplied for delivery address.',
+      'INVALID_COORDINATES',
+      'latitude',
+      400
+    );
+  }
   if (data.isDefault) {
     await prisma.buyerAddress.updateMany({
       where: { buyerId: ctx.userId, id: { not: addressId } },
@@ -1596,7 +1682,7 @@ export async function markNotificationAsRead(ctx: BuyerContext, notifId: string)
   }
   const updated = await prisma.notification.update({
     where: { id: notifId },
-    data: { readAt: new Date() },
+    data: { readAt: new Date(), status: 'READ' },
   });
   return { success: true, notif: updated };
 }
@@ -1605,16 +1691,258 @@ export async function createSupportTicket(
   ctx: BuyerContext,
   data: { orderId?: string; subject: string; message: string; category?: string }
 ) {
+  const cleanSubject = (data.subject || '').trim();
+  const cleanMessage = (data.message || '').trim();
+  if (!cleanSubject || !cleanMessage) {
+    throw new BusinessRuleError('Subject and message cannot be empty.', 'VALIDATION_ERROR', 'subject', 400);
+  }
+
+  let validatedOrderId: string | null = null;
+  if (data.orderId && typeof data.orderId === 'string' && data.orderId.trim()) {
+    const order = await prisma.order.findUnique({
+      where: { id: data.orderId.trim() },
+      select: { id: true, buyerId: true },
+    });
+    if (!order) {
+      throw new NotFoundError('order', 'ORDER_NOT_FOUND', 'orderId');
+    }
+    if (order.buyerId !== ctx.userId && ctx.role !== 'ADMIN' && ctx.role !== 'SUPERADMIN') {
+      throw new ForbiddenError('You cannot attach another buyer’s order to this support request.', 'FORBIDDEN_ORDER');
+    }
+    validatedOrderId = order.id;
+  }
+
   return prisma.supportTicket.create({
     data: {
       buyerId: ctx.userId,
-      orderId: data.orderId || null,
-      subject: data.subject.trim(),
-      message: data.message.trim(),
+      orderId: validatedOrderId,
+      subject: cleanSubject,
+      message: cleanMessage,
       category: data.category || 'ORDER_ISSUE',
       status: 'OPEN',
     },
   });
+}
+
+/** Persistent Cross-Device Cart & Guest Cart Synchronization */
+function mapCartRows(
+  rows: Array<{
+    listingId: string;
+    quantity: any;
+    listing: any;
+  }>,
+  warnings: string[] = []
+) {
+  const items = rows.map((row) => {
+    const l = row.listing;
+    const stockQty = Number(l.stockQuantity || 0);
+    const reservedQty = Number(l.reservedQuantity || 0);
+    const availableStock = Math.max(0, stockQty - reservedQty);
+    const minOrderQty = Number(l.minOrderQty || 1);
+    return {
+      listingId: l.id,
+      id: l.id,
+      name: l.name,
+      categoryId: l.categoryId,
+      categoryName: l.category?.name || 'Produce',
+      pricePerUnit: Number(l.pricePerUnit),
+      price: Number(l.pricePerUnit),
+      unit: l.unit || 'kg',
+      stockQuantity: stockQty,
+      availableStock,
+      minOrderQty,
+      minBulkOrderQty: l.minBulkOrderQty ? Number(l.minBulkOrderQty) : null,
+      intercityEligible: Boolean(l.intercityEligible),
+      cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
+      handlingRequirement: l.handlingRequirement,
+      pickupLatitude: l.pickupLatitude,
+      pickupLongitude: l.pickupLongitude,
+      originCity: l.farmerProfile?.market?.city?.name || l.farmerProfile?.region || 'Ethiopia',
+      farmerId: l.farmerId,
+      farmerName: l.farmer?.fullName || 'Local Farmer',
+      farmName: l.farmerProfile?.farmName || l.farmer?.fullName || 'Family Farm',
+      imageUrl: l.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+      images: (l.images || []).map((img: any) => ({ url: img.url, isPrimary: img.isPrimary })),
+      quantity: Number(row.quantity),
+    };
+  });
+
+  return {
+    items,
+    warnings,
+    count: items.reduce((sum, item) => sum + item.quantity, 0),
+  };
+}
+
+export async function getBuyerCart(ctx: BuyerContext) {
+  const rows = await prisma.buyerCartItem.findMany({
+    where: { buyerId: ctx.userId },
+    orderBy: { createdAt: 'asc' },
+    include: {
+      listing: {
+        include: {
+          images: true,
+          category: true,
+          farmer: { select: { id: true, fullName: true } },
+          farmerProfile: { include: { market: { include: { city: true } } } },
+        },
+      },
+    },
+  });
+
+  const warnings: string[] = [];
+  const validRows: Array<{ listingId: string; quantity: any; listing: any }> = [];
+  const staleIds: string[] = [];
+
+  for (const row of rows) {
+    const avail = Math.max(0, Number(row.listing.stockQuantity || 0) - Number(row.listing.reservedQuantity || 0));
+    if (row.listing.status !== 'ACTIVE' || avail <= 0) {
+      staleIds.push(row.id);
+      warnings.push(`"${row.listing.name}" was removed from your bag because it is no longer available.`);
+      continue;
+    }
+    if (Number(row.quantity) > avail) {
+      await prisma.buyerCartItem.update({
+        where: { id: row.id },
+        data: { quantity: avail },
+      });
+      validRows.push({ listingId: row.listingId, quantity: avail, listing: row.listing });
+      warnings.push(`Adjusted "${row.listing.name}" quantity to ${avail} ${row.listing.unit} based on available stock.`);
+    } else {
+      validRows.push(row);
+    }
+  }
+
+  if (staleIds.length > 0) {
+    await prisma.buyerCartItem.deleteMany({ where: { id: { in: staleIds } } });
+  }
+
+  return mapCartRows(validRows, warnings);
+}
+
+async function normalizeAndValidateCartInputs(
+  rawItems: Array<{ listingId?: string; quantity?: number }>,
+  existingByListing?: Map<string, number>
+) {
+  const warnings: string[] = [];
+  const aggregated = new Map<string, number>();
+
+  if (existingByListing) {
+    for (const [lid, qty] of existingByListing.entries()) {
+      aggregated.set(lid, qty);
+    }
+  }
+
+  for (const entry of rawItems) {
+    const lid = typeof entry?.listingId === 'string' ? entry.listingId.trim() : '';
+    const qty = Number(entry?.quantity);
+    if (!lid || !Number.isFinite(qty) || qty <= 0) continue;
+    aggregated.set(lid, (aggregated.get(lid) || 0) + qty);
+  }
+
+  if (aggregated.size === 0) {
+    return { validEntries: [] as Array<{ listingId: string; quantity: number }>, warnings };
+  }
+
+  const listings = await prisma.productListing.findMany({
+    where: { id: { in: Array.from(aggregated.keys()) } },
+    select: {
+      id: true,
+      name: true,
+      unit: true,
+      status: true,
+      stockQuantity: true,
+      reservedQuantity: true,
+      minOrderQty: true,
+      farmerId: true,
+    },
+  });
+  const listingMap = new Map(listings.map((l) => [l.id, l]));
+  const validEntries: Array<{ listingId: string; quantity: number }> = [];
+
+  for (const [lid, rawQty] of aggregated.entries()) {
+    const l = listingMap.get(lid);
+    if (!l || l.status !== 'ACTIVE') {
+      warnings.push(`Skipped unavailable product (${l?.name || lid}).`);
+      continue;
+    }
+    const avail = Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0));
+    if (avail <= 0) {
+      warnings.push(`"${l.name}" is currently out of stock.`);
+      continue;
+    }
+    const minQty = Number(l.minOrderQty || 1);
+    const clampedQty = Math.min(avail, Math.max(minQty <= avail ? minQty : avail, rawQty));
+    if (clampedQty < rawQty) {
+      warnings.push(`Reduced "${l.name}" to ${clampedQty} ${l.unit} (maximum available stock).`);
+    }
+    validEntries.push({ listingId: lid, quantity: clampedQty });
+  }
+
+  return { validEntries, warnings };
+}
+
+export async function replaceBuyerCart(
+  ctx: BuyerContext,
+  rawItems: Array<{ listingId: string; quantity: number }>
+) {
+  const { validEntries, warnings } = await normalizeAndValidateCartInputs(rawItems);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.buyerCartItem.deleteMany({ where: { buyerId: ctx.userId } });
+    if (validEntries.length > 0) {
+      await tx.buyerCartItem.createMany({
+        data: validEntries.map((e) => ({
+          buyerId: ctx.userId,
+          listingId: e.listingId,
+          quantity: e.quantity,
+        })),
+      });
+    }
+  });
+
+  const refreshed = await getBuyerCart(ctx);
+  return {
+    ...refreshed,
+    warnings: [...warnings, ...refreshed.warnings],
+  };
+}
+
+export async function syncBuyerCart(
+  ctx: BuyerContext,
+  guestItems: Array<{ listingId: string; quantity: number }>
+) {
+  const existingRows = await prisma.buyerCartItem.findMany({
+    where: { buyerId: ctx.userId },
+    select: { listingId: true, quantity: true },
+  });
+  const existingMap = new Map(existingRows.map((r) => [r.listingId, Number(r.quantity)]));
+
+  const { validEntries, warnings } = await normalizeAndValidateCartInputs(guestItems, existingMap);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.buyerCartItem.deleteMany({ where: { buyerId: ctx.userId } });
+    if (validEntries.length > 0) {
+      await tx.buyerCartItem.createMany({
+        data: validEntries.map((e) => ({
+          buyerId: ctx.userId,
+          listingId: e.listingId,
+          quantity: e.quantity,
+        })),
+      });
+    }
+  });
+
+  const refreshed = await getBuyerCart(ctx);
+  return {
+    ...refreshed,
+    warnings: [...warnings, ...refreshed.warnings],
+  };
+}
+
+export async function clearBuyerCart(ctx: BuyerContext) {
+  await prisma.buyerCartItem.deleteMany({ where: { buyerId: ctx.userId } });
+  return { success: true };
 }
 
 /** 11. Public Landing & Marketplace Overview (100% real database aggregates) */

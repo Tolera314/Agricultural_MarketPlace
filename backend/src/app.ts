@@ -24,6 +24,7 @@ import jwt from 'jsonwebtoken';
 import { errorHandler } from './middleware/errorHandler.js';
 import { apiRateLimiter, paymentRateLimiter } from './middleware/rateLimiter.js';
 import { getJwtSecret } from './middleware/requireAuth.js';
+import prisma from './config/prisma.js';
 import { getPlatformSettings } from './services/governance.service.js';
 import { ForbiddenError } from './utils/errors.js';
 
@@ -155,6 +156,7 @@ app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
       p.startsWith('/admin') ||
       p.startsWith('/superadmin') ||
       p.startsWith('/payment/chapa/webhook') ||
+      p === '/payment/webhook' ||
       p.startsWith('/v1/')
     ) {
       return next();
@@ -165,16 +167,27 @@ app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
       return next();
     }
 
-    // Allow authenticated SUPERADMIN/ADMIN operators during maintenance
+    // Allow authenticated active, non-revoked SUPERADMIN/ADMIN operators during maintenance
     const header = req.headers.authorization;
     const bearer = header?.startsWith('Bearer ') ? header.slice(7).trim() : null;
     const cookieToken = (req as any).cookies?.accessToken || (req as any).cookies?.token || null;
     const token = bearer || cookieToken;
     if (token) {
       try {
-        const decoded = jwt.verify(token, getJwtSecret()) as { role?: string };
-        if (decoded?.role === 'SUPERADMIN' || decoded?.role === 'ADMIN') {
-          return next();
+        const decoded = jwt.verify(token, getJwtSecret()) as { sub?: string; role?: string; tokenVersion?: number };
+        if (decoded?.sub && (decoded?.role === 'SUPERADMIN' || decoded?.role === 'ADMIN')) {
+          const dbUser = await prisma.user.findUnique({
+            where: { id: decoded.sub },
+            select: { role: true, isActive: true, tokenVersion: true },
+          });
+          if (
+            dbUser &&
+            dbUser.isActive &&
+            (dbUser.role === 'SUPERADMIN' || dbUser.role === 'ADMIN') &&
+            (decoded.tokenVersion ?? 1) === dbUser.tokenVersion
+          ) {
+            return next();
+          }
         }
       } catch {
         // invalid/expired token treated as non-admin

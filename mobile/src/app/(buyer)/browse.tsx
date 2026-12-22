@@ -17,7 +17,7 @@ import { CategoryItem, FarmerSummary, NearbyFarmersGeoResponse, ProductListing }
 const BROWSE_RADII = [5, 10, 20] as const;
 
 type Tab = 'products' | 'farmers';
-type SortOption = 'nearest' | 'price_asc' | 'price_desc';
+type SortOption = 'distance' | 'price_asc' | 'price_desc' | 'rating';
 
 interface BrowseData {
   products: ProductListing[];
@@ -31,7 +31,7 @@ export default function BuyerBrowseScreen() {
   const [tab, setTab] = useState<Tab>('products');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<SortOption>('nearest');
+  const [sortBy, setSortBy] = useState<SortOption>('distance');
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [showMap, setShowMap] = useState(false);
@@ -163,22 +163,6 @@ export default function BuyerBrowseScreen() {
               <Ionicons name="close-circle" size={16} color={Colors.textMuted} />
             </TouchableOpacity>
           ) : null}
-          {tab === 'farmers' && gps && (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
-              {BROWSE_RADII.map((r) => (
-                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
-                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            {showMap && (
-              <View style={{ marginBottom: Spacing.sm }}>
-                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
-              </View>
-            )}
-          </>
-        )}
       </View>
         <View style={styles.tabsRow}>
           {(['products', 'farmers'] as Tab[]).map((t) => (
@@ -191,31 +175,29 @@ export default function BuyerBrowseScreen() {
           <View style={{ flex: 1 }} />
           <TouchableOpacity
             onPress={() =>
-              setSortBy((s) => (s === 'nearest' ? 'price_asc' : s === 'price_asc' ? 'price_desc' : 'nearest'))
+              setSortBy((s) =>
+                s === 'distance'
+                  ? 'price_asc'
+                  : s === 'price_asc'
+                  ? 'price_desc'
+                  : s === 'price_desc'
+                  ? 'rating'
+                  : 'distance'
+              )
             }
             style={styles.sortBtn}
           >
             <Ionicons name="swap-vertical" size={14} color={Colors.primary} />
             <Text style={styles.sortText}>
-              {sortBy === 'nearest' ? 'Nearest' : sortBy === 'price_asc' ? 'Price ↑' : 'Price ↓'}
+              {sortBy === 'distance'
+                ? 'Nearest'
+                : sortBy === 'price_asc'
+                ? 'Price ↑'
+                : sortBy === 'price_desc'
+                ? 'Price ↓'
+                : 'Top Rated'}
             </Text>
           </TouchableOpacity>
-          {tab === 'farmers' && gps && (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
-              {BROWSE_RADII.map((r) => (
-                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
-                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            {showMap && (
-              <View style={{ marginBottom: Spacing.sm }}>
-                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
-              </View>
-            )}
-          </>
-        )}
       </View>
         {tab === 'products' && categories.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>

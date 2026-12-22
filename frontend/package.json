@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start --port 3000",
     "lint": "next lint",
-    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs src/tests/social-reputation.test.mjs"
+    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs src/tests/social-reputation.test.mjs src/tests/buyer-flow.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

@@ -57,6 +57,10 @@ export default function ProductsCatalogPage() {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [minPrice, setMinPrice] = useState<string>('');
+  const [maxPrice, setMaxPrice] = useState<string>('');
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'distance' | 'price_asc' | 'price_desc' | 'rating'>('distance');
   const [addedNotice, setAddedNotice] = useState<string | null>(null);
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([
@@ -83,9 +87,15 @@ export default function ProductsCatalogPage() {
     setIsLoading(true);
     setError(null);
     try {
+      const parsedMin = minPrice.trim() !== '' && Number.isFinite(Number(minPrice)) ? Number(minPrice) : undefined;
+      const parsedMax = maxPrice.trim() !== '' && Number.isFinite(Number(maxPrice)) ? Number(maxPrice) : undefined;
       const res = await buyerApi.searchProducts({
         search: searchQuery || undefined,
         category: selectedCategory !== 'all' ? selectedCategory : undefined,
+        minPrice: parsedMin,
+        maxPrice: parsedMax,
+        lat: coords?.lat,
+        lng: coords?.lng,
         sortBy,
       });
 
@@ -126,7 +136,25 @@ export default function ProductsCatalogPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [searchQuery, selectedCategory, sortBy]);
+  }, [searchQuery, selectedCategory, minPrice, maxPrice, coords, sortBy]);
+
+  const handleUseGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('GPS is unavailable in this browser.');
+      return;
+    }
+    setGpsStatus('Locating...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setGpsStatus('Sorting by your live GPS position');
+      },
+      () => {
+        setGpsStatus('Location permission denied. Showing default area.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   useEffect(() => {
     loadProducts();
@@ -259,7 +287,37 @@ export default function ProductsCatalogPage() {
             </div>
 
             {/* Sort Dropdown */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={0}
+                  inputMode="decimal"
+                  value={minPrice}
+                  onChange={(e) => setMinPrice(e.target.value)}
+                  placeholder="Min ETB"
+                  aria-label="Minimum price ETB"
+                  className="w-24 py-2.5 px-2.5 text-xs rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-2 focus:ring-[#2E7D32]"
+                />
+                <span className="text-xs text-[#638275]">-</span>
+                <input
+                  type="number"
+                  min={0}
+                  inputMode="decimal"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(e.target.value)}
+                  placeholder="Max ETB"
+                  aria-label="Maximum price ETB"
+                  className="w-24 py-2.5 px-2.5 text-xs rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-2 focus:ring-[#2E7D32]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleUseGps}
+                className="py-2.5 px-3 text-xs font-semibold rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#173F35] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#163327] cursor-pointer"
+              >
+                {coords ? 'GPS Active' : 'Near Me'}
+              </button>
               <ArrowUpDown className="w-4 h-4 text-[#638275] dark:text-[#7A9C8D]" />
               <select
                 value={sortBy}
@@ -274,6 +332,9 @@ export default function ProductsCatalogPage() {
               </select>
             </div>
           </div>
+          {gpsStatus && (
+            <p className="text-[11px] text-[#4A675B] dark:text-[#88A89A]">{gpsStatus}</p>
+          )}
 
           {/* Category Chips */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">

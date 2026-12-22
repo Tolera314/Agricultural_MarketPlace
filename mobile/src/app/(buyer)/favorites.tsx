@@ -1,10 +1,11 @@
 import React, { useCallback } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useAuth } from '../../contexts/AuthContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, unwrapResponse } from '../../utils/format';
-import { EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
+import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { ProductCard } from '../../components/cards';
 import { Colors, Spacing } from '../../constants/theme';
 import { FavoriteRecord, ProductListing } from '../../types';
@@ -17,19 +18,43 @@ function resolveFavoriteProduct(entry: FavoriteRecord | ProductListing): Product
 
 export default function BuyerFavoritesScreen() {
   const router = useRouter();
+  const { isAuthenticated } = useAuth();
   const fetchFavorites = useCallback(async (): Promise<ProductListing[]> => {
+    if (!isAuthenticated) return [];
     const res = await buyerApi.favorites();
     const payload = unwrapResponse<FavoriteRecord[] | { favorites?: FavoriteRecord[]; products?: ProductListing[] }>(res);
     if (Array.isArray(payload)) return payload.map(resolveFavoriteProduct);
     if (payload?.favorites) return payload.favorites.map(resolveFavoriteProduct);
     return extractList<ProductListing>(res, 'products');
-  }, []);
+  }, [isAuthenticated]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchFavorites,
     'Failed to load favorites.'
   );
   const items = data ?? [];
+
+  if (!isAuthenticated) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.headerPad}>
+          <ScreenHeader title="Favorites" subtitle="Save your preferred farm produce" />
+        </View>
+        <EmptyState
+          icon="heart-outline"
+          title="Sign in to view saved items"
+          subtitle="Create an account or sign in to bookmark produce and farmers."
+          action={
+            <Button
+              title="Sign In"
+              onPress={() => router.push({ pathname: '/(auth)/login', params: { redirect: '/(buyer)/favorites' } })}
+              style={{ marginTop: Spacing.md }}
+            />
+          }
+        />
+      </View>
+    );
+  }
 
   if (loading && !data) return <LoadingView label="Loading favorites…" />;
   if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;

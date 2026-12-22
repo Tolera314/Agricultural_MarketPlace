@@ -12,11 +12,12 @@ export default function BuyerLayout() {
   const insets = useSafeAreaInsets();
 
   if (isLoading) return <DashboardSkeleton />;
-  if (!user) return <Redirect href="/(auth)/login" />;
+  // Allow unauthenticated guests to browse Market, Products, Farmers, and Guest Cart.
   if (
-    user.onboardingStatus === 'PENDING_ROLE' ||
-    user.onboardingStatus === 'IN_PROGRESS' ||
-    user.role !== 'BUYER'
+    user &&
+    (user.onboardingStatus === 'PENDING_ROLE' ||
+      user.onboardingStatus === 'IN_PROGRESS' ||
+      user.role !== 'BUYER')
   ) {
     return <Redirect href={homeRouteForRole(user.role, user.onboardingStatus)} />;
   }

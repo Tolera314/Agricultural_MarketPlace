@@ -1,7 +1,9 @@
 import app from '../app.js';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import http from 'http';
 import prisma from '../config/prisma.js';
+import { NotificationService } from '../services/notification.service.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 
@@ -602,6 +604,202 @@ async function runBuyerTests() {
         JSON.stringify(data?.stats)
       );
     }
+
+    // 16. Persistent Buyer Cart & Guest Cart Merge (stock clamping + clear)
+    {
+      const sync1 = await makeRequest(
+        server,
+        'POST',
+        '/api/buyer/cart/sync',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { items: [{ listingId: tomatoesId, quantity: 3 }, { listingId: potatoesId, quantity: 99999 }] }
+      );
+      const sync2 = await makeRequest(
+        server,
+        'POST',
+        '/api/buyer/cart/sync',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { items: [{ listingId: tomatoesId, quantity: 2 }] }
+      );
+      const delCart = await makeRequest(
+        server,
+        'DELETE',
+        '/api/buyer/cart',
+        { Authorization: `Bearer ${buyer1Token}` }
+      );
+      const tomSynced = (sync2.body?.data?.items || []).find((i: any) => i.listingId === tomatoesId);
+      assert(
+        sync1.status === 200 &&
+          Array.isArray(sync1.body?.data?.warnings) &&
+          sync1.body.data.warnings.length > 0 &&
+          sync2.status === 200 &&
+          tomSynced?.quantity === 5 &&
+          delCart.status === 200 &&
+          delCart.body?.data?.count === 0,
+        '16. Guest cart sync merges quantities, clamps to stock, and clears cleanly',
+        JSON.stringify({ sync1: sync1.body, sync2: sync2.body })
+      );
+    }
+
+    // 17. Persistent Buyer Preferences (Language & Order SMS Opt-Out + Auth/Profile integration)
+    {
+      const badPref = await makeRequest(
+        server,
+        'PUT',
+        '/api/auth/preferences',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { preferredLanguage: 'fr' }
+      );
+      const updPref = await makeRequest(
+        server,
+        'PUT',
+        '/api/auth/preferences',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { preferredLanguage: 'am', orderSmsUpdates: false }
+      );
+      const getMe = await makeRequest(server, 'GET', '/api/auth/me', { Authorization: `Bearer ${buyer1Token}` });
+      assert(
+        badPref.status === 400 &&
+          updPref.status === 200 &&
+          updPref.body?.data?.preferredLanguage === 'am' &&
+          updPref.body?.data?.orderSmsUpdates === false &&
+          getMe.status === 200 &&
+          getMe.body?.data?.user?.preferredLanguage === 'am' &&
+          getMe.body?.data?.user?.orderSmsUpdates === false,
+        '17. Buyer language (en/am/om) and order SMS preferences persist in PostgreSQL UserProfile',
+        JSON.stringify({ badStatus: badPref.status, meUser: getMe.body?.data?.user })
+      );
+    }
+
+    // 18. Order SMS Opt-Out skips optional order SMS while preserving essential OTP notifications
+    {
+      const origSendSMS = NotificationService.sendSMS;
+      const smsCalls: string[] = [];
+      (NotificationService as any).sendSMS = async (p: { phone: string; message: string }) => {
+        smsCalls.push(p.message);
+        return { success: true, mocked: true };
+      };
+      try {
+        await NotificationService.notifyUserLogisticsEvent({
+          userId: testBuyerId,
+          title: 'Order Update Test',
+          message: 'Your order is preparing.',
+          type: 'ORDER_PREPARING',
+          sendSms: true,
+        });
+        await NotificationService.sendOTPVerification({
+          phone: '+251990000001',
+          email: null,
+          fullName: 'Test Buyer',
+          otpCode: '123456',
+        });
+      } finally {
+        (NotificationService as any).sendSMS = origSendSMS;
+      }
+      assert(
+        smsCalls.length === 1 && smsCalls[0]!.includes('123456'),
+        '18. Disabled orderSmsUpdates suppresses optional order SMS without blocking security OTP SMS',
+        JSON.stringify(smsCalls)
+      );
+    }
+
+    // 19. Chapa-Only Normalization & Payment Retry on Failed Attempt Without Duplicate Orders
+    {
+      const ordRes = await makeRequest(
+        server,
+        'POST',
+        '/api/buyer/orders',
+        { Authorization: `Bearer ${buyer1Token}` },
+        {
+          items: [{ listingId: beansId, quantity: 4 }],
+          deliveryAddress: 'Kazanchis, Addis Ababa',
+          deliveryLatitude: 9.018,
+          deliveryLongitude: 38.765,
+          paymentMethod: 'OTHER_DIGITAL',
+          idempotencyKey: `retry-${tag}`,
+        }
+      );
+      const ordId = ordRes.body?.data?.id;
+      if (ordId) createdOrderIds.push(ordId);
+
+      const init1 = await makeRequest(
+        server,
+        'POST',
+        '/api/payment/chapa/initialize',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { orderId: ordId }
+      );
+      const txRef1 = init1.body?.data?.txRef;
+
+      // Simulate gateway failure webhook on attempt 1
+      const secret = (process.env.CHAPA_WEBHOOK_SECRET || process.env.CHAPA_SECRET_KEY || 'dev').split('#')[0]!.trim();
+      const failBody = { tx_ref: txRef1, status: 'failed', event: 'charge.failed' };
+      const failSig = crypto.createHmac('sha256', secret).update(JSON.stringify(failBody)).digest('hex');
+      const whRes = await makeRequest(server, 'POST', '/api/payment/chapa/webhook', { 'x-chapa-signature': failSig }, failBody);
+
+      // Retry payment on the SAME order without creating a duplicate order
+      const retryInit = await makeRequest(
+        server,
+        'POST',
+        '/api/payment/chapa/initialize',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { orderId: ordId }
+      );
+      const txRef2 = retryInit.body?.data?.txRef;
+      const simRes = await makeRequest(
+        server,
+        'POST',
+        '/api/payment/simulate-success',
+        { Authorization: `Bearer ${buyer1Token}` },
+        { txRef: txRef2 }
+      );
+
+      assert(
+        ordRes.status === 201 &&
+          ordRes.body?.data?.paymentMethod === 'CHAPA' &&
+          ordRes.body?.data?.status === 'PENDING_PAYMENT' &&
+          init1.status === 200 &&
+          whRes.status === 200 &&
+          retryInit.status === 200 &&
+          txRef2 !== txRef1 &&
+          simRes.status === 200 &&
+          simRes.body?.data?.orderId === ordId,
+        '19. All digital methods normalize to CHAPA and failed Chapa payments can retry cleanly on the same order',
+        JSON.stringify({ ordStatus: ordRes.status, method: ordRes.body?.data?.paymentMethod, wh: whRes.status, retry: retryInit.status, sim: simRes.status })
+      );
+    }
+
+    // 20. Address Bounds Validation & Notification Read Status + Rating Sort
+    {
+      const badAddr = await makeRequest(
+        server,
+        'PUT',
+        `/api/buyer/addresses/${linkedAddressId}`,
+        { Authorization: `Bearer ${buyer1Token}` },
+        { latitude: 150 }
+      );
+      const ratedRes = await makeRequest(server, 'GET', '/api/buyer/products?sortBy=rating&limit=2');
+      const notifs = await prisma.notification.findMany({ where: { userId: testBuyerId }, take: 1 });
+      let readUpdatedOk = true;
+      if (notifs[0]) {
+        const readRes = await makeRequest(
+          server,
+          'PATCH',
+          `/api/buyer/notifications/${notifs[0].id}/read`,
+          { Authorization: `Bearer ${buyer1Token}` }
+        );
+        readUpdatedOk = readRes.status === 200 && readRes.body?.data?.status === 'READ' && Boolean(readRes.body?.data?.readAt);
+      }
+      assert(
+        badAddr.status === 400 &&
+          ratedRes.status === 200 &&
+          Array.isArray(ratedRes.body?.data) &&
+          ratedRes.body.data.length <= 2 &&
+          readUpdatedOk,
+        '20. Address coordinate bounds rejected, products respect sortBy=rating & limit, notifications mark status=READ',
+        JSON.stringify({ badAddr: badAddr.status, ratedLen: ratedRes.body?.data?.length, readUpdatedOk })
+      );
+    }
   } finally {
     server.close();
     try {
@@ -610,12 +808,22 @@ async function runBuyerTests() {
         orders.forEach((o) => {
           if (!createdOrderIds.includes(o.id)) createdOrderIds.push(o.id);
         });
+        await prisma.buyerCartItem.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
+        await prisma.auditLog.deleteMany({ where: { actorId: testBuyerId } }).catch(() => {});
+        await prisma.userProfile.deleteMany({ where: { userId: testBuyerId } }).catch(() => {});
         await prisma.notification.deleteMany({ where: { userId: testBuyerId } }).catch(() => {});
         await prisma.savedFarmer.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
         await prisma.productFavorite.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
         await prisma.buyerAddress.deleteMany({ where: { buyerId: testBuyerId } }).catch(() => {});
       }
       if (createdOrderIds.length > 0) {
+        const jobs = await prisma.deliveryJob.findMany({ where: { orderId: { in: createdOrderIds } }, select: { id: true } }).catch(() => []);
+        const jobIds = jobs.map((j) => j.id);
+        if (jobIds.length > 0) {
+          await prisma.deliveryOffer.deleteMany({ where: { jobId: { in: jobIds } } }).catch(() => {});
+          await prisma.deliveryEvent.deleteMany({ where: { jobId: { in: jobIds } } }).catch(() => {});
+          await prisma.deliveryJob.deleteMany({ where: { id: { in: jobIds } } }).catch(() => {});
+        }
         await prisma.payment.deleteMany({ where: { orderId: { in: createdOrderIds } } }).catch(() => {});
         await prisma.orderItem.deleteMany({ where: { orderId: { in: createdOrderIds } } }).catch(() => {});
         await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } }).catch(() => {});
