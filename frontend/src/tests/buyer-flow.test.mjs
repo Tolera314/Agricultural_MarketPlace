@@ -27,7 +27,7 @@ if (!globalThis.localStorage) {
 }
 globalThis.window.localStorage = globalThis.localStorage;
 
-test('web i18n dictionary handles full English, partial Amharic/Oromo previews, fallback, and local cache', async () => {
+test('web i18n dictionary handles full English, Amharic, and Afaan Oromo coverage, fallback, and local cache', async () => {
   const {
     SUPPORTED_LANGUAGES,
     normalizeLanguage,
@@ -35,25 +35,26 @@ test('web i18n dictionary handles full English, partial Amharic/Oromo previews, 
     t,
     readCachedLanguage,
     writeCachedLanguage,
-  } = await import('../lib/i18n.ts');
+  } = await import('../lib/i18n/index.ts');
 
   assert.deepEqual(
     SUPPORTED_LANGUAGES.map((l) => [l.code, l.coverage]),
     [
       ['en', 'complete'],
-      ['am', 'partial'],
-      ['om', 'partial'],
+      ['am', 'complete'],
+      ['om', 'complete'],
     ]
   );
   assert.equal(normalizeLanguage('xx'), 'en');
   assert.equal(getLanguageMeta('en').coverage, 'complete');
-  assert.equal(getLanguageMeta('am').coverage, 'partial');
-  assert.ok(getLanguageMeta('om').notice);
+  assert.equal(getLanguageMeta('am').coverage, 'complete');
+  assert.equal(getLanguageMeta('om').coverage, 'complete');
 
   assert.equal(t('am', 'settings.title'), 'ቅንብሮች እና ምርጫዎች');
   assert.equal(t('om', 'nav.orders'), 'Ajaja Koo');
-  // Unlocalized key falls back safely to English rather than breaking or faking translations
-  assert.equal(t('am', 'checkout.payWithChapaHint'), 'Telebirr, CBE Birr, and Bank Cards via Chapa hosted checkout');
+  // Unknown keys fall back safely to English rather than breaking or faking translations
+  assert.equal(t('am', 'checkout.payWithChapaHint'), 'የቴሌብር፣ CBE ብር እና የባንክ ካርዶች በChapa የተቀመጠ ገጽታ በኩር');
+  assert.equal(t('am', 'unlocalized.unknownKey'), 'unlocalized.unknownKey');
 
   writeCachedLanguage('om');
   assert.equal(readCachedLanguage(), 'om');
@@ -103,7 +104,7 @@ test('Web LanguageProvider, LanguageSelector, guest localStorage, auth sync, HTM
   assert.match(html, /data-lang="om"/);
   assert.match(html, /data-labels="English\|Afaan Oromoo\|አማርኛ"/);
   assert.match(html, /Qindaa’inaafi Filannoowwan/);
-  assert.match(html, /Track Delivery/);
+  assert.match(html, /Geejjibsaa Hordofi/);
 
   // Guest language switch persists locally without hitting API and updates <html lang>
   globalThis.localStorage.clear();
