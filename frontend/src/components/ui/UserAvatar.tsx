@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Image from 'next/image';
+import { useT } from '@/context/LanguageContext';
 
 interface UserAvatarProps {
   src?: string | null;
@@ -63,6 +64,7 @@ export function UserAvatar({
   className = '',
   alt,
 }: UserAvatarProps) {
+  const t = useT();
   const [imageError, setImageError] = useState(false);
   const sizeConfig = SIZE_MAP[size] || SIZE_MAP.sm;
   const initials = getInitials(name);
@@ -78,7 +80,7 @@ export function UserAvatar({
       >
         <Image
           src={src}
-          alt={alt || name || 'User avatar'}
+          alt={alt || name || t('common.userAvatar')}
           width={sizeConfig.dim}
           height={sizeConfig.dim}
           className="w-full h-full object-cover"
