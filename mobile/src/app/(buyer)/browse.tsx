@@ -11,7 +11,7 @@ import { extractList, unwrapResponse } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard, ProductCard } from '../../components/cards';
 import { LocationMap, MapMarkerItem } from '../../components/map/LocationMap';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { CategoryItem, FarmerSummary, NearbyFarmersGeoResponse, ProductListing } from '../../types';
 
 const BROWSE_RADII = [5, 10, 20] as const;
@@ -26,6 +26,7 @@ interface BrowseData {
 }
 
 export default function BuyerBrowseScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ category?: string }>();
   const [tab, setTab] = useState<Tab>('products');
@@ -37,6 +38,7 @@ export default function BuyerBrowseScreen() {
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [showMap, setShowMap] = useState(false);
+  const [selectedFarmer, setSelectedFarmer] = useState<FarmerSummary | null>(null);
 
   const category = selectedCategory ?? params.category ?? '';
   const debouncedQuery = useDebouncedValue(query, 350);
@@ -139,6 +141,7 @@ export default function BuyerBrowseScreen() {
         title: f.farmName || f.fullName || f.name || 'Farmer',
         subtitle: f.distanceKm != null ? `${f.distanceKm.toFixed(1)} km away` : undefined,
         role: 'FARMER' as const,
+        onPress: () => setSelectedFarmer(f),
       })),
   ];
 
@@ -174,8 +177,12 @@ export default function BuyerBrowseScreen() {
       </View>
         <View style={styles.tabsRow}>
           {(['products', 'farmers'] as Tab[]).map((t) => (
-            <TouchableOpacity key={t} style={[styles.tab, tab === t && styles.tabActive]} onPress={() => setTab(t)}>
-              <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
+            <TouchableOpacity
+              key={t}
+              style={[styles.tab, tab === t && { backgroundColor: theme.primary, borderColor: theme.primary }]}
+              onPress={() => setTab(t)}
+            >
+              <Text style={[styles.tabText, tab === t && { color: theme.primaryOnDarkText }]}>
                 {t === 'products' ? 'Products' : 'Farmers'}
               </Text>
             </TouchableOpacity>
@@ -251,6 +258,32 @@ export default function BuyerBrowseScreen() {
             {showMap && (
               <View style={{ marginBottom: Spacing.sm }}>
                 <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
+                {selectedFarmer && (
+                  <View style={[styles.farmerPreviewCard, { backgroundColor: theme.surface, borderColor: theme.primary + '55' }]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.farmerPreviewName, { color: theme.text }]} numberOfLines={1}>
+                        {selectedFarmer.farmName || selectedFarmer.fullName || selectedFarmer.name || 'Farmer'}
+                      </Text>
+                      <Text style={[styles.farmerPreviewSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                        {selectedFarmer.locationName || 'Farm verified'}
+                        {selectedFarmer.distanceKm != null ? ` · ${selectedFarmer.distanceKm.toFixed(1)} km` : ''}
+                        {selectedFarmer.rating != null ? ` · ★ ${Number(selectedFarmer.rating).toFixed(1)}` : ''}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={[styles.farmerPreviewCta, { backgroundColor: theme.primary }]}
+                      onPress={() => {
+                        const fid = selectedFarmer.id || selectedFarmer.userId || '';
+                        if (fid) router.push({ pathname: '/shared/farmer/[id]', params: { id: fid } });
+                      }}
+                    >
+                      <Text style={[styles.farmerPreviewCtaText, { color: theme.primaryOnDarkText }]}>View Farm</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => setSelectedFarmer(null)} style={{ padding: 4 }}>
+                      <Ionicons name="close" size={16} color={theme.textMuted} />
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             )}
           </>
@@ -332,4 +365,21 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: Colors.primaryLight, borderColor: Colors.primary },
   chipText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary },
   chipTextActive: { color: Colors.primary },
+  farmerPreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    padding: Spacing.sm,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  farmerPreviewName: { fontSize: FontSize.sm, fontWeight: '800' },
+  farmerPreviewSub: { fontSize: FontSize.xs, marginTop: 2 },
+  farmerPreviewCta: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+  },
+  farmerPreviewCtaText: { fontSize: FontSize.xs, fontWeight: '800' },
 });

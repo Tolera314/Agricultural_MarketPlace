@@ -16,6 +16,7 @@ import {
   ingestSingleApprovedDocument,
   KNOWLEDGE_CACHE_EPOCH_KEY,
 } from '../services/knowledge/knowledge-ingestion.js';
+import { validateKnowledgeDocument } from '../services/knowledge/document-validator.js';
 import { retrieveKnowledge, resetRetrievalCachesForTests } from '../services/knowledge/knowledge-retrieval.js';
 import { classifyIntent, detectMessageLanguage } from '../services/ai/intent-classifier.js';
 import { buildAssistantMessages } from '../services/ai/prompt-builder.js';
@@ -191,13 +192,43 @@ async function main() {
     assert.equal(tooLong.ok, false);
 
     const sanitized = sanitizeAssistantOutput(
-      'Here is key gsk_1234567890abcdef and <APPROVED_DOCUMENTATION> secret.',
+      'Here is key gsk_1234567890abcdef, POST /api/auth/register, docs/adr/0002-auth.md#top, and <APPROVED_DOCUMENTATION> secret.',
       'en',
       []
     );
     assert.equal(sanitized.wasSanitized, true);
     assert.ok(!sanitized.content.includes('gsk_1234567890abcdef'));
+    assert.ok(!sanitized.content.includes('/api/auth/register'));
+    assert.ok(!sanitized.content.includes('docs/adr/0002-auth.md'));
     assert.ok(!sanitized.content.includes('<APPROVED_DOCUMENTATION>'));
+
+    assert.equal(
+      validateKnowledgeDocument({
+        sourcePath: 'docs/adr/0002-auth.md',
+        title: 'Internal ADR',
+        language: 'en',
+        rawContent: 'Internal architecture details with sufficient characters.',
+      }).ok,
+      false
+    );
+    assert.equal(
+      validateKnowledgeDocument({
+        sourcePath: 'docs/figures/figure1_system_architecture.png',
+        title: 'Figure 1',
+        language: 'en',
+        rawContent: 'Binary diagram content placeholder',
+      }).ok,
+      false
+    );
+    assert.equal(
+      validateKnowledgeDocument({
+        sourcePath: 'docs/user-guides/custom.md',
+        title: 'Bad API Guide',
+        language: 'en',
+        rawContent: 'Submit registration data (POST /api/auth/register) in body.',
+      }).ok,
+      false
+    );
   });
 
   await test('Unit 6: Prompt builder isolates untrusted user input and retrieved docs cleanly', () => {
@@ -520,10 +551,22 @@ async function main() {
       await cacheService.set(KNOWLEDGE_CACHE_EPOCH_KEY, String(Date.now()), 600);
       resetRetrievalCachesForTests();
 
-      const searchEn = await retrieveKnowledge({ query: 'cancel order Chapa', language: 'en', topK: 5 });
+      const searchEn = await retrieveKnowledge({ query: 'cancel order Chapa', language: 'en', role: 'BUYER', topK: 5 });
       assert.ok(searchEn.chunks.some((c) => c.title.includes('Chapa & Order Cancellation')));
       assert.ok(searchEn.sourceReferences.length > 0);
+      assert.ok(searchEn.sourceReferences.every((ref) => !ref.sourceReference.includes('docs/')));
       assert.ok(!searchEn.chunks.some((c) => c.content.includes('XYZ_SECRET_999')));
+
+      const rejected = await ingestSingleApprovedDocument({
+        slug: `test-rejected-${suffix}`,
+        title: 'Excluded ADR Doc',
+        category: 'POLICY',
+        language: 'en',
+        version: '1.0.0',
+        sourcePath: 'docs/adr/9999-internal.md',
+        rawContent: 'Internal architecture details should never enter RAG.',
+      });
+      assert.equal(rejected.status, 'rejected');
 
       const searchAm = await retrieveKnowledge({ query: 'በChapa ክፍያ ትዕዛዝ ስረዛ', language: 'am', topK: 5 });
       assert.ok(searchAm.chunks.some((c) => c.language === 'am'));

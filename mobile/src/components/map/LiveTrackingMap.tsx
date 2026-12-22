@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { DeliveryTrackingSnapshot, TrackingCoordinate } from '../../types';
 import { extractDistanceKm, geoJsonToMapCoordinates, isValidCoordinate } from '../../utils/location';
@@ -12,7 +12,7 @@ import {
   subscribeTrackingEvents,
 } from '../../services/socketClient';
 import { Card, Divider, StatusBadge } from '../ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { LocationMap, MapMarkerItem } from './LocationMap';
 import { LocationStatusBadge } from './LocationStatusBadge';
 
@@ -29,11 +29,28 @@ export function LiveTrackingMap({
   initialSnapshot = null,
   height = 250,
 }: LiveTrackingMapProps) {
+  const theme = useThemeColors();
   const [remoteSnapshot, setRemoteSnapshot] = useState<DeliveryTrackingSnapshot | null>(null);
   const [liveWorker, setLiveWorker] = useState<TrackingCoordinate | null>(null);
   const [socketState, setSocketState] = useState<SocketConnectionState>('disconnected');
 
   const snapshot = remoteSnapshot ?? initialSnapshot;
+
+  const openExternalDirections = (latitude: number, longitude: number) => {
+    const nativeUrl = Platform.select({
+      ios: `http://maps.apple.com/?daddr=${latitude},${longitude}&dirflg=d`,
+      android: `google.navigation:q=${latitude},${longitude}`,
+      default: `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`,
+    });
+    const fallbackUrl = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+    if (nativeUrl) {
+      Linking.openURL(nativeUrl).catch(() => {
+        void Linking.openURL(fallbackUrl);
+      });
+    } else {
+      void Linking.openURL(fallbackUrl);
+    }
+  };
 
   // Fetch authoritative `/api/deliveries/:deliveryId/tracking` snapshot when deliveryId exists.
   useEffect(() => {
@@ -235,32 +252,56 @@ export function LiveTrackingMap({
       <Divider />
 
       <View style={styles.metricsRow}>
-        <View style={styles.metricBox}>
-          <Ionicons name="time-outline" size={16} color={Colors.primary} />
+        <View style={[styles.metricBox, { backgroundColor: theme.surfaceAlt }]}>
+          <Ionicons name="time-outline" size={16} color={theme.primary} />
           <View style={{ marginLeft: Spacing.xs }}>
-            <Text style={styles.metricLabel}>Road ETA</Text>
-            <Text style={styles.metricValue}>
+            <Text style={[styles.metricLabel, { color: theme.textMuted }]}>Road ETA</Text>
+            <Text style={[styles.metricValue, { color: theme.text }]}>
               {etaAvailable
                 ? `${Math.round(etaMins!)} min${roadKm != null ? ` (${roadKm.toFixed(1)} km road)` : ''}`
                 : 'ETA unavailable'}
             </Text>
           </View>
         </View>
-        <View style={styles.metricBox}>
-          <Ionicons name="navigate-outline" size={16} color={Colors.textSecondary} />
+        <View style={[styles.metricBox, { backgroundColor: theme.surfaceAlt }]}>
+          <Ionicons name="navigate-outline" size={16} color={theme.textSecondary} />
           <View style={{ marginLeft: Spacing.xs }}>
-            <Text style={styles.metricLabel}>Direct Distance</Text>
-            <Text style={styles.metricValue}>
+            <Text style={[styles.metricLabel, { color: theme.textMuted }]}>Direct Distance</Text>
+            <Text style={[styles.metricValue, { color: theme.text }]}>
               {straightKm != null ? `${straightKm.toFixed(1)} km straight-line` : 'Pending coordinates'}
             </Text>
           </View>
         </View>
       </View>
 
+      {(isValidCoordinate(snapshot?.pickup?.latitude, snapshot?.pickup?.longitude) ||
+        isValidCoordinate(snapshot?.dropoff?.latitude, snapshot?.dropoff?.longitude)) && (
+        <View style={styles.navActionsRow}>
+          {isValidCoordinate(snapshot?.pickup?.latitude, snapshot?.pickup?.longitude) ? (
+            <TouchableOpacity
+              style={[styles.navBtn, { borderColor: theme.primary, backgroundColor: theme.primaryTint }]}
+              onPress={() => openExternalDirections(snapshot!.pickup!.latitude, snapshot!.pickup!.longitude)}
+            >
+              <Ionicons name="navigate-circle-outline" size={15} color={theme.primary} />
+              <Text style={[styles.navBtnText, { color: theme.primary }]}>Directions to Pickup</Text>
+            </TouchableOpacity>
+          ) : null}
+          {isValidCoordinate(snapshot?.dropoff?.latitude, snapshot?.dropoff?.longitude) ? (
+            <TouchableOpacity
+              style={[styles.navBtn, { borderColor: theme.primary, backgroundColor: theme.primary }]}
+              onPress={() => openExternalDirections(snapshot!.dropoff!.latitude, snapshot!.dropoff!.longitude)}
+            >
+              <Ionicons name="flag-outline" size={15} color={theme.primaryOnDarkText} />
+              <Text style={[styles.navBtnText, { color: theme.primaryOnDarkText }]}>Directions to Drop-off</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
+
       {snapshot?.courier ? (
         <View style={styles.courierBar}>
-          <Ionicons name="bicycle-outline" size={16} color={Colors.primary} />
-          <Text style={styles.courierText} numberOfLines={1}>
+          <Ionicons name="bicycle-outline" size={16} color={theme.primary} />
+          <Text style={[styles.courierText, { color: theme.textSecondary }]} numberOfLines={1}>
             {snapshot.courier.name}
             {snapshot.courier.vehicleType ? ` · ${snapshot.courier.vehicleType}` : ''}
             {snapshot.courier.vehiclePlate ? ` (${snapshot.courier.vehiclePlate})` : ''}
@@ -292,6 +333,25 @@ const styles = StyleSheet.create({
   },
   metricLabel: { fontSize: 10, fontWeight: '700', color: Colors.textMuted, textTransform: 'uppercase' },
   metricValue: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text, marginTop: 2 },
+  navActionsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    marginTop: Spacing.sm,
+  },
+  navBtn: {
+    flex: 1,
+    minWidth: 135,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    paddingVertical: 8,
+    paddingHorizontal: Spacing.sm,
+  },
+  navBtnText: { fontSize: FontSize.xs, fontWeight: '800' },
   courierBar: {
     flexDirection: 'row',
     alignItems: 'center',

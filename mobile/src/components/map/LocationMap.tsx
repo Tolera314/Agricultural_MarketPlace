@@ -3,7 +3,7 @@ import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import MapView, { Circle, Marker, Polyline, UrlTile } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 import { computeMapRegion, isValidCoordinate, LatLngPoint } from '../../utils/location';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
 export type MapPinRole = 'FARMER' | 'BUYER' | 'DRIVER' | 'PICKUP' | 'DROPOFF' | 'USER';
 
@@ -39,6 +39,14 @@ const PIN_META: Record<MapPinRole, { color: string; icon: keyof typeof Ionicons.
 
 const CONFIGURED_TILE_URL = process.env.EXPO_PUBLIC_MAP_TILE_URL?.trim() || '';
 
+const DARK_MAP_STYLE = [
+  { elementType: 'geometry', stylers: [{ color: '#0e1f17' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#0e1f17' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#8ab89f' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#1b3629' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#091610' }] },
+];
+
 export function LocationMap({
   markers,
   routePoints = [],
@@ -48,6 +56,7 @@ export function LocationMap({
   onMapPress,
   fallbackCenter,
 }: LocationMapProps) {
+  const theme = useThemeColors();
   const mapRef = useRef<MapView | null>(null);
 
   const validMarkers = useMemo(
@@ -82,21 +91,27 @@ export function LocationMap({
     });
   };
 
+  const legendRoles = useMemo(() => {
+    const seen = new Set<MapPinRole>();
+    for (const m of validMarkers) seen.add(m.role);
+    return Array.from(seen);
+  }, [validMarkers]);
+
   if (Platform.OS === 'web') {
     return (
-      <View style={[styles.webBox, { minHeight: height }]}>
+      <View style={[styles.webBox, { minHeight: height, backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
         <View style={styles.webHeader}>
-          <Ionicons name="map-outline" size={18} color={Colors.primary} />
-          <Text style={styles.webTitle}>Interactive Map (Native Android / iOS)</Text>
+          <Ionicons name="map-outline" size={18} color={theme.primary} />
+          <Text style={[styles.webTitle, { color: theme.primary }]}>Interactive Map (Android / iOS)</Text>
         </View>
         {validMarkers.length === 0 ? (
-          <Text style={styles.webMeta}>No map coordinates available yet.</Text>
+          <Text style={[styles.webMeta, { color: theme.textSecondary }]}>No map pins available yet.</Text>
         ) : (
           validMarkers.map((m) => (
             <View key={m.id} style={styles.webRow}>
-              <Text style={styles.webPinRole}>{PIN_META[m.role]?.label || m.role}</Text>
-              <Text style={styles.webMeta} numberOfLines={1}>
-                {m.title} ({m.latitude.toFixed(4)}, {m.longitude.toFixed(4)})
+              <Text style={[styles.webPinRole, { color: theme.text }]}>{PIN_META[m.role]?.label || m.role}</Text>
+              <Text style={[styles.webMeta, { color: theme.textSecondary }]} numberOfLines={1}>
+                {m.title}{m.subtitle ? ` · ${m.subtitle}` : ''}
               </Text>
             </View>
           ))
@@ -106,11 +121,12 @@ export function LocationMap({
   }
 
   return (
-    <View style={[styles.container, { height }]}>
+    <View style={[styles.container, { height, borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}>
       <MapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
+        customMapStyle={theme.isDark ? DARK_MAP_STYLE : undefined}
         scrollEnabled={interactive}
         zoomEnabled={interactive}
         rotateEnabled={false}
@@ -134,8 +150,8 @@ export function LocationMap({
           <Circle
             center={radiusCircle.center}
             radius={Math.max(200, radiusCircle.radiusKm * 1000)}
-            fillColor="rgba(7, 92, 59, 0.10)"
-            strokeColor="rgba(7, 92, 59, 0.55)"
+            fillColor={theme.isDark ? 'rgba(16, 185, 129, 0.12)' : 'rgba(7, 92, 59, 0.10)'}
+            strokeColor={theme.isDark ? 'rgba(16, 185, 129, 0.65)' : 'rgba(7, 92, 59, 0.55)'}
             strokeWidth={1.5}
           />
         ) : null}
@@ -143,13 +159,14 @@ export function LocationMap({
         {routePoints.length >= 2 ? (
           <Polyline
             coordinates={routePoints}
-            strokeColor={Colors.primary}
+            strokeColor={theme.primary}
             strokeWidth={4}
           />
         ) : null}
 
         {validMarkers.map((m) => {
           const meta = PIN_META[m.role] ?? PIN_META.USER;
+          const pinBg = m.role === 'DRIVER' ? theme.primary : meta.color;
           const hasHeading = typeof m.heading === 'number' && Number.isFinite(m.heading);
           return (
             <Marker
@@ -162,7 +179,7 @@ export function LocationMap({
               onPress={m.onPress}
               tracksViewChanges={false}
             >
-              <View style={[styles.markerBubble, { backgroundColor: meta.color }]}>
+              <View style={[styles.markerBubble, { backgroundColor: pinBg }]}>
                 <Ionicons name={meta.icon} size={14} color="#fff" />
               </View>
             </Marker>
@@ -170,13 +187,28 @@ export function LocationMap({
         })}
       </MapView>
 
+      {legendRoles.length > 0 && (
+        <View style={[styles.legendBar, { backgroundColor: theme.surface + 'EA', borderColor: theme.border }]}>
+          {legendRoles.map((role) => {
+            const meta = PIN_META[role] ?? PIN_META.USER;
+            const dotColor = role === 'DRIVER' ? theme.primary : meta.color;
+            return (
+              <View key={role} style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: dotColor }]} />
+                <Text style={[styles.legendText, { color: theme.textSecondary }]}>{meta.label}</Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
       {validMarkers.length > 0 && (
         <TouchableOpacity
-          style={styles.recenterBtn}
+          style={[styles.recenterBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
           onPress={fitBounds}
           accessibilityLabel="Fit map markers"
         >
-          <Ionicons name="scan-outline" size={16} color={Colors.primary} />
+          <Ionicons name="scan-outline" size={16} color={theme.primary} />
         </TouchableOpacity>
       )}
     </View>
@@ -219,6 +251,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     elevation: 3,
   },
+  legendBar: {
+    position: 'absolute',
+    left: Spacing.sm,
+    bottom: Spacing.sm,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+  },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  legendText: { fontSize: 10, fontWeight: '700' },
   webBox: {
     borderRadius: Radius.xl,
     borderWidth: 1,
