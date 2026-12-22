@@ -1,3 +1,4 @@
+
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
@@ -6,6 +7,7 @@ import { CartProvider } from '@/context/CartContext';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { PwaRegistrar } from '@/components/pwa/PwaRegistrar';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
+import { ChatbotWidget } from '@/components/chatbot/ChatbotWidget';
 
 export const metadata: Metadata = {
   title: 'AgriMarket — Location-Based Agricultural Marketplace',
@@ -90,6 +92,7 @@ export default function RootLayout({
                 <PwaRegistrar />
                 <PwaInstallPrompt />
                 {children}
+                <ChatbotWidget />
               </CartProvider>
             </LanguageProvider>
           </AuthProvider>
