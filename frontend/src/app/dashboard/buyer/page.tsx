@@ -60,6 +60,7 @@ import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi'
 import { RatingSummary } from '@/components/ratings/RatingSummary';
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
+import { LocationShareWidget } from '@/components/location/LocationShareWidget';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import {
   LocationMap,
@@ -70,9 +71,18 @@ import {
   LiveTrackingMap,
   LocationPermission,
 } from '@/components/map';
-import { authFetch, getCachedUserProfile, logout } from '@/lib/auth';
+import { authFetch, getCachedUserProfile, logout, logoutAll, updateUserProfile, updateUserPreferences, changeUserPassword, uploadUserAvatar, deleteUserAvatar } from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
 import { useAuth } from '@/context/AuthContext';
+import { useCart } from '@/context/CartContext';
+import {
+  SUPPORTED_LANGUAGES,
+  getLanguageMeta,
+  normalizeLanguage,
+  t,
+  writeCachedLanguage,
+  type SupportedLanguage,
+} from '@/lib/i18n';
 import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
@@ -173,9 +183,22 @@ function BuyerDashboardContent(props: any) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useEffect(() => {
+    const validTabs: BuyerTab[] = [
+      'dashboard',
+      'products',
+      'orders',
+      'farmers',
+      'favorites',
+      'addresses',
+      'messages',
+      'profile',
+      'settings',
+    ];
     if (tabParam === 'messages' || farmerIdParam) {
       setActiveTab('messages');
       if (farmerIdParam) setChatFarmerId(farmerIdParam);
+    } else if (tabParam && validTabs.includes(tabParam as BuyerTab)) {
+      setActiveTab(tabParam as BuyerTab);
     } else {
       setActiveTab(currentTab);
     }
@@ -206,25 +229,48 @@ function BuyerDashboardContent(props: any) {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'distance' | 'price_asc' | 'price_desc' | 'rating'>('distance');
 
-  // Cart & Checkout State
-  const [cart, setCart] = useState<CartItem[]>([]);
+  // Shared Cart & Checkout State (synchronized with Guest localStorage & PostgreSQL BuyerCartItem)
+  const sharedCartCtx = useCart();
+  const cart: CartItem[] = useMemo(
+    () =>
+      sharedCartCtx.cart.map((entry) => ({
+        listingId: entry.product.id,
+        name: entry.product.name,
+        pricePerUnit: entry.product.price,
+        unit: entry.product.unit || 'kg',
+        quantity: entry.quantity,
+        farmerName: entry.product.farmerName || entry.product.farmName || 'Local Farmer',
+        imageUrl: entry.product.image || '/images/prod_tomatoes.jpg',
+      })),
+    [sharedCartCtx.cart]
+  );
   const [categories, setCategories] = useState<BuyerCategory[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
-  const [paymentMethod, setPaymentMethod] = useState<string>('TELEBIRR');
+  const [paymentMethod, setPaymentMethod] = useState<'CHAPA' | 'CASH_ON_DELIVERY'>('CHAPA');
   const [checkoutNotes, setCheckoutNotes] = useState<string>('');
   const [confirmedOrderRef, setConfirmedOrderRef] = useState<string>('');
+  const [pendingPaymentOrderId, setPendingPaymentOrderId] = useState<string | null>(null);
+  const [chapaInitError, setChapaInitError] = useState<string | null>(null);
+  const [isRetryingPayment, setIsRetryingPayment] = useState(false);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [checkoutPreview, setCheckoutPreview] = useState<any | null>(null);
+  const [checkoutPreviewError, setCheckoutPreviewError] = useState<string | null>(null);
   const [loadingCheckoutPreview, setLoadingCheckoutPreview] = useState(false);
   const [uploadingVerifyPhoto, setUploadingVerifyPhoto] = useState(false);
-  const [buyerLanguage, setBuyerLanguage] = useState<string>(() =>
-    typeof window !== 'undefined' ? localStorage.getItem('agri_buyer_lang') || 'en' : 'en'
-  );
-  const [smsUpdates, setSmsUpdates] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? localStorage.getItem('agri_buyer_sms') !== 'false' : true
-  );
+  const [editingAddressId, setEditingAddressId] = useState<string | null>(null);
+  const [isIncidentOpen, setIsIncidentOpen] = useState(false);
+  const [incidentForm, setIncidentForm] = useState({ incidentType: 'DAMAGE', description: '' });
+  const [isSubmittingIncident, setIsSubmittingIncident] = useState(false);
+  const [savingPreferences, setSavingPreferences] = useState(false);
+  const [profileForm, setProfileForm] = useState({ fullName: '', phone: '', email: '' });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [buyerLanguage, setBuyerLanguage] = useState<SupportedLanguage>('en');
+  const [smsUpdates, setSmsUpdates] = useState<boolean>(true);
 
   // Modals & Drawers
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -242,8 +288,12 @@ function BuyerDashboardContent(props: any) {
     cargoCondition: 'SATISFACTORY',
     buyerNotes: '',
     photoEvidenceUrl: '',
+    raiseDispute: false,
   });
   const [isSubmittingVerification, setIsSubmittingVerification] = useState(false);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<{ id: string; orderNumber?: string } | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
   const [copiedOtp, setCopiedOtp] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [addressForm, setAddressForm] = useState({
@@ -374,7 +424,7 @@ function BuyerDashboardContent(props: any) {
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // User Profile
-  const { user } = useAuth();
+  const { user, setUser: setAuthUser } = useAuth();
   const cachedUser = getCachedUserProfile();
   const [userProfile, setUserProfile] = useState<{ fullName: string; phone: string; role: string }>(() => ({
     fullName: user?.fullName || cachedUser?.fullName || 'Customer',
@@ -383,12 +433,25 @@ function BuyerDashboardContent(props: any) {
   }));
 
   useEffect(() => {
-    if (user?.fullName) {
+    if (user) {
       setUserProfile((prev) => ({
         ...prev,
-        fullName: user.fullName,
+        fullName: user.fullName || prev.fullName,
         phone: user.phone || prev.phone,
       }));
+      setProfileForm({
+        fullName: user.fullName || '',
+        phone: user.phone || '',
+        email: user.email || '',
+      });
+      if (user.preferredLanguage) {
+        const norm = normalizeLanguage(user.preferredLanguage);
+        setBuyerLanguage(norm);
+        writeCachedLanguage(norm);
+      }
+      if (typeof user.orderSmsUpdates === 'boolean') {
+        setSmsUpdates(user.orderSmsUpdates);
+      }
     }
   }, [user]);
 
@@ -472,24 +535,33 @@ function BuyerDashboardContent(props: any) {
     fetchAllData();
   }, [fetchAllData]);
 
-  // Handle return redirect from Chapa Gateway payment
+  // Handle return redirect from Chapa Gateway payment (never trust redirect param alone; always verify via backend)
   useEffect(() => {
     const txRef = searchParams.get('tx_ref');
     const paymentParam = searchParams.get('payment');
-    if (txRef && paymentParam === 'success') {
+    if (txRef) {
       paymentApi
         .verifyChapaPayment(txRef)
         .then(() => {
-          showNotification('Payment verified with Chapa! Your order is confirmed and dispatched.');
-          fetchAllData();
-          setActiveTab('orders');
+          showNotification('Payment verified with Chapa! Your order is confirmed.');
         })
         .catch((err: any) => {
-          console.warn('[Chapa Verification Notice]:', err?.message);
+          showNotification(
+            err?.message || 'Payment verification is pending or failed. Please check My Orders.',
+            'error'
+          );
+        })
+        .finally(() => {
           fetchAllData();
+          setActiveTab('orders');
+          router.replace('/dashboard/buyer/orders');
         });
+    } else if (paymentParam) {
+      fetchAllData();
+      setActiveTab('orders');
+      router.replace('/dashboard/buyer/orders');
     }
-  }, [searchParams, fetchAllData]);
+  }, [searchParams, fetchAllData, router]);
 
   // Refetch products when category, search, or sortBy change
   useEffect(() => {
@@ -500,7 +572,7 @@ function BuyerDashboardContent(props: any) {
           category: selectedCategory === 'all' ? undefined : selectedCategory,
           sortBy,
         });
-        if (res?.data && res.data.length > 0) {
+        if (Array.isArray(res?.data)) {
           setProducts(res.data);
         }
       } catch (err) {
@@ -512,49 +584,46 @@ function BuyerDashboardContent(props: any) {
 
   // ─── Cart Management ─────────────────────────────────────────
   const addToCart = (product: any, quantity = 1) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item.listingId === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.listingId === product.id ? { ...item, quantity: item.quantity + quantity } : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          listingId: product.id,
-          name: product.name,
-          pricePerUnit: product.pricePerUnit,
-          unit: product.unit,
-          quantity,
-          farmerName: product.farmerName,
-          imageUrl: product.images?.[0]?.url || '/images/prod_tomatoes.jpg',
-        },
-      ];
-    });
-    showNotification(`Added ${product.name} to cart.`);
+    const mappedProduct = {
+      id: product.id || product.listingId,
+      name: product.name || 'Produce Item',
+      category: 'vegetables' as const,
+      farmerId: product.farmerId || '',
+      farmerName: product.farmerName || 'Local Farmer',
+      farmName: product.farmName || product.farmerName || 'Family Farm',
+      farmerLocation: product.originCity || product.distanceDisplay || 'Ethiopia',
+      price: Number(product.pricePerUnit ?? product.price ?? 0),
+      unit: product.unit || 'kg',
+      availableQty: Number(product.availableStock ?? product.stockQuantity ?? 1),
+      minimumOrder: Number(product.minOrderQty || 1),
+      harvestDate: 'Fresh Harvest',
+      cultivationMethod: 'Heirloom / Natural' as const,
+      originCity: product.originCity || 'Ethiopia',
+      isIntercityEligible: Boolean(product.intercityEligible),
+      image: product.imageUrl || product.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+      description: product.description || '',
+      storageNotes: 'Keep in ventilated produce crate.',
+    };
+    sharedCartCtx.addToCart(mappedProduct, quantity);
+    showNotification(`Added ${mappedProduct.name} to cart.`);
   };
 
   const updateCartQty = (listingId: string, quantity: number) => {
-    if (quantity <= 0) {
-      setCart((prev) => prev.filter((item) => item.listingId !== listingId));
-    } else {
-      setCart((prev) =>
-        prev.map((item) => (item.listingId === listingId ? { ...item, quantity } : item))
-      );
-    }
+    sharedCartCtx.updateQuantity(listingId, quantity);
   };
 
-  const totalCartCount = useMemo(() => cart.reduce((sum, item) => sum + item.quantity, 0), [cart]);
+  const totalCartCount = sharedCartCtx.totalCartCount;
 
   useEffect(() => {
     if (cart.length === 0) {
       setCheckoutPreview(null);
+      setCheckoutPreviewError(null);
       return;
     }
     let cancelled = false;
     const selectedAddr = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
     setLoadingCheckoutPreview(true);
+    setCheckoutPreviewError(null);
     buyerApi
       .calculateCheckout(
         cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
@@ -568,10 +637,18 @@ function BuyerDashboardContent(props: any) {
           : undefined
       )
       .then((res) => {
-        if (!cancelled) setCheckoutPreview(res?.data || null);
+        if (!cancelled) {
+          setCheckoutPreview(res?.data || null);
+          setCheckoutPreviewError(null);
+        }
       })
-      .catch(() => {
-        if (!cancelled) setCheckoutPreview(null);
+      .catch((err: any) => {
+        if (!cancelled) {
+          setCheckoutPreview(null);
+          setCheckoutPreviewError(
+            err?.message || 'Unable to retrieve live delivery quotation. Please verify your address and retry.'
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingCheckoutPreview(false);
@@ -619,7 +696,8 @@ function BuyerDashboardContent(props: any) {
       const resumeBuyNow = async (id: string) => {
         try {
           const res = await buyerApi.getProductDetails(id);
-          if (res?.data && res.data.stockQuantity > 0) {
+          const avail = Number(res?.data?.availableStock ?? res?.data?.stockQuantity ?? 0);
+          if (res?.data && avail > 0) {
             addToCart(res.data, 1);
             setIsCartOpen(true);
             setCheckoutStep('checkout');
@@ -628,11 +706,14 @@ function BuyerDashboardContent(props: any) {
           }
         } catch {
           showNotification('Unable to verify the selected product for purchase.', 'error');
+        } finally {
+          router.replace('/dashboard/buyer');
         }
       };
       resumeBuyNow(targetId);
     } else if (checkoutParam === 'true') {
       setIsCartOpen(true);
+      router.replace('/dashboard/buyer');
     }
   }, [buyNowParam, checkoutParam]);
 
@@ -642,20 +723,37 @@ function BuyerDashboardContent(props: any) {
     if (cart.length === 0) return;
 
     const selectedAddr = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
-    const deliveryAddressStr = selectedAddr
-      ? `${selectedAddr.streetAddress}, ${selectedAddr.city}`
-      : 'Bole Subcity, Woreda 03, House 412, Addis Ababa';
+    if (!selectedAddr) {
+      showNotification('Please add a delivery address before placing your order.', 'error');
+      setEditingAddressId(null);
+      setIsAddressModalOpen(true);
+      return;
+    }
+
+    if (checkoutPreviewError || cartCalculations.isFulfillable === false) {
+      showNotification(
+        cartCalculations.unfulfillableReason ||
+          checkoutPreviewError ||
+          'Please resolve delivery quotation issues before ordering.',
+        'error'
+      );
+      return;
+    }
+
+    const deliveryAddressStr = `${selectedAddr.streetAddress}, ${selectedAddr.city}`;
 
     setIsCheckingOut(true);
+    setChapaInitError(null);
+    setPendingPaymentOrderId(null);
     try {
       const idempotencyKey = `idemp-${Date.now()}-${Math.random()}`;
       const res = await buyerApi.createOrder({
         items: cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
         deliveryAddress: deliveryAddressStr,
-        deliveryAddressId: selectedAddr?.id,
-        destinationCity: selectedAddr?.city || 'Addis Ababa',
-        deliveryLatitude: selectedAddr?.latitude || 9.0125,
-        deliveryLongitude: selectedAddr?.longitude || 38.7636,
+        deliveryAddressId: selectedAddr.id,
+        destinationCity: selectedAddr.city,
+        deliveryLatitude: selectedAddr.latitude,
+        deliveryLongitude: selectedAddr.longitude,
         quotationToken: cartCalculations.transportBreakdown?.quotationToken,
         paymentMethod,
         idempotencyKey,
@@ -664,34 +762,38 @@ function BuyerDashboardContent(props: any) {
 
       if (res?.data) {
         setConfirmedOrderRef(res.data.orderNumber || `#AGRI-${res.data.id?.slice(-6)?.toUpperCase()}`);
-        setCheckoutStep('confirmed');
-        setCart([]);
+        sharedCartCtx.clearCart();
         fetchAllData();
+
+        // If Chapa payment chosen and not awaiting admin approval, initiate hosted gateway checkout
+        if (paymentMethod === 'CHAPA' && res.data.id && res.data.status !== 'PENDING_APPROVAL') {
+          try {
+            const returnUrl = `${window.location.origin}/dashboard/buyer?tab=orders&orderId=${encodeURIComponent(res.data.id)}`;
+            const chapaRes = await paymentApi.initializeChapa(res.data.id, returnUrl);
+            if (chapaRes?.data?.checkoutUrl) {
+              window.location.href = chapaRes.data.checkoutUrl;
+              return;
+            }
+            setPendingPaymentOrderId(res.data.id);
+            setChapaInitError('Chapa checkout link was not returned. Retry payment below without creating a duplicate order.');
+            setCheckoutStep('confirmed');
+            return;
+          } catch (chapaErr: any) {
+            setPendingPaymentOrderId(res.data.id);
+            setChapaInitError(
+              chapaErr?.message || 'Unable to start Chapa checkout. Your order is saved—retry payment below or from My Orders.'
+            );
+            setCheckoutStep('confirmed');
+            return;
+          }
+        }
+
+        setCheckoutStep('confirmed');
         showNotification(
           res.data.status === 'PENDING_APPROVAL'
             ? 'Inter-city order submitted for admin review (stock reserved).'
             : 'Order confirmed successfully!'
         );
-
-        // If Chapa payment chosen and not awaiting admin approval, initiate gateway checkout
-        if (paymentMethod === 'CHAPA' && res.data.id && res.data.status !== 'PENDING_APPROVAL') {
-          try {
-            const chapaRes = await authFetch('/api/payment/chapa/initialize', {
-              method: 'POST',
-              body: JSON.stringify({
-                orderId: res.data.id,
-                returnUrl: `${window.location.origin}/dashboard/buyer?tab=orders`,
-              }),
-            });
-            const chapaData = await chapaRes.json();
-            if (chapaData.success && chapaData.data?.checkoutUrl) {
-              window.location.href = chapaData.data.checkoutUrl;
-              return;
-            }
-          } catch (chapaErr) {
-            console.error('Chapa checkout session error:', chapaErr);
-          }
-        }
       }
     } catch (err: any) {
       showNotification(err.message || 'Failed to place order.', 'error');
@@ -701,14 +803,28 @@ function BuyerDashboardContent(props: any) {
   };
 
   // ─── Order Cancellation ─────────────────────────────────────
-  const handleCancelOrder = async (orderId: string) => {
-    if (!confirm('Are you sure you want to cancel this order?')) return;
+  const handleCancelOrder = (order: any) => {
+    setCancelReason('');
+    setCancelOrderTarget({ id: order.id, orderNumber: order.orderNumber });
+  };
+
+  const confirmCancelOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelOrderTarget) return;
+    setIsCancellingOrder(true);
     try {
-      await buyerApi.cancelOrder(orderId, 'Cancelled from buyer dashboard.');
+      await buyerApi.cancelOrder(
+        cancelOrderTarget.id,
+        cancelReason.trim() || 'Cancelled from buyer dashboard.'
+      );
       showNotification('Order cancelled successfully.');
+      setCancelOrderTarget(null);
+      setCancelReason('');
       fetchAllData();
     } catch (err: any) {
       showNotification(err.message || 'Cannot cancel order.', 'error');
+    } finally {
+      setIsCancellingOrder(false);
     }
   };
 
@@ -729,6 +845,11 @@ function BuyerDashboardContent(props: any) {
           status: shipData.status,
           originCity: shipData.originCity,
           destinationCity: shipData.destinationCity,
+          scheduledPickupDate: shipData.scheduledPickupDate,
+          estimatedArrivalDate: shipData.estimatedArrivalDate,
+          cargoWeightKg: shipData.cargoWeightKg,
+          allocatedTransportCost: shipData.allocatedTransportCost,
+          pickups: shipData.pickups || [],
           worker: shipData.worker,
           events: shipData.events || [],
           incidents: shipData.incidents || [],
@@ -776,6 +897,7 @@ function BuyerDashboardContent(props: any) {
         cargoCondition: 'SATISFACTORY',
         buyerNotes: '',
         photoEvidenceUrl: '',
+        raiseDispute: false,
       });
     } catch {
       showNotification('Unable to prepare delivery verification modal.', 'error');
@@ -821,6 +943,7 @@ function BuyerDashboardContent(props: any) {
         cargoCondition: verifyForm.cargoCondition,
         buyerNotes: verifyForm.buyerNotes,
         photoEvidenceUrl: verifyForm.photoEvidenceUrl || undefined,
+        raiseDispute: verifyForm.raiseDispute || undefined,
       });
       showNotification('Delivery and scale receipt verified successfully!');
       setVerifyDeliveryModal(null);
@@ -832,13 +955,42 @@ function BuyerDashboardContent(props: any) {
     }
   };
 
+  // ─── Retry Payment Helper ───────────────────────────────────
+  const handleRetryChapaOrder = async (orderId: string) => {
+    setIsRetryingPayment(true);
+    setChapaInitError(null);
+    try {
+      const returnUrl = `${window.location.origin}/dashboard/buyer?tab=orders&orderId=${encodeURIComponent(orderId)}`;
+      const res = await paymentApi.initializeChapa(orderId, returnUrl);
+      if (res?.data?.checkoutUrl) {
+        window.location.href = res.data.checkoutUrl;
+        return;
+      }
+      const msg = 'Chapa checkout link was not returned. Please try again.';
+      setChapaInitError(msg);
+      showNotification(msg, 'error');
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to start Chapa checkout.';
+      setChapaInitError(msg);
+      showNotification(msg, 'error');
+    } finally {
+      setIsRetryingPayment(false);
+    }
+  };
+
   // ─── Address Management ─────────────────────────────────────
   const handleCreateAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await buyerApi.createAddress(addressForm);
-      showNotification('New delivery address saved.');
+      if (editingAddressId) {
+        await buyerApi.updateAddress(editingAddressId, addressForm);
+        showNotification('Delivery address updated.');
+      } else {
+        await buyerApi.createAddress(addressForm);
+        showNotification('New delivery address saved.');
+      }
       setIsAddressModalOpen(false);
+      setEditingAddressId(null);
       setAddressForm({
         label: 'Home',
         streetAddress: '',
@@ -853,6 +1005,162 @@ function BuyerDashboardContent(props: any) {
       if (addrRes?.data) setAddresses(addrRes.data);
     } catch (err: any) {
       showNotification(err.message || 'Failed to save address.', 'error');
+    }
+  };
+
+  const handleSetDefaultAddress = async (addr: Address) => {
+    try {
+      await buyerApi.updateAddress(addr.id, { isDefault: true });
+      showNotification(`"${addr.label}" set as default delivery address.`);
+      const addrRes = await buyerApi.getAddresses();
+      if (addrRes?.data) setAddresses(addrRes.data);
+    } catch (err: any) {
+      showNotification(err?.message || 'Could not update default address.', 'error');
+    }
+  };
+
+  // ─── Incident Reporting on Active Shipment ──────────────────
+  const handleSubmitIncident = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trackingOrder?.shipmentOrderId || !incidentForm.description.trim()) return;
+    setIsSubmittingIncident(true);
+    try {
+      await logisticsApi.reportIncident(trackingOrder.shipmentOrderId, {
+        type: incidentForm.incidentType,
+        title: `Buyer Report: ${incidentForm.incidentType.replace(/_/g, ' ')}`,
+        description: incidentForm.description.trim(),
+      });
+      showNotification('Transit incident reported. Our logistics team will review it promptly.');
+      setIsIncidentOpen(false);
+      setIncidentForm({ incidentType: 'DAMAGE', description: '' });
+      await handleTrackOrder(trackingOrder.orderId);
+    } catch (err: any) {
+      showNotification(err?.message || 'Could not report incident.', 'error');
+    } finally {
+      setIsSubmittingIncident(false);
+    }
+  };
+
+  // ─── Profile, Avatar, Password & Preferences ────────────────
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const res = await updateUserProfile({
+        fullName: profileForm.fullName.trim(),
+        phone: profileForm.phone.trim(),
+        email: profileForm.email.trim(),
+      });
+      if (!res.success) {
+        showNotification(res.error || 'Failed to update profile.', 'error');
+      } else {
+        if (res.data) setAuthUser(res.data);
+        showNotification('Profile updated successfully.');
+      }
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      const res = await uploadUserAvatar(file);
+      if (!res.success) {
+        showNotification(res.error || 'Failed to upload photo.', 'error');
+      } else {
+        if (res.data) setAuthUser(res.data);
+        showNotification('Profile photo updated.');
+      }
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setUploadingAvatar(true);
+    try {
+      const res = await deleteUserAvatar();
+      if (!res.success) {
+        showNotification(res.error || 'Failed to remove photo.', 'error');
+      } else {
+        if (res.data) setAuthUser(res.data);
+        showNotification('Profile photo removed.');
+      }
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      showNotification('New passwords do not match.', 'error');
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const res = await changeUserPassword(passwordForm.currentPassword, passwordForm.newPassword);
+      if (!res.success) {
+        showNotification(res.error || 'Failed to update password.', 'error');
+      } else {
+        setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+        showNotification('Password changed successfully.');
+      }
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleLanguageChange = async (lang: SupportedLanguage) => {
+    const prev = buyerLanguage;
+    setBuyerLanguage(lang);
+    writeCachedLanguage(lang);
+    setSavingPreferences(true);
+    try {
+      const res = await updateUserPreferences({ preferredLanguage: lang });
+      if (!res.success) {
+        setBuyerLanguage(prev);
+        writeCachedLanguage(prev);
+        showNotification(res.error || t(prev, 'settings.saveError'), 'error');
+      } else {
+        if (res.data) setAuthUser(res.data);
+        showNotification(t(lang, 'settings.saved'));
+      }
+    } finally {
+      setSavingPreferences(false);
+    }
+  };
+
+  const handleSmsPreferenceChange = async (enabled: boolean) => {
+    const prev = smsUpdates;
+    setSmsUpdates(enabled);
+    setSavingPreferences(true);
+    try {
+      const res = await updateUserPreferences({ orderSmsUpdates: enabled });
+      if (!res.success) {
+        setSmsUpdates(prev);
+        showNotification(res.error || t(buyerLanguage, 'settings.saveError'), 'error');
+      } else {
+        if (res.data) setAuthUser(res.data);
+        showNotification(t(buyerLanguage, 'settings.saved'));
+      }
+    } finally {
+      setSavingPreferences(false);
+    }
+  };
+
+  const handleMarkNotificationRead = async (notifId: string) => {
+    try {
+      await buyerApi.markNotificationRead(notifId);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notifId ? { ...n, readAt: n.readAt || new Date().toISOString(), status: 'READ' } : n))
+      );
+    } catch {
+      // ignore transient error
     }
   };
 
@@ -1152,10 +1460,10 @@ function BuyerDashboardContent(props: any) {
                   </div>
                   <div>
                     <div className="text-2xl sm:text-3xl font-bold font-display text-[#1E2923] dark:text-white">
-                      {dashboardData?.metrics?.totalOrders ?? 5}
+                      {dashboardData?.metrics?.totalOrders ?? 0}
                     </div>
                     <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-0.5">
-                      <span>{dashboardData?.metrics?.totalOrdersChange ?? '+2 this month'}</span>
+                      <span>{dashboardData?.metrics?.totalOrdersChange ?? ''}</span>
                     </div>
                   </div>
                 </div>
@@ -1172,10 +1480,10 @@ function BuyerDashboardContent(props: any) {
                   </div>
                   <div>
                     <div className="text-2xl sm:text-3xl font-bold font-display text-[#1E2923] dark:text-white">
-                      {dashboardData?.metrics?.ongoingDeliveries ?? 2}
+                      {dashboardData?.metrics?.ongoingDeliveries ?? 0}
                     </div>
                     <div className="text-[11px] font-semibold text-[#7A9988] dark:text-[#64947C] mt-1">
-                      {dashboardData?.metrics?.ongoingStatus ?? 'in progress'}
+                      {dashboardData?.metrics?.ongoingStatus ?? 'active'}
                     </div>
                   </div>
                 </div>
@@ -1192,10 +1500,10 @@ function BuyerDashboardContent(props: any) {
                   </div>
                   <div>
                     <div className="text-2xl sm:text-3xl font-bold font-display text-[#1E2923] dark:text-white">
-                      {dashboardData?.metrics?.savedFarmers ?? 12}
+                      {dashboardData?.metrics?.savedFarmers ?? savedFarmers.length}
                     </div>
                     <div className="text-[11px] font-semibold text-[#7A9988] dark:text-[#64947C] mt-1">
-                      {dashboardData?.metrics?.savedFarmersStatus ?? 'near you'}
+                      {dashboardData?.metrics?.savedFarmersStatus ?? 'saved farms'}
                     </div>
                   </div>
                 </div>
@@ -1212,10 +1520,10 @@ function BuyerDashboardContent(props: any) {
                   </div>
                   <div>
                     <div className="text-2xl sm:text-3xl font-bold font-display text-[#1E2923] dark:text-white">
-                      {dashboardData?.metrics?.totalSpent ?? 'ETB 8,450'}
+                      {dashboardData?.metrics?.totalSpent ?? 'ETB 0'}
                     </div>
                     <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-0.5">
-                      <span>{dashboardData?.metrics?.totalSpentChange ?? '+15%'}</span>
+                      <span>{dashboardData?.metrics?.totalSpentChange ?? ''}</span>
                     </div>
                   </div>
                 </div>
@@ -1530,18 +1838,23 @@ function BuyerDashboardContent(props: any) {
                         {/* Status Badge */}
                         <div className="flex items-center gap-3">
                           <span
-                            className={`px-3 py-1 rounded-full text-[11px] font-bold ${order.status === 'DELIVERED'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                              : order.status === 'IN_TRANSIT'
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                              order.status === 'DELIVERED' || order.status === 'PARTIALLY_DELIVERED'
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                                : order.status === 'CANCELLED' || order.status === 'REFUNDED' || order.status === 'DISPUTED'
+                                ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-400'
+                                : order.status === 'IN_TRANSIT' || order.status === 'OUT_FOR_DELIVERY'
                                 ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400'
                                 : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
-                              }`}
+                            }`}
                           >
-                            {order.status === 'DELIVERED'
-                              ? 'Delivered'
-                              : order.status === 'IN_TRANSIT'
-                                ? 'In Transit'
-                                : 'Preparing'}
+                            {order.status
+                              ? order.status
+                                  .toLowerCase()
+                                  .split('_')
+                                  .map((w: string) => w.charAt(0).toUpperCase() + w.slice(1))
+                                  .join(' ')
+                              : 'Pending'}
                           </span>
 
                           <span className="text-xs text-[#7A9988] dark:text-[#64947C] hidden sm:block">
@@ -1823,23 +2136,20 @@ function BuyerDashboardContent(props: any) {
 
                       <div className="flex items-center gap-2 self-stretch sm:self-auto flex-wrap">
                         {order.paymentStatus !== 'COMPLETED' &&
-                          ['PENDING_PAYMENT', 'APPROVED'].includes(order.status) &&
-                          order.paymentMethod === 'CHAPA' && (
+                          order.paymentStatus !== 'PAID' &&
+                          ['PENDING_PAYMENT', 'APPROVED', 'CONFIRMED'].includes(order.status) &&
+                          order.paymentMethod !== 'CASH_ON_DELIVERY' && (
                           <button
-                            onClick={async () => {
-                              try {
-                                const res = await paymentApi.initializeChapa(order.id);
-                                if (res?.data?.checkoutUrl) {
-                                  window.location.href = res.data.checkoutUrl;
-                                }
-                              } catch (err: any) {
-                                showNotification(err?.message || 'Unable to start Chapa checkout.', 'error');
-                              }
-                            }}
-                            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            onClick={() => handleRetryChapaOrder(order.id)}
+                            disabled={isRetryingPayment}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
-                            <span>Complete Payment</span>
+                            <span>
+                              {['FAILED', 'EXPIRED', 'CANCELLED'].includes(order.paymentStatus)
+                                ? 'Retry Payment'
+                                : 'Complete Payment'}
+                            </span>
                           </button>
                         )}
 
@@ -1870,7 +2180,9 @@ function BuyerDashboardContent(props: any) {
                           <span>Report</span>
                         </button>
 
-                        {(order.fulfillmentType === 'INTERCITY_BULK' || order.fulfillmentType === 'INTERCITY_CONSOLIDATED') &&
+                        {(order.tradeType === 'INTERCITY' ||
+                          order.fulfillmentType === 'INTERCITY_BULK' ||
+                          order.fulfillmentType === 'INTERCITY_CONSOLIDATED') &&
                           !['CANCELLED', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'PENDING_APPROVAL', 'PENDING_PAYMENT', 'REFUNDED'].includes(order.status) && (
                           <button
                             onClick={() => openVerifyDeliveryModal(order)}
@@ -1882,9 +2194,9 @@ function BuyerDashboardContent(props: any) {
                         )}
 
                         {/* Order cancellation permitted only in pre-transit status */}
-                        {['CONFIRMED', 'PREPARING'].includes(order.status) && (
+                        {['PENDING_APPROVAL', 'PENDING_PAYMENT', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status) && (
                           <button
-                            onClick={() => handleCancelOrder(order.id)}
+                            onClick={() => handleCancelOrder(order)}
                             className="px-3.5 py-1.5 rounded-xl border border-red-300 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors cursor-pointer"
                           >
                             Cancel
@@ -2062,7 +2374,20 @@ function BuyerDashboardContent(props: any) {
                   </p>
                 </div>
                 <button
-                  onClick={() => setIsAddressModalOpen(true)}
+                  onClick={() => {
+                    setEditingAddressId(null);
+                    setAddressForm({
+                      label: 'Home',
+                      streetAddress: '',
+                      city: 'Addis Ababa',
+                      subcity: 'Bole',
+                      latitude: 9.0125,
+                      longitude: 38.7636,
+                      isDefault: false,
+                      deliveryNotes: '',
+                    });
+                    setIsAddressModalOpen(true);
+                  }}
                   className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
@@ -2076,7 +2401,7 @@ function BuyerDashboardContent(props: any) {
                     key={addr.id}
                     className="bg-white dark:bg-[#0D221A] p-5 rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] shadow-xs space-y-3 relative"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-[#1E2923] dark:text-white">
                           {addr.label}
@@ -2087,13 +2412,44 @@ function BuyerDashboardContent(props: any) {
                           </span>
                         )}
                       </div>
-                      <button
-                        onClick={() => handleDeleteAddress(addr.id)}
-                        className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                        title="Delete Address"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {!addr.isDefault && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetDefaultAddress(addr)}
+                            className="text-[11px] font-semibold text-[#075C3B] dark:text-[#34D399] hover:underline cursor-pointer"
+                          >
+                            Set Default
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAddressId(addr.id);
+                            setAddressForm({
+                              label: addr.label,
+                              streetAddress: addr.streetAddress,
+                              city: addr.city,
+                              subcity: addr.subcity || '',
+                              latitude: addr.latitude,
+                              longitude: addr.longitude,
+                              isDefault: addr.isDefault,
+                              deliveryNotes: addr.deliveryNotes || '',
+                            });
+                            setIsAddressModalOpen(true);
+                          }}
+                          className="text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0] hover:underline cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleDeleteAddress(addr.id)}
+                          className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                          title="Delete Address"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
                     <div className="text-xs text-[#517663] dark:text-[#88B8A0] space-y-1">
@@ -2122,52 +2478,159 @@ function BuyerDashboardContent(props: any) {
 
           {/* TAB 8: PROFILE */}
           {activeTab === 'profile' && (
-            <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 max-w-xl mx-auto space-y-5">
-              <div className="flex items-center gap-4">
-                <UserAvatar
-                  name={userProfile.fullName || user?.fullName}
-                  src={(user as any)?.avatarUrl}
-                  size="xl"
-                  className="w-16 h-16 text-xl"
-                />
-                <div>
-                  <h3 className="font-bold text-base text-[#1E2923] dark:text-white">
-                    {userProfile.fullName}
-                  </h3>
-                  <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                    Verified Agricultural Buyer • Addis Ababa
-                  </p>
+            <div className="space-y-5 max-w-xl mx-auto">
+              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-5">
+                <div className="flex flex-wrap items-center gap-4">
+                  <UserAvatar
+                    name={profileForm.fullName || userProfile.fullName || user?.fullName}
+                    src={user?.avatarUrl}
+                    size="xl"
+                    className="w-16 h-16 text-xl"
+                  />
+                  <div className="flex-1 min-w-[180px]">
+                    <h3 className="font-bold text-base text-[#1E2923] dark:text-white">
+                      {t(buyerLanguage, 'profile.title')}
+                    </h3>
+                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
+                      {t(buyerLanguage, 'profile.subtitle')}
+                    </p>
+                    <div className="flex items-center gap-2 mt-2">
+                      <label className="px-3 py-1 rounded-lg bg-[#EBF2EE] dark:bg-[#11241B] text-[#075C3B] dark:text-[#34D399] text-[11px] font-bold cursor-pointer hover:bg-[#dce9e2]">
+                        {uploadingAvatar ? 'Uploading...' : 'Change Photo'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={handleAvatarSelected}
+                          disabled={uploadingAvatar}
+                          className="hidden"
+                        />
+                      </label>
+                      {user?.avatarUrl && (
+                        <button
+                          type="button"
+                          onClick={handleRemoveAvatar}
+                          disabled={uploadingAvatar}
+                          className="px-3 py-1 rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
+
+                <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                      {t(buyerLanguage, 'profile.fullName')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={profileForm.fullName}
+                      onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
+                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                      {t(buyerLanguage, 'profile.phone')}
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={profileForm.phone}
+                      onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
+                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                      {t(buyerLanguage, 'profile.email')}
+                    </label>
+                    <input
+                      type="email"
+                      value={profileForm.email}
+                      onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                      placeholder="you@example.com"
+                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
+                    />
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingProfile}
+                      className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-60 text-white font-bold text-xs cursor-pointer"
+                    >
+                      {savingProfile ? 'Saving...' : t(buyerLanguage, 'profile.saveChanges')}
+                    </button>
+                  </div>
+                </form>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    disabled
-                    value={userProfile.fullName}
-                    className="w-full p-2.5 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] border border-transparent text-[#1E2923] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">Phone Number</label>
-                  <input
-                    type="text"
-                    disabled
-                    value={userProfile.phone}
-                    className="w-full p-2.5 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] border border-transparent text-[#1E2923] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">Default Market City</label>
-                  <input
-                    type="text"
-                    disabled
-                    value="Addis Ababa"
-                    className="w-full p-2.5 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] border border-transparent text-[#1E2923] dark:text-white"
-                  />
-                </div>
+              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-4">
+                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                  {t(buyerLanguage, 'profile.passwordTitle')}
+                </h3>
+                <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                      {t(buyerLanguage, 'profile.currentPassword')}
+                    </label>
+                    <input
+                      type="password"
+                      value={passwordForm.currentPassword}
+                      onChange={(e) => setPasswordForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                      placeholder="Leave blank if Google-only account"
+                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                        {t(buyerLanguage, 'profile.newPassword')}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={passwordForm.newPassword}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))}
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                        {t(buyerLanguage, 'profile.confirmPassword')}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={passwordForm.confirmPassword}
+                        onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingPassword}
+                      className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-60 text-white font-bold text-xs cursor-pointer"
+                    >
+                      {savingPassword ? 'Updating...' : t(buyerLanguage, 'profile.updatePassword')}
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-3">
+                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                  Location Sharing &amp; Consent
+                </h3>
+                <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+                  Manage live GPS sharing consent for nearby farmer discovery and delivery handoff accuracy.
+                </p>
+                <LocationShareWidget variant="card" />
               </div>
             </div>
           )}
@@ -2175,65 +2638,102 @@ function BuyerDashboardContent(props: any) {
           {/* TAB 9: SETTINGS */}
           {activeTab === 'settings' && (
             <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 max-w-xl mx-auto space-y-5">
-              <h3 className="font-bold text-base text-[#1E2923] dark:text-white">Account Settings</h3>
+              <div>
+                <h3 className="font-bold text-base text-[#1E2923] dark:text-white">
+                  {t(buyerLanguage, 'settings.title')}
+                </h3>
+                <p className="text-[11px] text-[#7A9988] mt-0.5">
+                  {t(buyerLanguage, 'settings.subtitle')}
+                </p>
+              </div>
 
               <div className="space-y-4 text-xs">
-                <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
-                  <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">Language</div>
-                    <div className="text-[11px] text-[#7A9988]">Select platform language</div>
+                <div className="pb-4 border-b border-[#E5EDE7] dark:border-[#132A20] space-y-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-[#1E2923] dark:text-white flex items-center gap-2">
+                        <span>{t(buyerLanguage, 'settings.languageTitle')}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          getLanguageMeta(buyerLanguage).coverage === 'complete'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                        }`}>
+                          {getLanguageMeta(buyerLanguage).coverage === 'complete'
+                            ? t(buyerLanguage, 'settings.languageBadgeComplete')
+                            : t(buyerLanguage, 'settings.languageBadgePartial')}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#7A9988]">
+                        {t(buyerLanguage, 'settings.languageHint')}
+                      </div>
+                    </div>
+                    <select
+                      value={buyerLanguage}
+                      disabled={savingPreferences}
+                      onChange={(e) => handleLanguageChange(normalizeLanguage(e.target.value))}
+                      className="p-2 rounded-lg border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D] shrink-0"
+                    >
+                      {SUPPORTED_LANGUAGES.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.nativeLabel} ({lang.coverage === 'complete' ? 'Full' : 'Preview'})
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <select
-                    value={buyerLanguage}
-                    onChange={(e) => {
-                      setBuyerLanguage(e.target.value);
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('agri_buyer_lang', e.target.value);
-                      }
-                      showNotification('Language preference updated.');
-                    }}
-                    className="p-1.5 rounded-lg border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                  >
-                    <option value="en">English (US)</option>
-                    <option value="am">Amharic (አማርኛ)</option>
-                    <option value="om">Oromo (Afaan Oromoo)</option>
-                  </select>
+                  {getLanguageMeta(buyerLanguage).notice && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
+                      {getLanguageMeta(buyerLanguage).notice}
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
+                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#E5EDE7] dark:border-[#132A20]">
                   <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">Order SMS Updates</div>
-                    <div className="text-[11px] text-[#7A9988]">Receive courier tracking via SMS</div>
+                    <div className="font-bold text-[#1E2923] dark:text-white">
+                      {t(buyerLanguage, 'settings.smsTitle')}
+                    </div>
+                    <div className="text-[11px] text-[#7A9988]">
+                      {t(buyerLanguage, 'settings.smsDescription')}
+                    </div>
                   </div>
                   <input
                     type="checkbox"
                     checked={smsUpdates}
-                    onChange={(e) => {
-                      setSmsUpdates(e.target.checked);
-                      if (typeof window !== 'undefined') {
-                        localStorage.setItem('agri_buyer_sms', String(e.target.checked));
-                      }
-                      showNotification(`SMS notifications ${e.target.checked ? 'enabled' : 'disabled'}.`);
-                    }}
-                    className="w-4 h-4 accent-[#075C3B] cursor-pointer"
+                    disabled={savingPreferences}
+                    onChange={(e) => handleSmsPreferenceChange(e.target.checked)}
+                    className="w-4 h-4 accent-[#075C3B] cursor-pointer shrink-0"
                   />
                 </div>
 
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">Sign Out</div>
-                    <div className="text-[11px] text-[#7A9988]">Sign out of your active session</div>
+                    <div className="font-bold text-[#1E2923] dark:text-white">
+                      {t(buyerLanguage, 'settings.securityTitle')}
+                    </div>
+                    <div className="text-[11px] text-[#7A9988]">
+                      {t(buyerLanguage, 'settings.securityDescription')}
+                    </div>
                   </div>
-                  <button
-                    onClick={() => {
-                      logout();
-
-                      router.push('/login');
-                    }}
-                    className="px-3.5 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950 dark:text-red-300 text-xs font-bold cursor-pointer"
-                  >
-                    Logout
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={async () => {
+                        await logout();
+                        router.push('/login');
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950 dark:text-red-300 text-xs font-bold cursor-pointer"
+                    >
+                      {t(buyerLanguage, 'nav.signOut')}
+                    </button>
+                    <button
+                      onClick={async () => {
+                        await logoutAll();
+                        router.push('/login');
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-semibold cursor-pointer"
+                    >
+                      {t(buyerLanguage, 'nav.signOutAll')}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -2351,49 +2851,59 @@ function BuyerDashboardContent(props: any) {
                     <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
                       Payment Method
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod('TELEBIRR')}
-                        className={`p-2.5 rounded-xl border text-center font-bold transition-colors cursor-pointer ${paymentMethod === 'TELEBIRR'
-                          ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
-                          : 'border-[#E5EDE7] dark:border-[#132A20]'
-                          }`}
-                      >
-                        Telebirr
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPaymentMethod('CBEBIRR')}
-                        className={`p-2.5 rounded-xl border text-center font-bold transition-colors cursor-pointer ${paymentMethod === 'CBEBIRR'
-                          ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
-                          : 'border-[#E5EDE7] dark:border-[#132A20]'
-                          }`}
-                      >
-                        CBE Birr
-                      </button>
+                    <div className="space-y-2">
                       <button
                         type="button"
                         onClick={() => setPaymentMethod('CHAPA')}
-                        className={`p-2.5 rounded-xl border text-center font-bold transition-colors cursor-pointer ${paymentMethod === 'CHAPA'
-                          ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
-                          : 'border-[#E5EDE7] dark:border-[#132A20]'
-                          }`}
+                        className={`w-full p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                          paymentMethod === 'CHAPA'
+                            ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
+                            : 'border-[#E5EDE7] dark:border-[#132A20]'
+                        }`}
                       >
-                        Chapa Gateway
+                        <div className="font-bold">{t(buyerLanguage, 'checkout.payWithChapa')}</div>
+                        <div className="text-[10px] text-[#517663] dark:text-[#88B8A0] mt-0.5">
+                          {t(buyerLanguage, 'checkout.payWithChapaHint')}
+                        </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => setPaymentMethod('CASH_ON_DELIVERY')}
-                        className={`p-2.5 rounded-xl border text-center font-bold transition-colors cursor-pointer ${paymentMethod === 'CASH_ON_DELIVERY'
-                          ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
-                          : 'border-[#E5EDE7] dark:border-[#132A20]'
-                          }`}
+                        className={`w-full p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                          paymentMethod === 'CASH_ON_DELIVERY'
+                            ? 'border-[#075C3B] bg-emerald-50 text-[#075C3B] dark:bg-emerald-950/60 dark:text-[#34D399]'
+                            : 'border-[#E5EDE7] dark:border-[#132A20]'
+                        }`}
                       >
-                        Cash on Delivery
+                        <div className="font-bold">{t(buyerLanguage, 'checkout.cod')}</div>
+                        <div className="text-[10px] text-[#517663] dark:text-[#88B8A0] mt-0.5">
+                          {t(buyerLanguage, 'checkout.codHint')}
+                        </div>
                       </button>
                     </div>
                   </div>
+
+                  {checkoutPreviewError && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                      {checkoutPreviewError}
+                    </div>
+                  )}
+
+                  {addresses.length === 0 && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+                      <span>No saved delivery address yet.</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingAddressId(null);
+                          setIsAddressModalOpen(true);
+                        }}
+                        className="font-bold underline cursor-pointer shrink-0"
+                      >
+                        Add Address
+                      </button>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
@@ -2412,19 +2922,38 @@ function BuyerDashboardContent(props: any) {
 
               {checkoutStep === 'confirmed' && (
                 <div className="text-center py-12 space-y-4">
-                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400 flex items-center justify-center mx-auto">
-                    <CheckCircle2 className="w-8 h-8" />
+                  <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${
+                    chapaInitError
+                      ? 'bg-amber-100 text-amber-600 dark:bg-amber-950 dark:text-amber-400'
+                      : 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400'
+                  }`}>
+                    {chapaInitError ? <AlertCircle className="w-8 h-8" /> : <CheckCircle2 className="w-8 h-8" />}
                   </div>
                   <h3 className="font-bold text-lg text-[#1E2923] dark:text-white">
-                    Order Placed Successfully!
+                    {chapaInitError ? 'Order Saved — Payment Pending' : 'Order Placed Successfully!'}
                   </h3>
                   <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                    Order reference: <strong>#{confirmedOrderRef}</strong>. Local farmers have locked your produce and delivery has been assigned.
+                    Order reference: <strong>{confirmedOrderRef}</strong>.{' '}
+                    {chapaInitError
+                      ? chapaInitError
+                      : 'Your order is recorded. Check My Orders for live status and updates.'}
                   </p>
+                  {chapaInitError && pendingPaymentOrderId && (
+                    <button
+                      type="button"
+                      disabled={isRetryingPayment}
+                      onClick={() => handleRetryChapaOrder(pendingPaymentOrderId)}
+                      className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      {isRetryingPayment ? 'Opening Chapa...' : t(buyerLanguage, 'checkout.retryPayment')}
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setIsCartOpen(false);
                       setCheckoutStep('cart');
+                      setChapaInitError(null);
+                      setPendingPaymentOrderId(null);
                       setActiveTab('orders');
                     }}
                     className="px-5 py-2 bg-[#075C3B] text-white rounded-xl text-xs font-bold cursor-pointer"
@@ -2530,6 +3059,44 @@ function BuyerDashboardContent(props: any) {
 
             {/* Carrier / Vehicle Information */}
             <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-2 text-xs">
+              {trackingOrder.isIntercity && (trackingOrder.originCity || trackingOrder.destinationCity) && (
+                <div className="space-y-1 pb-2 border-b border-[#E5EDE7] dark:border-[#1A3528]">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0]">
+                    <span>{trackingOrder.originCity || 'Origin'} → {trackingOrder.destinationCity || 'Destination'}</span>
+                    {trackingOrder.trackingNumber && <span className="font-mono">{trackingOrder.trackingNumber}</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-[10px] text-[#68766C] dark:text-[#88A89A]">
+                    {trackingOrder.scheduledPickupDate && (
+                      <span>Pickup: {new Date(trackingOrder.scheduledPickupDate).toLocaleDateString()}</span>
+                    )}
+                    {trackingOrder.estimatedArrivalDate && (
+                      <span>ETA: {new Date(trackingOrder.estimatedArrivalDate).toLocaleDateString()}</span>
+                    )}
+                    {typeof trackingOrder.allocatedTransportCost === 'number' && (
+                      <span className="font-semibold text-[#075C3B] dark:text-[#34D399]">
+                        Allocated Freight: ETB {trackingOrder.allocatedTransportCost.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+              {trackingOrder.isIntercity && Array.isArray(trackingOrder.pickups) && trackingOrder.pickups.length > 0 && (
+                <div className="space-y-1 pb-2 border-b border-[#E5EDE7] dark:border-[#1A3528]">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#517663] dark:text-[#88B8A0]">
+                    Farm-Gate Pickup Stops ({trackingOrder.pickups.length})
+                  </div>
+                  {trackingOrder.pickups.map((stop: any, sIdx: number) => (
+                    <div key={stop.id || sIdx} className="flex items-center justify-between text-[11px]">
+                      <span className="truncate pr-2">
+                        #{stop.pickupSequence || sIdx + 1} · {stop.pickupAddress || 'Producer Gate'}
+                      </span>
+                      <span className="text-[10px] font-bold text-[#075C3B] dark:text-[#34D399] shrink-0">
+                        {String(stop.status || 'PENDING').replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#075C3B] dark:text-[#34D399]">
                   {trackingOrder.isIntercity ? 'Assigned Inter-City Truck Worker' : 'Assigned Courier'}
@@ -2679,19 +3246,81 @@ function BuyerDashboardContent(props: any) {
               )}
             </div>
 
+            {/* Logged Transit Incidents & Buyer Incident Reporting */}
+            {trackingOrder.isIntercity && trackingOrder.incidents?.length > 0 && (
+              <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs space-y-1.5">
+                <div className="font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>Reported Transit Incidents ({trackingOrder.incidents.length})</span>
+                </div>
+                {trackingOrder.incidents.map((inc: any, idx: number) => (
+                  <div key={inc.id || idx} className="text-[11px] text-rose-700 dark:text-rose-300">
+                    <strong>{inc.incidentType?.replace(/_/g, ' ') || 'Incident'}:</strong> {inc.description}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Verify scale weight button inside modal if intercity */}
             {trackingOrder.isIntercity && !trackingOrder.confirmation && trackingOrder.orderStatus !== 'CANCELLED' && (
-              <button
-                onClick={() => {
-                  const orderMatch = orders.find((o) => o.id === trackingOrder.orderId);
-                  setTrackingOrder(null);
-                  openVerifyDeliveryModal(orderMatch || { id: trackingOrder.orderId, orderNumber: trackingOrder.orderNumber, deliveryOtp: trackingOrder.deliveryOtp });
-                }}
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
-              >
-                <Scale className="w-4 h-4" />
-                <span>Confirm Offloading & Scale Weight</span>
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() => {
+                    const orderMatch = orders.find((o) => o.id === trackingOrder.orderId);
+                    setTrackingOrder(null);
+                    openVerifyDeliveryModal(orderMatch || { id: trackingOrder.orderId, orderNumber: trackingOrder.orderNumber, deliveryOtp: trackingOrder.deliveryOtp });
+                  }}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <Scale className="w-4 h-4" />
+                  <span>Confirm Offloading & Scale Weight</span>
+                </button>
+                {trackingOrder.shipmentOrderId && (
+                  !isIncidentOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsIncidentOpen(true)}
+                      className="w-full py-2 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 rounded-xl text-xs font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
+                    >
+                      Report Transit / Cargo Incident
+                    </button>
+                  ) : (
+                    <form onSubmit={handleSubmitIncident} className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 space-y-2 text-xs">
+                      <select
+                        value={incidentForm.incidentType}
+                        onChange={(e) => setIncidentForm((f) => ({ ...f, incidentType: e.target.value }))}
+                        className="w-full p-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-[#07130D]"
+                      >
+                        <option value="DAMAGE">Cargo Damage</option>
+                        <option value="DELAY">Delay</option>
+                        <option value="TEMPERATURE_EXCURSION">Cold-Chain / Temperature Issue</option>
+                        <option value="SHORTAGE">Missing / Short Quantity</option>
+                        <option value="OTHER">Other Transit Issue</option>
+                      </select>
+                      <textarea
+                        rows={2}
+                        required
+                        value={incidentForm.description}
+                        onChange={(e) => setIncidentForm((f) => ({ ...f, description: e.target.value }))}
+                        placeholder="Describe what happened with this shipment..."
+                        className="w-full p-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-[#07130D]"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setIsIncidentOpen(false)} className="px-3 py-1 border rounded-lg cursor-pointer">
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isSubmittingIncident}
+                          className="px-3 py-1 bg-amber-600 text-white font-bold rounded-lg disabled:opacity-60 cursor-pointer"
+                        >
+                          {isSubmittingIncident ? 'Submitting...' : 'Submit Incident'}
+                        </button>
+                      </div>
+                    </form>
+                  )
+                )}
+              </div>
             )}
 
             <button
@@ -2739,10 +3368,10 @@ function BuyerDashboardContent(props: any) {
                   <input
                     type="number"
                     step="0.1"
-                    min="1"
+                    min="0"
                     required
-                    value={verifyForm.receivedQuantityKg || ''}
-                    onChange={(e) => setVerifyForm({ ...verifyForm, receivedQuantityKg: parseFloat(e.target.value) || 0 })}
+                    value={verifyForm.receivedQuantityKg}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, receivedQuantityKg: e.target.value === '' ? 0 : parseFloat(e.target.value) })}
                     className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D] font-mono font-bold"
                   />
                   <span className="absolute right-3 top-2.5 text-gray-400 font-bold">kg</span>
@@ -2827,6 +3456,18 @@ function BuyerDashboardContent(props: any) {
                 />
               </div>
 
+              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={verifyForm.raiseDispute}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, raiseDispute: e.target.checked })}
+                  className="mt-0.5 w-4 h-4 accent-rose-600 cursor-pointer"
+                />
+                <span className="text-[11px] text-rose-800 dark:text-rose-300 leading-snug">
+                  <strong>Flag Cargo Dispute (Hold Carrier Settlement):</strong> Hold escrow payout for admin review even if measured shortage is under 0.5 kg.
+                </span>
+              </label>
+
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5EDE7] dark:border-[#132A20]">
                 <button
                   type="button"
@@ -2864,7 +3505,7 @@ function BuyerDashboardContent(props: any) {
           <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
               <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                Add Delivery Address
+                {editingAddressId ? 'Edit Delivery Address' : 'Add Delivery Address'}
               </h3>
               <button onClick={() => setIsAddressModalOpen(false)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -2991,6 +3632,17 @@ function BuyerDashboardContent(props: any) {
                 </div>
               </div>
 
+              <div>
+                <label className="block font-bold text-[#517663] mb-1">Delivery Notes (Optional)</label>
+                <textarea
+                  rows={2}
+                  value={addressForm.deliveryNotes}
+                  onChange={(e) => setAddressForm({ ...addressForm, deliveryNotes: e.target.value })}
+                  placeholder="Gate color, landmark, or courier contact instruction"
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                />
+              </div>
+
               <div className="flex items-center gap-2 pt-1">
                 <input
                   type="checkbox"
@@ -3065,6 +3717,22 @@ function BuyerDashboardContent(props: any) {
               </div>
 
               <div>
+                <label className="block font-bold text-[#517663] mb-1">Related Order (Optional)</label>
+                <select
+                  value={supportForm.orderId}
+                  onChange={(e) => setSupportForm({ ...supportForm, orderId: e.target.value })}
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                >
+                  <option value="">No specific order</option>
+                  {orders.map((ord) => (
+                    <option key={ord.id} value={ord.id}>
+                      #{ord.orderNumber || ord.id.slice(-6).toUpperCase()} — {ord.status} (ETB {ord.totalAmount})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label className="block font-bold text-[#517663] mb-1">Message</label>
                 <textarea
                   rows={4}
@@ -3108,22 +3776,33 @@ function BuyerDashboardContent(props: any) {
             </div>
 
             <div className="p-4 flex-1 overflow-y-auto space-y-3">
-              {notifications.map((notif) => (
-                <div
+              {notifications.length === 0 ? (
+                <div className="text-center py-12 text-xs text-[#7A9988]">
+                  You have no notifications yet.
+                </div>
+              ) : notifications.map((notif) => (
+                <button
+                  type="button"
                   key={notif.id}
-                  className={`p-3 rounded-xl border text-xs space-y-1 ${notif.readAt
+                  onClick={() => handleMarkNotificationRead(notif.id)}
+                  className={`w-full text-left p-3 rounded-xl border text-xs space-y-1 transition-colors cursor-pointer ${notif.readAt
                     ? 'bg-gray-50/50 dark:bg-[#0D221A]/50 border-[#E5EDE7] dark:border-[#132A20]'
-                    : 'bg-emerald-50/60 dark:bg-[#112D22] border-emerald-200 dark:border-emerald-800'
+                    : 'bg-emerald-50/60 dark:bg-[#112D22] border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100/70'
                     }`}
                 >
-                  <div className="font-bold text-[#1E2923] dark:text-white flex items-center justify-between">
+                  <div className="font-bold text-[#1E2923] dark:text-white flex items-center justify-between gap-2">
                     <span>{notif.title}</span>
-                    <span className="text-[10px] text-[#7A9988]">
+                    <span className="text-[10px] text-[#7A9988] shrink-0">
                       {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">{notif.message}</p>
-                </div>
+                  {!notif.readAt && (
+                    <span className="inline-block text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                      Tap to mark as read
+                    </span>
+                  )}
+                </button>
               ))}
             </div>
           </div>
@@ -3308,6 +3987,58 @@ function BuyerDashboardContent(props: any) {
         target={reportTarget}
         onClose={() => setReportTarget(null)}
       />
+
+      {cancelOrderTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true">
+          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
+              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
+                Cancel Order {cancelOrderTarget.orderNumber ? `#${cancelOrderTarget.orderNumber}` : ''}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCancelOrderTarget(null)}
+                className="p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={confirmCancelOrder} className="space-y-3 text-xs">
+              <p className="text-[#517663] dark:text-[#88B8A0]">
+                Reserved stock will be released immediately back to the farm. Only pre-transit orders can be cancelled.
+              </p>
+              <div>
+                <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
+                  Reason (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Changed delivery schedule or ordered wrong quantity"
+                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelOrderTarget(null)}
+                  className="px-4 py-2 border rounded-xl font-semibold cursor-pointer"
+                >
+                  Keep Order
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCancellingOrder}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl font-bold cursor-pointer"
+                >
+                  {isCancellingOrder ? 'Cancelling...' : 'Confirm Cancellation'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Native-style Mobile Bottom Tab Bar */}
       <BuyerBottomNav

@@ -17,7 +17,7 @@ import { CategoryItem, FarmerSummary, NearbyFarmersGeoResponse, ProductListing }
 const BROWSE_RADII = [5, 10, 20] as const;
 
 type Tab = 'products' | 'farmers';
-type SortOption = 'nearest' | 'price_asc' | 'price_desc';
+type SortOption = 'distance' | 'price_asc' | 'price_desc' | 'rating';
 
 interface BrowseData {
   products: ProductListing[];
@@ -30,14 +30,18 @@ export default function BuyerBrowseScreen() {
   const params = useLocalSearchParams<{ category?: string }>();
   const [tab, setTab] = useState<Tab>('products');
   const [query, setQuery] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<SortOption>('nearest');
+  const [sortBy, setSortBy] = useState<SortOption>('distance');
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [showMap, setShowMap] = useState(false);
 
   const category = selectedCategory ?? params.category ?? '';
   const debouncedQuery = useDebouncedValue(query, 350);
+  const debouncedMin = useDebouncedValue(minPrice, 350);
+  const debouncedMax = useDebouncedValue(maxPrice, 350);
 
   useEffect(() => {
     let active = true;
@@ -55,10 +59,14 @@ export default function BuyerBrowseScreen() {
   }, []);
 
   const fetchMarketplace = useCallback(async (): Promise<BrowseData> => {
+    const parsedMin = debouncedMin.trim() !== '' && Number.isFinite(Number(debouncedMin)) ? Number(debouncedMin) : undefined;
+    const parsedMax = debouncedMax.trim() !== '' && Number.isFinite(Number(debouncedMax)) ? Number(debouncedMax) : undefined;
     const [p, geoF, fallbackF, c] = await Promise.all([
       buyerApi.products({
         search: debouncedQuery.trim() || undefined,
         category: category || undefined,
+        minPrice: parsedMin,
+        maxPrice: parsedMax,
         sortBy,
         lat: gps?.latitude,
         lng: gps?.longitude,
@@ -91,7 +99,7 @@ export default function BuyerBrowseScreen() {
       farmers,
       categories: rawCats.map((item) => (typeof item === 'string' ? item : item.name)).filter(Boolean),
     };
-  }, [debouncedQuery, category, sortBy, gps, radiusKm]);
+  }, [debouncedQuery, debouncedMin, debouncedMax, category, sortBy, gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchMarketplace,
@@ -163,22 +171,6 @@ export default function BuyerBrowseScreen() {
               <Ionicons name="close-circle" size={16} color={Colors.textMuted} />
             </TouchableOpacity>
           ) : null}
-          {tab === 'farmers' && gps && (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
-              {BROWSE_RADII.map((r) => (
-                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
-                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            {showMap && (
-              <View style={{ marginBottom: Spacing.sm }}>
-                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
-              </View>
-            )}
-          </>
-        )}
       </View>
         <View style={styles.tabsRow}>
           {(['products', 'farmers'] as Tab[]).map((t) => (
@@ -191,32 +183,50 @@ export default function BuyerBrowseScreen() {
           <View style={{ flex: 1 }} />
           <TouchableOpacity
             onPress={() =>
-              setSortBy((s) => (s === 'nearest' ? 'price_asc' : s === 'price_asc' ? 'price_desc' : 'nearest'))
+              setSortBy((s) =>
+                s === 'distance'
+                  ? 'price_asc'
+                  : s === 'price_asc'
+                  ? 'price_desc'
+                  : s === 'price_desc'
+                  ? 'rating'
+                  : 'distance'
+              )
             }
             style={styles.sortBtn}
           >
             <Ionicons name="swap-vertical" size={14} color={Colors.primary} />
             <Text style={styles.sortText}>
-              {sortBy === 'nearest' ? 'Nearest' : sortBy === 'price_asc' ? 'Price ↑' : 'Price ↓'}
+              {sortBy === 'distance'
+                ? 'Nearest'
+                : sortBy === 'price_asc'
+                ? 'Price ↑'
+                : sortBy === 'price_desc'
+                ? 'Price ↓'
+                : 'Top Rated'}
             </Text>
           </TouchableOpacity>
-          {tab === 'farmers' && gps && (
-          <>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
-              {BROWSE_RADII.map((r) => (
-                <TouchableOpacity key={r} style={[styles.chip, radiusKm === r && styles.chipActive]} onPress={() => setRadiusKm(r)}>
-                  <Text style={[styles.chipText, radiusKm === r && styles.chipTextActive]}>{r} km radius</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            {showMap && (
-              <View style={{ marginBottom: Spacing.sm }}>
-                <LocationMap height={200} markers={mapMarkers} radiusCircle={{ center: gps, radiusKm }} />
-              </View>
-            )}
-          </>
-        )}
       </View>
+        {tab === 'products' && (
+          <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm }}>
+            <TextInput
+              style={[styles.searchWrap, { flex: 1, marginBottom: 0, paddingVertical: 6, fontSize: FontSize.xs }]}
+              placeholder="Min ETB"
+              placeholderTextColor={Colors.textMuted}
+              keyboardType="numeric"
+              value={minPrice}
+              onChangeText={setMinPrice}
+            />
+            <TextInput
+              style={[styles.searchWrap, { flex: 1, marginBottom: 0, paddingVertical: 6, fontSize: FontSize.xs }]}
+              placeholder="Max ETB"
+              placeholderTextColor={Colors.textMuted}
+              keyboardType="numeric"
+              value={maxPrice}
+              onChangeText={setMaxPrice}
+            />
+          </View>
+        )}
         {tab === 'products' && categories.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
             <TouchableOpacity style={[styles.chip, !category && styles.chipActive]} onPress={() => setSelectedCategory('')}>

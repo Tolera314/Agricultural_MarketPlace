@@ -8,12 +8,12 @@ import { workerApi } from '../../services/workerApi';
 import { useDriverLocationTracker } from '../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
-import { Avatar, ErrorView } from '../../components/ui';
+import { Avatar, Card, ErrorView } from '../../components/ui';
 import { DashboardSkeleton, KpiTile, VerificationBanner } from '../../components/dashboard';
 import { LiveTrackingMap } from '../../components/map/LiveTrackingMap';
 import { LocationStatusBadge } from '../../components/map/LocationStatusBadge';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { DeliveryJob, DeliveryOffer, WorkerDashboard, WorkerProfile } from '../../types';
+import { DeliveryJob, DeliveryOffer, Notification, WorkerDashboard, WorkerProfile } from '../../types';
 
 interface DriverHomeData {
   dash: WorkerDashboard | null;
@@ -41,7 +41,7 @@ export default function DriverDashboardScreen() {
   const [updatingDuty, setUpdatingDuty] = useState(false);
 
   const fetchDriverHome = useCallback(async (): Promise<DriverHomeData> => {
-    const [d, p, a, o] = await Promise.all([
+    const [d, p, a, o, n] = await Promise.all([
       workerApi.dashboard().catch(() => null),
       workerApi.profile().catch(() => null),
       workerApi.activeDelivery().catch(() => null),
@@ -77,6 +77,7 @@ export default function DriverDashboardScreen() {
   const profile = data?.profile ?? data?.dash?.profile ?? null;
   const active = data?.active ?? null;
   const offers = data?.offers ?? [];
+  const recentActivity = data?.dash?.recentActivity ?? [];
   const activeStatus = String(active?.status || '').toUpperCase();
   const availability = String(profile?.availability || 'OFFLINE').toUpperCase();
   const pendingCod = metrics?.pendingCodBalance ?? 0;
@@ -337,10 +338,10 @@ export default function DriverDashboardScreen() {
                       <Text style={styles.rejectText}>Decline</Text>
                     </TouchableOpacity>
                   </View>
-                );
-              })}
+                </View>
+              ))}
             </>
-          )}
+          ) : null}
 
           {recentActivity.length > 0 && (
             <>
@@ -377,7 +378,7 @@ export default function DriverDashboardScreen() {
                 </Card>
               ))}
             </>
-          ) : null}
+          )}
 
           <View style={styles.quickFooter}>
             <TouchableOpacity style={styles.quickLink} onPress={() => router.push('/(driver)/deliveries')}>
@@ -539,4 +540,42 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   quickLinkText: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.xs },
+  notifBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  notifBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  seeAll: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
+  activityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
+  },
+  activityIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activityTitle: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
+  activitySub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 1 },
+  activityFee: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
+  activityTime: { fontSize: 10, color: Colors.textMuted, marginTop: 1 },
 });

@@ -71,6 +71,8 @@ export default function FarmerDashboardScreen() {
   const metrics = data?.dashboard?.metrics;
   const recentOrders = data?.recentOrders ?? [];
   const products = data?.products ?? [];
+  const unreadNotifs = (data?.notifications ?? []).filter((n) => !n.isRead && !n.readAt).length;
+  const earnings = data?.earnings ?? null;
   const profile = data?.dashboard?.profile;
   const verification = profile?.verificationStatus;
   const totalRevenue = metrics?.totalRevenue ?? 0;
@@ -425,4 +427,32 @@ const styles = StyleSheet.create({
   infoAction: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
   tipCard: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   tipText: { flex: 1, fontSize: FontSize.xs, color: Colors.textSecondary, lineHeight: 16 },
+  notifBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  notifBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
+  earningsCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    gap: Spacing.md,
+  },
+  earningsCol: { flex: 1 },
+  earningsLabel: { fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '600' },
+  earningsValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.primary, marginTop: 2 },
+  earningsPending: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, marginTop: 2 },
 });

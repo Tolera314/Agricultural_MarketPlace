@@ -47,8 +47,46 @@ export interface ChapaVerificationResult {
   error?: string;
 }
 
+function sanitizeReturnUrl(rawUrl: string | undefined, defaultUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return defaultUrl;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return defaultUrl;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\')) {
+    return `${FRONTEND_URL}${trimmed}`;
+  }
+  if (trimmed.startsWith('agrimarket://')) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const frontendParsed = new URL(FRONTEND_URL);
+    if (parsed.origin === frontendParsed.origin) {
+      return trimmed;
+    }
+  } catch {
+    // Reject malformed redirect URLs
+  }
+  return defaultUrl;
+}
+
+function isRetryablePaymentFailureOrder(order: {
+  status: string;
+  paymentStatus: string;
+  cancellationReason?: string | null;
+  adminApproval?: { status: string } | null;
+  payment?: { status: string } | null;
+}): boolean {
+  if (order.adminApproval?.status === 'REJECTED') return false;
+  if (order.paymentStatus === 'FAILED' || order.payment?.status === 'FAILED') return true;
+  if (order.status === 'CANCELLED') {
+    const reason = (order.cancellationReason || '').toLowerCase();
+    return reason.includes('payment failed') || reason.includes('reservation expired');
+  }
+  return false;
+}
+
 /**
- * Initializes a Chapa payment checkout session for a given order.
+ * Initializes (or retries) a Chapa payment checkout session for a given order without creating duplicate orders.
  * Strictly adheres to Chapa API specifications with automatic callback and return URL configuration.
  */
 export async function initializeChapaPayment(
@@ -61,6 +99,7 @@ export async function initializeChapaPayment(
     where: { id: orderId },
     include: {
       buyer: true,
+      items: true,
       payment: true,
       adminApproval: true,
     },
@@ -86,12 +125,21 @@ export async function initializeChapaPayment(
     );
   }
 
-  if (order.status === 'CANCELLED' || order.status === 'REFUNDED') {
+  if (order.paymentStatus === 'COMPLETED') {
+    throw Object.assign(new Error(`Order #${orderId.slice(-6).toUpperCase()} is already paid.`), { status: 400 });
+  }
+
+  if (order.status === 'REFUNDED' || order.adminApproval?.status === 'REJECTED') {
     throw Object.assign(new Error(`Cannot initialize payment for ${order.status.toLowerCase()} order.`), { status: 400 });
   }
 
-  if (order.paymentStatus === 'COMPLETED') {
-    throw Object.assign(new Error(`Order #${orderId.slice(-6).toUpperCase()} is already paid.`), { status: 400 });
+  const isRetryAfterFailureOrExpiry = isRetryablePaymentFailureOrder(order);
+  if (order.status === 'CANCELLED' && !isRetryAfterFailureOrExpiry) {
+    throw Object.assign(new Error(`Cannot initialize payment for ${order.status.toLowerCase()} order.`), { status: 400 });
+  }
+
+  if (['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED'].includes(order.status) && order.paymentMethod === 'CASH_ON_DELIVERY') {
+    throw Object.assign(new Error('Cash-on-delivery orders already confirmed cannot switch to digital pre-payment after dispatch.'), { status: 400 });
   }
 
   const txRef = `AGRI-CHAPA-${order.id.slice(-6).toUpperCase()}-${Date.now()}`;
@@ -103,16 +151,93 @@ export async function initializeChapaPayment(
   const firstName = nameParts[0] || 'Customer';
   const lastName = nameParts.slice(1).join(' ') || 'Buyer';
 
-  // Chapa requires valid email format. Fallback generates a customer address from phone
+  // Chapa requires valid email format (non-.local) and clean Ethiopian/international phone format (10-15 chars)
   const cleanPhone = (order.buyer?.phone || '').replace(/[^0-9]/g, '');
-  const email = order.buyer?.email && order.buyer.email.includes('@')
-    ? order.buyer.email.trim()
+  const localEthiopianPhone =
+    cleanPhone.startsWith('251') && cleanPhone.length === 12
+      ? `0${cleanPhone.slice(3)}`
+      : cleanPhone;
+  const rawEmail = order.buyer?.email?.trim() || '';
+  const isValidPublicEmail = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(rawEmail) && !rawEmail.toLowerCase().endsWith('.local');
+  const email = isValidPublicEmail
+    ? rawEmail
     : `${cleanPhone || 'customer'}@agrimarket.et`;
+  const chapaPhone = /^[0-9]{10,15}$/.test(localEthiopianPhone) ? localEthiopianPhone : undefined;
 
   const webhookUrl = getChapaWebhookUrl();
-  const finalReturnUrl =
-    returnUrl ||
-    `${FRONTEND_URL}/dashboard/buyer?tab=orders&tx_ref=${txRef}&payment=success&orderId=${order.id}`;
+  const defaultReturnUrl = `${FRONTEND_URL}/dashboard/buyer?tab=orders&tx_ref=${txRef}&payment=success&orderId=${order.id}`;
+  const safeReturnUrl = sanitizeReturnUrl(returnUrl, defaultReturnUrl);
+  const finalReturnUrl = safeReturnUrl.includes('tx_ref=')
+    ? safeReturnUrl
+    : `${safeReturnUrl}${safeReturnUrl.includes('?') ? '&' : '?'}tx_ref=${encodeURIComponent(txRef)}&payment=success&orderId=${encodeURIComponent(order.id)}`;
+
+  const existingGatewayResp =
+    order.payment?.gatewayResponse && typeof order.payment.gatewayResponse === 'object'
+      ? (order.payment.gatewayResponse as Record<string, any>)
+      : {};
+  const previousAttempts = Array.isArray(existingGatewayResp.attempts)
+    ? existingGatewayResp.attempts
+    : [];
+  if (order.payment?.gatewayReference && order.payment.gatewayReference !== txRef) {
+    previousAttempts.push({
+      txRef: order.payment.gatewayReference,
+      status: order.payment.status,
+      recordedAt: new Date().toISOString(),
+    });
+  }
+
+  const needsStockReReserve = order.status === 'CANCELLED' || order.paymentStatus === 'FAILED';
+  const reservationExpiry = new Date(Date.now() + 30 * 60 * 1000);
+
+  const persistInitializedPayment = async (
+    checkoutStatus: 'INITIALIZED' | 'SIMULATED',
+    gatewayResponsePayload?: any
+  ) => {
+    await prisma.$transaction(async (tx) => {
+      if (needsStockReReserve) {
+        for (const item of order.items) {
+          const listingName = (item.listingSnapshot as any)?.name || 'Produce item';
+          await inventoryService.reserveStock(tx, item.listingId, Number(item.quantity), listingName);
+        }
+      }
+
+      await tx.payment.upsert({
+        where: { orderId: order.id },
+        create: {
+          orderId: order.id,
+          amount: amountNumber,
+          paymentMethod: 'CHAPA',
+          status: 'PENDING',
+          gatewayReference: txRef,
+          gatewayResponse: {
+            ...(gatewayResponsePayload || { mode: checkoutStatus.toLowerCase() }),
+            attempts: previousAttempts,
+          },
+        },
+        update: {
+          gatewayReference: txRef,
+          paymentMethod: 'CHAPA',
+          status: 'PENDING',
+          gatewayResponse: {
+            ...(gatewayResponsePayload || { mode: checkoutStatus.toLowerCase() }),
+            attempts: previousAttempts,
+          },
+        },
+      });
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          paymentMethod: 'CHAPA',
+          paymentStatus: 'PENDING',
+          status: 'PENDING_PAYMENT',
+          cancelledAt: null,
+          cancellationReason: null,
+          reservationExpiresAt: reservationExpiry,
+        },
+      });
+    }, { maxWait: 15000, timeout: 30000 });
+  };
 
   // 1. Real Chapa API integration when secret key is provided
   if (CHAPA_SECRET_KEY && CHAPA_SECRET_KEY.startsWith('CHASECK')) {
@@ -123,7 +248,7 @@ export async function initializeChapaPayment(
         email,
         first_name: firstName,
         last_name: lastName,
-        phone_number: order.buyer?.phone || cleanPhone || undefined,
+        ...(chapaPhone ? { phone_number: chapaPhone } : {}),
         tx_ref: txRef,
         callback_url: webhookUrl,
         return_url: finalReturnUrl,
@@ -143,33 +268,7 @@ export async function initializeChapaPayment(
       const resData = (await response.json()) as any;
 
       if (resData.status === 'success' && resData.data?.checkout_url) {
-        // Record pending payment in database
-        await prisma.payment.upsert({
-          where: { orderId: order.id },
-          create: {
-            orderId: order.id,
-            amount: amountNumber,
-            paymentMethod: 'CHAPA',
-            status: 'PENDING',
-            gatewayReference: txRef,
-            gatewayResponse: resData,
-          },
-          update: {
-            gatewayReference: txRef,
-            gatewayResponse: resData,
-            status: 'PENDING',
-          },
-        });
-
-        // Set order status to pending payment
-        await prisma.order.update({
-          where: { id: order.id },
-          data: {
-            paymentMethod: 'CHAPA',
-            paymentStatus: 'PENDING',
-            status: 'PENDING_PAYMENT',
-          },
-        });
+        await persistInitializedPayment('INITIALIZED', resData);
 
         return {
           checkoutUrl: resData.data.checkout_url,
@@ -179,40 +278,34 @@ export async function initializeChapaPayment(
           amount: amountNumber,
           currency: 'ETB',
         };
-      } else {
-        console.warn('[Chapa API Live Call Response Warning]:', resData);
+      }
+      console.warn('[Chapa API Live Call Response Warning]:', resData);
+      if (process.env.NODE_ENV === 'production') {
+        throw Object.assign(
+          new Error(resData?.message || 'Unable to initialize Chapa payment session right now. Please try again.'),
+          { status: 502, code: 'CHAPA_INIT_FAILED' }
+        );
       }
     } catch (apiErr: any) {
-      console.warn('[Chapa API Live Call Exception, using fallback sandbox]:', apiErr?.message);
+      if (apiErr?.code === 'CHAPA_INIT_FAILED') throw apiErr;
+      console.warn('[Chapa API Live Call Exception]:', apiErr?.message);
+      if (process.env.NODE_ENV === 'production') {
+        throw Object.assign(
+          new Error('Chapa payment gateway is temporarily unreachable. Please retry shortly.'),
+          { status: 502, code: 'CHAPA_UNREACHABLE' }
+        );
+      }
     }
+  } else if (process.env.NODE_ENV === 'production') {
+    throw Object.assign(
+      new Error('Chapa payment gateway is not configured in production environment.'),
+      { status: 500, code: 'CHAPA_NOT_CONFIGURED' }
+    );
   }
 
-  // 2. Fallback / Test Sandbox Mode Simulation
-  const simulatedCheckoutUrl = `${FRONTEND_URL}/checkout/simulate-chapa?tx_ref=${txRef}&orderId=${order.id}&amount=${amountStr}`;
-
-  await prisma.payment.upsert({
-    where: { orderId: order.id },
-    create: {
-      orderId: order.id,
-      amount: amountNumber,
-      paymentMethod: 'CHAPA',
-      status: 'PENDING',
-      gatewayReference: txRef,
-    },
-    update: {
-      gatewayReference: txRef,
-      status: 'PENDING',
-    },
-  });
-
-  await prisma.order.update({
-    where: { id: order.id },
-    data: {
-      paymentMethod: 'CHAPA',
-      paymentStatus: 'PENDING',
-      status: 'PENDING_PAYMENT',
-    },
-  });
+  // 2. Non-Production Sandbox Fallback Simulation
+  const simulatedCheckoutUrl = `${FRONTEND_URL}/checkout/simulate-chapa?tx_ref=${encodeURIComponent(txRef)}&orderId=${encodeURIComponent(order.id)}&amount=${amountStr}&returnUrl=${encodeURIComponent(finalReturnUrl)}`;
+  await persistInitializedPayment('SIMULATED', { mode: 'sandbox_simulation', txRef });
 
   return {
     checkoutUrl: simulatedCheckoutUrl,
@@ -595,6 +688,9 @@ export async function finalizePaymentFailure(txRef: string, reason = 'Payment fa
   });
   if (!payment || payment.status === 'COMPLETED' || payment.status === 'FAILED') {
     return { success: true, alreadyHandled: true };
+  }
+  if (payment.gatewayReference && payment.gatewayReference !== txRef) {
+    return { success: true, alreadyHandled: true, superseded: true };
   }
 
   await prisma.$transaction(async (tx) => {

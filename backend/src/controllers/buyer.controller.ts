@@ -9,6 +9,10 @@ import {
   getFarmerProfile,
   getCategories,
   calculateCheckout,
+  getBuyerCart,
+  replaceBuyerCart,
+  syncBuyerCart,
+  clearBuyerCart,
   createBuyerOrder,
   getBuyerOrders,
   getBuyerOrderDetails,
@@ -26,6 +30,12 @@ import {
   createSupportTicket,
 } from '../services/buyer.service.js';
 import { buildDeliveryTrackingPayload } from './delivery.controller.js';
+
+function parseOptionalCoord(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const n = parseFloat(String(raw));
+  return Number.isFinite(n) ? n : undefined;
+}
 
 function getBuyerContext(req: Request) {
   return {
@@ -58,8 +68,8 @@ export async function handleGetDashboard(req: Request, res: Response, next: Next
       userId,
       role: req.auth?.role || 'BUYER',
     };
-    const lat = req.query.lat ? parseFloat(req.query.lat as string) : undefined;
-    const lng = req.query.lng ? parseFloat(req.query.lng as string) : undefined;
+    const lat = parseOptionalCoord(req.query.lat);
+    const lng = parseOptionalCoord(req.query.lng);
 
     const data = await getBuyerDashboardOverview(ctx, lat, lng);
     return res.json({ success: true, data });
@@ -73,16 +83,17 @@ export async function handleGetNearbyFarmers(req: Request, res: Response, next: 
   try {
     const lat = req.query.lat ? parseFloat(req.query.lat as string) : 9.0125;
     const lng = req.query.lng ? parseFloat(req.query.lng as string) : 38.7636;
-    const radius = req.query.radius ? parseFloat(req.query.radius as string) : 50;
+    const rawRadius = req.query.radius ? parseFloat(String(req.query.radius)) : undefined;
+    const radius = rawRadius !== undefined && Number.isFinite(rawRadius) && rawRadius > 0 ? rawRadius : undefined;
 
-    if (isNaN(lat) || isNaN(lng)) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       return res.status(400).json({
         success: false,
         error: { message: 'Invalid latitude or longitude coordinates.' },
       });
     }
 
-    const data = await getNearbyFarmers(lat, lng, radius);
+    const data = await getNearbyFarmers(lat, lng, radius, req.auth?.sub);
     return res.json({ success: true, count: data.length, data });
   } catch (err: any) {
     return next(err);
@@ -92,10 +103,11 @@ export async function handleGetNearbyFarmers(req: Request, res: Response, next: 
 // ─── Browse Products ──────────────────────────────────────────
 export async function handleSearchProducts(req: Request, res: Response, next: NextFunction) {
   try {
-    const { search, category, sortBy, minPrice, maxPrice, lat, lng } = req.query;
+    const { search, category, sortBy, minPrice, maxPrice, lat, lng, limit } = req.query;
 
-    const userLat = lat ? parseFloat(lat as string) : 9.0125;
-    const userLng = lng ? parseFloat(lng as string) : 38.7636;
+    const userLat = parseOptionalCoord(lat) ?? 9.0125;
+    const userLng = parseOptionalCoord(lng) ?? 38.7636;
+    const parsedLimit = limit ? parseInt(String(limit), 10) : undefined;
 
     const options: {
       search?: string;
@@ -105,6 +117,7 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
       userLng?: number;
       minPrice?: number;
       maxPrice?: number;
+      limit?: number;
     } = {
       userLat,
       userLng,
@@ -113,8 +126,15 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
     if (search) options.search = String(search);
     if (category) options.category = String(category);
     if (sortBy) options.sortBy = sortBy as any;
-    if (minPrice) options.minPrice = parseFloat(String(minPrice));
-    if (maxPrice) options.maxPrice = parseFloat(String(maxPrice));
+    if (minPrice !== undefined && Number.isFinite(parseFloat(String(minPrice)))) {
+      options.minPrice = parseFloat(String(minPrice));
+    }
+    if (maxPrice !== undefined && Number.isFinite(parseFloat(String(maxPrice)))) {
+      options.maxPrice = parseFloat(String(maxPrice));
+    }
+    if (parsedLimit !== undefined && Number.isFinite(parsedLimit) && parsedLimit > 0) {
+      options.limit = Math.min(parsedLimit, 100);
+    }
 
     const data = await searchProducts(options);
 
@@ -136,8 +156,8 @@ export async function handleGetProductDetails(req: Request, res: Response, next:
       });
     }
 
-    const lat = req.query.lat ? parseFloat(req.query.lat as string) : undefined;
-    const lng = req.query.lng ? parseFloat(req.query.lng as string) : undefined;
+    const lat = parseOptionalCoord(req.query.lat);
+    const lng = parseOptionalCoord(req.query.lng);
 
     const data = await getProductDetails(productId, lat, lng);
     if (!data) {
@@ -165,10 +185,10 @@ export async function handleGetFarmerProfile(req: Request, res: Response, next: 
       });
     }
 
-    const lat = req.query.lat ? parseFloat(req.query.lat as string) : undefined;
-    const lng = req.query.lng ? parseFloat(req.query.lng as string) : undefined;
+    const lat = parseOptionalCoord(req.query.lat);
+    const lng = parseOptionalCoord(req.query.lng);
 
-    const data = await getFarmerProfile(farmerId, lat, lng);
+    const data = await getFarmerProfile(farmerId, lat, lng, req.auth?.sub);
     if (!data) {
       return res.status(404).json({
         success: false,
@@ -203,12 +223,60 @@ export async function handleCalculateCheckout(req: Request, res: Response, next:
       });
     }
 
-    const calculation = await calculateCheckout(items, deliveryAddressId, {
-      ...(typeof destinationCity === 'string' ? { destinationCity } : {}),
-      ...(typeof destinationLat === 'number' ? { destinationLat } : {}),
-      ...(typeof destinationLng === 'number' ? { destinationLng } : {}),
-    });
+    const calculation = await calculateCheckout(
+      items,
+      deliveryAddressId,
+      {
+        ...(typeof destinationCity === 'string' ? { destinationCity } : {}),
+        ...(typeof destinationLat === 'number' ? { destinationLat } : {}),
+        ...(typeof destinationLng === 'number' ? { destinationLng } : {}),
+      },
+      req.auth?.sub
+    );
     return res.json({ success: true, data: calculation });
+  } catch (err: any) {
+    return next(err);
+  }
+}
+
+// ─── Persistent Cart & Guest Cart Synchronization ───────────────
+export async function handleGetCart(req: Request, res: Response, next: NextFunction) {
+  try {
+    const ctx = getBuyerContext(req);
+    const result = await getBuyerCart(ctx);
+    return res.json({ success: true, data: result });
+  } catch (err: any) {
+    return next(err);
+  }
+}
+
+export async function handleReplaceCart(req: Request, res: Response, next: NextFunction) {
+  try {
+    const ctx = getBuyerContext(req);
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const result = await replaceBuyerCart(ctx, items);
+    return res.json({ success: true, data: result });
+  } catch (err: any) {
+    return next(err);
+  }
+}
+
+export async function handleSyncCart(req: Request, res: Response, next: NextFunction) {
+  try {
+    const ctx = getBuyerContext(req);
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const result = await syncBuyerCart(ctx, items);
+    return res.json({ success: true, data: result });
+  } catch (err: any) {
+    return next(err);
+  }
+}
+
+export async function handleClearCart(req: Request, res: Response, next: NextFunction) {
+  try {
+    const ctx = getBuyerContext(req);
+    await clearBuyerCart(ctx);
+    return res.json({ success: true, data: { items: [], warnings: [], count: 0 } });
   } catch (err: any) {
     return next(err);
   }
@@ -250,7 +318,7 @@ export async function handleCreateOrder(req: Request, res: Response, next: NextF
       deliveryAddress,
       deliveryLatitude: typeof deliveryLatitude === 'number' ? deliveryLatitude : 9.0125,
       deliveryLongitude: typeof deliveryLongitude === 'number' ? deliveryLongitude : 38.7636,
-      paymentMethod: paymentMethod || 'TELEBIRR',
+      paymentMethod: paymentMethod || 'CHAPA',
       idempotencyKey,
       buyerNotes,
       deliveryAddressId,

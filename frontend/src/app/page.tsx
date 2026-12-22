@@ -121,6 +121,12 @@ export default function Home() {
 
         {/* 5. Fresh & Seasonal Products */}
         <FreshAndSeasonalProducts
+          searchQuery={searchQuery}
+          selectedCategory={selectedCategory}
+          onClearFilters={() => {
+            setSearchQuery('');
+            setSelectedCategory('all');
+          }}
           onAddToCart={(prod) => handleAddToCart(prod, 1)}
         />
 
