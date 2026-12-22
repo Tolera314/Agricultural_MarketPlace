@@ -25,6 +25,7 @@ export default function BuyerProfileScreen() {
           <Divider />
           <Button title="Sign In" onPress={() => router.push('/(auth)/login')} />
           <Button title="Create Account" variant="outline" onPress={() => router.push('/(auth)/register')} />
+          <Button title="Ask AI Assistant" variant="outline" onPress={() => router.push('/shared/support')} />
         </Card>
       </ScrollView>
     );
@@ -73,8 +74,8 @@ export default function BuyerProfileScreen() {
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
         <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/support')}>
-          <Ionicons name="help-buoy-outline" size={18} color={Colors.primary} />
-          <Text style={styles.linkText}>Contact Support</Text>
+          <Ionicons name="sparkles-outline" size={18} color={Colors.primary} />
+          <Text style={styles.linkText}>AI Assistant & Support</Text>
           <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
         </TouchableOpacity>
       </Card>
