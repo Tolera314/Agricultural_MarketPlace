@@ -5,6 +5,7 @@ import { ShieldAlert, X, CheckCircle2, Loader2 } from 'lucide-react';
 import { reportApi, type ReportReasonCategory, type ReportTargetType } from '@/lib/reportApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { ReportReasonSelector } from './ReportReasonSelector';
+import { useLanguage } from '@/context/LanguageContext';
 
 export interface ReportTargetPayload {
   targetType: ReportTargetType;
@@ -21,6 +22,7 @@ interface ReportDialogProps {
 }
 
 export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialogProps) {
+  const { t } = useLanguage();
   const [reasonCategory, setReasonCategory] = useState<ReportReasonCategory | ''>('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -40,18 +42,18 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
 
   const targetTypeTitle =
     target.targetType === 'FARMER'
-      ? 'Report Farmer'
+      ? t('report.title.farmer')
       : target.targetType === 'DELIVERY_WORKER'
-      ? 'Report Delivery Worker'
+      ? t('report.title.driver')
       : target.targetType === 'POST'
-      ? 'Report Post'
-      : 'Report Comment';
+      ? t('report.title.post')
+      : t('report.title.comment');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!target) return;
     if (!reasonCategory) {
-      setError('Please select a reason for your report.');
+      setError(t('report.reasonRequired'));
       return;
     }
 
@@ -69,7 +71,7 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
       setSubmitted(true);
       onSubmitted?.(res);
     } catch (err: any) {
-      setError(getHumanReadableErrorMessage(err, 'Unable to submit your report right now. Please try again.'));
+      setError(getHumanReadableErrorMessage(err, t('report.submitError')));
     } finally {
       setSubmitting(false);
     }
@@ -102,7 +104,7 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close report dialog"
+            aria-label={t('report.closeAria')}
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
             <X className="h-5 w-5" />
@@ -116,10 +118,10 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
             </div>
             <div>
               <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                Your report has been submitted successfully.
+                {t('report.successTitle')}
               </h3>
               <p className="mt-1.5 text-sm text-zinc-600 dark:text-zinc-400">
-                Our moderation team will review this privately. Your identity is never shown to the reported account.
+                {t('report.successBody')}
               </p>
             </div>
             <button
@@ -127,13 +129,13 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
               onClick={onClose}
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors"
             >
-              Done
+              {t('report.done')}
             </button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-5 space-y-4">
             <div className="rounded-xl bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-2.5 text-xs text-zinc-600 dark:text-zinc-400">
-              Reports are confidential. Only authorized AgriMarket administrators review report details.
+              {t('report.confidential')}
             </div>
 
             <ReportReasonSelector
@@ -147,7 +149,7 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
                 htmlFor="report-description"
                 className="block text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-1.5"
               >
-                Additional details <span className="font-normal text-zinc-500">(optional)</span>
+                {t('report.detailsLabel')} <span className="font-normal text-zinc-500">{t('report.optional')}</span>
               </label>
               <textarea
                 id="report-description"
@@ -156,7 +158,7 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 disabled={submitting}
-                placeholder="Share helpful context such as dates, order numbers, or what happened..."
+                placeholder={t('report.detailsPlaceholder')}
                 className="w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
               />
               <div className="mt-1 text-right text-[11px] text-zinc-400">
@@ -180,7 +182,7 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
                 disabled={submitting}
                 className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
@@ -188,7 +190,7 @@ export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialo
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                Submit Report
+                {t('report.submit')}
               </button>
             </div>
           </form>
