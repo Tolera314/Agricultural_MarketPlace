@@ -5,7 +5,7 @@ import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
 import { uploadToCloudinary, validateFileBuffer, inMemoryAssetStore } from '../services/cloudinary.service.js';
 import { VerificationStatus, AuditAction, VehicleType, Prisma } from '@prisma/client';
 import { NotificationService } from '../services/notification.service.js';
-import { signAccessToken } from '../services/auth.service.js';
+import { serializeAuthUser, signAccessToken } from '../services/auth.service.js';
 import { getAccessCookieOptions } from './auth.controller.js';
 
 /**
@@ -163,6 +163,9 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
             role: 'BUYER',
             onboardingStatus: 'COMPLETED',
           },
+          include: {
+            userProfile: { select: { avatarUrl: true, preferredLanguage: true, orderSmsUpdates: true } },
+          },
         });
 
         // Ensure BuyerProfile exists idempotently
@@ -182,6 +185,9 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
           role: role as any,
           onboardingStatus: 'IN_PROGRESS',
         },
+        include: {
+          userProfile: { select: { avatarUrl: true, preferredLanguage: true, orderSmsUpdates: true } },
+        },
       });
     }
 
@@ -199,15 +205,10 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       data: {
         accessToken: token,
         token,
-        user: {
-          id: updatedUser.id,
-          fullName: updatedUser.fullName,
-          phone: updatedUser.phone,
-          email: updatedUser.email,
-          role: updatedUser.role,
-          isVerified: updatedUser.isVerified,
+        user: serializeAuthUser({
+          ...updatedUser,
           onboardingStatus: nextOnboardingStatus,
-        },
+        }),
       },
     });
   } catch (err: any) {
@@ -604,6 +605,9 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
           onboardingStatus: 'PENDING_VERIFICATION',
           onboardingDraft: Prisma.DbNull, // Clear completed draft
         },
+        include: {
+          userProfile: { select: { avatarUrl: true, preferredLanguage: true, orderSmsUpdates: true } },
+        },
       });
 
       // 2. Upsert FarmerProfile with foreign key resilience
@@ -710,15 +714,7 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
         submittedAt: verificationDocs.submittedAt,
-        user: {
-          id: result.user.id,
-          fullName: result.user.fullName,
-          phone: result.user.phone,
-          email: result.user.email,
-          role: result.user.role,
-          isVerified: result.user.isVerified,
-          onboardingStatus: result.user.onboardingStatus,
-        },
+        user: serializeAuthUser(result.user),
       },
     });
   } catch (err: any) {
@@ -886,6 +882,9 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
           onboardingStatus: 'PENDING_VERIFICATION',
           onboardingDraft: Prisma.DbNull,
         },
+        include: {
+          userProfile: { select: { avatarUrl: true, preferredLanguage: true, orderSmsUpdates: true } },
+        },
       });
 
       // 2. Upsert DeliveryWorkerProfile with foreign key resilience
@@ -998,15 +997,7 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
         profileId: result.profile.id,
         verificationStatus: result.profile.verificationStatus,
         submittedAt: verificationDocs.submittedAt,
-        user: {
-          id: result.user.id,
-          fullName: result.user.fullName,
-          phone: result.user.phone,
-          email: result.user.email,
-          role: result.user.role,
-          isVerified: result.user.isVerified,
-          onboardingStatus: result.user.onboardingStatus,
-        },
+        user: serializeAuthUser(result.user),
       },
     });
   } catch (err: any) {
