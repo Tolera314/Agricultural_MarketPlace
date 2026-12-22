@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
@@ -47,6 +47,7 @@ const ROLES: RoleCardConfig[] = [
 
 export default function SelectRoleScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const insets = useSafeAreaInsets();
   const { adoptSession, logout } = useAuth();
   const [selected, setSelected] = useState<SelectableRole>('BUYER');
@@ -78,7 +79,9 @@ export default function SelectRoleScreen() {
         await adoptSession(data);
       }
       if (selected === 'BUYER') {
-        router.replace('/(buyer)/home');
+        const safeRedirect =
+          redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? (redirect as Href) : null;
+        router.replace(safeRedirect ?? '/(buyer)/home');
       } else if (selected === 'FARMER') {
         router.replace('/(onboarding)/farmer-kyc');
       } else {

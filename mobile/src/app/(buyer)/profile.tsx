@@ -10,6 +10,26 @@ export default function BuyerProfileScreen() {
   const router = useRouter();
   const { user, logout } = useAuth();
 
+  if (!user) {
+    return (
+      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+        <View style={styles.headerRow}>
+          <Avatar name="Guest" size={64} />
+          <View style={{ marginLeft: Spacing.lg, flex: 1 }}>
+            <Text style={styles.name}>Guest Shopper</Text>
+            <Text style={styles.sub}>Sign in to track orders, save farms, and manage preferences</Text>
+          </View>
+        </View>
+        <Card style={{ gap: Spacing.sm }}>
+          <Text style={styles.sectionTitle}>Join AgriMarket</Text>
+          <Divider />
+          <Button title="Sign In" onPress={() => router.push('/(auth)/login')} />
+          <Button title="Create Account" variant="outline" onPress={() => router.push('/(auth)/register')} />
+        </Card>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>

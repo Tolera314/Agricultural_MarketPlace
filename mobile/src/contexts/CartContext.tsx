@@ -1,5 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { useAuth } from './AuthContext';
+import { buyerApi } from '../services/buyerApi';
+import { unwrapResponse } from '../utils/format';
 
 export interface CartItem {
   listingId: string;
@@ -15,6 +18,9 @@ interface CartContextValue {
   items: CartItem[];
   count: number;
   subtotal: number;
+  syncing: boolean;
+  warnings: string[];
+  dismissWarnings: () => void;
   addItem: (item: Omit<CartItem, 'quantity'>, quantity?: number) => void;
   updateQty: (listingId: string, quantity: number) => void;
   removeItem: (listingId: string) => void;
@@ -40,9 +46,41 @@ function isValidCartItem(value: unknown): value is CartItem {
   );
 }
 
+function mapServerCartRow(row: Record<string, unknown>): CartItem | null {
+  const listingId = typeof row.listingId === 'string' ? row.listingId : typeof row.id === 'string' ? row.id : '';
+  if (!listingId) return null;
+  const unitPrice = Number(row.pricePerUnit ?? row.price ?? 0);
+  const quantity = Number(row.quantity ?? 1);
+  if (!Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isFinite(quantity) || quantity <= 0) return null;
+  return {
+    listingId,
+    name: typeof row.name === 'string' ? row.name : 'Produce Item',
+    unitPrice,
+    unit: typeof row.unit === 'string' ? row.unit : 'kg',
+    imageUrl: typeof row.imageUrl === 'string' ? row.imageUrl : null,
+    farmerName:
+      typeof row.farmName === 'string'
+        ? row.farmName
+        : typeof row.farmerName === 'string'
+        ? row.farmerName
+        : undefined,
+    quantity,
+  };
+}
+
 export function CartProvider({ children }: { children: React.ReactNode }) {
+  const { user, isLoading: authLoading } = useAuth();
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [warnings, setWarnings] = useState<string[]>([]);
+
+  const lastSyncedUserIdRef = useRef<string | null>(null);
+  const itemsRef = useRef<CartItem[]>([]);
+
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
 
   useEffect(() => {
     let active = true;
@@ -51,7 +89,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         if (!active || !raw) return;
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) {
-          setItems(parsed.filter(isValidCartItem));
+          const valid = parsed.filter(isValidCartItem);
+          itemsRef.current = valid;
+          setItems(valid);
         }
       })
       .catch(() => {})
@@ -68,32 +108,129 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     SecureStore.setItemAsync(CART_KEY, JSON.stringify(items)).catch(() => {});
   }, [items, hydrated]);
 
-  const addItem = useCallback((item: Omit<CartItem, 'quantity'>, quantity = 1) => {
-    if (quantity <= 0 || !Number.isFinite(quantity)) return;
-    setItems((prev) => {
-      const idx = prev.findIndex((i) => i.listingId === item.listingId);
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...next[idx], quantity: next[idx].quantity + quantity };
-        return next;
+  const isBuyerSession = Boolean(user && user.role === 'BUYER');
+
+  const persistToBackend = useCallback(
+    async (next: CartItem[]) => {
+      if (!isBuyerSession) return;
+      try {
+        if (next.length === 0) {
+          await buyerApi.clearServerCart();
+          return;
+        }
+        const res = await buyerApi.replaceCart(
+          next.map((i) => ({ listingId: i.listingId, quantity: i.quantity }))
+        );
+        const payload = unwrapResponse<{ warnings?: string[] }>(res);
+        if (Array.isArray(payload?.warnings) && payload.warnings.length > 0) {
+          setWarnings(payload.warnings);
+        }
+      } catch {
+        // Retain local copy; next login/refresh reconciles with server.
       }
-      return [...prev, { ...item, quantity }];
-    });
-  }, []);
+    },
+    [isBuyerSession]
+  );
 
-  const updateQty = useCallback((listingId: string, quantity: number) => {
-    setItems((prev) =>
-      quantity <= 0
-        ? prev.filter((i) => i.listingId !== listingId)
-        : prev.map((i) => (i.listingId === listingId ? { ...i, quantity } : i))
-    );
-  }, []);
+  useEffect(() => {
+    if (!hydrated || authLoading) return;
 
-  const removeItem = useCallback((listingId: string) => {
-    setItems((prev) => prev.filter((i) => i.listingId !== listingId));
-  }, []);
+    if (user && user.role === 'BUYER') {
+      if (lastSyncedUserIdRef.current === user.id) return;
+      lastSyncedUserIdRef.current = user.id;
 
-  const clear = useCallback(() => setItems([]), []);
+      let active = true;
+      setSyncing(true);
+      const localItems = itemsRef.current;
+      const req =
+        localItems.length > 0
+          ? buyerApi.syncCart(localItems.map((i) => ({ listingId: i.listingId, quantity: i.quantity })))
+          : buyerApi.getCart();
+
+      req
+        .then((res) => {
+          if (!active) return;
+          const payload = unwrapResponse<{ items?: Record<string, unknown>[]; warnings?: string[] }>(res);
+          const rows = Array.isArray(payload?.items) ? payload.items : [];
+          const mapped = rows.map(mapServerCartRow).filter((r): r is CartItem => r !== null);
+          setItems(mapped);
+          if (Array.isArray(payload?.warnings) && payload.warnings.length > 0) {
+            setWarnings(payload.warnings);
+          }
+        })
+        .catch(() => {
+          if (active) lastSyncedUserIdRef.current = null;
+        })
+        .finally(() => {
+          if (active) setSyncing(false);
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!user && lastSyncedUserIdRef.current !== null) {
+      lastSyncedUserIdRef.current = null;
+      setItems([]);
+      setWarnings([]);
+      SecureStore.deleteItemAsync(CART_KEY).catch(() => {});
+    }
+  }, [hydrated, authLoading, user]);
+
+  const addItem = useCallback(
+    (item: Omit<CartItem, 'quantity'>, quantity = 1) => {
+      if (quantity <= 0 || !Number.isFinite(quantity)) return;
+      setItems((prev) => {
+        const idx = prev.findIndex((i) => i.listingId === item.listingId);
+        let next: CartItem[];
+        if (idx >= 0) {
+          next = [...prev];
+          next[idx] = { ...next[idx], quantity: next[idx].quantity + quantity };
+        } else {
+          next = [...prev, { ...item, quantity }];
+        }
+        void persistToBackend(next);
+        return next;
+      });
+    },
+    [persistToBackend]
+  );
+
+  const updateQty = useCallback(
+    (listingId: string, quantity: number) => {
+      setItems((prev) => {
+        const next =
+          quantity <= 0
+            ? prev.filter((i) => i.listingId !== listingId)
+            : prev.map((i) => (i.listingId === listingId ? { ...i, quantity } : i));
+        void persistToBackend(next);
+        return next;
+      });
+    },
+    [persistToBackend]
+  );
+
+  const removeItem = useCallback(
+    (listingId: string) => {
+      setItems((prev) => {
+        const next = prev.filter((i) => i.listingId !== listingId);
+        void persistToBackend(next);
+        return next;
+      });
+    },
+    [persistToBackend]
+  );
+
+  const clear = useCallback(() => {
+    setItems([]);
+    setWarnings([]);
+    if (isBuyerSession) {
+      buyerApi.clearServerCart().catch(() => {});
+    }
+  }, [isBuyerSession]);
+
+  const dismissWarnings = useCallback(() => setWarnings([]), []);
 
   const value = useMemo<CartContextValue>(() => {
     const subtotal = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
@@ -101,12 +238,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       items,
       count: items.reduce((s, i) => s + i.quantity, 0),
       subtotal,
+      syncing,
+      warnings,
+      dismissWarnings,
       addItem,
       updateQty,
       removeItem,
       clear,
     };
-  }, [items, addItem, updateQty, removeItem, clear]);
+  }, [items, syncing, warnings, dismissWarnings, addItem, updateQty, removeItem, clear]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

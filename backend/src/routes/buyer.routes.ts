@@ -1,6 +1,5 @@
-import { Router, type Request, type Response, type NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { requireAuth, requireRole, getJwtSecret } from '../middleware/requireAuth.js';
+import { Router } from 'express';
+import { requireAuth, requireRole, optionalAuth } from '../middleware/requireAuth.js';
 import {
   handleGetDashboard,
   handleGetPublicOverview,
@@ -10,6 +9,10 @@ import {
   handleGetProductDetails,
   handleGetCategories,
   handleCalculateCheckout,
+  handleGetCart,
+  handleReplaceCart,
+  handleSyncCart,
+  handleClearCart,
   handleCreateOrder,
   handleGetOrders,
   handleGetOrderDetails,
@@ -27,21 +30,6 @@ import {
   handleMarkNotificationRead,
   handleCreateSupportTicket,
 } from '../controllers/buyer.controller.js';
-
-/** Optional auth middleware: sets req.auth if valid token present, otherwise proceeds */
-function optionalAuth(req: Request, res: Response, next: NextFunction) {
-  const header = req.headers.authorization;
-  if (header && header.startsWith('Bearer ')) {
-    const token = header.slice(7);
-    try {
-      const payload = jwt.verify(token, getJwtSecret()) as any;
-      req.auth = payload;
-    } catch {
-      // ignore invalid token for optional endpoints
-    }
-  }
-  next();
-}
 
 const router = Router();
 
@@ -62,6 +50,12 @@ router.post('/checkout/calculate', optionalAuth, handleCalculateCheckout);
 // ============================================================
 // Personal Buyer Dashboard Overview (Protected: No unauthenticated preview)
 router.get('/dashboard', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleGetDashboard);
+
+// Synchronized Cart Persistence & Guest Merge
+router.get('/cart', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleGetCart);
+router.put('/cart', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleReplaceCart);
+router.post('/cart/sync', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleSyncCart);
+router.delete('/cart', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleClearCart);
 
 // Orders & Checkout (Protected)
 router.post('/orders', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleCreateOrder);

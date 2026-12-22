@@ -895,7 +895,11 @@ export const shipmentService = {
       );
     }
 
-    if (!shipmentOrder.order.deliveryOtp || shipmentOrder.order.deliveryOtp !== (data.otpCode || '').trim()) {
+    const expectedOtp = shipmentOrder.order.deliveryOtp?.trim() || '';
+    const submittedOtp = (data.otpCode || '').trim();
+    const otpA = Buffer.from(submittedOtp, 'utf8');
+    const otpB = Buffer.from(expectedOtp, 'utf8');
+    if (!expectedOtp || !submittedOtp || otpA.length !== otpB.length || !crypto.timingSafeEqual(otpA, otpB)) {
       const updatedAttempts = (shipmentOrder.order.deliveryOtpAttempts || 0) + 1;
       await prisma.order.update({
         where: { id: shipmentOrder.orderId },
@@ -1062,9 +1066,16 @@ export const shipmentService = {
     if (!isAdmin && order.buyerId !== actorUserId) {
       throw new ForbiddenError('Only the buyer or administrator can regenerate the delivery OTP.');
     }
+    if (['CANCELLED', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'REFUNDED'].includes(order.status)) {
+      throw new BusinessRuleError('Cannot refresh OTP for a completed, disputed, or cancelled order.', 'INVALID_ORDER_STATE', 'orderId', 400);
+    }
 
+    const isIntercity =
+      order.tradeType === 'INTERCITY' ||
+      order.fulfillmentType === 'INTERCITY_BULK' ||
+      order.fulfillmentType === 'INTERCITY_CONSOLIDATED';
     const deliveryOtp = crypto.randomInt(100000, 999999).toString();
-    const deliveryOtpExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const deliveryOtpExpiresAt = new Date(Date.now() + (isIntercity ? 7 * 24 : 24) * 60 * 60 * 1000);
 
     await prisma.order.update({
       where: { id: orderId },

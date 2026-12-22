@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
@@ -20,6 +21,7 @@ const INITIAL_FORM = {
 
 export default function AddressesScreen() {
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pinCoords, setPinCoords] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -46,7 +48,7 @@ export default function AddressesScreen() {
     }
     setSaving(true);
     try {
-      await buyerApi.createAddress({
+      const payload = {
         label: form.label.trim() || 'Home',
         streetAddress: form.streetAddress.trim(),
         city: form.city.trim() || 'Addis Ababa',
@@ -55,8 +57,14 @@ export default function AddressesScreen() {
         latitude: pinCoords?.latitude,
         longitude: pinCoords?.longitude,
         isDefault: form.isDefault,
-      });
+      };
+      if (editingId) {
+        await buyerApi.updateAddress(editingId, payload);
+      } else {
+        await buyerApi.createAddress(payload);
+      }
       setShowForm(false);
+      setEditingId(null);
       setPinCoords(null);
       setForm(INITIAL_FORM);
       reload();
@@ -64,6 +72,15 @@ export default function AddressesScreen() {
       Alert.alert('Error', getErrorMessage(e, 'Could not save address.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const setDefault = async (a: BuyerAddress) => {
+    try {
+      await buyerApi.updateAddress(a.id, { isDefault: true });
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Could not set default address.'));
     }
   };
 
@@ -85,6 +102,47 @@ export default function AddressesScreen() {
     ]);
   };
 
+  const reverseFillAddress = async (latitude: number, longitude: number, labelHint?: string) => {
+    try {
+      const geo = await Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []);
+      if (geo && geo.length > 0) {
+        const g = geo[0];
+        const street = [g.streetNumber, g.street || g.name].filter(Boolean).join(' ') || labelHint || '';
+        const city = g.city || g.region || '';
+        const subcity = g.district || g.subregion || '';
+        setForm((prev) => ({
+          ...prev,
+          streetAddress: prev.streetAddress.trim() || street,
+          city: city || prev.city,
+          subcity: subcity || prev.subcity,
+        }));
+        return;
+      }
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+      );
+      if (res.ok) {
+        const body = (await res.json()) as {
+          address?: { road?: string; suburb?: string; district?: string; city?: string; town?: string };
+        };
+        const a = body.address || {};
+        setForm((prev) => ({
+          ...prev,
+          streetAddress: prev.streetAddress.trim() || a.road || a.suburb || labelHint || '',
+          city: a.city || a.town || prev.city,
+          subcity: a.suburb || a.district || prev.subcity,
+        }));
+      }
+    } catch {
+      if (labelHint) {
+        setForm((prev) => ({
+          ...prev,
+          streetAddress: prev.streetAddress.trim() || labelHint,
+        }));
+      }
+    }
+  };
+
   return (
     <View style={styles.screen}>
       <View style={styles.headerPad}>
@@ -101,7 +159,7 @@ export default function AddressesScreen() {
 
       {showForm && (
         <Card style={styles.formCard}>
-          <Text style={styles.formTitle}>New Address</Text>
+          <Text style={styles.formTitle}>{editingId ? 'Edit Address' : 'New Address'}</Text>
           <Input label="Label (Home, Office, …)" value={form.label} onChangeText={(v) => setForm({ ...form, label: v })} />
           <Input label="Street address *" value={form.streetAddress} onChangeText={(v) => setForm({ ...form, streetAddress: v })} placeholder="Street, building, landmark" />
           <Input label="Subcity" value={form.subcity} onChangeText={(v) => setForm({ ...form, subcity: v })} placeholder="e.g. Bole" />
@@ -137,9 +195,38 @@ export default function AddressesScreen() {
                 <Text style={styles.addrLine}>{formatAddress(item)}</Text>
                 {item.deliveryNotes ? <Text style={styles.addrLine}>{item.deliveryNotes}</Text> : null}
               </View>
-              <TouchableOpacity onPress={() => remove(item)} hitSlop={8}>
-                <Ionicons name="trash-outline" size={18} color={Colors.danger} />
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
+                {!item.isDefault ? (
+                  <TouchableOpacity onPress={() => void setDefault(item)} hitSlop={8}>
+                    <Text style={{ fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700' }}>Default</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  onPress={() => {
+                    setEditingId(item.id);
+                    setForm({
+                      label: item.label || 'Home',
+                      streetAddress: item.streetAddress || '',
+                      city: item.city || 'Addis Ababa',
+                      subcity: item.subcity || '',
+                      deliveryNotes: item.deliveryNotes || '',
+                      isDefault: Boolean(item.isDefault),
+                    });
+                    setPinCoords(
+                      typeof item.latitude === 'number' && typeof item.longitude === 'number'
+                        ? { latitude: item.latitude, longitude: item.longitude }
+                        : null
+                    );
+                    setShowForm(true);
+                  }}
+                  hitSlop={8}
+                >
+                  <Ionicons name="create-outline" size={18} color={Colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => remove(item)} hitSlop={8}>
+                  <Ionicons name="trash-outline" size={18} color={Colors.danger} />
+                </TouchableOpacity>
+              </View>
             </View>
           </Card>
         )}
@@ -152,6 +239,7 @@ export default function AddressesScreen() {
         onClose={() => setPickerOpen(false)}
         onSelect={(sel) => {
           setPinCoords({ latitude: sel.latitude, longitude: sel.longitude });
+          void reverseFillAddress(sel.latitude, sel.longitude, sel.label);
           setPickerOpen(false);
         }}
       />

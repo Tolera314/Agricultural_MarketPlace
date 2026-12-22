@@ -42,6 +42,6 @@ export default function Index() {
     return <DashboardSkeleton />;
   }
 
-  if (!user) return <Redirect href="/(auth)/login" />;
+  if (!user) return <Redirect href="/(buyer)/home" />;
   return <Redirect href={homeRouteForRole(user.role, user.onboardingStatus)} />;
 }

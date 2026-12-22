@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -14,7 +13,7 @@ import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { BuyerDashboard, FarmerSummary, Order, ProductListing } from '../../types';
+import { BuyerDashboard, CategoryItem, FarmerSummary, Order, ProductListing } from '../../types';
 
 const FALLBACK_CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
@@ -25,13 +24,22 @@ const FALLBACK_CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap
   { label: 'Spices', icon: 'flame-outline' },
 ];
 
-const RADIUS_OPTIONS = [5, 10, 15, 20];
+function iconForCategory(name: string): keyof typeof Ionicons.glyphMap {
+  const lower = name.toLowerCase();
+  if (lower.includes('fruit')) return 'flower-outline';
+  if (lower.includes('grain') || lower.includes('cereal')) return 'grid-outline';
+  if (lower.includes('dairy') || lower.includes('milk')) return 'water-outline';
+  if (lower.includes('meat') || lower.includes('poultry')) return 'restaurant-outline';
+  if (lower.includes('spice') || lower.includes('coffee')) return 'flame-outline';
+  return 'nutrition-outline';
+}
 
 interface HomeData {
   dash: BuyerDashboard | null;
   farmers: FarmerSummary[];
   products: ProductListing[];
   orders: Order[];
+  categories: { label: string; icon: keyof typeof Ionicons.glyphMap }[];
 }
 
 function timeGreeting(): string {
@@ -47,7 +55,7 @@ export default function BuyerHomeScreen() {
   const { user } = useAuth();
   const { count: cartCount } = useCart();
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [radiusKm, setRadiusKm] = useState(10);
+  const radiusKm = 10;
 
   useEffect(() => {
     let active = true;
@@ -69,19 +77,28 @@ export default function BuyerHomeScreen() {
   }, []);
 
   const fetchHome = useCallback(async (): Promise<HomeData> => {
-    const [d, f, p, o] = await Promise.all([
-      buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null),
+    const [d, f, p, o, c] = await Promise.all([
+      user ? buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null) : Promise.resolve(null),
       buyerApi.farmers(gps?.latitude, gps?.longitude, gps ? radiusKm : undefined).catch(() => null),
       buyerApi.products({ limit: 10 }).catch(() => null),
-      buyerApi.orders().catch(() => null),
+      user ? buyerApi.orders().catch(() => null) : Promise.resolve(null),
+      buyerApi.categories().catch(() => null),
     ]);
+    const rawCats = extractList<CategoryItem | string>(c, 'categories')
+      .map((item) => (typeof item === 'string' ? item : item.name))
+      .filter((name) => Boolean(name) && name.toLowerCase() !== 'all');
+    const categories =
+      rawCats.length > 0
+        ? rawCats.map((label) => ({ label, icon: iconForCategory(label) }))
+        : FALLBACK_CATEGORIES;
     return {
       dash: unwrapResponse<BuyerDashboard>(d),
       farmers: extractList<FarmerSummary>(f, 'farmers'),
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
+      categories,
     };
-  }, [gps, radiusKm]);
+  }, [user, gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,
@@ -107,6 +124,7 @@ export default function BuyerHomeScreen() {
   const farmers = data?.farmers ?? [];
   const products = data?.products ?? [];
   const orders = data?.orders ?? [];
+  const categoryList = data?.categories ?? FALLBACK_CATEGORIES;
   const activeOrdersList = orders.filter(
     (o) => !['DELIVERED', 'CANCELLED', 'COMPLETED', 'REFUNDED'].includes(String(o.status).toUpperCase())
   );
@@ -123,15 +141,17 @@ export default function BuyerHomeScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
     >
       <View style={styles.headerRow}>
-        <Avatar uri={user?.avatarUrl} name={user?.fullName} size={44} />
+        <Avatar uri={user?.avatarUrl} name={user?.fullName || 'Guest'} size={44} />
         <View style={{ flex: 1, marginLeft: Spacing.md }}>
-          <Text style={styles.greeting}>Hello, {user?.fullName?.split(' ')[0] || 'Buyer'}</Text>
+          <Text style={styles.greeting}>
+            {user ? `Hello, ${user.fullName?.split(' ')[0] || 'Buyer'}` : `${timeGreeting()}, Guest`}
+          </Text>
           <TouchableOpacity onPress={detectNearbyGps} style={styles.locPill} activeOpacity={0.8}>
             <Ionicons name="location" size={12} color={gps ? Colors.success : Colors.primary} />
             <Text style={styles.locPillText}>{gps ? 'GPS Active · Near You' : 'Enable GPS Nearby'}</Text>
           </TouchableOpacity>
         </View>
-        <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+        <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
           <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart')}>
             <Ionicons name="cart-outline" size={20} color={Colors.text} />
             {cartCount > 0 ? (
@@ -140,10 +160,24 @@ export default function BuyerHomeScreen() {
               </View>
             ) : null}
           </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
-            <Ionicons name="notifications-outline" size={20} color={Colors.text} />
-            {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
-          </TouchableOpacity>
+          {user ? (
+            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
+              <Ionicons name="notifications-outline" size={20} color={Colors.text} />
+              {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={{
+                paddingHorizontal: Spacing.md,
+                paddingVertical: 8,
+                borderRadius: Radius.full,
+                backgroundColor: Colors.primary,
+              }}
+              onPress={() => router.push('/(auth)/login')}
+            >
+              <Text style={{ color: '#fff', fontSize: FontSize.xs, fontWeight: '800' }}>Sign In</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -176,7 +210,7 @@ export default function BuyerHomeScreen() {
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
-        {CATEGORIES.map((c) => (
+        {categoryList.map((c) => (
           <TouchableOpacity
             key={c.label}
             style={styles.catChip}
@@ -188,11 +222,14 @@ export default function BuyerHomeScreen() {
         ))}
       </ScrollView>
 
-      <View style={styles.statsRow}>
-        <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
-        <StatCard label="In Delivery" value={activeOrders} icon="navigate" tint="#DBEAFE" />
-        <StatCard label="Saved Farms" value={metrics?.savedFarmers ?? '—'} icon="heart" tint="#FEE2E2" />
-      </View>
+      {user ? (
+        <View style={styles.statsRow}>
+          <StatCard label="Orders" value={metrics?.totalOrders ?? orders.length} icon="receipt" />
+          <StatCard label="In Delivery" value={activeOrders} icon="navigate" tint="#DBEAFE" />
+          <StatCard label="Saved Farms" value={metrics?.savedFarmers ?? 0} icon="heart" tint="#FEE2E2" />
+          <StatCard label="Spent" value={metrics?.totalSpent ?? 'ETB 0'} icon="wallet" tint="#DCFCE7" />
+        </View>
+      ) : null}
 
       {spotlightOrder ? (
         <TouchableOpacity

@@ -520,9 +520,11 @@ export class NotificationService {
           where: { id: params.userId },
           select: {
             id: true,
+            role: true,
             fullName: true,
             phone: true,
             email: true,
+            userProfile: { select: { orderSmsUpdates: true, preferredLanguage: true } },
             farmerProfile: { select: { notificationPreferences: true } },
           },
         }),
@@ -537,10 +539,13 @@ export class NotificationService {
       const farmerPrefs = (user.farmerProfile?.notificationPreferences as Record<string, any> | null) || null;
       const isOrderType = params.type.includes('ORDER');
       const isCourierType = params.type.includes('DELIVERY') || params.type.includes('COURIER') || params.type.includes('SHIPMENT');
-      const userAllowsSms =
+      const isEssentialSecurityOrOtp = params.type.includes('OTP') || params.type.includes('SECURITY');
+      const userOrderSmsOptIn = user.userProfile?.orderSmsUpdates !== false;
+      const farmerAllowsSms =
         !farmerPrefs ||
         ((!isOrderType || farmerPrefs.smsOnNewOrder !== false) &&
           (!isCourierType || farmerPrefs.courierArrivalNotice !== false));
+      const userAllowsSms = isEssentialSecurityOrOtp || (userOrderSmsOptIn && farmerAllowsSms);
 
       if (inAppEnabled) {
         await prisma.notification.create({

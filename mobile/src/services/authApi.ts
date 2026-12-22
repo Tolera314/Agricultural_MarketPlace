@@ -117,6 +117,26 @@ export const authApi = {
       body: JSON.stringify(input),
     }),
 
+  getPreferences: () =>
+    apiFetch<ApiResponse<{ preferredLanguage: 'en' | 'am' | 'om'; orderSmsUpdates: boolean }>>(
+      '/api/auth/preferences'
+    ),
+
+  updatePreferences: (input: {
+    preferredLanguage?: 'en' | 'am' | 'om';
+    orderSmsUpdates?: boolean;
+  }) =>
+    apiFetch<
+      ApiResponse<{
+        preferredLanguage: 'en' | 'am' | 'om';
+        orderSmsUpdates: boolean;
+        user?: AuthUser;
+      }>
+    >('/api/auth/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
+
   changePassword: (input: ChangePasswordInput) =>
     apiFetch<ApiResponse<AuthTokensPayload>>('/api/auth/password', {
       method: 'PUT',

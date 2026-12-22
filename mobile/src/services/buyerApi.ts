@@ -69,10 +69,52 @@ export const buyerApi = {
     );
   },
 
-  checkoutCalculate: (items: CheckoutLineItem[], deliveryAddressId?: string) =>
-    apiFetch<Envelope<CheckoutCalculation>>('/api/buyer/checkout/calculate', {
-      method: 'POST',
-      body: JSON.stringify({ items, deliveryAddressId }),
+  checkoutCalculate: (
+    items: CheckoutLineItem[],
+    deliveryAddressId?: string,
+    destination?: { destinationCity?: string; destinationLat?: number; destinationLng?: number }
+  ) =>
+    apiFetch<Envelope<CheckoutCalculation>>(
+      '/api/buyer/checkout/calculate',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          items,
+          deliveryAddressId,
+          ...(destination?.destinationCity ? { destinationCity: destination.destinationCity } : {}),
+          ...(destination?.destinationLat !== undefined ? { destinationLat: destination.destinationLat } : {}),
+          ...(destination?.destinationLng !== undefined ? { destinationLng: destination.destinationLng } : {}),
+        }),
+      },
+      { auth: false }
+    ),
+
+  getCart: () =>
+    apiFetch<Envelope<{ items: Record<string, unknown>[]; warnings?: string[]; count?: number }>>(
+      '/api/buyer/cart'
+    ),
+
+  replaceCart: (items: { listingId: string; quantity: number }[]) =>
+    apiFetch<Envelope<{ items: Record<string, unknown>[]; warnings?: string[]; count?: number }>>(
+      '/api/buyer/cart',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ items }),
+      }
+    ),
+
+  syncCart: (items: { listingId: string; quantity: number }[]) =>
+    apiFetch<Envelope<{ items: Record<string, unknown>[]; warnings?: string[]; count?: number }>>(
+      '/api/buyer/cart/sync',
+      {
+        method: 'POST',
+        body: JSON.stringify({ items }),
+      }
+    ),
+
+  clearServerCart: () =>
+    apiFetch<Envelope<{ items: []; warnings: []; count: number }>>('/api/buyer/cart', {
+      method: 'DELETE',
     }),
 
   dashboard: (lat?: number, lng?: number) => {
@@ -167,9 +209,14 @@ export const buyerApi = {
   paymentStatus: (orderId: string) =>
     apiFetch<Envelope<{ status?: string }>>(`/api/payment/status/${encodeURIComponent(orderId)}`),
 
-  initializeChapa: (orderId: string) =>
+  initializeChapa: (orderId: string, returnUrl?: string) =>
     apiFetch<Envelope<ChapaInitResponse>>('/api/payment/chapa/initialize', {
       method: 'POST',
-      body: JSON.stringify({ orderId }),
+      body: JSON.stringify({ orderId, ...(returnUrl ? { returnUrl } : {}) }),
     }),
+
+  verifyChapa: (txRef: string) =>
+    apiFetch<Envelope<{ success: boolean; orderId?: string; txRef?: string; status?: string }>>(
+      `/api/payment/chapa/verify/${encodeURIComponent(txRef)}`
+    ),
 };

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
 import { createIdempotencyKey, extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
@@ -10,20 +11,31 @@ import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { BuyerAddress, ChapaInitResponse, CheckoutCalculation, Order } from '../../types';
 
-const PAYMENT_METHODS: { id: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'CASH_ON_DELIVERY', label: 'Cash on Delivery', icon: 'cash-outline' },
-  { id: 'CHAPA', label: 'Chapa (Card/Mobile)', icon: 'card-outline' },
-  { id: 'TELEBIRR', label: 'Telebirr', icon: 'phone-portrait-outline' },
+const PAYMENT_METHODS: { id: 'CHAPA' | 'CASH_ON_DELIVERY'; label: string; hint: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  {
+    id: 'CHAPA',
+    label: 'Pay Online via Chapa',
+    hint: 'Telebirr, CBE Birr & Card via Chapa hosted checkout',
+    icon: 'card-outline',
+  },
+  {
+    id: 'CASH_ON_DELIVERY',
+    label: 'Cash on Delivery',
+    hint: 'Pay the verified courier upon produce arrival',
+    icon: 'cash-outline',
+  },
 ];
 
 export default function CheckoutScreen() {
   const router = useRouter();
+  const { isAuthenticated } = useAuth();
   const { items, clear } = useCart();
   const [addresses, setAddresses] = useState<BuyerAddress[]>([]);
   const [selectedAddrId, setSelectedAddrId] = useState<string | null>(null);
   const [manualAddress, setManualAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('CASH_ON_DELIVERY');
+  const [paymentMethod, setPaymentMethod] = useState<'CHAPA' | 'CASH_ON_DELIVERY'>('CHAPA');
   const [calc, setCalc] = useState<CheckoutCalculation | null>(null);
+  const [calcError, setCalcError] = useState<string | null>(null);
   const [calculating, setCalculating] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [notes, setNotes] = useState('');
@@ -31,6 +43,7 @@ export default function CheckoutScreen() {
   const [customCoords, setCustomCoords] = useState<{ latitude: number; longitude: number } | null>(null);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     let active = true;
     buyerApi
       .addresses()
@@ -45,7 +58,7 @@ export default function CheckoutScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   const selectedAddr = addresses.find((a) => a.id === selectedAddrId) ?? null;
   const typedManual = manualAddress.trim();
@@ -53,22 +66,33 @@ export default function CheckoutScreen() {
 
   const fetchCalculation = useCallback(async () => {
     if (items.length === 0) return null;
+    const destLat = typedManual ? customCoords?.latitude : selectedAddr?.latitude;
+    const destLng = typedManual ? customCoords?.longitude : selectedAddr?.longitude;
+    const destCity = typedManual ? undefined : selectedAddr?.city;
     const res = await buyerApi.checkoutCalculate(
       items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
-      selectedAddr?.id
+      typedManual ? undefined : selectedAddr?.id,
+      destCity || destLat !== undefined || destLng !== undefined
+        ? { destinationCity: destCity, destinationLat: destLat, destinationLng: destLng }
+        : undefined
     );
     return unwrapResponse<CheckoutCalculation>(res);
-  }, [items, selectedAddr?.id]);
+  }, [items, selectedAddr?.id, selectedAddr?.city, selectedAddr?.latitude, selectedAddr?.longitude, typedManual, customCoords?.latitude, customCoords?.longitude]);
 
   useEffect(() => {
     if (items.length === 0) return;
     let active = true;
+    setCalculating(true);
+    setCalcError(null);
     fetchCalculation()
       .then((res) => {
         if (active) setCalc(res);
       })
-      .catch(() => {
-        if (active) setCalc(null);
+      .catch((err: unknown) => {
+        if (active) {
+          setCalc(null);
+          setCalcError(getErrorMessage(err, 'Unable to load live delivery quote.'));
+        }
       })
       .finally(() => {
         if (active) setCalculating(false);
@@ -78,9 +102,35 @@ export default function CheckoutScreen() {
     };
   }, [fetchCalculation, items.length]);
 
+  if (!isAuthenticated) {
+    return (
+      <View style={styles.screen}>
+        <ScreenHeader title="Checkout" />
+        <EmptyState
+          icon="lock-closed-outline"
+          title="Sign in to checkout"
+          subtitle="Your cart is preserved while you sign in or create an account."
+          action={
+            <Button
+              title="Sign In to Continue"
+              onPress={() => router.replace({ pathname: '/(auth)/login', params: { redirect: '/(buyer)/checkout' } })}
+              style={{ marginTop: Spacing.md }}
+            />
+          }
+        />
+      </View>
+    );
+  }
+
+  const isUnfulfillable = calc?.fulfillmentType === 'UNFULFILLABLE' || calc?.isFulfillable === false;
+
   const confirm = async () => {
     if (!effectiveAddress) {
       Alert.alert('Delivery address required', 'Select a saved address or type a delivery address.');
+      return;
+    }
+    if (isUnfulfillable) {
+      Alert.alert('Cannot fulfill order', calc?.unfulfillableReason || 'Please adjust cart quantities or delivery destination.');
       return;
     }
     setPlacing(true);
@@ -92,6 +142,7 @@ export default function CheckoutScreen() {
         deliveryLatitude: typedManual ? customCoords?.latitude : selectedAddr?.latitude,
         deliveryLongitude: typedManual ? customCoords?.longitude : selectedAddr?.longitude,
         destinationCity: typedManual ? undefined : selectedAddr?.city,
+        quotationToken: calc?.transportBreakdown?.quotationToken || undefined,
         paymentMethod,
         buyerNotes: notes.trim() || undefined,
         idempotencyKey: createIdempotencyKey('mobile'),
@@ -101,30 +152,33 @@ export default function CheckoutScreen() {
       if (paymentMethod === 'CASH_ON_DELIVERY') {
         Alert.alert('Order placed', `Order ${order?.orderNumber || ''} confirmed. Pay the driver on delivery.`, [
           { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') },
-          { text: 'OK' },
         ]);
-      } else {
-        if (order?.id) {
-          try {
-            const pay = await buyerApi.initializeChapa(order.id);
-            const init = unwrapResponse<ChapaInitResponse>(pay);
-            const url = init?.checkoutUrl || init?.paymentUrl || init?.url;
-            if (url) {
-              await Linking.openURL(url);
-            }
-          } catch (payErr: unknown) {
-            Alert.alert(
-              'Payment initialization',
-              `${getErrorMessage(payErr, 'Could not open payment page.')} You can complete payment from My Orders.`,
-              [{ text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') }]
-            );
+      } else if (order?.status === 'PENDING_APPROVAL') {
+        Alert.alert('Order submitted', `Order ${order?.orderNumber || ''} is awaiting admin approval. You can pay via Chapa once approved.`, [
+          { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') },
+        ]);
+      } else if (order?.id) {
+        try {
+          const pay = await buyerApi.initializeChapa(order.id);
+          const init = unwrapResponse<ChapaInitResponse>(pay);
+          const url = init?.checkoutUrl || init?.paymentUrl || init?.url;
+          if (url) {
+            await Linking.openURL(url);
+            router.replace('/(buyer)/orders');
             return;
           }
+          Alert.alert(
+            'Payment pending',
+            'Your order is saved, but no Chapa checkout link was returned. Retry payment from My Orders without placing a duplicate order.',
+            [{ text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') }]
+          );
+        } catch (payErr: unknown) {
+          Alert.alert(
+            'Payment pending',
+            `${getErrorMessage(payErr, 'Could not start Chapa checkout.')} Your order is saved—retry payment from My Orders.`,
+            [{ text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') }]
+          );
         }
-        Alert.alert('Order placed', `Order ${order?.orderNumber || ''} created. Complete payment to confirm.`, [
-          { text: 'View Orders', onPress: () => router.replace('/(buyer)/orders') },
-          { text: 'OK' },
-        ]);
       }
     } catch (e: unknown) {
       Alert.alert('Order failed', getErrorMessage(e, 'Could not place order. Please try again.'));
@@ -207,7 +261,12 @@ export default function CheckoutScreen() {
         {PAYMENT_METHODS.map((m) => (
           <TouchableOpacity key={m.id} style={styles.payRow} onPress={() => setPaymentMethod(m.id)}>
             <Ionicons name={m.icon} size={18} color={paymentMethod === m.id ? Colors.primary : Colors.textMuted} />
-            <Text style={[styles.payLabel, paymentMethod === m.id && { color: Colors.primary, fontWeight: '800' }]}>{m.label}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.payLabel, paymentMethod === m.id && { color: Colors.primary, fontWeight: '800' }]}>
+                {m.label}
+              </Text>
+              <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>{m.hint}</Text>
+            </View>
             <Ionicons name={paymentMethod === m.id ? 'checkmark-circle' : 'ellipse-outline'} size={18} color={paymentMethod === m.id ? Colors.primary : Colors.textMuted} />
           </TouchableOpacity>
         ))}
@@ -227,6 +286,12 @@ export default function CheckoutScreen() {
         <SumRow label="Delivery fee" value={deliveryFee ?? 'Calculated at dispatch'} />
         <SumRow label="Platform fee" value={platformCommission ?? '—'} />
         {calculating ? <Text style={styles.calcNote}>Calculating exact fees…</Text> : null}
+        {calcError ? <Text style={[styles.calcNote, { color: Colors.danger }]}>{calcError}</Text> : null}
+        {isUnfulfillable ? (
+          <Text style={[styles.calcNote, { color: Colors.danger, fontWeight: '700' }]}>
+            {calc?.unfulfillableReason || 'Order cannot be fulfilled for this route or quantity.'}
+          </Text>
+        ) : null}
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Total</Text>
           <Text style={styles.totalValue}>ETB {Number(total).toLocaleString()}</Text>
@@ -235,9 +300,16 @@ export default function CheckoutScreen() {
       </Card>
 
       <Button
-        title={placing ? 'Placing order…' : `Confirm Order · ETB ${Number(total).toLocaleString()}`}
+        title={
+          isUnfulfillable
+            ? 'Adjust Order to Continue'
+            : placing
+            ? 'Placing order…'
+            : `Confirm Order · ETB ${Number(total).toLocaleString()}`
+        }
         onPress={confirm}
         loading={placing}
+        disabled={isUnfulfillable || calculating}
         style={{ marginBottom: Spacing.xl }}
       />
 
