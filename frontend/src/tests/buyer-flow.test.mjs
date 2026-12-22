@@ -59,6 +59,135 @@ test('web i18n dictionary handles full English, partial Amharic/Oromo previews, 
   assert.equal(readCachedLanguage(), 'om');
 });
 
+test('Web LanguageProvider, LanguageSelector, guest localStorage, auth sync, HTML lang, and rollback work cleanly', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AuthProvider } = await import('../context/AuthContext.tsx');
+  const {
+    LanguageProvider,
+    useLanguage,
+    performWebLanguageChange,
+    resolveInitialWebLanguage,
+  } = await import('../context/LanguageContext.tsx');
+  const { LanguageSelector } = await import('../components/layout/LanguageSelector.tsx');
+
+  if (!globalThis.document) {
+    globalThis.document = { documentElement: { lang: 'en' } };
+  }
+
+  function ProbeConsumer() {
+    const { language, t, orderedLanguages } = useLanguage();
+    return React.createElement(
+      'div',
+      { 'data-lang': language, 'data-labels': orderedLanguages.map((l) => l.nativeLabel).join('|') },
+      t('settings.title'),
+      ' | ',
+      t('orders.trackDelivery')
+    );
+  }
+
+  // Initial render with missing key fallback + ordered selector labels (English, Afaan Oromoo, አማርኛ)
+  const html = renderToStaticMarkup(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(
+        LanguageProvider,
+        { initialLanguage: 'om' },
+        React.createElement(ProbeConsumer, null),
+        React.createElement(LanguageSelector, { variant: 'select' }),
+        React.createElement(LanguageSelector, { variant: 'pills' })
+      )
+    )
+  );
+  assert.match(html, /data-lang="om"/);
+  assert.match(html, /data-labels="English\|Afaan Oromoo\|አማርኛ"/);
+  assert.match(html, /Qindaa’inaafi Filannoowwan/);
+  assert.match(html, /Track Delivery/);
+
+  // Guest language switch persists locally without hitting API and updates <html lang>
+  globalThis.localStorage.clear();
+  globalThis.document.documentElement.lang = 'en';
+  let localLang = 'en';
+  let apiCalls = 0;
+  const applyLocal = (lang, persist = true) => {
+    localLang = lang;
+    if (persist) globalThis.localStorage.setItem('agrimarket_lang', lang);
+    globalThis.document.documentElement.lang = lang;
+  };
+
+  const guestRes = await performWebLanguageChange({
+    next: 'om',
+    previous: 'en',
+    isAuthenticated: false,
+    user: null,
+    applyLocal,
+    setUser: () => {},
+    syncPreference: async () => {
+      apiCalls += 1;
+      return { success: true };
+    },
+    isLatestSeq: () => true,
+  });
+  assert.equal(guestRes.success, true);
+  assert.equal(localLang, 'om');
+  assert.equal(apiCalls, 0);
+  assert.equal(globalThis.document.documentElement.lang, 'om');
+  assert.equal(resolveInitialWebLanguage(null), 'om');
+
+  // Authenticated user initializes from user.preferredLanguage and syncs changes
+  assert.equal(resolveInitialWebLanguage({ preferredLanguage: 'am' }), 'am');
+
+  let updatedUser = null;
+  const authRes = await performWebLanguageChange({
+    next: 'am',
+    previous: 'om',
+    isAuthenticated: true,
+    user: { id: 'u1', fullName: 'Buyer One', phone: '+251911000001', email: null, role: 'BUYER', isVerified: true, preferredLanguage: 'om' },
+    applyLocal,
+    setUser: (u) => {
+      updatedUser = u;
+    },
+    syncPreference: async (payload) => {
+      apiCalls += 1;
+      return {
+        success: true,
+        data: {
+          id: 'u1',
+          fullName: 'Buyer One',
+          phone: '+251911000001',
+          email: null,
+          role: 'BUYER',
+          isVerified: true,
+          preferredLanguage: payload.preferredLanguage,
+        },
+      };
+    },
+    isLatestSeq: () => true,
+  });
+  assert.equal(authRes.success, true);
+  assert.equal(apiCalls, 1);
+  assert.equal(localLang, 'am');
+  assert.equal(globalThis.document.documentElement.lang, 'am');
+  assert.equal(updatedUser?.preferredLanguage, 'am');
+
+  // Rollback if preference API fails
+  const failRes = await performWebLanguageChange({
+    next: 'om',
+    previous: 'am',
+    isAuthenticated: true,
+    user: updatedUser,
+    applyLocal,
+    setUser: () => {},
+    syncPreference: async () => ({ success: false, error: 'Network down' }),
+    isLatestSeq: () => true,
+  });
+  assert.equal(failRes.success, false);
+  assert.equal(failRes.language, 'am');
+  assert.equal(localLang, 'am');
+  assert.equal(globalThis.document.documentElement.lang, 'am');
+});
+
 test('sanitizeRedirectPath and getDashboardRouteForUser preserve safe buyer checkout intents and block open redirects', async () => {
   const { sanitizeRedirectPath, getDashboardRouteForUser } = await import('../lib/auth.ts');
 

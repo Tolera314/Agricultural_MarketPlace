@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { MarketLocation } from '@/types';
 import { ThemeToggle } from './ThemeToggle';
+import { LanguageSelector } from './LanguageSelector';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 
@@ -249,8 +250,9 @@ export const Header: React.FC<HeaderProps> = ({
               })}
             </nav>
 
-            {/* Desktop Right Side: Theme Toggle + Cart + Auth-Aware Actions */}
+            {/* Desktop Right Side: Language + Theme Toggle + Cart + Auth-Aware Actions */}
             <div className="hidden lg:flex items-center gap-3 shrink-0">
+              <LanguageSelector />
               {/* Theme Toggle */}
               <ThemeToggle />
 
@@ -362,8 +364,9 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Mobile Right Side: Theme Toggle + Cart Button + Mobile Menu Trigger */}
+            {/* Mobile Right Side: Language + Theme Toggle + Cart Button + Mobile Menu Trigger */}
             <div className="lg:hidden flex items-center gap-1.5 sm:gap-2">
+              <LanguageSelector />
               <ThemeToggle />
 
               <button

@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Search, Bell, LogOut, Shield, Menu } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -117,7 +118,8 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
           <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-emerald-500 rounded-full ring-2 ring-white dark:ring-[#071912]" />
         </button>
 
-        {/* Theme Toggle */}
+        {/* Language Switcher & Theme Toggle */}
+        <LanguageSelector />
         <ThemeToggle />
 
         {/* User Profile Badge */}
