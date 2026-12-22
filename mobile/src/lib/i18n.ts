@@ -33,6 +33,17 @@ export const SUPPORTED_LANGUAGES: readonly LanguageMetadata[] = [
   },
 ] as const;
 
+export const DEFAULT_LANGUAGE: SupportedLanguage = 'en';
+export const LANGUAGE_CACHE_KEY = 'agrimarket_lang';
+
+const SELECTOR_ORDER: readonly SupportedLanguage[] = ['en', 'om', 'am'];
+
+export function getOrderedLanguages(): LanguageMetadata[] {
+  return SELECTOR_ORDER.map(
+    (code) => SUPPORTED_LANGUAGES.find((entry) => entry.code === code) || SUPPORTED_LANGUAGES[0]
+  );
+}
+
 const EN_DICT = {
   'nav.home': 'Home',
   'nav.market': 'Market',
@@ -106,7 +117,13 @@ export function getLanguageMeta(value?: string | null): LanguageMetadata {
   return SUPPORTED_LANGUAGES.find((entry) => entry.code === code) || SUPPORTED_LANGUAGES[0];
 }
 
-export function t(lang: SupportedLanguage | string | null | undefined, key: TranslationKey): string {
+export function t(
+  lang: SupportedLanguage | string | null | undefined,
+  key: TranslationKey | (string & {}),
+  fallback?: string
+): string {
   const code = normalizeLanguage(lang);
-  return DICTS[code][key] ?? EN_DICT[key];
+  const dict = DICTS[code] as Record<string, string | undefined>;
+  const enDict = EN_DICT as Record<string, string | undefined>;
+  return dict[key] ?? enDict[key] ?? fallback ?? String(key);
 }

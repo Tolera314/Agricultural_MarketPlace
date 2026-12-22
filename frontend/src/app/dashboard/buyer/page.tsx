@@ -52,6 +52,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
@@ -71,17 +72,24 @@ import {
   LiveTrackingMap,
   LocationPermission,
 } from '@/components/map';
-import { authFetch, getCachedUserProfile, logout, logoutAll, updateUserProfile, updateUserPreferences, changeUserPassword, uploadUserAvatar, deleteUserAvatar } from '@/lib/auth';
+import {
+  authFetch,
+  getCachedUserProfile,
+  logout,
+  logoutAll,
+  updateUserProfile,
+  updateUserPreferences,
+  changeUserPassword,
+  uploadUserAvatar,
+  deleteUserAvatar,
+} from '@/lib/auth';
 import { API_BASE_URL } from '@/lib/apiConfig';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
+import { useLanguage } from '@/context/LanguageContext';
 import {
-  SUPPORTED_LANGUAGES,
   getLanguageMeta,
-  normalizeLanguage,
   t,
-  writeCachedLanguage,
-  type SupportedLanguage,
 } from '@/lib/i18n';
 import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -269,7 +277,7 @@ function BuyerDashboardContent(props: any) {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
   const [savingPassword, setSavingPassword] = useState(false);
-  const [buyerLanguage, setBuyerLanguage] = useState<SupportedLanguage>('en');
+  const { language: buyerLanguage, isSavingLanguage } = useLanguage();
   const [smsUpdates, setSmsUpdates] = useState<boolean>(true);
 
   // Modals & Drawers
@@ -444,11 +452,6 @@ function BuyerDashboardContent(props: any) {
         phone: user.phone || '',
         email: user.email || '',
       });
-      if (user.preferredLanguage) {
-        const norm = normalizeLanguage(user.preferredLanguage);
-        setBuyerLanguage(norm);
-        writeCachedLanguage(norm);
-      }
       if (typeof user.orderSmsUpdates === 'boolean') {
         setSmsUpdates(user.orderSmsUpdates);
       }
@@ -1115,26 +1118,6 @@ function BuyerDashboardContent(props: any) {
     }
   };
 
-  const handleLanguageChange = async (lang: SupportedLanguage) => {
-    const prev = buyerLanguage;
-    setBuyerLanguage(lang);
-    writeCachedLanguage(lang);
-    setSavingPreferences(true);
-    try {
-      const res = await updateUserPreferences({ preferredLanguage: lang });
-      if (!res.success) {
-        setBuyerLanguage(prev);
-        writeCachedLanguage(prev);
-        showNotification(res.error || t(prev, 'settings.saveError'), 'error');
-      } else {
-        if (res.data) setAuthUser(res.data);
-        showNotification(t(lang, 'settings.saved'));
-      }
-    } finally {
-      setSavingPreferences(false);
-    }
-  };
-
   const handleSmsPreferenceChange = async (enabled: boolean) => {
     const prev = smsUpdates;
     setSmsUpdates(enabled);
@@ -1360,6 +1343,7 @@ function BuyerDashboardContent(props: any) {
 
           {/* Right: Actions & User Badge */}
           <div className="flex items-center gap-3">
+            <LanguageSelector />
             <ThemeToggle />
 
             {/* Cart Trigger */}
@@ -2667,18 +2651,18 @@ function BuyerDashboardContent(props: any) {
                         {t(buyerLanguage, 'settings.languageHint')}
                       </div>
                     </div>
-                    <select
-                      value={buyerLanguage}
-                      disabled={savingPreferences}
-                      onChange={(e) => handleLanguageChange(normalizeLanguage(e.target.value))}
-                      className="p-2 rounded-lg border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D] shrink-0"
-                    >
-                      {SUPPORTED_LANGUAGES.map((lang) => (
-                        <option key={lang.code} value={lang.code}>
-                          {lang.nativeLabel} ({lang.coverage === 'complete' ? 'Full' : 'Preview'})
-                        </option>
-                      ))}
-                    </select>
+                    <LanguageSelector
+                      variant="select"
+                      ariaLabel={t(buyerLanguage, 'settings.languageTitle')}
+                      disabled={savingPreferences || isSavingLanguage}
+                      onResult={(res) => {
+                        if (res.success) {
+                          showNotification(t(res.language, 'settings.saved'));
+                        } else {
+                          showNotification(res.error || t(res.language, 'settings.saveError'), 'error');
+                        }
+                      }}
+                    />
                   </div>
                   {getLanguageMeta(buyerLanguage).notice && (
                     <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">

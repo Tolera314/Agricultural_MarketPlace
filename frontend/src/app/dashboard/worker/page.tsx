@@ -49,6 +49,7 @@ import {
   TrendingDown,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
 import { AdminLocationViewModal } from '@/components/location/AdminLocationViewModal';
 import { ActiveDeliverySection } from '@/components/worker/ActiveDeliverySection';
@@ -2559,6 +2560,8 @@ function WorkerDashboardContent(props: any) {
               onLocationUpdated={() => loadDashboard()}
             />
 
+            <LanguageSelector />
+
             <ThemeToggle />
 
             <button
@@ -2763,11 +2766,23 @@ function WorkerDashboardContent(props: any) {
                 </label>
                 <div className="flex items-center justify-between p-3 rounded-xl bg-[#F8FAF9] dark:bg-[#12281E] border border-[#E8F0EB] dark:border-[#1E4130]">
                   <span className="font-bold text-[#0B3322] dark:text-[#EEFAF3]">Theme Mode</span>
-                  <ThemeToggle />
+                  <LanguageSelector />
+
+            <ThemeToggle />
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl bg-[#F8FAF9] dark:bg-[#12281E] border border-[#E8F0EB] dark:border-[#1E4130]">
-                  <span className="font-bold text-[#0B3322] dark:text-[#EEFAF3]">Language: Amharic (አማርኛ) / English</span>
-                  <span className="text-[#075C3B] dark:text-[#34D399] font-bold">English (Default)</span>
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#F8FAF9] dark:bg-[#12281E] border border-[#E8F0EB] dark:border-[#1E4130]">
+                  <span className="font-bold text-[#0B3322] dark:text-[#EEFAF3]">Preferred Language</span>
+                  <LanguageSelector
+                    variant="select"
+                    ariaLabel="Preferred Language"
+                    onResult={(res) => {
+                      showToast(
+                        res.success
+                          ? 'Language preference saved to your account'
+                          : res.error || 'Could not update language preference'
+                      );
+                    }}
+                  />
                 </div>
               </div>
             </div>

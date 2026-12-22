@@ -12,6 +12,7 @@ import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
+import { LanguageSelector } from '../../components/LanguageSelector';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
@@ -57,6 +58,9 @@ export default function LoginScreen() {
           </View>
           <Text style={styles.brandName}>AgriMarket</Text>
           <Text style={styles.brandTag}>Fresh from Ethiopian farms, to your door</Text>
+          <View style={{ marginTop: Spacing.md }}>
+            <LanguageSelector variant="compact" />
+          </View>
         </View>
 
         <View style={styles.card}>
