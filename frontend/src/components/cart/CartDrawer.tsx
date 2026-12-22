@@ -10,6 +10,7 @@ import { buyerApi } from '@/lib/buyerApi';
 import { paymentApi } from '@/lib/paymentApi';
 import { ETHIOPIAN_CITIES } from '@/lib/logisticsApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onClearCart,
 }) => {
   const { user, isAuthenticated } = useAuth();
+  const { t } = useLanguage();
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [buyerName, setBuyerName] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -80,12 +82,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       );
       setQuoteData(res?.data || null);
     } catch (err: any) {
-      setQuoteError(err?.message || 'Unable to fetch server freight quotation.');
+      setQuoteError(err?.message || t('cart.quoteError'));
       setQuoteData(null);
     } finally {
       setQuoteLoading(false);
     }
-  }, [isOpen, items, destinationCity, selectedCityMeta.lat, selectedCityMeta.lng]);
+  }, [isOpen, items, destinationCity, selectedCityMeta.lat, selectedCityMeta.lng, t]);
 
   useEffect(() => {
     fetchServerQuote();
@@ -116,7 +118,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     // Role check: Only Buyers (or admins) can create orders
     if (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
       setRoleErrorMessage(
-        `Orders can only be placed from a Customer (Buyer) account. You are currently signed in as ${user.role}.`
+        t('cart.roleError', { role: user.role })
       );
       return;
     }
@@ -127,7 +129,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!deliveryAddress.trim()) {
-      setOrderError('Please enter your delivery street address.');
+      setOrderError(t('cart.addressRequired'));
       return;
     }
 
@@ -179,14 +181,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           // Order exists in DB, clear cart so we don't create duplicate orders; allow retry in place.
           onClearCart();
           setPendingPaymentOrderId(createdOrder.id);
-          setChapaInitError('Chapa checkout link was not returned. Please retry payment below or from My Orders.');
+          setChapaInitError(t('cart.chapaNoLink'));
           setCheckoutStep('confirmed');
           return;
         } catch (chapaErr: any) {
           onClearCart();
           setPendingPaymentOrderId(createdOrder.id);
           setChapaInitError(
-            chapaErr?.message || 'Unable to start Chapa checkout right now. Your order is saved—retry payment below without creating a duplicate order.'
+            chapaErr?.message || t('cart.chapaUnavailable')
           );
           setCheckoutStep('confirmed');
           return;
@@ -198,7 +200,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     } catch (err: any) {
       const friendlyMessage = getHumanReadableErrorMessage(
         err,
-        'Unable to complete your order at this time. Please check available stock and try again.'
+        t('cart.orderErrorFallback')
       );
       setOrderError(friendlyMessage);
     } finally {
@@ -217,9 +219,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         window.location.href = chapaRes.data.checkoutUrl;
         return;
       }
-      setChapaInitError('Chapa checkout link was not returned. Please try again shortly.');
+      setChapaInitError(t('cart.chapaRetryNoLink'));
     } catch (err: any) {
-      setChapaInitError(err?.message || 'Unable to reach Chapa checkout. Please try again from My Orders.');
+      setChapaInitError(err?.message || t('cart.chapaRetryError'));
     } finally {
       setIsRetryingPayment(false);
     }
@@ -243,15 +245,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-[#173F35] dark:text-[#34D399]" />
             <h3 className="font-display font-bold text-lg text-[#173F35] dark:text-[#EDF7F1]">
-              {checkoutStep === 'cart' && 'Your Direct Farm Order'}
-              {checkoutStep === 'checkout' && 'Delivery Information'}
-              {checkoutStep === 'confirmed' && (chapaInitError ? 'Payment Action Required' : 'Order Confirmed')}
+              {checkoutStep === 'cart' && t('cart.title.cart')}
+              {checkoutStep === 'checkout' && t('cart.title.checkout')}
+              {checkoutStep === 'confirmed' && (chapaInitError ? t('cart.title.paymentPending') : t('cart.title.confirmed'))}
             </h3>
           </div>
           <button
             onClick={checkoutStep === 'confirmed' ? handleReset : onClose}
             className="p-1.5 rounded-lg text-[#68766C] dark:text-[#88A89A] hover:text-[#173F35] dark:hover:text-[#34D399] hover:bg-[#FAF8F5] dark:hover:bg-[#18352A] transition-colors cursor-pointer"
-            aria-label="Close cart"
+            aria-label={t('cart.closeAria')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -274,27 +276,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <ShoppingBag className="w-7 h-7" />
                   </div>
                   <div>
-                    <h4 className="font-bold text-[#173F35] dark:text-[#EDF7F1]">Your harvest bag is empty</h4>
+                    <h4 className="font-bold text-[#173F35] dark:text-[#EDF7F1]">{t('cart.emptyTitle')}</h4>
                     <p className="text-xs text-[#68766C] dark:text-[#88A89A] mt-1 max-w-xs mx-auto">
-                      Explore fresh seasonal harvests and direct farm produce to start an order.
+                      {t('cart.emptyBody')}
                     </p>
                   </div>
                   <button
                     onClick={onClose}
                     className="px-5 py-2.5 bg-[#173F35] hover:bg-[#103028] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-semibold rounded-xl cursor-pointer"
                   >
-                    Browse Local Produce
+                    {t('cart.browse')}
                   </button>
                 </div>
               ) : (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between text-xs text-[#68766C] dark:text-[#88A89A] pb-2 border-b border-[#E5EDE4] dark:border-[#1E3A2F]">
-                    <span>Items from verified local family farms</span>
+                    <span>{t('cart.itemsNote')}</span>
                     <button
                       onClick={onClearCart}
                       className="text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
                     >
-                      Clear all
+                      {t('cart.clearAll')}
                     </button>
                   </div>
 
@@ -330,7 +332,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             <button
                               onClick={() => onUpdateQuantity(item.product.id, item.quantity - 1)}
                               className="p-1 text-[#68766C] dark:text-[#88A89A] hover:text-[#173F35] dark:hover:text-white cursor-pointer"
-                              aria-label="Decrease quantity"
+                              aria-label={t('cart.decreaseQty')}
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
@@ -340,7 +342,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             <button
                               onClick={() => onUpdateQuantity(item.product.id, item.quantity + 1)}
                               className="p-1 text-[#68766C] dark:text-[#88A89A] hover:text-[#173F35] dark:hover:text-white cursor-pointer"
-                              aria-label="Increase quantity"
+                              aria-label={t('cart.increaseQty')}
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -350,7 +352,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                             className="text-[10px] text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 flex items-center gap-0.5 cursor-pointer mt-1"
                           >
                             <Trash2 className="w-3 h-3" />
-                            <span>Remove</span>
+                            <span>{t('cart.remove')}</span>
                           </button>
                         </div>
                       </div>
@@ -360,14 +362,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {/* Destination City Selector & Authoritative Route Evaluation */}
                   <div className="p-3 rounded-xl bg-white dark:bg-[#11221C] border border-[#E5EDE4] dark:border-[#1E3A2F] space-y-2.5 text-xs">
                     <div className="flex items-center justify-between">
-                      <label className="font-bold text-[#173F35] dark:text-[#EDF7F1]">Destination City</label>
+                      <label className="font-bold text-[#173F35] dark:text-[#EDF7F1]">{t('cart.destinationCity')}</label>
                       <button
                         type="button"
                         onClick={fetchServerQuote}
                         className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1 cursor-pointer hover:underline"
                       >
                         <RefreshCw className={`w-3 h-3 ${quoteLoading ? 'animate-spin' : ''}`} />
-                        Refresh Quote
+                        {t('cart.refreshQuote')}
                       </button>
                     </div>
                     <select
@@ -387,7 +389,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <div className="p-3.5 rounded-xl text-xs bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 space-y-1">
                       <div className="font-bold flex items-center gap-1.5">
                         <AlertCircle className="w-4 h-4 shrink-0" />
-                        <span>Route / Quantity Not Fulfillable</span>
+                        <span>{t('cart.unfulfillable')}</span>
                       </div>
                       <p>{quoteData?.unfulfillableReason}</p>
                       {quoteData?.suggestedAction && (
@@ -405,20 +407,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         {isBulkFreight ? (
                           <>
                             <div>
-                              <strong className="font-bold">Inter-City Freight ({quoteData?.originCity} &rarr; {quoteData?.destinationCity}):</strong> {totalWeightKg} kg · {transportBreakdown?.distanceKm || 0} km corridor ({transportBreakdown?.vehicleCategory?.replace(/_/g, ' ')})
+                              <strong className="font-bold">{t('cart.intercityFreight')} ({quoteData?.originCity} &rarr; {quoteData?.destinationCity}):</strong> {t('cart.freightSummary', { weight: String(totalWeightKg), distance: String(transportBreakdown?.distanceKm || 0), vehicle: String(transportBreakdown?.vehicleCategory?.replace(/_/g, ' ') || '') })}
                             </div>
                             {quoteData?.requiresAdminApproval && (
-                              <div className="text-[11px] font-semibold">Requires administrator review prior to dispatch.</div>
+                              <div className="text-[11px] font-semibold">{t('cart.requiresApproval')}</div>
                             )}
                             {transportBreakdown?.expiresAt && (
                               <div className="text-[10px] opacity-80 flex items-center gap-1">
-                                <Clock className="w-3 h-3" /> Quote valid until {new Date(transportBreakdown.expiresAt).toLocaleTimeString()} ({transportBreakdown.pricingPolicyVersion})
+                                <Clock className="w-3 h-3" /> {t('cart.quoteValidUntil', { time: new Date(transportBreakdown.expiresAt).toLocaleTimeString(), version: String(transportBreakdown.pricingPolicyVersion) })}
                               </div>
                             )}
                           </>
                         ) : (
                           <span>
-                            Routed via verified local courier in <strong className="font-semibold">{destinationCity}</strong>
+                            {t('cart.localCourier', { city: destinationCity })}
                           </span>
                         )}
                       </div>
@@ -445,48 +447,48 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               )}
               <div>
                 <label className="block text-xs font-bold text-[#173F35] dark:text-[#EDF7F1] mb-1">
-                  Recipient Name
+                  {t('cart.recipientName')}
                 </label>
                 <input
                   type="text"
                   required
                   value={buyerName}
                   onChange={(e) => setBuyerName(e.target.value)}
-                  placeholder="e.g. Abebech Tadesse"
+                  placeholder={t('cart.recipientPlaceholder')}
                   className="w-full text-xs p-3 rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-white dark:bg-[#11221C] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-1 focus:ring-[#39745A]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[#173F35] dark:text-[#EDF7F1] mb-1">
-                  Delivery Street Address
+                  {t('cart.streetAddress')}
                 </label>
                 <input
                   type="text"
                   required
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  placeholder="e.g. Bole Subcity, Woreda 03, House 412"
+                  placeholder={t('cart.addressPlaceholder')}
                   className="w-full text-xs p-3 rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-white dark:bg-[#11221C] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-1 focus:ring-[#39745A]"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[#173F35] dark:text-[#EDF7F1] mb-1">
-                  Delivery Notes / Gate Code (Optional)
+                  {t('cart.deliveryNotes')}
                 </label>
                 <textarea
                   rows={2}
                   value={deliveryNotes}
                   onChange={(e) => setDeliveryNotes(e.target.value)}
-                  placeholder="e.g. Call upon arrival at compound gate"
+                  placeholder={t('cart.notesPlaceholder')}
                   className="w-full text-xs p-3 rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-white dark:bg-[#11221C] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-1 focus:ring-[#39745A]"
                 />
               </div>
 
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-[#173F35] dark:text-[#EDF7F1]">
-                  Payment Method
+                  {t('cart.paymentMethod')}
                 </label>
                 <div className="grid grid-cols-1 gap-2 text-xs">
                   <label
@@ -508,11 +510,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-[#173F35] dark:text-[#EDF7F1]">Chapa Gateway</span>
                         <span className="text-[10px] font-bold text-[#075C3B] dark:text-[#34D399] bg-emerald-100 dark:bg-[#163E2B] px-2 py-0.5 rounded-full">
-                          Recommended
+                          {t('cart.recommended')}
                         </span>
                       </div>
                       <p className="text-[11px] text-[#68766C] dark:text-[#88A89A] mt-0.5">
-                        Telebirr, CBE Birr, Awash, or Card via Chapa secure escrow.
+                        {t('cart.chapaDesc')}
                       </p>
                     </div>
                   </label>
@@ -534,10 +536,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#173F35] dark:text-[#EDF7F1]">Cash on Delivery (COD)</span>
+                        <span className="font-bold text-[#173F35] dark:text-[#EDF7F1]">{t('cart.cod')}</span>
                       </div>
                       <p className="text-[11px] text-[#68766C] dark:text-[#88A89A] mt-0.5">
-                        Pay cash directly to the verified courier upon produce arrival.
+                        {t('cart.codDesc')}
                       </p>
                     </div>
                   </label>
@@ -565,20 +567,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   chapaInitError ? 'text-amber-600 dark:text-amber-400' : 'text-[#39745A] dark:text-[#34D399]'
                 }`}>
                   {chapaInitError
-                    ? 'Order Saved — Payment Pending'
+                    ? t('cart.status.paymentPending')
                     : orderStatusResult === 'PENDING_APPROVAL'
-                    ? 'Pending Administrator Approval'
-                    : 'Order Placed Successfully'}
+                    ? t('cart.status.pendingApproval')
+                    : t('cart.status.placed')}
                 </span>
                 <h4 className="font-display text-2xl font-bold text-[#173F35] dark:text-[#EDF7F1] mt-1">
                   {chapaInitError
-                    ? 'Complete Chapa Payment'
+                    ? t('cart.headline.paymentPending')
                     : orderStatusResult === 'PENDING_APPROVAL'
-                    ? 'Inventory Reserved — Under Review'
-                    : 'Direct Harvest Reserved'}
+                    ? t('cart.headline.pendingApproval')
+                    : t('cart.headline.placed')}
                 </h4>
                 <p className="text-xs text-[#68766C] dark:text-[#88A89A] mt-1">
-                  Reference: <strong className="font-mono text-[#173F35] dark:text-[#34D399]">{orderRef}</strong>
+                  {t('cart.reference')} <strong className="font-mono text-[#173F35] dark:text-[#34D399]">{orderRef}</strong>
                 </p>
               </div>
 
@@ -597,14 +599,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       ) : (
                         <RefreshCw className="w-4 h-4" />
                       )}
-                      <span>{isRetryingPayment ? 'Opening Chapa...' : 'Retry Payment via Chapa'}</span>
+                      <span>{isRetryingPayment ? t('cart.openingChapa') : t('cart.retryPayment')}</span>
                     </button>
                     <Link
                       href="/dashboard/buyer?tab=orders"
                       onClick={handleReset}
                       className="w-full py-2 px-4 rounded-xl border border-amber-300 dark:border-amber-700 text-center font-semibold hover:bg-amber-100/50 dark:hover:bg-amber-900/20"
                     >
-                      View Order in My Orders
+                      {t('cart.viewInOrders')}
                     </Link>
                   </div>
                 </div>
@@ -612,19 +614,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
               <div className="bg-white dark:bg-[#11221C] p-4 rounded-2xl border border-[#E5EDE4] dark:border-[#1E3A2F] text-left space-y-2 text-xs">
                 <div className="font-semibold text-[#173F35] dark:text-[#EDF7F1] pb-1 border-b border-[#E5EDE4] dark:border-[#1E3A2F]">
-                  Dispatch Timeline:
+                  {t('cart.timeline')}
                 </div>
                 <div className="flex items-center gap-2 text-[#252B26] dark:text-[#E8F7EE]">
                   <span className="w-2 h-2 rounded-full bg-[#39745A] dark:bg-[#34D399]" />
-                  <span>Harvest packing scheduled at producer gate</span>
+                  <span>{t('cart.timeline1')}</span>
                 </div>
                 <div className="flex items-center gap-2 text-[#68766C] dark:text-[#88A89A]">
                   <span className="w-2 h-2 rounded-full bg-[#E5EDE4] dark:bg-[#1E3A2F]" />
-                  <span>Proximity courier dispatch: Within 3 hours</span>
+                  <span>{t('cart.timeline2')}</span>
                 </div>
                 <div className="flex items-center gap-2 text-[#68766C] dark:text-[#88A89A]">
                   <span className="w-2 h-2 rounded-full bg-[#E5EDE4] dark:bg-[#1E3A2F]" />
-                  <span>Doorstep delivery to: {deliveryAddress || 'Selected Address'}</span>
+                  <span>{t('cart.timeline3', { address: deliveryAddress || t('cart.selectedAddress') })}</span>
                 </div>
               </div>
 
@@ -632,7 +634,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 onClick={handleReset}
                 className="w-full py-3 bg-[#173F35] dark:bg-[#10B981] hover:bg-[#103028] text-white text-xs font-semibold rounded-xl cursor-pointer"
               >
-                Return to Marketplace
+                {t('cart.returnToMarketplace')}
               </button>
             </div>
           )}
@@ -643,40 +645,40 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           <div className="p-5 bg-white dark:bg-[#0E1C17] border-t border-[#E5EDE4] dark:border-[#1E3A2F] space-y-3">
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-[#68766C] dark:text-[#88A89A]">
-                <span>Produce Total (100% to farmers)</span>
+                <span>{t('cart.produceTotal')}</span>
                 <span className="font-medium text-[#252B26] dark:text-[#EDF7F1] tabular-nums">ETB {subtotal.toFixed(2)}</span>
               </div>
               {isBulkFreight && transportBreakdown ? (
                 <>
                   <div className="flex justify-between text-[#68766C] dark:text-[#88A89A]">
-                    <span>Base Pickup &amp; Distance Freight</span>
+                    <span>{t('cart.baseFreight')}</span>
                     <span className="font-medium text-[#252B26] dark:text-[#EDF7F1] tabular-nums">
                       ETB {(Number(transportBreakdown.basePickupFee || 0) + Number(transportBreakdown.distanceCharge || 0) + Number(transportBreakdown.weightCharge || 0)).toFixed(2)}
                     </span>
                   </div>
                   <div className="flex justify-between text-[#68766C] dark:text-[#88A89A]">
-                    <span>Loading &amp; Logistics Coordination</span>
+                    <span>{t('cart.loadingCoordination')}</span>
                     <span className="font-medium text-[#252B26] dark:text-[#EDF7F1] tabular-nums">
                       ETB {(Number(loadingFee) + Number(transportBreakdown.platformLogisticsCommission || 0) + Number(transportBreakdown.multiStopSurcharge || 0)).toFixed(2)}
                     </span>
                   </div>
                   <div className="flex justify-between font-semibold text-[#173F35] dark:text-[#34D399]">
-                    <span>Total Fixed Transportation Charge</span>
+                    <span>{t('cart.totalTransport')}</span>
                     <span className="tabular-nums">ETB {Number(deliveryFee).toFixed(2)}</span>
                   </div>
                 </>
               ) : (
                 <div className="flex justify-between text-[#68766C] dark:text-[#88A89A]">
-                  <span>Local Proximity Delivery Courier</span>
+                  <span>{t('cart.localCourierFee')}</span>
                   <span className="font-medium text-[#252B26] dark:text-[#EDF7F1] tabular-nums">ETB {Number(deliveryFee).toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between text-[#68766C] dark:text-[#88A89A]">
-                <span>Marketplace Service Commission (5%)</span>
+                <span>{t('cart.commission')}</span>
                 <span className="font-medium text-[#252B26] dark:text-[#EDF7F1] tabular-nums">ETB {Number(platformFee).toFixed(2)}</span>
               </div>
               <div className="pt-2 border-t border-[#E5EDE4] dark:border-[#1E3A2F] flex justify-between font-bold text-[#173F35] dark:text-[#34D399] text-sm">
-                <span>Total Payable Amount</span>
+                <span>{t('cart.totalPayable')}</span>
                 <span className="tabular-nums">ETB {Number(total).toFixed(2)}</span>
               </div>
             </div>
@@ -687,7 +689,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 disabled={isUnfulfillable || quoteLoading}
                 className="w-full py-3 bg-[#173F35] hover:bg-[#103028] disabled:opacity-50 dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-semibold rounded-xl flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-colors"
               >
-                <span>{isUnfulfillable ? 'Adjust Route or Quantity to Continue' : 'Proceed to Delivery Details'}</span>
+                <span>{isUnfulfillable ? t('cart.adjustRoute') : t('cart.proceed')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
@@ -697,7 +699,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   onClick={() => setCheckoutStep('cart')}
                   className="w-1/3 py-3 border border-[#E5EDE4] dark:border-[#1E3A2F] text-xs font-semibold text-[#173F35] dark:text-[#EDF7F1] rounded-xl hover:bg-[#FAF8F5] dark:hover:bg-[#162D24] cursor-pointer"
                 >
-                  Back
+                  {t('cart.back')}
                 </button>
                 <button
                   type="button"
@@ -708,10 +710,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   {isSubmittingOrder ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Placing Order...</span>
+                      <span>{t('cart.placing')}</span>
                     </>
                   ) : (
-                    <span>Place Direct Order</span>
+                    <span>{t('cart.placeOrder')}</span>
                   )}
                 </button>
               </div>
@@ -719,7 +721,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#68766C] dark:text-[#88A89A]">
               <ShieldCheck className="w-3.5 h-3.5 text-[#39745A] dark:text-[#34D399]" />
-              <span>100% farm gate price guarantee</span>
+              <span>{t('cart.guarantee')}</span>
             </div>
           </div>
         )}
