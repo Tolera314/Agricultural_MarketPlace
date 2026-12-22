@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Search, Bell, LogOut, Shield, Menu } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -121,7 +122,8 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
           <Bell className="w-5 h-5" />
         </button>
 
-        {/* Theme Toggle */}
+        {/* Language Switcher & Theme Toggle */}
+        <LanguageSelector />
         <ThemeToggle />
 
         {/* User Profile Badge */}

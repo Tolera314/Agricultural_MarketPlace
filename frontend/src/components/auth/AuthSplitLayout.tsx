@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowLeft, ShieldCheck, Truck, Users } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 
 export interface AuthSplitLayoutProps {
   /** Which side the hero landscape image panel appears on desktop (`lg:`). */
@@ -155,7 +156,10 @@ export function AuthSplitLayout({
             <ArrowLeft className="w-5 h-5" />
           </Link>
           <AgriMarketBrandMark />
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <LanguageSelector />
+            <ThemeToggle />
+          </div>
         </header>
 
         <div className="lg:hidden relative w-full h-36 sm:h-44 overflow-hidden shrink-0 pointer-events-none">
@@ -170,8 +174,9 @@ export function AuthSplitLayout({
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-white/40 to-white dark:via-[#08150F]/60 dark:to-[#08150F]" />
         </div>
 
-        {/* Desktop Subtle Top-Right Theme Control (No Language Selector) */}
-        <div className="hidden lg:flex items-center justify-end px-8 pt-6">
+        {/* Desktop Top-Right Language & Theme Controls */}
+        <div className="hidden lg:flex items-center justify-end gap-2 px-8 pt-6">
+          <LanguageSelector />
           <ThemeToggle />
         </div>
 

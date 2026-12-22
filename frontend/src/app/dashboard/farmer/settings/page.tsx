@@ -10,10 +10,12 @@ import {
   Loader2,
   Save,
   CheckCircle2,
+  Languages,
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
 import { useAuth } from '@/context/AuthContext';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 
 export default function SettingsPage(props: any) {
   const { openSidebar } = useDashboardSidebar();
@@ -131,6 +133,34 @@ export default function SettingsPage(props: any) {
             Preferences successfully saved and synchronized.
           </div>
         )}
+
+        {/* Language Preference */}
+        <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 p-6 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-extrabold text-sm text-gray-800 dark:text-white flex items-center gap-2">
+                <Languages className="w-4 h-4 text-emerald-600" />
+                Preferred Language
+              </h2>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                Saved to your AgriMarket account and synced across web and mobile
+              </p>
+            </div>
+            <LanguageSelector
+              variant="pills"
+              ariaLabel="Preferred Language"
+              onResult={(res) => {
+                if (res.success) {
+                  setSaveError(null);
+                  setSaveSuccess(true);
+                  setTimeout(() => setSaveSuccess(false), 4000);
+                } else {
+                  setSaveError(res.error || 'Failed to save language preference.');
+                }
+              }}
+            />
+          </div>
+        </div>
 
         {/* Notifications */}
         <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 p-6 shadow-xs space-y-4">
