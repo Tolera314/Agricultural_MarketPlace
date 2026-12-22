@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { updateUserPreferences } from '@/lib/auth';
+import { updateUserPreferences, type AuthMutationResult, type AuthUser } from '@/lib/auth';
 import {
   DEFAULT_LANGUAGE,
   LANGUAGE_CACHE_KEY,
@@ -41,6 +41,102 @@ function applyHtmlDocumentLanguage(lang: SupportedLanguage): void {
   if (typeof document === 'undefined') return;
   if (document.documentElement) {
     document.documentElement.lang = lang;
+  }
+}
+
+/**
+ * Resolve the language a web session should start with: the authenticated
+ * account's `preferredLanguage` when present and supported, otherwise the
+ * guest's locally cached choice.
+ */
+export function resolveInitialWebLanguage(
+  user?: Pick<AuthUser, 'preferredLanguage'> | null
+): SupportedLanguage {
+  const preferred = user?.preferredLanguage;
+  return preferred === 'am' || preferred === 'om' || preferred === 'en'
+    ? preferred
+    : readCachedLanguage();
+}
+
+export interface PerformWebLanguageChangeParams {
+  next: SupportedLanguage | string;
+  previous: SupportedLanguage;
+  isAuthenticated: boolean;
+  user: AuthUser | null;
+  applyLocal: (lang: SupportedLanguage, persist?: boolean) => void;
+  setUser: (user: AuthUser) => void;
+  syncPreference: (
+    payload: { preferredLanguage: SupportedLanguage }
+  ) => Promise<AuthMutationResult<AuthUser>>;
+  isLatestSeq: () => boolean;
+}
+
+/**
+ * Core language-switch flow shared by the provider and tests: apply locally
+ * right away, persist to the account preference only when authenticated, and
+ * roll back to `previous` if the preference sync fails or throws.
+ */
+export async function performWebLanguageChange({
+  next,
+  previous,
+  isAuthenticated,
+  user,
+  applyLocal,
+  setUser,
+  syncPreference,
+  isLatestSeq,
+}: PerformWebLanguageChangeParams): Promise<LanguageChangeResult> {
+  const target = normalizeLanguage(next);
+
+  if (!isLatestSeq()) {
+    return {
+      language: previous,
+      success: false,
+      error: translateWithLang(previous, 'settings.saveError'),
+    };
+  }
+
+  applyLocal(target, true);
+
+  if (!isAuthenticated) {
+    return { language: target, success: true };
+  }
+
+  try {
+    const res = await syncPreference({ preferredLanguage: target });
+    const latest = isLatestSeq();
+    if (!res.success) {
+      if (latest) {
+        applyLocal(previous, true);
+      }
+      return {
+        language: latest ? previous : target,
+        success: false,
+        error: res.error || translateWithLang(previous, 'settings.saveError'),
+      };
+    }
+
+    if (latest) {
+      if (res.data) {
+        setUser({
+          ...res.data,
+          preferredLanguage: normalizeLanguage(res.data.preferredLanguage || target),
+        });
+      } else if (user) {
+        setUser({ ...user, preferredLanguage: target });
+      }
+    }
+
+    return { language: target, success: true };
+  } catch {
+    if (isLatestSeq()) {
+      applyLocal(previous, true);
+    }
+    return {
+      language: isLatestSeq() ? previous : target,
+      success: false,
+      error: translateWithLang(previous, 'settings.saveError'),
+    };
   }
 }
 
@@ -93,8 +189,7 @@ export function LanguageProvider({
     if (user) {
       hasSyncedUserRef.current = true;
       if (inFlightRef.current === 0) {
-        const accountLang = normalizeLanguage(user.preferredLanguage);
-        applyLanguageLocally(accountLang, true);
+        applyLanguageLocally(resolveInitialWebLanguage(user), true);
       }
     } else {
       hasSyncedUserRef.current = false;
@@ -115,57 +210,30 @@ export function LanguageProvider({
 
   const setLanguage = useCallback(
     async (next: SupportedLanguage | string): Promise<LanguageChangeResult> => {
-      const target = normalizeLanguage(next);
       const prev = languageRef.current;
       const seq = ++mutationSeqRef.current;
 
-      applyLanguageLocally(target, true);
-
-      if (!isAuthenticated) {
-        return { language: target, success: true };
+      if (isAuthenticated) {
+        inFlightRef.current += 1;
+        setIsSavingLanguage(true);
       }
-
-      inFlightRef.current += 1;
-      setIsSavingLanguage(true);
       try {
-        const res = await syncPreference({ preferredLanguage: target });
-        if (!res.success) {
-          if (mutationSeqRef.current === seq) {
-            applyLanguageLocally(prev, true);
-          }
-          return {
-            language: mutationSeqRef.current === seq ? prev : languageRef.current,
-            success: false,
-            error: res.error || translateWithLang(prev, 'settings.saveError'),
-          };
-        }
-
-        if (res.data) {
-          setUser({
-            ...res.data,
-            preferredLanguage: normalizeLanguage(res.data.preferredLanguage || target),
-          });
-        } else if (user) {
-          setUser({
-            ...user,
-            preferredLanguage: target,
-          });
-        }
-
-        return { language: target, success: true };
-      } catch {
-        if (mutationSeqRef.current === seq) {
-          applyLanguageLocally(prev, true);
-        }
-        return {
-          language: mutationSeqRef.current === seq ? prev : languageRef.current,
-          success: false,
-          error: translateWithLang(prev, 'settings.saveError'),
-        };
+        return await performWebLanguageChange({
+          next,
+          previous: prev,
+          isAuthenticated,
+          user,
+          applyLocal: applyLanguageLocally,
+          setUser,
+          syncPreference: (payload) => syncPreference(payload),
+          isLatestSeq: () => mutationSeqRef.current === seq,
+        });
       } finally {
-        inFlightRef.current = Math.max(0, inFlightRef.current - 1);
-        if (inFlightRef.current === 0) {
-          setIsSavingLanguage(false);
+        if (isAuthenticated) {
+          inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+          if (inFlightRef.current === 0) {
+            setIsSavingLanguage(false);
+          }
         }
       }
     },
