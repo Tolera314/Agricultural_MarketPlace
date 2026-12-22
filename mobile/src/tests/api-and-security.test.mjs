@@ -257,3 +257,134 @@ test('mobile i18n advertises English full coverage and partial preview fallback 
   assert.equal(t('om', 'checkout.payWithChapa'), 'Chapa’n Online Kaffali (Telebirr, CBE Birr, Kaardii)');
   assert.equal(t('am', 'guest.signInPromptTitle'), 'Sign in to continue');
 });
+
+test('Mobile LanguageProvider, LanguageSelector, AsyncStorage persistence across restart, auth sync, and rollback work cleanly', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AuthProvider } = await import('../contexts/AuthContext.tsx');
+  const {
+    LANGUAGE_STORAGE_KEY,
+    LanguageProvider,
+    performMobileLanguageChange,
+    readStoredLanguage,
+    setLanguageStorage,
+    useLanguage,
+  } = await import('../contexts/LanguageContext.tsx');
+  const { LanguageSelector } = await import('../components/LanguageSelector.tsx');
+
+  const store = new Map();
+  setLanguageStorage({
+    getItem: async (k) => (store.has(k) ? store.get(k) : null),
+    setItem: async (k, v) => {
+      store.set(k, String(v));
+    },
+    removeItem: async (k) => {
+      store.delete(k);
+    },
+  });
+
+  function MobileProbe() {
+    const { language, t, orderedLanguages } = useLanguage();
+    return React.createElement(
+      'div',
+      { 'data-lang': language, 'data-labels': orderedLanguages.map((l) => l.nativeLabel).join('|') },
+      t('settings.preferencesTitle'),
+      ' | ',
+      t('guest.signInPromptTitle')
+    );
+  }
+
+  const html = renderToStaticMarkup(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(
+        LanguageProvider,
+        { initialLanguage: 'om' },
+        React.createElement(MobileProbe, null),
+        React.createElement(LanguageSelector, { variant: 'pills' }),
+        React.createElement(LanguageSelector, { variant: 'compact' })
+      )
+    )
+  );
+  assert.match(html, /data-lang="om"/);
+  assert.match(html, /data-labels="English\|Afaan Oromoo\|አማርኛ"/);
+  assert.match(html, /Afaaniifi Beeksisa/);
+  assert.match(html, /Sign in to continue/);
+
+  // Guest change writes AsyncStorage and survives simulated app restart
+  let currentLang = 'en';
+  let apiCalls = 0;
+  const guestRes = await performMobileLanguageChange({
+    next: 'am',
+    previous: 'en',
+    isAuthenticated: false,
+    user: null,
+    applyLocal: (lang) => {
+      currentLang = lang;
+    },
+    updateUserState: async () => {},
+    syncPreference: async () => {
+      apiCalls += 1;
+      return { success: true };
+    },
+    isLatestSeq: () => true,
+  });
+  assert.equal(guestRes.success, true);
+  assert.equal(currentLang, 'am');
+  assert.equal(apiCalls, 0);
+  assert.equal(store.get(LANGUAGE_STORAGE_KEY), 'am');
+  assert.equal(await readStoredLanguage(), 'am');
+
+  // Authenticated change syncs via /api/auth/preferences and persists in user state + AsyncStorage
+  let savedUser = null;
+  const authRes = await performMobileLanguageChange({
+    next: 'om',
+    previous: 'am',
+    isAuthenticated: true,
+    user: { id: 'm1', fullName: 'Mobile Buyer', role: 'BUYER', isVerified: true, preferredLanguage: 'am' },
+    applyLocal: (lang) => {
+      currentLang = lang;
+    },
+    updateUserState: async (u) => {
+      savedUser = u;
+    },
+    syncPreference: async (input) => {
+      apiCalls += 1;
+      return {
+        success: true,
+        data: {
+          preferredLanguage: input.preferredLanguage,
+          orderSmsUpdates: true,
+          user: { id: 'm1', fullName: 'Mobile Buyer', role: 'BUYER', isVerified: true, preferredLanguage: input.preferredLanguage },
+        },
+      };
+    },
+    isLatestSeq: () => true,
+  });
+  assert.equal(authRes.success, true);
+  assert.equal(apiCalls, 1);
+  assert.equal(currentLang, 'om');
+  assert.equal(savedUser?.preferredLanguage, 'om');
+  assert.equal(store.get(LANGUAGE_STORAGE_KEY), 'om');
+
+  // Rollback if preference API throws
+  const failRes = await performMobileLanguageChange({
+    next: 'am',
+    previous: 'om',
+    isAuthenticated: true,
+    user: savedUser,
+    applyLocal: (lang) => {
+      currentLang = lang;
+    },
+    updateUserState: async () => {},
+    syncPreference: async () => {
+      throw new Error('Request failed');
+    },
+    isLatestSeq: () => true,
+  });
+  assert.equal(failRes.success, false);
+  assert.equal(failRes.language, 'om');
+  assert.equal(currentLang, 'om');
+  assert.equal(store.get(LANGUAGE_STORAGE_KEY), 'om');
+});

@@ -33,6 +33,7 @@ import { farmerApi } from '@/lib/farmerApi';
 import { useAuth } from '@/context/AuthContext';
 import { getCachedUserProfile } from '@/lib/auth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { LanguageSelector } from '@/components/layout/LanguageSelector';
 
 // ────────────────────────────────────────────────────────────
 // ────────────────────────────────────────────────────────────
@@ -809,6 +810,7 @@ export default function FarmerDashboardContent({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <LanguageSelector />
           {/* Notification bell + live dropdown */}
           <div className="relative" ref={notifRef}>
             <button

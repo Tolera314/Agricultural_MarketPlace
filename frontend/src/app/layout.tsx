@@ -3,6 +3,7 @@ import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { PwaRegistrar } from '@/components/pwa/PwaRegistrar';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
 
@@ -72,6 +73,10 @@ export default function RootLayout({
                 } else {
                   document.documentElement.classList.remove('dark');
                 }
+                const storedLang = localStorage.getItem('agrimarket_lang');
+                if (storedLang === 'am' || storedLang === 'om' || storedLang === 'en') {
+                  document.documentElement.lang = storedLang;
+                }
               } catch (e) {}
             `,
           }}
@@ -80,11 +85,13 @@ export default function RootLayout({
       <body className="antialiased selection:bg-emerald-500/20 selection:text-emerald-800 dark:selection:text-emerald-300">
         <ThemeProvider>
           <AuthProvider>
-            <CartProvider>
-              <PwaRegistrar />
-              <PwaInstallPrompt />
-              {children}
-            </CartProvider>
+            <LanguageProvider>
+              <CartProvider>
+                <PwaRegistrar />
+                <PwaInstallPrompt />
+                {children}
+              </CartProvider>
+            </LanguageProvider>
           </AuthProvider>
         </ThemeProvider>
       </body>

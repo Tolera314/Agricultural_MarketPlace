@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Avatar, Button, Card, Divider, Row } from '../../components/ui';
+import { LanguageSelector } from '../../components/LanguageSelector';
 import { Colors, FontSize, Spacing } from '../../constants/theme';
 
 export default function BuyerProfileScreen() {
@@ -25,6 +26,11 @@ export default function BuyerProfileScreen() {
           <Divider />
           <Button title="Sign In" onPress={() => router.push('/(auth)/login')} />
           <Button title="Create Account" variant="outline" onPress={() => router.push('/(auth)/register')} />
+        </Card>
+        <Card style={{ marginTop: Spacing.md, gap: Spacing.sm }}>
+          <Text style={styles.sectionTitle}>Preferred Language</Text>
+          <Divider />
+          <LanguageSelector variant="pills" />
         </Card>
       </ScrollView>
     );
