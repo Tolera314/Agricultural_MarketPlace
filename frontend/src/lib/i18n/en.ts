@@ -50,6 +50,8 @@ export const EN_DICTIONARY = {
   'common.loading': 'Loading...',
   'common.save': 'Save',
   'common.revoke': 'Revoke',
+  'common.enterDetails': 'Enter details...',
+  'common.userAvatar': 'User avatar',
   'common.cancel': 'Cancel',
   'nav.home': 'Home',
   'nav.categories': 'Categories',

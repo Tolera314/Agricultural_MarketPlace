@@ -51,6 +51,8 @@ export const OM_DICTIONARY: TranslationDictionary = {
   'common.loading': 'Fe’ataa jira...',
   'common.save': 'Olkaa’i',
   'common.revoke': 'Haquu',
+  'common.enterDetails': 'Details galchi...',
+  'common.userAvatar': 'Avatar Fayyadamaa',
   'common.cancel': 'Haqi',
   'nav.home': 'Mana',
   'nav.categories': 'Ramaddiiwwan',

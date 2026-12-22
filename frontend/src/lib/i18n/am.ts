@@ -51,6 +51,8 @@ export const AM_DICTIONARY: TranslationDictionary = {
   'common.loading': 'በመጫን ላይ...',
   'common.save': 'አስቀምጥ',
   'common.revoke': 'ሰርዝ',
+  'common.enterDetails': 'ዝርዝሮችን ያስገቡ...',
+  'common.userAvatar': 'የተጠቃሚ አቫታር',
   'common.cancel': 'ሰርዝ',
   'nav.home': 'መነሻ',
   'nav.categories': 'ምድቦች',

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { AlertTriangle, X, Loader2 } from 'lucide-react';
+import { useT } from '@/context/LanguageContext';
 
 interface ActionDialogModalProps {
   open: boolean;
@@ -23,13 +24,14 @@ export function ActionDialogModal({
   title,
   description,
   defaultValue = '',
-  placeholder = 'Enter details...',
+  placeholder,
   confirmLabel = 'Confirm',
   danger = false,
   loading = false,
   onConfirm,
   onClose,
 }: ActionDialogModalProps) {
+  const t = useT();
   const [value, setValue] = useState(defaultValue);
 
   useEffect(() => {
@@ -75,7 +77,7 @@ export function ActionDialogModal({
               autoFocus
               value={value}
               onChange={(e) => setValue(e.target.value)}
-              placeholder={placeholder}
+              placeholder={placeholder ?? t('common.enterDetails')}
               className="w-full p-3 rounded-xl border border-[#E3EAE5] dark:border-[#163D2F] bg-[#F4F7F5] dark:bg-[#071912] focus:outline-none focus:border-[#10B981]"
             />
           )}
