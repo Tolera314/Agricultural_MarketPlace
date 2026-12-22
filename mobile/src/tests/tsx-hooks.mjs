@@ -13,6 +13,14 @@ const MOCK_MODULES = {
     export const StyleSheet = { create: (s) => s, absoluteFill: {} };
     export const View = (p) => React.createElement('div', p, p.children);
     export const ScrollView = (p) => React.createElement('div', p, p.children);
+    export const FlatList = (p) =>
+      React.createElement(
+        'div',
+        null,
+        p.ListHeaderComponent || null,
+        Array.isArray(p.data) ? p.data.map((item, idx) => p.renderItem({ item, index: idx })) : null,
+        p.ListFooterComponent || null
+      );
     export const KeyboardAvoidingView = (p) => React.createElement('div', p, p.children);
     export const Modal = (p) => p.visible ? React.createElement('div', { 'data-modal': 'true' }, p.children) : null;
     export const Text = (p) => React.createElement('span', p, p.children);
