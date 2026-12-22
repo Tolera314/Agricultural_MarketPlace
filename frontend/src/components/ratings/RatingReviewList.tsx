@@ -4,6 +4,7 @@ import React from 'react';
 import { Star, BadgeCheck, MessageSquareQuote, ChevronLeft, ChevronRight } from 'lucide-react';
 import { resolveBackendMediaUrl } from '@/lib/socialApi';
 import type { ReviewItemData } from '@/lib/ratingApi';
+import { useT } from '@/context/LanguageContext';
 
 interface RatingReviewListProps {
   reviews: ReviewItemData[];
@@ -20,8 +21,10 @@ export function RatingReviewList({
   totalPages = 1,
   onPageChange,
   loading = false,
-  emptyMessage = 'No customer reviews have been submitted yet.',
+  emptyMessage,
 }: RatingReviewListProps) {
+  const t = useT();
+  const resolvedEmpty = emptyMessage ?? t('rating.empty');
   if (loading) {
     return (
       <div className="space-y-3">
@@ -42,7 +45,7 @@ export function RatingReviewList({
     return (
       <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40 p-6 text-center">
         <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          {emptyMessage}
+          {resolvedEmpty}
         </p>
       </div>
     );
@@ -79,12 +82,12 @@ export function RatingReviewList({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                      {item.reviewer?.fullName || 'Verified Customer'}
+                      {item.reviewer?.fullName || t('rating.verifiedCustomer')}
                     </span>
                     {item.isVerified && (
                       <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
                         <BadgeCheck className="h-3 w-3" />
-                        Verified Order
+                        {t('rating.verifiedOrder')}
                       </span>
                     )}
                   </div>
@@ -99,7 +102,7 @@ export function RatingReviewList({
                 </div>
               </div>
 
-              <div className="flex items-center gap-0.5 shrink-0" aria-label={`${item.rating} stars`}>
+              <div className="flex items-center gap-0.5 shrink-0" aria-label={t('rating.starsLabel', { rating: String(item.rating) })}>
                 {[1, 2, 3, 4, 5].map((s) => (
                   <Star
                     key={s}
@@ -124,7 +127,7 @@ export function RatingReviewList({
                 <MessageSquareQuote className="h-4 w-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="text-xs font-semibold text-emerald-900 dark:text-emerald-300">
-                    Farmer Response
+                    {t('rating.farmerResponse')}
                   </div>
                   <p className="text-xs sm:text-sm text-emerald-800 dark:text-emerald-200 mt-0.5">
                     {item.reply}
@@ -145,10 +148,10 @@ export function RatingReviewList({
             className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 disabled:opacity-40"
           >
             <ChevronLeft className="h-4 w-4" />
-            Previous
+            {t('common.previous')}
           </button>
           <span className="text-xs text-zinc-500 dark:text-zinc-400">
-            Page {page} of {totalPages}
+            {t('rating.pageOf', { page: String(page), total: String(totalPages) })}
           </span>
           <button
             type="button"
@@ -156,7 +159,7 @@ export function RatingReviewList({
             onClick={() => onPageChange(page + 1)}
             className="inline-flex items-center gap-1 rounded-xl border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 disabled:opacity-40"
           >
-            Next
+            {t('common.next')}
             <ChevronRight className="h-4 w-4" />
           </button>
         </div>

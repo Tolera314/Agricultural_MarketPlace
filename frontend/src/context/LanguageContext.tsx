@@ -15,7 +15,9 @@ import {
   writeCachedLanguage,
   type LanguageMetadata,
   type SupportedLanguage,
+  type TranslateFallbackOrVars,
   type TranslationKey,
+  type TranslationVars,
 } from '@/lib/i18n';
 
 export interface LanguageChangeResult {
@@ -27,7 +29,11 @@ export interface LanguageChangeResult {
 export interface LanguageContextValue {
   language: SupportedLanguage;
   setLanguage: (next: SupportedLanguage | string) => Promise<LanguageChangeResult>;
-  t: (key: TranslationKey | (string & {}), fallback?: string) => string;
+  t: (
+    key: TranslationKey | (string & {}),
+    fallbackOrVars?: TranslateFallbackOrVars,
+    vars?: TranslationVars
+  ) => string;
   isSavingLanguage: boolean;
   isHydrated: boolean;
   languages: readonly LanguageMetadata[];
@@ -241,8 +247,11 @@ export function LanguageProvider({
   );
 
   const t = useCallback(
-    (key: TranslationKey | (string & {}), fallback?: string) =>
-      translateWithLang(language, key, fallback),
+    (
+      key: TranslationKey | (string & {}),
+      fallbackOrVars?: TranslateFallbackOrVars,
+      vars?: TranslationVars
+    ) => translateWithLang(language, key, fallbackOrVars, vars),
     [language]
   );
 
@@ -279,4 +288,19 @@ export function useLanguage(): LanguageContextValue {
  */
 export function useOptionalLanguage(): LanguageContextValue | null {
   return useContext(LanguageContext) ?? null;
+}
+
+/**
+ * Provider-safe translation hook. Falls back to English when no
+ * LanguageProvider is present (e.g. standalone SSR tests).
+ */
+export function useT(): LanguageContextValue['t'] {
+  const ctx = useOptionalLanguage();
+  return useMemo(
+    () =>
+      ctx?.t ??
+      ((key: TranslationKey | (string & {}), fallbackOrVars?: TranslateFallbackOrVars, vars?: TranslationVars) =>
+        translateWithLang('en', key, fallbackOrVars, vars)),
+    [ctx]
+  );
 }

@@ -11,6 +11,7 @@ import { DeliveryRoute } from './DeliveryRoute';
 import { LocationStatusIndicator } from './LocationStatusIndicator';
 import { DistanceInformation } from './DistanceInformation';
 import type { LatLngPoint } from './mapConfig';
+import { useT } from '@/context/LanguageContext';
 
 export interface LiveTrackingMapProps {
   targetId: string;
@@ -23,10 +24,11 @@ export interface LiveTrackingMapProps {
 export function LiveTrackingMap({
   targetId,
   heightClassName = 'h-72 sm:h-80',
-  title = 'Live Delivery Tracking',
+  title,
   showDistances = true,
   className = '',
 }: LiveTrackingMapProps) {
+  const t = useT();
   const {
     tracking,
     loading,
@@ -56,7 +58,7 @@ export function LiveTrackingMap({
     <div className={`space-y-3 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h4 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">{title}</h4>
+          <h4 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">{title ?? t('map.liveTrackingTitle')}</h4>
           {tracking?.deliveryStatus && (
             <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
               Status: <strong className="uppercase">{tracking.deliveryStatus.replace(/_/g, ' ')}</strong>

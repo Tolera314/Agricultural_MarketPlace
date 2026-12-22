@@ -22,6 +22,8 @@ import { ThemeToggle } from './ThemeToggle';
 import { LanguageSelector } from './LanguageSelector';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
+import { useT } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 interface HeaderProps {
   currentLocation?: MarketLocation;
@@ -40,12 +42,12 @@ function getRoleDashboardUrl(role?: string): string {
   return '/dashboard/buyer';
 }
 
-function getRoleLabel(role?: string): string {
-  if (role === 'FARMER') return 'Farmer Hub';
-  if (role === 'DELIVERY_WORKER') return 'Delivery Hub';
-  if (role === 'SUPERADMIN') return 'SuperAdmin';
-  if (role === 'ADMIN') return 'Admin Console';
-  return 'My Dashboard';
+function getRoleLabelKey(role?: string): TranslationKey {
+  if (role === 'FARMER') return 'header.farmerHub';
+  if (role === 'DELIVERY_WORKER') return 'header.deliveryHub';
+  if (role === 'SUPERADMIN') return 'header.superadmin';
+  if (role === 'ADMIN') return 'header.adminConsole';
+  return 'header.myDashboard';
 }
 
 function getRoleIcon(role?: string) {
@@ -64,6 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
   const pathname = usePathname();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { totalCartCount, setIsCartDrawerOpen } = useCart();
+  const t = useT();
 
   const effectiveCartCount = cartCount !== undefined ? cartCount : totalCartCount;
   const effectiveOpenCart = onOpenCart || (() => setIsCartDrawerOpen(true));
@@ -123,17 +126,17 @@ export const Header: React.FC<HeaderProps> = ({
 
   const navItems: {
     key: NavItemKey;
-    label: string;
+    labelKey: TranslationKey;
     sectionId: string;
     href: string;
   }[] = [
-    { key: 'home', label: 'Home', sectionId: 'hero', href: '/' },
-    { key: 'products', label: 'Products', sectionId: 'products', href: '/products' },
-    { key: 'farmers', label: 'Farmers', sectionId: 'farmers', href: '/farmers' },
-    { key: 'categories', label: 'Categories', sectionId: 'categories', href: '/#categories' },
-    { key: 'how-it-works', label: 'How It Works', sectionId: 'how-it-works', href: '/#how-it-works' },
-    { key: 'intercity', label: 'Intercity Trade', sectionId: 'intercity-trade', href: '/#intercity-trade' },
-    { key: 'about', label: 'About', sectionId: 'about', href: '/#about' },
+    { key: 'home', labelKey: 'nav.home', sectionId: 'hero', href: '/' },
+    { key: 'products', labelKey: 'nav.products', sectionId: 'products', href: '/products' },
+    { key: 'farmers', labelKey: 'nav.farmers', sectionId: 'farmers', href: '/farmers' },
+    { key: 'categories', labelKey: 'nav.categories', sectionId: 'categories', href: '/#categories' },
+    { key: 'how-it-works', labelKey: 'nav.howItWorks', sectionId: 'how-it-works', href: '/#how-it-works' },
+    { key: 'intercity', labelKey: 'nav.intercity', sectionId: 'intercity-trade', href: '/#intercity-trade' },
+    { key: 'about', labelKey: 'nav.about', sectionId: 'about', href: '/#about' },
   ];
 
   const handleNavClick = (item: (typeof navItems)[0]) => {
@@ -186,7 +189,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setMobileMenuOpen(false);
                 }}
                 className="flex items-center gap-2 sm:gap-2.5 text-left group focus-visible:outline-none rounded-lg p-1 cursor-pointer"
-                aria-label="AgriMarket Home"
+                aria-label={t('header.homeAria')}
               >
                 {/* AgriMarket 3-Leaf Seedling Logo SVG */}
                 <div className="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center shrink-0">
@@ -224,7 +227,7 @@ export const Header: React.FC<HeaderProps> = ({
                     AgriMarket
                   </span>
                   <span className="text-[9px] sm:text-[10px] text-[#4B6B58] dark:text-[#8BB39F] font-medium tracking-wider uppercase mt-0.5 sm:mt-1">
-                    Fresh Farm Network
+                    {t('header.tagline')}
                   </span>
                 </div>
               </button>
@@ -244,7 +247,7 @@ export const Header: React.FC<HeaderProps> = ({
                         : 'text-[#4B5563] dark:text-[#A7BFB2] hover:text-[#075C3B] dark:hover:text-[#34D399] hover:bg-slate-50 dark:hover:bg-[#13271F]'
                     }`}
                   >
-                    {item.label}
+                    {t(item.labelKey)}
                   </button>
                 );
               })}
@@ -260,7 +263,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={effectiveOpenCart}
                 className="relative p-2.5 text-[#374151] dark:text-[#C5DED2] hover:text-[#075C3B] dark:hover:text-[#34D399] transition-colors cursor-pointer rounded-xl hover:bg-[#E8F5E9] dark:hover:bg-[#18352A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#075C3B]"
-                aria-label={`Shopping cart with ${effectiveCartCount} items`}
+                aria-label={t('header.cartAria', { count: effectiveCartCount })}
               >
                 <ShoppingBag className="w-5 h-5 stroke-[2]" />
                 {effectiveCartCount > 0 && (
@@ -283,7 +286,7 @@ export const Header: React.FC<HeaderProps> = ({
                     className="px-4 py-2 rounded-full bg-[#E8F5E9] hover:bg-[#DCEDDF] dark:bg-[#18352A] dark:hover:bg-[#1E4335] text-[#075C3B] dark:text-[#34D399] text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
                   >
                     {getRoleIcon(user.role)}
-                    <span>{getRoleLabel(user.role)}</span>
+                    <span>{t(getRoleLabelKey(user.role))}</span>
                   </Link>
 
                   {/* User Profile Avatar & Dropdown Trigger */}
@@ -291,7 +294,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                       onClick={() => setUserDropdownOpen(!userDropdownOpen)}
                       className="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-600 to-teal-800 text-white font-bold text-xs flex items-center justify-center shadow-xs hover:ring-2 hover:ring-emerald-500/50 transition-all cursor-pointer"
-                      aria-label="User account menu"
+                      aria-label={t('header.userMenuAria')}
                     >
                       {userInitials}
                     </button>
@@ -319,7 +322,7 @@ export const Header: React.FC<HeaderProps> = ({
                             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
                           >
                             <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>Dashboard</span>
+                            <span>{t('header.dashboard')}</span>
                           </Link>
 
                           <Link
@@ -333,7 +336,7 @@ export const Header: React.FC<HeaderProps> = ({
                             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
                           >
                             <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>{user.role === 'BUYER' ? 'My Orders & Profile' : 'Account & Settings'}</span>
+                            <span>{user.role === 'BUYER' ? t('header.myOrdersProfile') : t('header.accountSettings')}</span>
                           </Link>
                         </div>
 
@@ -343,7 +346,7 @@ export const Header: React.FC<HeaderProps> = ({
                             className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left cursor-pointer"
                           >
                             <LogOut className="w-3.5 h-3.5" />
-                            <span>Sign Out</span>
+                            <span>{t('nav.signOut')}</span>
                           </button>
                         </div>
                       </div>
@@ -357,7 +360,7 @@ export const Header: React.FC<HeaderProps> = ({
                     href="/login"
                     className="px-4 py-2 rounded-full bg-[#075C3B] hover:bg-[#05482E] active:bg-[#043B26] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-semibold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5"
                   >
-                    <span>Log In</span>
+                    <span>{t('header.login')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
@@ -372,7 +375,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 onClick={effectiveOpenCart}
                 className="relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-[#075C3B] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#18352A] rounded-xl cursor-pointer transition-all"
-                aria-label={`Open Cart (${effectiveCartCount} items)`}
+                aria-label={t('header.openCartAria', { count: effectiveCartCount })}
               >
                 <ShoppingBag className="w-5 h-5" />
                 {effectiveCartCount > 0 && (
@@ -384,7 +387,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               <button
                 type="button"
-                aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+                aria-label={mobileMenuOpen ? t('header.navMenuClose') : t('header.navMenuOpen')}
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl text-[#075C3B] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#18352A] transition-all cursor-pointer"
               >
@@ -437,7 +440,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => setMobileMenuOpen(false)}
                     className="text-xs font-bold text-emerald-700 dark:text-emerald-300 underline"
                   >
-                    Dashboard
+                    {t('header.dashboard')}
                   </Link>
                 </div>
               )}
@@ -454,7 +457,7 @@ export const Header: React.FC<HeaderProps> = ({
                         : 'text-[#11382B] dark:text-[#D5E8DC] hover:bg-[#F3F9F5] dark:hover:bg-[#142A22] font-semibold'
                     }`}
                   >
-                    <span className="text-sm">{item.label}</span>
+                    <span className="text-sm">{t(item.labelKey)}</span>
                     <ChevronRight className="w-4 h-4 text-[#9CA3AF] dark:text-[#5F8372]" />
                   </button>
                 );
@@ -467,7 +470,7 @@ export const Header: React.FC<HeaderProps> = ({
                     className="w-full py-3 text-center text-sm font-bold rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" />
-                    <span>Sign Out</span>
+                    <span>{t('nav.signOut')}</span>
                   </button>
                 ) : (
                   <div>
@@ -476,7 +479,7 @@ export const Header: React.FC<HeaderProps> = ({
                       onClick={() => setMobileMenuOpen(false)}
                       className="w-full py-3 text-center text-xs sm:text-sm font-bold rounded-xl bg-[#075C3B] dark:bg-[#10B981] hover:bg-[#05482E] text-white shadow-xs transition-colors flex items-center justify-center gap-1.5"
                     >
-                      <span>Log In</span>
+                      <span>{t('header.login')}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </Link>
                   </div>

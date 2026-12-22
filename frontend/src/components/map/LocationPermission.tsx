@@ -14,6 +14,7 @@ import type {
   GeolocationErrorState,
   GeolocationStatus,
 } from '@/hooks/useGeolocation';
+import { useT } from '@/context/LanguageContext';
 
 export interface LocationPermissionProps {
   status: GeolocationStatus;
@@ -33,11 +34,14 @@ export function LocationPermission({
   error,
   accuracy,
   onRequestLocation,
-  title = 'Location Permission',
-  description = 'Allow GPS access to center discovery, set accurate coordinates, or broadcast active delivery routes.',
+  title,
+  description,
   compact = false,
   className = '',
 }: LocationPermissionProps) {
+  const t = useT();
+  const resolvedTitle = title ?? t('map.permTitle');
+  const resolvedDescription = description ?? t('map.permDesc');
   const isDenied = status === 'denied' || permissionState === 'denied';
   const isUnavailable = status === 'unavailable' || status === 'timeout' || status === 'error';
   const isLoading = status === 'requesting';
@@ -70,7 +74,7 @@ export function LocationPermission({
           </div>
           <div className="text-xs">
             <p className="font-bold text-[#0B3322] dark:text-[#EEFAF3] flex items-center gap-2">
-              <span>{title}</span>
+              <span>{resolvedTitle}</span>
               {accuracy !== undefined && accuracy !== null && accuracy > 0 && (
                 <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#0D2118] border border-[#D5E6DC] dark:border-[#1E4130] text-[#075C3B] dark:text-[#34D399]">
                   ±{Math.round(accuracy)}m
@@ -80,12 +84,12 @@ export function LocationPermission({
             <p className="text-[#4F7360] dark:text-[#88B8A0] mt-0.5 leading-relaxed">
               {isDenied || isUnavailable
                 ? error?.userFriendlyMessage ||
-                  'Location access is blocked or unavailable. Allow Location in your browser site settings and retry.'
+                  t('map.permBlocked')
                 : !compact
-                  ? description
+                  ? resolvedDescription
                   : isGranted
-                    ? 'GPS permission active.'
-                    : 'Tap Detect GPS to share coordinates.'}
+                    ? t('map.permActive')
+                    : t('map.permTap')}
             </p>
           </div>
         </div>
@@ -99,12 +103,12 @@ export function LocationPermission({
           {isLoading ? (
             <>
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Locating...</span>
+              <span>{t('map.locating')}</span>
             </>
           ) : (
             <>
               <Crosshair className="w-3.5 h-3.5" />
-              <span>{isDenied || isUnavailable ? 'Retry GPS' : isGranted ? 'Refresh GPS' : 'Use Current Location'}</span>
+              <span>{isDenied || isUnavailable ? t('map.retryGps') : isGranted ? t('map.refreshGps') : t('map.useCurrent')}</span>
             </>
           )}
         </button>

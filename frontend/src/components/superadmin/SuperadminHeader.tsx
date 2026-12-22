@@ -8,6 +8,7 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
+import { useT } from '@/context/LanguageContext';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface SuperadminHeaderProps {
@@ -18,9 +19,9 @@ interface SuperadminHeaderProps {
 export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeaderProps) {
   const router = useRouter();
   const { user } = useAuth();
+  const t = useT();
   const cached = getCachedUserProfile();
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Superadmin');
-  const [adminRole, setAdminRole] = useState('Superadmin');
   const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');
   const [searchVal, setSearchVal] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -30,7 +31,6 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
     const current = user || getCachedUserProfile();
     if (current) {
       if (current.fullName) setAdminName(current.fullName);
-      if (current.role === 'SUPERADMIN') setAdminRole('Superadmin');
     }
   }, [user]);
 
@@ -64,7 +64,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
           <button
             onClick={onOpenMobileMenu}
             className="lg:hidden p-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#0E261D] rounded-xl cursor-pointer"
-            aria-label="Open sidebar"
+            aria-label={t('common.openSidebar')}
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -74,7 +74,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
           <input
             type="text"
-            placeholder="Search users, markets, or logs..."
+            placeholder={t('superadmin.searchPlaceholder')}
             value={searchVal}
             onChange={handleSearchChange}
             onFocus={() => setSearchFocused(true)}
@@ -85,9 +85,9 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
           {searchFocused && searchVal.trim().length > 0 && !onSearch && (
             <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-xl shadow-xl py-1.5 z-40 text-xs">
               {[
-                { label: `Search Users & Roles for "${searchVal.trim()}"`, path: '/dashboard/superadmin/users' },
-                { label: `Search Markets & Cities for "${searchVal.trim()}"`, path: '/dashboard/superadmin/markets' },
-                { label: `Open Audit Logs`, path: '/dashboard/superadmin/audit-logs' },
+                { label: t('superadmin.searchUsersRoles', { query: searchVal.trim() }), path: '/dashboard/superadmin/users' },
+                { label: t('superadmin.searchMarketsCities', { query: searchVal.trim() }), path: '/dashboard/superadmin/markets' },
+                { label: t('superadmin.openAuditLogs'), path: '/dashboard/superadmin/audit-logs' },
               ].map((opt) => (
                 <button
                   key={opt.path}
@@ -110,7 +110,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
       <div className="flex items-center gap-3 sm:gap-5 shrink-0">
         {/* Notification Icon */}
         <button
-          title="System Notifications"
+          title={t('superadmin.notificationsTitle')}
           onClick={() => router.push('/dashboard/superadmin/audit-logs')}
           className="relative p-2 text-gray-500 dark:text-gray-400 hover:text-[#064E3B] dark:hover:text-[#34D399] transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
         >
@@ -138,7 +138,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
                 {adminName}
               </div>
               <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 leading-none mt-0.5">
-                {adminRole}
+                {t('superadmin.roleLabel')}
               </div>
             </div>
           </div>
@@ -148,7 +148,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
             <div className="absolute right-0 mt-2 w-52 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-2xl shadow-xl py-2 z-30 animate-in fade-in zoom-in-95 duration-150">
               <div className="px-4 py-2 border-b border-gray-100 dark:border-[#173D2F]">
                 <p className="text-xs font-semibold text-gray-800 dark:text-gray-200">{adminName}</p>
-                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">{adminRole}</p>
+                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">{t('superadmin.roleLabel')}</p>
               </div>
               <button
                 onClick={() => {
@@ -158,7 +158,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
                 className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2 cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                System Settings
+                {t('superadmin.nav.systemSettings')}
               </button>
               <button
                 onClick={() => {
@@ -168,14 +168,14 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
                 className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2 cursor-pointer"
               >
                 <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                Security Oversight
+                {t('superadmin.securityOversight')}
               </button>
               <button
                 onClick={handleLogout}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 flex items-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Sign Out
+                {t('nav.signOut')}
               </button>
             </div>
           )}

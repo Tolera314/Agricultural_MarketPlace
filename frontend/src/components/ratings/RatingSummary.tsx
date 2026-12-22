@@ -3,6 +3,7 @@
 import React from 'react';
 import { Star } from 'lucide-react';
 import type { RatingSummaryData } from '@/lib/ratingApi';
+import { useT } from '@/context/LanguageContext';
 
 interface RatingSummaryProps {
   summary?: RatingSummaryData | null;
@@ -19,6 +20,7 @@ export function RatingSummary({
   compact = false,
   label,
 }: RatingSummaryProps) {
+  const t = useT();
   const count = summary?.totalReviews ?? totalReviews ?? 0;
   const avg = count > 0 ? (summary?.averageRating ?? averageRating ?? null) : null;
 
@@ -27,7 +29,7 @@ export function RatingSummary({
       return (
         <span className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
           <Star className="h-3.5 w-3.5 text-zinc-300 dark:text-zinc-600" />
-          <span>No ratings yet</span>
+          <span>{t('rating.noRatings')}</span>
         </span>
       );
     }
@@ -56,10 +58,10 @@ export function RatingSummary({
             ))}
           </div>
           <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-            No ratings yet
+            {t('rating.noRatings')}
           </p>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Ratings appear after verified buyers complete orders.
+            {t('rating.ratingsAfterOrders')}
           </p>
         </div>
       ) : (
@@ -70,7 +72,7 @@ export function RatingSummary({
             </span>
             <span className="text-sm text-zinc-500 dark:text-zinc-400">/ 5</span>
           </div>
-          <div className="flex items-center gap-1" aria-label={`${avg.toFixed(1)} out of 5 stars`}>
+          <div className="flex items-center gap-1" aria-label={t('rating.starsAria', { rating: avg.toFixed(1) })}>
             {[1, 2, 3, 4, 5].map((s) => {
               const filled = avg >= s - 0.25;
               return (
@@ -86,7 +88,7 @@ export function RatingSummary({
             })}
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Based on {count} {count === 1 ? 'verified review' : 'verified reviews'}
+            {t(count === 1 ? 'rating.basedOnOne' : 'rating.basedOnMany', { count: String(count) })}
           </p>
         </div>
       )}

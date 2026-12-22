@@ -6,21 +6,37 @@ import { BadgeCheck, Pencil, Trash2, Flag } from 'lucide-react';
 import {
   ACTIVITY_CATEGORY_LABELS,
   resolveBackendMediaUrl,
+  type ActivityCategory,
   type FarmerPostItem,
 } from '@/lib/socialApi';
+import { useT, useOptionalLanguage } from '@/context/LanguageContext';
+import { t as translateForLang, type SupportedLanguage } from '@/lib/i18n';
 
-export function formatRelativeTime(isoDate: string): string {
+type TranslateFn = (
+  key: string,
+  fallbackOrVars?: Record<string, string> | string,
+  vars?: Record<string, string>
+) => string;
+
+export function formatRelativeTime(
+  isoDate: string,
+  t?: TranslateFn,
+  lang: SupportedLanguage | string = 'en'
+): string {
+  const tr: TranslateFn =
+    t ?? ((key, fallbackOrVars, vars) => translateForLang(lang, key, fallbackOrVars, vars));
   const then = new Date(isoDate).getTime();
   if (Number.isNaN(then)) return '';
   const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
-  if (diffSec < 60) return 'Just now';
+  if (diffSec < 60) return tr('social.justNow');
   const mins = Math.floor(diffSec / 60);
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 60) return tr('social.minutesAgo', { count: String(mins) });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return tr('social.hoursAgo', { count: String(hours) });
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(isoDate).toLocaleDateString('en-US', {
+  if (days < 7) return tr('social.daysAgo', { count: String(days) });
+  const locale = lang === 'am' ? 'am-ET' : lang === 'om' ? 'om-ET' : 'en-US';
+  return new Date(isoDate).toLocaleDateString(locale, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
@@ -46,6 +62,8 @@ export function PostHeader({
   onReport,
   linkToFarmer = true,
 }: PostHeaderProps) {
+  const t = useT();
+  const language = useOptionalLanguage()?.language ?? 'en';
   const avatarSrc = resolveBackendMediaUrl(post.farmer.avatarUrl);
   const initials = (post.farmer.farmName || post.farmer.fullName || 'F')
     .split(/\s+/)
@@ -54,7 +72,7 @@ export function PostHeader({
     .join('');
 
   const categoryLabel = post.activityCategory
-    ? ACTIVITY_CATEGORY_LABELS[post.activityCategory] || post.activityCategory
+    ? t(`social.cat.${post.activityCategory}` as never, ACTIVITY_CATEGORY_LABELS[post.activityCategory as ActivityCategory])
     : null;
 
   return (
@@ -88,10 +106,10 @@ export function PostHeader({
             )}
             {post.farmer.isVerified && (
               <span
-                title="Verified Farmer"
+                title={t('social.verifiedFarmer')}
                 className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400 text-xs font-medium"
               >
-                <BadgeCheck className="h-4 w-4" aria-label="Verified Farmer" />
+                <BadgeCheck className="h-4 w-4" aria-label={t('social.verifiedFarmer')} />
               </span>
             )}
             {categoryLabel && (
@@ -104,12 +122,12 @@ export function PostHeader({
             <span>{post.farmer.fullName}</span>
             <span>•</span>
             <time dateTime={post.createdAt} title={new Date(post.createdAt).toLocaleString()}>
-              {formatRelativeTime(post.createdAt)}
+              {formatRelativeTime(post.createdAt, t as never, language)}
             </time>
             {post.updatedAt !== post.createdAt && (
               <>
                 <span>•</span>
-                <span className="italic">Edited</span>
+                <span className="italic">{t('social.edited')}</span>
               </>
             )}
           </div>
@@ -123,7 +141,7 @@ export function PostHeader({
               <button
                 type="button"
                 onClick={onEdit}
-                aria-label="Edit post"
+                aria-label={t('social.editPost')}
                 className="p-1.5 rounded-lg text-zinc-500 hover:text-emerald-700 hover:bg-emerald-50 dark:text-zinc-400 dark:hover:text-emerald-300 dark:hover:bg-zinc-800 transition-colors"
               >
                 <Pencil className="h-4 w-4" />
@@ -133,7 +151,7 @@ export function PostHeader({
               <button
                 type="button"
                 onClick={onDelete}
-                aria-label="Delete post"
+                aria-label={t('social.deletePost')}
                 className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-600 hover:bg-rose-50 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-zinc-800 transition-colors"
               >
                 <Trash2 className="h-4 w-4" />
@@ -145,8 +163,8 @@ export function PostHeader({
           <button
             type="button"
             onClick={onReport}
-            aria-label="Report post"
-            title="Report post"
+            aria-label={t('social.reportPost')}
+            title={t('social.reportPost')}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:text-amber-400 dark:hover:bg-zinc-800 transition-colors"
           >
             <Flag className="h-4 w-4" />

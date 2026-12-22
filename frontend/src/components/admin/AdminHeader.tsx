@@ -8,6 +8,8 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
+import { useT } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface AdminHeaderProps {
@@ -18,11 +20,12 @@ interface AdminHeaderProps {
 export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
   const router = useRouter();
   const { user } = useAuth();
+  const t = useT();
   const cached = getCachedUserProfile();
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Administrator');
-  const [adminRole, setAdminRole] = useState(() => {
+  const [adminRoleKey, setAdminRoleKey] = useState<TranslationKey>(() => {
     const r = user?.role || cached?.role;
-    return r === 'SUPERADMIN' ? 'Super Administrator' : 'Administrator';
+    return r === 'SUPERADMIN' ? 'admin.roleSuperAdministrator' : 'admin.roleAdministrator';
   });
   const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');
   const [searchVal, setSearchVal] = useState('');
@@ -33,8 +36,8 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
     const current = user || getCachedUserProfile();
     if (current) {
       if (current.fullName) setAdminName(current.fullName);
-      if (current.role === 'SUPERADMIN') setAdminRole('Super Administrator');
-      else if (current.role === 'ADMIN') setAdminRole('Administrator');
+      if (current.role === 'SUPERADMIN') setAdminRoleKey('admin.roleSuperAdministrator');
+      else if (current.role === 'ADMIN') setAdminRoleKey('admin.roleAdministrator');
     }
   }, [user]);
 
@@ -68,7 +71,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
           <button
             onClick={onOpenMobileMenu}
             className="lg:hidden p-2 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-[#0E261D] rounded-xl cursor-pointer"
-            aria-label="Open sidebar menu"
+            aria-label={t('common.openSidebarMenu')}
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -77,7 +80,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
           <input
             type="text"
-            placeholder="Search orders, farmers, buyers, products..."
+            placeholder={t('admin.searchPlaceholder')}
             value={searchVal}
             onChange={handleSearchChange}
             onFocus={() => setSearchFocused(true)}
@@ -88,11 +91,11 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
           {searchFocused && searchVal.trim().length > 0 && !onSearch && (
             <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-xl shadow-xl py-1.5 z-40 text-xs">
               {[
-                { label: `Search Orders for "${searchVal.trim()}"`, path: '/dashboard/admin/orders' },
-                { label: `Search Farmers for "${searchVal.trim()}"`, path: '/dashboard/admin/farmers' },
-                { label: `Search Buyers for "${searchVal.trim()}"`, path: '/dashboard/admin/buyers' },
-                { label: `Search Products for "${searchVal.trim()}"`, path: '/dashboard/admin/products' },
-                { label: `Search Workers for "${searchVal.trim()}"`, path: '/dashboard/admin/workers' },
+                { label: t('admin.searchFor', { scope: t('admin.nav.orders'), query: searchVal.trim() }), path: '/dashboard/admin/orders' },
+                { label: t('admin.searchFor', { scope: t('nav.farmers'), query: searchVal.trim() }), path: '/dashboard/admin/farmers' },
+                { label: t('admin.searchFor', { scope: t('admin.nav.buyers'), query: searchVal.trim() }), path: '/dashboard/admin/buyers' },
+                { label: t('admin.searchFor', { scope: t('common.products'), query: searchVal.trim() }), path: '/dashboard/admin/products' },
+                { label: t('admin.searchFor', { scope: t('admin.nav.workers'), query: searchVal.trim() }), path: '/dashboard/admin/workers' },
               ].map((opt) => (
                 <button
                   key={opt.path}
@@ -115,7 +118,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
       <div className="flex items-center gap-5">
         {/* Operational Reports / Alerts Link */}
         <button
-          title="Open Operational Reports & Alerts"
+          title={t('admin.notificationsTitle')}
           onClick={() => router.push('/dashboard/admin/reports')}
           className="relative p-2 text-gray-500 dark:text-gray-400 hover:text-[#064E3B] dark:hover:text-[#34D399] transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
         >
@@ -142,7 +145,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
                 {adminName}
               </div>
               <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400 leading-none mt-0.5">
-                {adminRole}
+                {t(adminRoleKey)}
               </div>
             </div>
           </div>
@@ -152,21 +155,21 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
             <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-2xl shadow-xl py-2 z-30 animate-in fade-in zoom-in-95 duration-150">
               <div className="px-4 py-2 border-b border-gray-100 dark:border-[#173D2F]">
                 <p className="text-xs font-semibold text-gray-800 dark:text-gray-200">{adminName}</p>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">{adminRole}</p>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">{t(adminRoleKey)}</p>
               </div>
               <button
                 onClick={() => router.push('/dashboard/admin/settings')}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2"
               >
                 <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                Settings & Security
+                {t('common.settingsSecurity')}
               </button>
               <button
                 onClick={handleLogout}
                 className="w-full text-left px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 flex items-center gap-2"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Sign Out
+                {t('nav.signOut')}
               </button>
             </div>
           )}

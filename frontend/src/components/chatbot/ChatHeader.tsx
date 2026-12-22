@@ -3,6 +3,7 @@
 import React from 'react';
 import { Bot, History, Plus, X, Globe } from 'lucide-react';
 import type { SupportedLanguage } from '@/lib/i18n';
+import { t as translate } from '@/lib/i18n';
 
 const LANG_OPTIONS: Array<{ code: SupportedLanguage; label: string }> = [
   { code: 'en', label: 'EN' },
@@ -46,11 +47,11 @@ export function ChatHeader({
               className={`w-2 h-2 rounded-full shrink-0 ${
                 aiAvailable ? 'bg-emerald-400' : 'bg-amber-400'
               }`}
-              title={aiAvailable ? 'AI service online' : 'AI service temporarily limited'}
+              title={translate(language, aiAvailable ? 'chatbot.aiOnline' : 'chatbot.aiLimited')}
             />
           </div>
           <p className="text-[10px] text-emerald-200/80 font-medium truncate">
-            {roleLabel} · Docs & Live Marketplace Data
+            {roleLabel} · {translate(language, 'chatbot.subtitle')}
           </p>
         </div>
       </div>
@@ -59,7 +60,7 @@ export function ChatHeader({
         <div
           className="inline-flex items-center bg-[#0F2C24] rounded-lg p-0.5 border border-emerald-400/20"
           role="group"
-          aria-label="Assistant language"
+          aria-label={translate(language, 'chatbot.langAria')}
         >
           <Globe className="w-3 h-3 text-emerald-300 ml-1 mr-0.5 hidden sm:block" />
           {LANG_OPTIONS.map((opt) => (
@@ -82,8 +83,8 @@ export function ChatHeader({
           <button
             type="button"
             onClick={onToggleHistory}
-            aria-label="Toggle conversation history"
-            title="Conversations"
+            aria-label={translate(language, 'chatbot.historyToggle')}
+            title={translate(language, 'chatbot.conversations')}
             className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
               showHistory ? 'bg-[#075C3B] dark:bg-[#10B981] text-white' : 'text-emerald-100 hover:bg-white/10'
             }`}
@@ -95,8 +96,8 @@ export function ChatHeader({
         <button
           type="button"
           onClick={onNewConversation}
-          aria-label="Start new conversation"
-          title="New conversation"
+          aria-label={translate(language, 'chatbot.newConversationAria')}
+          title={translate(language, 'chatbot.newConversationTitle')}
           className="p-1.5 rounded-lg text-emerald-100 hover:bg-white/10 transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -105,7 +106,7 @@ export function ChatHeader({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close assistant"
+          aria-label={translate(language, 'chatbot.closeAria')}
           className="p-1.5 rounded-lg text-emerald-100 hover:bg-white/10 transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />

@@ -3,6 +3,7 @@
 import React from 'react';
 import { Star } from 'lucide-react';
 import type { RatingDistribution as DistributionType } from '@/lib/ratingApi';
+import { useT } from '@/context/LanguageContext';
 
 interface RatingDistributionProps {
   distribution: DistributionType;
@@ -15,6 +16,7 @@ export function RatingDistribution({
   distribution,
   totalReviews,
 }: RatingDistributionProps) {
+  const t = useT();
   return (
     <div className="space-y-2 w-full">
       {STAR_LEVELS.map((star) => {
@@ -31,7 +33,7 @@ export function RatingDistribution({
               <div
                 className="h-full rounded-full bg-amber-400 transition-all duration-300"
                 style={{ width: `${pct}%` }}
-                aria-label={`${star} stars: ${count} reviews (${pct}%)`}
+                aria-label={t('rating.barAria', { rating: String(star), count: String(count), percent: String(pct) })}
               />
             </div>
             <span className="w-10 text-right text-zinc-500 dark:text-zinc-400 tabular-nums">

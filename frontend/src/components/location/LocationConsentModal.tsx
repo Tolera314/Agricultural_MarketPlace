@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useGeolocation, GeolocationCoordinates } from '@/hooks/useGeolocation';
 import { locationApi } from '@/lib/locationApi';
+import { useT } from '@/context/LanguageContext';
 
 interface LocationConsentModalProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function LocationConsentModal({
   purpose = 'DELIVERY_DISPATCH',
   onLocationShared,
 }: LocationConsentModalProps) {
+  const t = useT();
   const { status, coordinates, error, requestLocation, clear } = useGeolocation();
   const [savingToServer, setSavingToServer] = useState(false);
   const [serverSuccess, setServerSuccess] = useState(false);
@@ -66,7 +68,7 @@ export function LocationConsentModal({
       if (err?.code === 'PERMISSION_DENIED' || err?.code === 'DENIED') {
         // Geolocation hook handles permission denial
       } else {
-        setServerError(err?.message || 'Failed to sync location with server.');
+        setServerError(err?.message || t('location.syncError'));
       }
     } finally {
       setSavingToServer(false);
@@ -99,15 +101,15 @@ export function LocationConsentModal({
             </div>
             <div>
               <h3 id="location-modal-title" className="text-base font-black tracking-tight text-white">
-                Share Live GPS Location
+                {t('location.shareTitle')}
               </h3>
-              <p className="text-[11px] text-emerald-200">Consent-Based Location Services</p>
+              <p className="text-[11px] text-emerald-200">{t('location.shareSubtitle')}</p>
             </div>
           </div>
           <button
             onClick={handleClose}
             className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer"
-            aria-label="Close dialog"
+            aria-label={t('location.closeAria')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -121,9 +123,9 @@ export function LocationConsentModal({
               <div className="p-3.5 rounded-2xl bg-[#EBF7F0] dark:bg-[#122E21] border border-[#CCE8D7] dark:border-[#1E4130] flex items-start gap-3">
                 <Radio className="w-5 h-5 text-[#075C3B] dark:text-[#34D399] shrink-0 mt-0.5" />
                 <div className="text-xs">
-                  <p className="font-bold text-[#075C3B] dark:text-[#34D399]">Why your location is requested:</p>
+                  <p className="font-bold text-[#075C3B] dark:text-[#34D399]">{t('location.whyTitle')}</p>
                   <p className="text-[#3F6652] dark:text-[#88B8A0] mt-0.5">
-                    We use your device GPS to broadcast new orders within your vehicle delivery radius, calculate accurate route distances, and provide live delivery ETA to buyers and farm hubs.
+                    {t('location.whyBody')}
                   </p>
                 </div>
               </div>
@@ -132,19 +134,19 @@ export function LocationConsentModal({
                 <div className="flex items-start gap-2.5">
                   <Navigation className="w-4 h-4 text-[#075C3B] dark:text-[#34D399] shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-[#0B3322] dark:text-[#EEFAF3]">Find nearby order offers:</strong> Only see deliveries you can fulfill quickly.
+                    <strong className="text-[#0B3322] dark:text-[#EEFAF3]">{t('location.benefitOrders')}</strong> {t('location.benefitOrdersBody')}
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <ShieldCheck className="w-4 h-4 text-[#075C3B] dark:text-[#34D399] shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-[#0B3322] dark:text-[#EEFAF3]">Consent-based & private:</strong> Location is only shared when you tap this button. We never track in background or sell data.
+                    <strong className="text-[#0B3322] dark:text-[#EEFAF3]">{t('location.benefitConsent')}</strong> {t('location.benefitConsentBody')}
                   </span>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <Lock className="w-4 h-4 text-[#075C3B] dark:text-[#34D399] shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-[#0B3322] dark:text-[#EEFAF3]">Revocable anytime:</strong> You can clear or revoke your location records in Driver Settings.
+                    <strong className="text-[#0B3322] dark:text-[#EEFAF3]">{t('location.benefitRevoke')}</strong> {t('location.benefitRevokeBody')}
                   </span>
                 </div>
               </div>
@@ -162,12 +164,12 @@ export function LocationConsentModal({
               </div>
               <div>
                 <p className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3]">
-                  Acquiring Device GPS Signal...
+                  {t('location.acquiring')}
                 </p>
                 <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] mt-1 max-w-xs mx-auto">
                   {status === 'requesting'
-                    ? 'Please accept the browser location prompt if prompted.'
-                    : 'Syncing verified coordinates with server...'}
+                    ? t('location.acceptPrompt')
+                    : t('location.syncing')}
                 </p>
               </div>
             </div>
@@ -179,35 +181,35 @@ export function LocationConsentModal({
               <div className="p-4 rounded-2xl bg-[#E8F8EE] dark:bg-[#133A27] border border-[#BDE0CB] dark:border-[#224A37] text-center space-y-2">
                 <CheckCircle2 className="w-10 h-10 text-[#075C3B] dark:text-[#34D399] mx-auto" />
                 <h4 className="text-sm font-black text-[#0B3322] dark:text-[#EEFAF3]">
-                  Location Consented & Updated!
+                  {t('location.successTitle')}
                 </h4>
                 <p className="text-xs text-[#4F7360] dark:text-[#A7D1BD]">
-                  Your current coordinates are active for dispatch and nearby orders.
+                  {t('location.successBody')}
                 </p>
               </div>
 
               {/* Coordinate Details Card */}
               <div className="bg-[#F8FAF9] dark:bg-[#12281E] p-3.5 rounded-2xl border border-[#E6EFE9] dark:border-[#1E4130] space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-[#6B8B7B] dark:text-[#88B8A0]">Latitude:</span>
+                  <span className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.latitude')}</span>
                   <span className="font-mono font-bold text-[#0B3322] dark:text-[#EEFAF3]">
                     {coordinates.latitude}° N
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#6B8B7B] dark:text-[#88B8A0]">Longitude:</span>
+                  <span className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.longitude')}</span>
                   <span className="font-mono font-bold text-[#0B3322] dark:text-[#EEFAF3]">
                     {coordinates.longitude}° E
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#6B8B7B] dark:text-[#88B8A0]">Reported Accuracy:</span>
+                  <span className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.accuracy')}</span>
                   <span className="font-bold text-[#075C3B] dark:text-[#34D399] bg-[#EBF6EE] dark:bg-[#173E2B] px-2 py-0.5 rounded-md">
-                    &plusmn; {coordinates.accuracy} meters
+                    {t('location.meters', { acc: String(coordinates.accuracy) })}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#7B998A] dark:text-[#6E9581] pt-1 border-t border-[#EDF5F0] dark:border-[#1A3326]">
-                  <span>Purpose:</span>
+                  <span>{t('location.purpose')}</span>
                   <span className="font-semibold uppercase">{purpose}</span>
                 </div>
               </div>
@@ -220,17 +222,17 @@ export function LocationConsentModal({
               <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs space-y-2">
                 <div className="flex items-center gap-2 font-bold text-sm text-amber-800 dark:text-amber-300">
                   <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span>Browser Location Access Denied</span>
+                  <span>{t('location.deniedTitle')}</span>
                 </div>
                 <p>
-                  You or your browser blocked location access for this site. AgriMarket cannot retrieve your position without your explicit permission.
+                  {t('location.deniedBody')}
                 </p>
                 <div className="bg-white/80 dark:bg-black/30 p-2.5 rounded-xl space-y-1 font-medium">
-                  <p className="font-bold">How to enable location permissions:</p>
+                  <p className="font-bold">{t('location.howToTitle')}</p>
                   <ol className="list-decimal list-inside space-y-0.5 text-[11px]">
-                    <li>Click the <strong>Lock / Settings icon (🔒)</strong> on the left side of your browser URL address bar.</li>
-                    <li>Find <strong>Location</strong> and switch it to <strong>Allow</strong>.</li>
-                    <li>Click the <strong>Retry</strong> button below or reload the page.</li>
+                    <li>{t('location.howTo1')}</li>
+                    <li>{t('location.howTo2')}</li>
+                    <li>{t('location.howTo3')}</li>
                   </ol>
                 </div>
               </div>
@@ -242,11 +244,11 @@ export function LocationConsentModal({
             <div className="space-y-3 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-900 dark:text-rose-200">
               <div className="flex items-center gap-2 font-bold text-rose-800 dark:text-rose-300">
                 <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
-                <span>GPS Signal Not Found</span>
+                <span>{t('location.signalNotFound')}</span>
               </div>
-              <p>{error?.userFriendlyMessage || 'Unable to retrieve device GPS signal.'}</p>
+              <p>{error?.userFriendlyMessage || t('location.signalBody')}</p>
               <p className="text-[11px] text-rose-700 dark:text-rose-300">
-                Ensure device GPS / Location toggles are turned on in your device settings.
+                {t('location.signalHint')}
               </p>
             </div>
           )}
@@ -266,7 +268,7 @@ export function LocationConsentModal({
               onClick={handleClose}
               className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              Done &bull; Continue
+              {t('location.done')}
             </button>
           ) : status === 'denied' || status === 'unavailable' || status === 'timeout' || status === 'error' ? (
             <>
@@ -274,7 +276,7 @@ export function LocationConsentModal({
                 onClick={handleClose}
                 className="flex-1 py-2.5 rounded-xl border border-[#D5E2DA] dark:border-[#1E4130] text-xs font-bold text-[#375747] dark:text-[#88B8A0] hover:bg-white dark:hover:bg-[#12281E] transition-colors cursor-pointer"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 onClick={handleShareClick}
@@ -282,7 +284,7 @@ export function LocationConsentModal({
                 className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Retry GPS
+                {t('location.retryGps')}
               </button>
             </>
           ) : (
@@ -292,7 +294,7 @@ export function LocationConsentModal({
                 disabled={isRequesting}
                 className="flex-1 py-2.5 rounded-xl border border-[#D5E2DA] dark:border-[#1E4130] text-xs font-bold text-[#375747] dark:text-[#88B8A0] hover:bg-white dark:hover:bg-[#12281E] transition-colors cursor-pointer disabled:opacity-50"
               >
-                Not Now
+                {t('location.notNow')}
               </button>
               <button
                 onClick={handleShareClick}
@@ -300,7 +302,7 @@ export function LocationConsentModal({
                 className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
               >
                 <MapPin className="w-3.5 h-3.5" />
-                <span>{isRequesting ? 'Sharing...' : 'Share My Location'}</span>
+                <span>{isRequesting ? t('location.sharing') : t('location.shareCta')}</span>
               </button>
             </>
           )}

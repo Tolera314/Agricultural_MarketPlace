@@ -3,6 +3,8 @@
 import React from 'react';
 import { Database, RefreshCw, AlertTriangle } from 'lucide-react';
 import type { ChatMessageItem } from '@/lib/chatbotApi';
+import type { SupportedLanguage } from '@/lib/i18n';
+import { t as translate } from '@/lib/i18n';
 import { SourceReferences } from './SourceReferences';
 
 function formatMessageTime(iso: string): string {
@@ -89,9 +91,11 @@ function FormattedAssistantText({ content }: { content: string }) {
 
 export function ChatMessage({
   message,
+  language = 'en',
   onRetry,
 }: {
   message: ChatMessageItem;
+  language?: SupportedLanguage;
   onRetry?: (prompt: string) => void;
 }) {
   const isUser = message.role === 'USER';
@@ -110,7 +114,7 @@ export function ChatMessage({
         {message.isError && (
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 mb-1">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>Assistant Unavailable</span>
+            <span>{translate(language, 'chatbot.assistantUnavailable')}</span>
           </div>
         )}
 
@@ -124,13 +128,13 @@ export function ChatMessage({
           <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-[#081912] text-[10px] font-semibold text-slate-600 dark:text-emerald-300/80">
             <Database className="w-3 h-3 text-[#075C3B] dark:text-[#10B981]" />
             <span>
-              Live data checked
+              {translate(language, 'chatbot.liveDataChecked')}
               {message.metadata?.retrievedAt ? ` · ${formatMessageTime(message.metadata.retrievedAt)}` : ''}
             </span>
           </div>
         )}
 
-        {!isUser && <SourceReferences references={message.sourceReferences} />}
+        {!isUser && <SourceReferences references={message.sourceReferences} language={language} />}
 
         {message.isError && message.retryPrompt && onRetry && (
           <button
@@ -139,7 +143,7 @@ export function ChatMessage({
             className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white transition-colors cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
-            <span>Retry</span>
+            <span>{translate(language, 'chatbot.retry')}</span>
           </button>
         )}
       </div>

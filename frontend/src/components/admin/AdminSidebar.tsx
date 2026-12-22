@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { adminApi } from '@/lib/adminApi';
+import { useT } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 import {
   LayoutDashboard,
   Package,
@@ -24,24 +26,24 @@ import {
 } from 'lucide-react';
 
 interface NavItem {
-  name: string;
+  nameKey: TranslationKey;
   href: string;
   icon: React.ElementType;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { name: 'Dashboard', href: '/dashboard/admin', icon: LayoutDashboard },
-  { name: 'Product Management', href: '/dashboard/admin/products', icon: Package },
-  { name: 'Farmers', href: '/dashboard/admin/farmers', icon: Users },
-  { name: 'Buyers', href: '/dashboard/admin/buyers', icon: ShoppingBag },
-  { name: 'Delivery Workers', href: '/dashboard/admin/workers', icon: Truck },
-  { name: 'Orders', href: '/dashboard/admin/orders', icon: ClipboardList },
-  { name: 'Intercity Trade', href: '/dashboard/admin/intercity', icon: ArrowLeftRight },
-  { name: 'Markets & Regions', href: '/dashboard/admin/markets', icon: MapPin },
-  { name: 'Transactions', href: '/dashboard/admin/transactions', icon: CreditCard },
-  { name: 'Reports', href: '/dashboard/admin/reports', icon: FileText },
-  { name: 'Moderation & Reports', href: '/dashboard/admin/moderation', icon: ShieldAlert },
-  { name: 'Settings', href: '/dashboard/admin/settings', icon: Settings },
+  { nameKey: 'admin.nav.dashboard', href: '/dashboard/admin', icon: LayoutDashboard },
+  { nameKey: 'admin.nav.productManagement', href: '/dashboard/admin/products', icon: Package },
+  { nameKey: 'nav.farmers', href: '/dashboard/admin/farmers', icon: Users },
+  { nameKey: 'admin.nav.buyers', href: '/dashboard/admin/buyers', icon: ShoppingBag },
+  { nameKey: 'admin.nav.deliveryWorkers', href: '/dashboard/admin/workers', icon: Truck },
+  { nameKey: 'admin.nav.orders', href: '/dashboard/admin/orders', icon: ClipboardList },
+  { nameKey: 'admin.nav.intercity', href: '/dashboard/admin/intercity', icon: ArrowLeftRight },
+  { nameKey: 'admin.nav.marketsRegions', href: '/dashboard/admin/markets', icon: MapPin },
+  { nameKey: 'admin.nav.transactions', href: '/dashboard/admin/transactions', icon: CreditCard },
+  { nameKey: 'admin.nav.reports', href: '/dashboard/admin/reports', icon: FileText },
+  { nameKey: 'admin.nav.moderation', href: '/dashboard/admin/moderation', icon: ShieldAlert },
+  { nameKey: 'nav.settings', href: '/dashboard/admin/settings', icon: Settings },
 ];
 
 interface AdminSidebarProps {
@@ -51,6 +53,7 @@ interface AdminSidebarProps {
 
 export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
   const pathname = usePathname();
+  const t = useT();
   const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
 
   useEffect(() => {
@@ -83,7 +86,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
           <div>
             <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
             <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Admin Operations
+              {t('admin.brand')}
             </p>
           </div>
         </Link>
@@ -91,7 +94,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
           <button
             onClick={onClose}
             className="lg:hidden text-white/70 hover:text-white cursor-pointer"
-            aria-label="Close menu"
+            aria-label={t('common.closeMenu')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -109,7 +112,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
 
           return (
             <Link
-              key={item.name}
+              key={item.nameKey}
               href={item.href}
               onClick={() => {
                 if (onClose) onClose();
@@ -126,11 +129,11 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
                     isActive ? 'text-white' : 'text-[#8AA899]'
                   }`}
                 />
-                <span className="truncate">{item.name}</span>
+                <span className="truncate">{t(item.nameKey)}</span>
               </div>
               {item.href === '/dashboard/admin/moderation' && pendingReportsCount > 0 && (
                 <span
-                  aria-label={`${pendingReportsCount} pending moderation reports`}
+                  aria-label={t('admin.pendingReportsAria', { count: pendingReportsCount })}
                   className="ml-2 shrink-0 inline-flex items-center justify-center rounded-full bg-amber-400 text-[#003D31] px-2 py-0.5 text-[10px] font-extrabold"
                 >
                   {pendingReportsCount > 99 ? '99+' : pendingReportsCount}
@@ -153,12 +156,12 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
           >
             <span className="flex items-center gap-2">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>GPS Privacy Audit</span>
+              <span>{t('admin.gpsAudit')}</span>
             </span>
             <ChevronRight className="w-3.5 h-3.5 opacity-70" />
           </Link>
           <div className="pt-2 border-t border-[#0D6B53]">
-            <p className="text-[11px] font-bold text-white mb-2">Operations Help</p>
+            <p className="text-[11px] font-bold text-white mb-2">{t('admin.operationsHelp')}</p>
             <Link
               href="/dashboard/admin/reports"
               onClick={() => {
@@ -167,7 +170,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
               className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
             >
               <Headphones className="w-3.5 h-3.5 text-emerald-300" />
-              <span>Incident &amp; Ticket Logs</span>
+              <span>{t('admin.incidentTickets')}</span>
             </Link>
           </div>
         </div>

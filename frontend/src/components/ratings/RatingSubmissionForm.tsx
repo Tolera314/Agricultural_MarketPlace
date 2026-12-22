@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Star, Loader2, CheckCircle2, X } from 'lucide-react';
 import { ratingApi, type ExistingOrderRating } from '@/lib/ratingApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
+import { useT } from '@/context/LanguageContext';
 
 export interface RatingModalTarget {
   orderId: string;
@@ -27,6 +28,7 @@ export function RatingSubmissionForm({
   onClose,
   onSubmitted,
 }: RatingSubmissionFormProps) {
+  const t = useT();
   const [stars, setStars] = useState(5);
   const [hoverStars, setHoverStars] = useState<number | null>(null);
   const [reviewText, setReviewText] = useState('');
@@ -48,13 +50,14 @@ export function RatingSubmissionForm({
 
   const isEdit = Boolean(target.existingRating);
   const displayStars = hoverStars ?? stars;
-  const roleLabel = target.targetRole === 'DELIVERY_WORKER' ? 'Delivery Worker' : 'Farmer';
+  const roleKey = target.targetRole === 'DELIVERY_WORKER' ? 'driver' : 'farmer';
+  const roleLabel = t(`rating.role.${roleKey}`);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!target || submitting) return;
     if (stars < 1 || stars > 5) {
-      setError('Please select a star rating from 1 to 5.');
+      setError(t('rating.starsRequired'));
       return;
     }
 
@@ -67,7 +70,7 @@ export function RatingSubmissionForm({
           rating: stars,
           review: reviewText.trim() || null,
         });
-        setSuccessMsg(`Your ${roleLabel.toLowerCase()} rating has been updated.`);
+        setSuccessMsg(t('rating.updated', { role: roleLabel }));
       } else if (target.targetRole === 'FARMER') {
         await ratingApi.submitFarmerRating({
           orderId: target.orderId,
@@ -76,7 +79,7 @@ export function RatingSubmissionForm({
           review: reviewText.trim() || null,
           listingId: target.listingId ?? null,
         });
-        setSuccessMsg('Your farmer rating has been submitted successfully.');
+        setSuccessMsg(t('rating.farmerSubmitted'));
       } else {
         await ratingApi.submitDeliveryWorkerRating({
           orderId: target.orderId,
@@ -84,14 +87,14 @@ export function RatingSubmissionForm({
           rating: stars,
           review: reviewText.trim() || null,
         });
-        setSuccessMsg('Your delivery worker rating has been submitted successfully.');
+        setSuccessMsg(t('rating.driverSubmitted'));
       }
       onSubmitted?.();
     } catch (err: any) {
       setError(
         getHumanReadableErrorMessage(
           err,
-          `Unable to submit your ${roleLabel.toLowerCase()} rating.`
+          t('rating.submitError', { role: roleLabel })
         )
       );
     } finally {
@@ -110,7 +113,7 @@ export function RatingSubmissionForm({
         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-zinc-800">
           <div>
             <h2 id="rating-modal-title" className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {isEdit ? `Edit ${roleLabel} Rating` : `Rate ${roleLabel}`}
+              {isEdit ? t('rating.editTitle', { role: roleLabel }) : t('rating.rateTitle', { role: roleLabel })}
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               {target.targetName}
@@ -119,7 +122,7 @@ export function RatingSubmissionForm({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close rating dialog"
+            aria-label={t('rating.closeAria')}
             className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800"
           >
             <X className="h-5 w-5" />
@@ -136,7 +139,7 @@ export function RatingSubmissionForm({
                 {successMsg}
               </h3>
               <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                Thank you for helping buyers and trustworthy marketplace partners thrive.
+                {t('rating.thanks')}
               </p>
             </div>
             <button
@@ -144,7 +147,7 @@ export function RatingSubmissionForm({
               onClick={onClose}
               className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium"
             >
-              Done
+              {t('common.done')}
             </button>
           </div>
         ) : (
@@ -152,8 +155,8 @@ export function RatingSubmissionForm({
             <div>
               <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2">
                 {target.targetRole === 'DELIVERY_WORKER'
-                  ? 'Rate delivery reliability, handling, and communication'
-                  : 'Rate product quality, accuracy, and farmer communication'}
+                  ? t('rating.prompt.driver')
+                  : t('rating.prompt.farmer')}
               </p>
               <div className="flex items-center gap-2">
                 {[1, 2, 3, 4, 5].map((value) => (
@@ -163,7 +166,7 @@ export function RatingSubmissionForm({
                     onMouseEnter={() => setHoverStars(value)}
                     onMouseLeave={() => setHoverStars(null)}
                     onClick={() => setStars(value)}
-                    aria-label={`Rate ${value} out of 5 stars`}
+                    aria-label={t('rating.starAria', { value: String(value) })}
                     className="p-1 rounded-lg transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <Star
@@ -186,7 +189,7 @@ export function RatingSubmissionForm({
                 htmlFor="rating-review-text"
                 className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1"
               >
-                Written review <span className="font-normal text-zinc-500">(optional)</span>
+                {t('rating.reviewLabel')} <span className="font-normal text-zinc-500">{t('common.optional')}</span>
               </label>
               <textarea
                 id="rating-review-text"
@@ -197,8 +200,8 @@ export function RatingSubmissionForm({
                 disabled={submitting}
                 placeholder={
                   target.targetRole === 'DELIVERY_WORKER'
-                    ? 'How was the delivery speed, care with produce, and handoff?'
-                    : 'How was the produce freshness, accuracy, and communication?'
+                    ? t('rating.ph.driver')
+                    : t('rating.ph.farmer')
                 }
                 className="w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-emerald-600 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none"
               />
@@ -223,7 +226,7 @@ export function RatingSubmissionForm({
                 disabled={submitting}
                 className="px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs sm:text-sm font-medium text-zinc-700 dark:text-zinc-300"
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
@@ -231,7 +234,7 @@ export function RatingSubmissionForm({
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs sm:text-sm font-medium"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                {isEdit ? 'Save Changes' : 'Submit Rating'}
+                {isEdit ? t('rating.saveChanges') : t('rating.submit')}
               </button>
             </div>
           </form>

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Trash2, Flag, BadgeCheck } from 'lucide-react';
 import { resolveBackendMediaUrl, type PostCommentItem } from '@/lib/socialApi';
 import { formatRelativeTime } from './PostHeader';
+import { useT, useOptionalLanguage } from '@/context/LanguageContext';
 
 interface CommentItemProps {
   comment: PostCommentItem;
@@ -20,6 +21,8 @@ export function CommentItem({
   onDelete,
   onReport,
 }: CommentItemProps) {
+  const t = useT();
+  const language = useOptionalLanguage()?.language ?? 'en';
   const [deleting, setDeleting] = useState(false);
   const avatarSrc = resolveBackendMediaUrl(comment.author.avatarUrl);
   const initials = (comment.author.fullName || 'U')
@@ -62,7 +65,7 @@ export function CommentItem({
             )}
             <span className="text-[11px] text-zinc-400">•</span>
             <time className="text-[11px] text-zinc-500 dark:text-zinc-400" dateTime={comment.createdAt}>
-              {formatRelativeTime(comment.createdAt)}
+              {formatRelativeTime(comment.createdAt, t as never, language)}
             </time>
           </div>
 
@@ -72,7 +75,7 @@ export function CommentItem({
                 type="button"
                 onClick={handleDelete}
                 disabled={deleting}
-                aria-label="Delete comment"
+                aria-label={t('social.deleteComment')}
                 className="p-1 rounded text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -82,7 +85,7 @@ export function CommentItem({
               <button
                 type="button"
                 onClick={() => onReport(comment)}
-                aria-label="Report comment"
+                aria-label={t('social.reportComment')}
                 className="p-1 rounded text-zinc-400 hover:text-amber-600 dark:hover:text-amber-400"
               >
                 <Flag className="h-3.5 w-3.5" />

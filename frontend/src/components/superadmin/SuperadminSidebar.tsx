@@ -3,6 +3,8 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useT } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 import {
   LayoutDashboard,
   Users,
@@ -20,23 +22,23 @@ import {
 } from 'lucide-react';
 
 interface NavItem {
-  name: string;
+  nameKey: TranslationKey;
   href: string;
   icon: React.ElementType;
 }
 
 export const SUPERADMIN_NAV_ITEMS: NavItem[] = [
-  { name: 'Dashboard', href: '/dashboard/superadmin', icon: LayoutDashboard },
-  { name: 'Users & Roles', href: '/dashboard/superadmin/users', icon: Users },
-  { name: 'System Settings', href: '/dashboard/superadmin/settings', icon: Settings },
-  { name: 'Regions & Markets', href: '/dashboard/superadmin/markets', icon: Globe },
-  { name: 'Intercity Routes', href: '/dashboard/superadmin/routes', icon: ArrowLeftRight },
-  { name: 'Commissions & Fees', href: '/dashboard/superadmin/commissions', icon: Percent },
-  { name: 'Transaction Limits', href: '/dashboard/superadmin/transaction-limits', icon: SlidersHorizontal },
-  { name: 'Reports & Analytics', href: '/dashboard/superadmin/reports', icon: BarChart3 },
-  { name: 'Audit Logs', href: '/dashboard/superadmin/audit-logs', icon: FileText },
-  { name: 'Security', href: '/dashboard/superadmin/security', icon: ShieldCheck },
-  { name: 'Backup & Database', href: '/dashboard/superadmin/backup', icon: Database },
+  { nameKey: 'superadmin.nav.dashboard', href: '/dashboard/superadmin', icon: LayoutDashboard },
+  { nameKey: 'superadmin.nav.usersRoles', href: '/dashboard/superadmin/users', icon: Users },
+  { nameKey: 'superadmin.nav.systemSettings', href: '/dashboard/superadmin/settings', icon: Settings },
+  { nameKey: 'superadmin.nav.regionsMarkets', href: '/dashboard/superadmin/markets', icon: Globe },
+  { nameKey: 'superadmin.nav.intercityRoutes', href: '/dashboard/superadmin/routes', icon: ArrowLeftRight },
+  { nameKey: 'superadmin.nav.commissionsFees', href: '/dashboard/superadmin/commissions', icon: Percent },
+  { nameKey: 'superadmin.nav.transactionLimits', href: '/dashboard/superadmin/transaction-limits', icon: SlidersHorizontal },
+  { nameKey: 'superadmin.nav.reportsAnalytics', href: '/dashboard/superadmin/reports', icon: BarChart3 },
+  { nameKey: 'superadmin.nav.auditLogs', href: '/dashboard/superadmin/audit-logs', icon: FileText },
+  { nameKey: 'superadmin.nav.security', href: '/dashboard/superadmin/security', icon: ShieldCheck },
+  { nameKey: 'superadmin.nav.backupDatabase', href: '/dashboard/superadmin/backup', icon: Database },
 ];
 
 interface SuperadminSidebarProps {
@@ -46,6 +48,7 @@ interface SuperadminSidebarProps {
 
 export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebarProps) {
   const pathname = usePathname();
+  const t = useT();
 
   const SidebarBody = () => (
     <div className="flex flex-col h-full bg-[#003D31] text-white select-none">
@@ -62,7 +65,7 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
           <div>
             <span className="font-black text-white text-base tracking-tight leading-none">AgriMarket</span>
             <p className="text-[9px] text-[#71A88F] font-semibold tracking-wider uppercase mt-0.5">
-              Farmers - Buyers - Better Tomorrow
+              {t('superadmin.brand')}
             </p>
           </div>
         </Link>
@@ -70,7 +73,7 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
           <button
             onClick={onClose}
             className="lg:hidden text-white/70 hover:text-white cursor-pointer"
-            aria-label="Close menu"
+            aria-label={t('common.closeMenu')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -88,7 +91,7 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
 
           return (
             <Link
-              key={item.name}
+              key={item.nameKey}
               href={item.href}
               onClick={() => {
                 if (onClose) onClose();
@@ -105,7 +108,7 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
                     isActive ? 'text-white' : 'text-[#8AA899]'
                   }`}
                 />
-                <span className="truncate">{item.name}</span>
+                <span className="truncate">{t(item.nameKey)}</span>
               </div>
             </Link>
           );
@@ -115,13 +118,13 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
       {/* Bottom Assistance Card matching screenshot */}
       <div className="p-3.5 border-t border-[#064E3F]">
         <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53] space-y-2">
-          <p className="text-[11px] font-bold text-white">Need Help?</p>
+          <p className="text-[11px] font-bold text-white">{t('common.needHelp')}</p>
           <a
             href="mailto:support@agrimarket.et"
             className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
           >
             <Headphones className="w-3.5 h-3.5 text-emerald-300" />
-            <span>Contact Support</span>
+            <span>{t('common.contactSupport')}</span>
           </a>
         </div>
       </div>

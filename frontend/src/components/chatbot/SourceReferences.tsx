@@ -3,6 +3,8 @@
 import React from 'react';
 import { BookOpen } from 'lucide-react';
 import type { ChatSourceReference } from '@/lib/chatbotApi';
+import type { SupportedLanguage } from '@/lib/i18n';
+import { t as translate } from '@/lib/i18n';
 
 function formatCleanSourceLabel(ref: ChatSourceReference): string {
   const cleanTitle = (ref.title || 'AgriMarket Help Guide')
@@ -15,14 +17,20 @@ function formatCleanSourceLabel(ref: ChatSourceReference): string {
   return cleanTitle;
 }
 
-export function SourceReferences({ references }: { references?: ChatSourceReference[] | null }) {
+export function SourceReferences({
+  references,
+  language = 'en',
+}: {
+  references?: ChatSourceReference[] | null;
+  language?: SupportedLanguage;
+}) {
   if (!references || references.length === 0) return null;
 
   return (
     <div className="mt-2 pt-2 border-t border-emerald-900/10 dark:border-emerald-400/15">
       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-emerald-300/70 mb-1 flex items-center gap-1">
         <BookOpen className="w-3 h-3" />
-        <span>Sources</span>
+        <span>{translate(language, 'chatbot.sources')}</span>
       </p>
       <div className="flex flex-wrap gap-1">
         {references.slice(0, 3).map((ref, idx) => {

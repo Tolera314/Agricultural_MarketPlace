@@ -2,6 +2,18 @@
 
 import React from 'react';
 import { REPORT_REASON_OPTIONS, type ReportReasonCategory } from '@/lib/reportApi';
+import { useT } from '@/context/LanguageContext';
+
+const REASON_KEY_MAP: Record<ReportReasonCategory, string> = {
+  FRAUD_OR_SUSPICIOUS: 'fraud_or_suspicious',
+  FAKE_PRODUCE: 'fake_produce',
+  DELIVERY_MISCONDUCT: 'delivery_misconduct',
+  MISLEADING_INFO: 'misleading_info',
+  UNPROFESSIONAL_BEHAVIOR: 'unprofessional_behavior',
+  HARASSMENT_OR_ABUSE: 'harassment_or_abuse',
+  INAPPROPRIATE_CONTENT: 'inappropriate_content',
+  OTHER: 'other',
+};
 
 interface ReportReasonSelectorProps {
   value: ReportReasonCategory | '';
@@ -14,10 +26,11 @@ export function ReportReasonSelector({
   onChange,
   disabled = false,
 }: ReportReasonSelectorProps) {
+  const t = useT();
   return (
     <fieldset className="space-y-2" disabled={disabled}>
       <legend className="block text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-1.5">
-        Reason for report <span className="text-rose-600">*</span>
+        {t('report.reasonLegend')} <span className="text-rose-600">*</span>
       </legend>
       <div className="grid grid-cols-1 gap-2 max-h-60 overflow-y-auto pr-1">
         {REPORT_REASON_OPTIONS.map((opt) => {
@@ -42,10 +55,10 @@ export function ReportReasonSelector({
               />
               <div className="min-w-0">
                 <div className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  {opt.label}
+                  {t(`report.reason.${REASON_KEY_MAP[opt.value]}.label`)}
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  {opt.description}
+                  {t(`report.reason.${REASON_KEY_MAP[opt.value]}.desc`)}
                 </p>
               </div>
             </label>

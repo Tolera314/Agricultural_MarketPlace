@@ -10,7 +10,7 @@ import {
   type ChatMessageItem,
 } from '@/lib/chatbotApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
-import { normalizeLanguage, readCachedLanguage, type SupportedLanguage } from '@/lib/i18n';
+import { normalizeLanguage, readCachedLanguage, t as translate, type SupportedLanguage } from '@/lib/i18n';
 import { ChatHeader } from './ChatHeader';
 import { ChatInput } from './ChatInput';
 import { ChatWindow } from './ChatWindow';
@@ -27,45 +27,31 @@ const HIDDEN_ROUTE_PREFIXES = [
   '/checkout',
 ];
 
-function formatRoleSubtitle(role?: string | null): string {
+function formatRoleSubtitle(role: string | null | undefined, lang: SupportedLanguage): string {
   switch (role) {
     case 'BUYER':
-      return 'Buyer Assistant';
+      return translate(lang, 'chatbot.role.buyer');
     case 'FARMER':
-      return 'Farmer Assistant';
+      return translate(lang, 'chatbot.role.farmer');
     case 'DELIVERY_WORKER':
-      return 'Courier Assistant';
+      return translate(lang, 'chatbot.role.driver');
     case 'ADMIN':
-      return 'Admin Assistant';
+      return translate(lang, 'chatbot.role.admin');
     case 'SUPERADMIN':
-      return 'SuperAdmin Assistant';
+      return translate(lang, 'chatbot.role.superadmin');
     default:
-      return 'Marketplace Guide';
+      return translate(lang, 'chatbot.role.default');
   }
 }
 
-function makeWelcomeMessage(role?: string | null, lang: SupportedLanguage = 'en'): ChatMessageItem {
-  let content =
-    'Hello! I am the AgriMarket Assistant. Ask me about marketplace policies, Chapa payments, nearby products, farmers, or delivery rules.';
-  if (lang === 'am') {
-    content =
-      'ሰላም! እኔ የAgriMarket AI ረዳት ነኝ። ስለ ትዕዛዞች፣ ምርቶች፣ የChapa ክፍያ እና የአቅርቦት ደንቦች በአማርኛ፣ በአፋን ኦሮሞ ወይም በእንግሊዝኛ ይጠይቁኝ።';
-  } else if (lang === 'om') {
-    content =
-      'Akkam! Ani Gargaaraa AI AgriMarket ti. Waa’ee ajajaa, oomishaa, kaffaltii Chapa fi seera geejjibaa Afaan Oromoo, Amaariffa ykn Ingliziffaan na gaafadhu.';
-  } else if (role === 'FARMER') {
-    content =
-      'Hello! I am the AgriMarket Assistant. Ask me about your active listings, low stock, orders awaiting confirmation, or farm verification rules.';
-  } else if (role === 'DELIVERY_WORKER') {
-    content =
-      'Hello! I am the AgriMarket Assistant. Ask me about your assigned deliveries, inter-city shipments, OTP handover, or what to do if delivery fails.';
-  } else if (role === 'ADMIN' || role === 'SUPERADMIN') {
-    content =
-      'Hello! I am the AgriMarket Assistant. Ask me about registered users, pending farmer approvals, order & delivery statistics, or platform governance policies.';
-  } else if (role === 'BUYER') {
-    content =
-      'Hello! I am the AgriMarket Assistant. Ask me about your latest order, available produce in your city, nearby farmers, payments, or how to leave reviews.';
-  }
+function makeWelcomeMessage(role: string | null | undefined, lang: SupportedLanguage = 'en'): ChatMessageItem {
+  let welcomeKey = 'chatbot.welcome.marketplace';
+  if (role === 'FARMER') welcomeKey = 'chatbot.welcome.farmer';
+  else if (role === 'DELIVERY_WORKER') welcomeKey = 'chatbot.welcome.driver';
+  else if (role === 'ADMIN' || role === 'SUPERADMIN') welcomeKey = 'chatbot.welcome.admin';
+  else if (role === 'BUYER') welcomeKey = 'chatbot.welcome.buyer';
+
+  const content = translate(lang, welcomeKey);
 
   return {
     id: `welcome-${role || 'guest'}-${lang}`,
@@ -181,7 +167,7 @@ export function ChatbotWidget() {
         {
           id: `err-${Date.now()}`,
           role: 'ASSISTANT',
-          content: getHumanReadableErrorMessage(err, 'Could not load that conversation.'),
+          content: translate(language, 'chatbot.loadConversationError'),
           language,
           createdAt: new Date().toISOString(),
           isError: true,
@@ -294,7 +280,7 @@ export function ChatbotWidget() {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
-              ? { ...m, content: m.content || 'Response generation stopped.' }
+              ? { ...m, content: m.content || translate(language, 'chatbot.responseStopped') }
               : m
           )
         );
@@ -305,7 +291,7 @@ export function ChatbotWidget() {
         }
         const safeMsg = getHumanReadableErrorMessage(
           err,
-          'AgriMarket Assistant is temporarily unavailable. Core marketplace features remain active.'
+          translate(language, 'chatbot.unavailable')
         );
         setMessages((prev) =>
           prev.map((m) =>
@@ -341,22 +327,22 @@ export function ChatbotWidget() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Open AgriMarket AI Assistant"
+          aria-label={translate(language, 'chatbot.openAria')}
           className="fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white px-4 py-3 shadow-xl border border-emerald-400/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
         >
           <Bot className="w-5 h-5 text-white/90" />
-          <span className="text-xs font-extrabold tracking-tight hidden sm:inline">Ask AI</span>
+          <span className="text-xs font-extrabold tracking-tight hidden sm:inline">{translate(language, 'chatbot.askAi')}</span>
         </button>
       )}
 
       {isOpen && (
         <section
           role="dialog"
-          aria-label="AgriMarket AI Assistant"
+          aria-label={translate(language, 'chatbot.dialogAria')}
           className="fixed inset-x-3 bottom-20 top-16 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[410px] sm:h-[580px] sm:max-h-[calc(100vh-3rem)] z-50 flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E4130] bg-white dark:bg-[#0D2118] shadow-2xl overflow-hidden"
         >
           <ChatHeader
-            roleLabel={formatRoleSubtitle(user?.role)}
+            roleLabel={formatRoleSubtitle(user?.role, language)}
             aiAvailable={aiAvailable}
             language={language}
             showHistory={showHistory}
@@ -369,6 +355,7 @@ export function ChatbotWidget() {
 
           <ChatWindow
             isAuthenticated={isAuthenticated}
+            language={language}
             showHistory={showHistory}
             conversations={conversations}
             activeConversationId={activeConversationId}
@@ -386,6 +373,7 @@ export function ChatbotWidget() {
           <ChatInput
             value={draft}
             isStreaming={isStreaming}
+            language={language}
             placeholder={placeholderText}
             onChange={setDraft}
             onSend={() => submitPrompt(draft, true)}
