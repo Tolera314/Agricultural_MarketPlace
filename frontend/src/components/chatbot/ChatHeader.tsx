@@ -70,7 +70,7 @@ export function ChatHeader({
               onClick={() => onChangeLanguage(opt.code)}
               className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
                 language === opt.code
-                  ? 'bg-emerald-500 text-white'
+                  ? 'bg-[#075C3B] dark:bg-[#10B981] text-white'
                   : 'text-emerald-100/75 hover:text-white'
               }`}
             >
@@ -86,7 +86,7 @@ export function ChatHeader({
             aria-label={translate(language, 'chatbot.historyToggle')}
             title={translate(language, 'chatbot.conversations')}
             className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-              showHistory ? 'bg-emerald-500 text-white' : 'text-emerald-100 hover:bg-white/10'
+              showHistory ? 'bg-[#075C3B] dark:bg-[#10B981] text-white' : 'text-emerald-100 hover:bg-white/10'
             }`}
           >
             <History className="w-4 h-4" />

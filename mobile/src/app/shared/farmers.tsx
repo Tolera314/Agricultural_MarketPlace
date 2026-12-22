@@ -10,17 +10,19 @@ import { extractList, unwrapResponse } from '../../utils/format';
 import { ScreenHeader, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard } from '../../components/cards';
 import { LocationMap, MapMarkerItem } from '../../components/map/LocationMap';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { FarmerSummary, NearbyFarmersGeoResponse } from '../../types';
 
 const RADII = [5, 10, 20] as const;
 
 export default function AllFarmersScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [showMap, setShowMap] = useState(false);
+  const [selectedFarmer, setSelectedFarmer] = useState<FarmerSummary | null>(null);
 
   const fetchFarmers = useCallback(async (): Promise<FarmerSummary[]> => {
     if (gps) {
@@ -94,6 +96,7 @@ export default function AllFarmersScreen() {
         title: f.farmName || f.fullName || f.name || 'Farmer',
         subtitle: f.distanceKm != null ? `${f.distanceKm.toFixed(1)} km away` : undefined,
         role: 'FARMER' as const,
+        onPress: () => setSelectedFarmer(f),
       })),
   ];
 
@@ -116,10 +119,10 @@ export default function AllFarmersScreen() {
             {RADII.map((r) => (
               <TouchableOpacity
                 key={r}
-                style={[styles.radiusChip, radiusKm === r && styles.radiusChipActive]}
+                style={[styles.radiusChip, radiusKm === r && { backgroundColor: theme.primary, borderColor: theme.primary }]}
                 onPress={() => setRadiusKm(r)}
               >
-                <Text style={[styles.radiusText, radiusKm === r && styles.radiusTextActive]}>{r} km</Text>
+                <Text style={[styles.radiusText, radiusKm === r && { color: theme.primaryOnDarkText }]}>{r} km</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -141,6 +144,32 @@ export default function AllFarmersScreen() {
               markers={mapMarkers}
               radiusCircle={gps ? { center: gps, radiusKm } : null}
             />
+            {selectedFarmer && (
+              <View style={[styles.previewCard, { backgroundColor: theme.surface, borderColor: theme.primary + '55' }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.previewTitle, { color: theme.text }]} numberOfLines={1}>
+                    {selectedFarmer.farmName || selectedFarmer.fullName || selectedFarmer.name || 'Farmer'}
+                  </Text>
+                  <Text style={[styles.previewSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                    {selectedFarmer.locationName || 'Verified farmer'}
+                    {selectedFarmer.distanceKm != null ? ` · ${selectedFarmer.distanceKm.toFixed(1)} km` : ''}
+                    {selectedFarmer.rating != null ? ` · ★ ${Number(selectedFarmer.rating).toFixed(1)}` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.previewCta, { backgroundColor: theme.primary }]}
+                  onPress={() => {
+                    const farmerId = selectedFarmer.id || selectedFarmer.userId || '';
+                    if (farmerId) router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } });
+                  }}
+                >
+                  <Text style={[styles.previewCtaText, { color: theme.primaryOnDarkText }]}>Open Farm</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setSelectedFarmer(null)} style={{ padding: 4 }}>
+                  <Ionicons name="close" size={16} color={theme.textMuted} />
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         )}
       </View>
@@ -196,4 +225,21 @@ const styles = StyleSheet.create({
   radiusChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   radiusText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
   radiusTextActive: { color: '#fff' },
+  previewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    padding: Spacing.sm,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  previewTitle: { fontSize: FontSize.sm, fontWeight: '800' },
+  previewSub: { fontSize: FontSize.xs, marginTop: 2 },
+  previewCta: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+  },
+  previewCtaText: { fontSize: FontSize.xs, fontWeight: '800' },
 });

@@ -9,7 +9,7 @@ import {
 } from 'maplibre-gl';
 import { useT } from '@/context/LanguageContext';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Loader2, AlertTriangle, Map as MapIcon, Search, MapPin, X } from 'lucide-react';
+import { Loader2, AlertTriangle, Map as MapIcon, Search, MapPin, X, Crosshair } from 'lucide-react';
 import { MapContext } from './MapContext';
 import { locationApi, type PlaceSearchResult } from '@/lib/locationApi';
 import {
@@ -35,6 +35,7 @@ export interface LocationMapProps {
   loading?: boolean;
   error?: string | null;
   caption?: string;
+  showLegend?: boolean;
   children?: React.ReactNode;
 }
 
@@ -53,6 +54,7 @@ export function LocationMapInner({
   loading = false,
   error = null,
   caption,
+  showLegend,
   children,
 }: LocationMapProps) {
   const t = useT();
@@ -117,6 +119,22 @@ export function LocationMapInner({
       }
     });
 
+    const themeObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            if (!fallbackAppliedRef.current) return;
+            const darkNow = document.documentElement.classList.contains('dark');
+            try {
+              map.setStyle(createOfflineCanvasStyle(darkNow));
+            } catch {
+              // Ignore style swap errors if map is unmounting
+            }
+          })
+        : null;
+    if (themeObserver && typeof document !== 'undefined') {
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    }
+
     map.on('click', (e: MapMouseEvent) => {
       onMapClickRef.current?.({
         latitude: Number(e.lngLat.lat.toFixed(6)),
@@ -132,6 +150,7 @@ export function LocationMapInner({
     mapRef.current = map;
 
     return () => {
+      themeObserver?.disconnect();
       resizeObserver.disconnect();
       setMapReady(false);
       map.remove();
@@ -371,9 +390,42 @@ export function LocationMapInner({
       )}
 
       {caption && (
-        <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0D2118]/90 border border-[#D5E6DC] dark:border-[#1E4130] text-[11px] font-semibold text-[#0B3322] dark:text-[#EEFAF3] shadow-sm">
+        <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0D2118]/90 border border-[#D5E6DC] dark:border-[#1E4130] text-[11px] font-semibold text-[#0B3322] dark:text-[#EEFAF3] shadow-sm max-w-[65%] truncate">
           {caption}
         </div>
+      )}
+
+      {(showLegend ?? React.Children.count(children) > 0) && (
+        <div className="hidden sm:flex items-center gap-2.5 absolute bottom-2.5 right-2.5 z-10 px-2.5 py-1 rounded-lg bg-white/92 dark:bg-[#0D2118]/92 backdrop-blur-xs border border-[#D5E6DC] dark:border-[#1E4130] text-[10px] font-bold text-[#0B3322] dark:text-[#EEFAF3] shadow-sm">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#15803D]" /> Farm/Pickup
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#2563EB]" /> Customer
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#075C3B] dark:bg-[#10B981]" /> Courier
+          </span>
+        </div>
+      )}
+
+      {interactive && center && mapReady && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            mapRef.current?.flyTo({
+              center: [center.longitude, center.latitude],
+              zoom: Math.max(zoom, 13),
+              duration: 500,
+            });
+          }}
+          title="Recenter map view"
+          aria-label="Recenter map view"
+          className="absolute right-2.5 top-24 z-10 w-8 h-8 rounded-lg bg-white/95 dark:bg-[#0D2118]/95 border border-[#D5E6DC] dark:border-[#1E4130] text-[#075C3B] dark:text-[#10B981] hover:bg-[#F2F7F4] dark:hover:bg-[#163828] shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+        >
+          <Crosshair className="w-3.5 h-3.5" />
+        </button>
       )}
     </div>
   );

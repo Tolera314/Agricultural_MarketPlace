@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
 import { normalizeLanguage, type SupportedLanguage } from '../lib/i18n';
 import {
@@ -44,6 +44,103 @@ function welcomeForRole(role: string, lang: SupportedLanguage): string {
   return 'Hello! I am the AgriMarket Assistant. Ask me about your orders, nearby products, farmers, Chapa payments, or marketplace rules.';
 }
 
+function formatSafeMobileSource(ref: { title: string; sectionHeading?: string | null }): string {
+  const cleanTitle = String(ref.title || '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/docs\/[a-z0-9_./-]+\.md(?:#[^\s]*)?/gi, '')
+    .trim();
+  const cleanSection = ref.sectionHeading
+    ? String(ref.sectionHeading).replace(/https?:\/\/\S+/gi, '').trim()
+    : '';
+  if (cleanSection && cleanSection.toLowerCase() !== cleanTitle.toLowerCase()) {
+    return `${cleanTitle} · ${cleanSection}`;
+  }
+  return cleanTitle || 'AgriMarket Help Guide';
+}
+
+function renderInlineMarkdown(line: string, baseColor: string, codeBg: string, codeColor: string) {
+  const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <Text key={`b-${idx}`} style={{ fontWeight: '800', color: baseColor }}>
+          {part.slice(2, -2)}
+        </Text>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <Text
+          key={`c-${idx}`}
+          style={{
+            fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+            fontSize: FontSize.xs,
+            backgroundColor: codeBg,
+            color: codeColor,
+          }}
+        >
+          {` ${part.slice(1, -1)} `}
+        </Text>
+      );
+    }
+    return <React.Fragment key={`t-${idx}`}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedBubbleContent({
+  content,
+  isUser,
+  isDark,
+  primaryOnDarkText,
+}: {
+  content: string;
+  isUser: boolean;
+  isDark: boolean;
+  primaryOnDarkText: string;
+}) {
+  if (isUser) {
+    return <Text style={[styles.bubbleText, { color: primaryOnDarkText }]}>{content}</Text>;
+  }
+
+  const baseColor = isDark ? Colors.darkText : Colors.text;
+  const codeBg = isDark ? '#132A20' : '#EBF7F0';
+  const codeColor = isDark ? Colors.primaryDarkTheme : Colors.primaryDark;
+  const lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+
+  return (
+    <View style={{ gap: 4 }}>
+      {lines.map((rawLine, index) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) {
+          return <View key={`gap-${index}`} style={{ height: 4 }} />;
+        }
+        const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+        if (headingMatch) {
+          return (
+            <Text key={`h-${index}`} style={[styles.bubbleText, { fontWeight: '800', color: baseColor }]}>
+              {renderInlineMarkdown(headingMatch[1], baseColor, codeBg, codeColor)}
+            </Text>
+          );
+        }
+        const bulletMatch = trimmed.match(/^[-*]\s+(.+)$/);
+        if (bulletMatch) {
+          return (
+            <Text key={`li-${index}`} style={[styles.bubbleText, { color: baseColor, paddingLeft: 6 }]}>
+              {'• '}
+              {renderInlineMarkdown(bulletMatch[1], baseColor, codeBg, codeColor)}
+            </Text>
+          );
+        }
+        return (
+          <Text key={`p-${index}`} style={[styles.bubbleText, { color: baseColor }]}>
+            {renderInlineMarkdown(trimmed, baseColor, codeBg, codeColor)}
+          </Text>
+        );
+      })}
+    </View>
+  );
+}
+
 export function SupportAssistant({
   role = 'buyer',
   busy = false,
@@ -53,6 +150,7 @@ export function SupportAssistant({
   busy?: boolean;
   onEscalate?: ((text: string) => void) | undefined;
 }) {
+  const theme = useThemeColors();
   const { user, isAuthenticated } = useAuth();
   const [language, setLanguage] = useState<SupportedLanguage>(() =>
     normalizeLanguage(user?.preferredLanguage)
@@ -257,55 +355,74 @@ export function SupportAssistant({
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={90}
     >
-      <View style={styles.toolbar}>
+      <View style={[styles.toolbar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <View style={styles.statusRow}>
-          <View style={[styles.statusDot, { backgroundColor: aiAvailable ? Colors.success : Colors.warning }]} />
-          <Text style={styles.statusLabel}>AI Assistant</Text>
+          <View
+            style={[
+              styles.statusDot,
+              { backgroundColor: aiAvailable === false ? Colors.warning : aiAvailable ? theme.primary : Colors.textMuted },
+            ]}
+          />
+          <Text style={[styles.statusLabel, { color: theme.text }]}>AI Assistant</Text>
         </View>
         <View style={styles.toolbarActions}>
           {(['en', 'am', 'om'] as const).map((code) => (
             <TouchableOpacity
               key={code}
               onPress={() => changeLanguage(code)}
-              style={[styles.langBtn, language === code && styles.langBtnActive]}
+              style={[
+                styles.langBtn,
+                { backgroundColor: theme.surfaceAlt },
+                language === code && { backgroundColor: theme.primary },
+              ]}
             >
-              <Text style={[styles.langText, language === code && styles.langTextActive]}>
+              <Text
+                style={[
+                  styles.langText,
+                  { color: theme.textSecondary },
+                  language === code && { color: theme.primaryOnDarkText },
+                ]}
+              >
                 {code.toUpperCase()}
               </Text>
             </TouchableOpacity>
           ))}
           {isAuthenticated ? (
             <TouchableOpacity style={styles.iconBtn} onPress={() => setShowHistory((v) => !v)}>
-              <Ionicons name="time-outline" size={18} color={Colors.primary} />
+              <Ionicons name="time-outline" size={18} color={theme.primary} />
             </TouchableOpacity>
           ) : null}
           <TouchableOpacity style={styles.iconBtn} onPress={startNewConversation}>
-            <Ionicons name="add-circle-outline" size={18} color={Colors.primary} />
+            <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
           </TouchableOpacity>
         </View>
       </View>
 
       {showHistory ? (
-        <ScrollView style={styles.historyWrap} contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm }}>
+        <ScrollView style={[styles.historyWrap, { backgroundColor: theme.background }]} contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm }}>
           <Text style={styles.suggTitle}>Previous Conversations</Text>
           {conversations.length === 0 ? (
-            <Text style={{ fontSize: FontSize.sm, color: Colors.textSecondary }}>
+            <Text style={{ fontSize: FontSize.sm, color: theme.textSecondary }}>
               No saved AI conversations yet.
             </Text>
           ) : (
             conversations.map((c) => (
               <TouchableOpacity
                 key={c.id}
-                style={[styles.historyItem, c.id === conversationId && styles.historyItemActive]}
+                style={[
+                  styles.historyItem,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                  c.id === conversationId && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
+                ]}
                 onPress={() => loadConversation(c.id)}
               >
-                <Text style={styles.historyTitle} numberOfLines={1}>{c.title}</Text>
+                <Text style={[styles.historyTitle, { color: theme.text }]} numberOfLines={1}>{c.title}</Text>
                 {c.lastMessagePreview ? (
-                  <Text style={styles.historyPreview} numberOfLines={1}>{c.lastMessagePreview}</Text>
+                  <Text style={[styles.historyPreview, { color: theme.textSecondary }]} numberOfLines={1}>{c.lastMessagePreview}</Text>
                 ) : null}
               </TouchableOpacity>
             ))
@@ -323,8 +440,12 @@ export function SupportAssistant({
               <Text style={styles.suggTitle}>Suggested questions</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm }}>
                 {suggestions.map((q) => (
-                  <TouchableOpacity key={q} style={styles.suggChip} onPress={() => send(q)}>
-                    <Text style={styles.suggText} numberOfLines={1}>{q}</Text>
+                  <TouchableOpacity
+                    key={q}
+                    style={[styles.suggChip, { backgroundColor: theme.primaryTint }]}
+                    onPress={() => send(q)}
+                  >
+                    <Text style={[styles.suggText, { color: theme.primary }]} numberOfLines={1}>{q}</Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
@@ -336,20 +457,34 @@ export function SupportAssistant({
                 style={[
                   styles.bubble,
                   item.role === 'USER'
-                    ? styles.bubbleUser
+                    ? [styles.bubbleUser, { backgroundColor: theme.primary }]
                     : item.isError
                     ? styles.bubbleError
-                    : styles.bubbleBot,
+                    : [styles.bubbleBot, { backgroundColor: theme.surface, borderColor: theme.border }],
                 ]}
               >
-                <Text style={[styles.bubbleText, item.role === 'USER' && { color: '#fff' }]}>{item.content}</Text>
+                <FormattedBubbleContent
+                  content={item.content}
+                  isUser={item.role === 'USER'}
+                  isDark={theme.isDark}
+                  primaryOnDarkText={theme.primaryOnDarkText}
+                />
                 {item.toolsUsed && item.toolsUsed.length > 0 ? (
-                  <Text style={styles.metaText}>Verified live marketplace data</Text>
+                  <Text style={[styles.metaText, { color: theme.textSecondary }]}>Verified live marketplace data</Text>
                 ) : null}
                 {item.sourceReferences && item.sourceReferences.length > 0 ? (
-                  <Text style={styles.metaText}>
-                    Sources: {item.sourceReferences.slice(0, 2).map((s) => s.title).join(', ')}
-                  </Text>
+                  <View style={styles.sourcesRow}>
+                    {item.sourceReferences.slice(0, 3).map((s, idx) => (
+                      <View
+                        key={`src-${idx}`}
+                        style={[styles.sourceChip, { borderColor: theme.primary + '55', backgroundColor: theme.primaryTint }]}
+                      >
+                        <Text style={[styles.sourceChipText, { color: theme.primary }]} numberOfLines={1}>
+                          {formatSafeMobileSource(s)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 ) : null}
                 {item.isError && item.retryPrompt ? (
                   <TouchableOpacity style={styles.retryBtn} onPress={() => send(item.retryPrompt)}>
@@ -363,16 +498,16 @@ export function SupportAssistant({
             <>
               {sending ? (
                 <View style={[styles.bubbleWrap, styles.bubbleWrapBot]}>
-                  <View style={[styles.bubble, styles.bubbleBot, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-                    <ActivityIndicator size="small" color={Colors.primary} />
-                    <Text style={styles.bubbleText}>Thinking...</Text>
+                  <View style={[styles.bubble, styles.bubbleBot, { backgroundColor: theme.surface, borderColor: theme.border, flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                    <ActivityIndicator size="small" color={theme.primary} />
+                    <Text style={[styles.bubbleText, { color: theme.text }]}>Thinking...</Text>
                   </View>
                 </View>
               ) : null}
               {onEscalate ? (
-                <TouchableOpacity style={styles.escalateBtn} onPress={escalate} disabled={busy}>
-                  <Ionicons name="headset-outline" size={15} color={Colors.primary} />
-                  <Text style={styles.escalateText}>Contact human support</Text>
+                <TouchableOpacity style={[styles.escalateBtn, { borderColor: theme.primary }]} onPress={escalate} disabled={busy}>
+                  <Ionicons name="headset-outline" size={15} color={theme.primary} />
+                  <Text style={[styles.escalateText, { color: theme.primary }]}>Contact human support</Text>
                 </TouchableOpacity>
               ) : null}
             </>
@@ -380,19 +515,23 @@ export function SupportAssistant({
         />
       )}
 
-      <View style={styles.inputBar}>
+      <View style={[styles.inputBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
         <TextInput
-          style={styles.input}
+          style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text }]}
           placeholder="Ask about orders, prices, or policies…"
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={theme.textMuted}
           value={input}
           onChangeText={setInput}
           onSubmitEditing={() => send()}
           returnKeyType="send"
           multiline
         />
-        <TouchableOpacity style={styles.sendBtn} onPress={() => send()} disabled={sending || !input.trim()}>
-          <Ionicons name="send" size={16} color="#fff" />
+        <TouchableOpacity
+          style={[styles.sendBtn, { backgroundColor: theme.primary }]}
+          onPress={() => send()}
+          disabled={sending || !input.trim()}
+        >
+          <Ionicons name="send" size={16} color={theme.primaryOnDarkText} />
         </TouchableOpacity>
       </View>
     </KeyboardAvoidingView>
@@ -455,6 +594,23 @@ const styles = StyleSheet.create({
   bubbleError: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderBottomLeftRadius: 4 },
   bubbleText: { fontSize: FontSize.sm, color: Colors.text, lineHeight: 20 },
   metaText: { fontSize: 10, fontWeight: '600', color: Colors.textSecondary, marginTop: 6 },
+  sourcesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  sourceChip: {
+    borderWidth: 1,
+    borderRadius: Radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  sourceChipText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
   retryBtn: {
     alignSelf: 'flex-start',
     marginTop: 6,

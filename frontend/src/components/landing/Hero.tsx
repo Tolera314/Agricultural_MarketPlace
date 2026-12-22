@@ -226,7 +226,7 @@ export const Hero: React.FC<HeroProps> = ({
               <Link
                 href="/signup"
                 prefetch={false}
-                className="inline-flex items-center justify-center gap-2 bg-[#0F7638] hover:bg-[#0B5C2B] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-xs sm:text-base px-6 sm:px-7 py-3 sm:py-3.5 rounded-full shadow-lg shadow-emerald-900/20 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
+                className="inline-flex items-center justify-center gap-2 bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-xs sm:text-base px-6 sm:px-7 py-3 sm:py-3.5 rounded-full shadow-lg shadow-emerald-900/20 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
                 aria-label="Get started on AgriMarket"
               >
                 <span>Get Started</span>

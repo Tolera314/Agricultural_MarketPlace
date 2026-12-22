@@ -98,7 +98,7 @@ export function ChatWindow({
                         setEditingId(null);
                       }}
                       aria-label={translate(language, 'chatbot.saveTitle')}
-                      className="p-1 rounded-md bg-emerald-600 text-white cursor-pointer"
+                      className="p-1 rounded-md bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -188,7 +188,7 @@ export function ChatWindow({
                   </p>
                   <Link
                     href="/login"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#075C3B] text-white text-[11px] font-bold shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-[11px] font-bold shrink-0"
                   >
                     <LogIn className="w-3 h-3" />
                     <span>{translate(language, 'chatbot.signIn')}</span>

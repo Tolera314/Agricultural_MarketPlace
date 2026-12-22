@@ -240,6 +240,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Assis
       ? await retrieveKnowledge({
           query: ragQuery,
           language: intent.language,
+          role: runtime.actor.role,
         })
       : { chunks: [], sourceReferences: [], searchMode: 'fts_cosine_hybrid' as const, fromCache: false };
 
@@ -349,6 +350,7 @@ export async function streamAssistantTurn(
       ? await retrieveKnowledge({
           query: ragQuery,
           language: intent.language,
+          role: runtime.actor.role,
         })
       : { chunks: [], sourceReferences: [], searchMode: 'fts_cosine_hybrid' as const, fromCache: false };
 

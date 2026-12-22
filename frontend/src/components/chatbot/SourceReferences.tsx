@@ -6,6 +6,17 @@ import type { ChatSourceReference } from '@/lib/chatbotApi';
 import type { SupportedLanguage } from '@/lib/i18n';
 import { t as translate } from '@/lib/i18n';
 
+function formatCleanSourceLabel(ref: ChatSourceReference): string {
+  const cleanTitle = (ref.title || 'AgriMarket Help Guide')
+    .replace(/\bdocs\/[^\s#]+#?/gi, '')
+    .trim();
+  const cleanSection = (ref.sectionHeading || '').replace(/[*`]/g, '').trim();
+  if (cleanSection && cleanSection !== cleanTitle) {
+    return `${cleanTitle} · ${cleanSection}`;
+  }
+  return cleanTitle;
+}
+
 export function SourceReferences({
   references,
   language = 'en',
@@ -22,15 +33,18 @@ export function SourceReferences({
         <span>{translate(language, 'chatbot.sources')}</span>
       </p>
       <div className="flex flex-wrap gap-1">
-        {references.slice(0, 3).map((ref) => (
-          <span
-            key={ref.sourceReference}
-            title={ref.sourceReference}
-            className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700/50 max-w-full truncate"
-          >
-            {ref.sectionHeading ? `${ref.title} · ${ref.sectionHeading}` : ref.title}
-          </span>
-        ))}
+        {references.slice(0, 3).map((ref, idx) => {
+          const displayLabel = formatCleanSourceLabel(ref);
+          return (
+            <span
+              key={`${displayLabel}-${idx}`}
+              title={displayLabel}
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-[#075C3B] border border-emerald-200 dark:bg-emerald-950/60 dark:text-[#10B981] dark:border-emerald-700/50 max-w-full truncate"
+            >
+              {displayLabel}
+            </span>
+          );
+        })}
       </div>
     </div>
   );

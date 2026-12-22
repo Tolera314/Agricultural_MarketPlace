@@ -2,10 +2,13 @@
  * AgriMarket design tokens — extracted from the Next.js website
  * (frontend/src/app/globals.css @theme + dashboard palette).
  */
+import { useColorScheme, type ColorSchemeName } from 'react-native';
+
 export const Colors = {
   // Brand
   primary: '#075C3B',
   primaryDark: '#05462D',
+  primaryDarkTheme: '#10B981',
   primaryLight: '#EBF7F0',
   emerald: '#059669',
   emeraldLight: '#34D399',
@@ -83,3 +86,30 @@ export const DashboardColors = {
   muted: Colors.textSecondary,
   border: Colors.border,
 } as const;
+
+/**
+ * Primary CTA color aligned with platform design spec:
+ * Light mode: #075C3B | Dark mode: #10B981
+ */
+export function getPrimaryButtonColor(scheme?: ColorSchemeName | null): string {
+  return scheme === 'dark' ? Colors.primaryDarkTheme : Colors.primary;
+}
+
+export function useThemeColors() {
+  const scheme = useColorScheme();
+  const isDark = scheme === 'dark';
+  return {
+    isDark,
+    primary: getPrimaryButtonColor(scheme),
+    primaryTint: isDark ? 'rgba(16, 185, 129, 0.16)' : Colors.primaryLight,
+    primaryOnDarkText: isDark ? '#032216' : '#FFFFFF',
+    background: isDark ? Colors.darkBackground : Colors.background,
+    surface: isDark ? Colors.darkSurface : Colors.surface,
+    surfaceAlt: isDark ? Colors.darkSurfaceAlt : Colors.surfaceAlt,
+    border: isDark ? Colors.darkBorder : Colors.border,
+    borderStrong: isDark ? Colors.darkBorderStrong : Colors.borderStrong,
+    text: isDark ? Colors.darkText : Colors.text,
+    textSecondary: isDark ? Colors.darkTextSecondary : Colors.textSecondary,
+    textMuted: isDark ? Colors.darkTextMuted : Colors.textMuted,
+  };
+}

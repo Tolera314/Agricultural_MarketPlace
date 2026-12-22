@@ -17,6 +17,7 @@ import {
   calculateDistances,
   calculateRoadRoute,
   searchPlaces,
+  reverseGeocodePlace,
 } from '../controllers/location.controller.js';
 
 const router = Router();
@@ -38,6 +39,7 @@ router.get('/users/nearby', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), get
 router.get('/distance', requireAuth, calculateDistances);
 router.get('/route', requireAuth, calculateRoadRoute);
 router.get('/search', requireAuth, searchPlaces);
+router.get('/reverse', requireAuth, reverseGeocodePlace);
 
 // Administrative audit & operational fleet monitoring (RBAC: ADMIN & SUPERADMIN only)
 router.get('/admin/records', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), getAdminLocationRecords);

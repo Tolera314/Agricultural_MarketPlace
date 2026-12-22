@@ -634,3 +634,23 @@ export async function searchPlaces(req: Request, res: Response, next: NextFuncti
     return next(err);
   }
 }
+
+/**
+ * GET /api/locations/reverse?lat=...&lng=...
+ * Reverse-geocodes coordinates cleanly through backend PostgreSQL hubs + optional OSM geocoder.
+ */
+export async function reverseGeocodePlace(req: Request, res: Response, next: NextFunction) {
+  try {
+    const rawLat = req.query.lat ?? req.query.latitude;
+    const rawLng = req.query.lng ?? req.query.longitude;
+    const lat = Number(rawLat);
+    const lng = Number(rawLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      throw new ValidationError('Valid numeric lat and lng query parameters are required.', 'lat');
+    }
+    const data = await routingService.reverseGeocode(lat, lng);
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
+  }
+}
