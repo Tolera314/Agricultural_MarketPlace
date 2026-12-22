@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { locationApi, AdminLocationRecordItem } from '@/lib/locationApi';
 import { getCachedUserProfile } from '@/lib/auth';
+import { useT } from '@/context/LanguageContext';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 interface AdminLocationViewModalProps {
@@ -27,6 +28,7 @@ interface AdminLocationViewModalProps {
 }
 
 export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModalProps) {
+  const t = useT();
   const [records, setRecords] = useState<AdminLocationRecordItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,9 +74,9 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
     } catch (err: any) {
       if (err?.message?.includes('AUTH_REQUIRED') || err?.message?.includes('Forbidden')) {
         setIsAuthorized(false);
-        setError('Access denied: You do not possess ADMIN or SUPERADMIN privileges required to inspect user GPS audit records.');
+        setError(t('location.admin.accessDenied'));
       } else {
-        setError(err?.message || 'Unable to load location audit records.');
+        setError(err?.message || t('location.admin.loadError'));
       }
     } finally {
       setLoading(false);
@@ -95,10 +97,10 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
       await locationApi.deleteAdminRecord(id);
       setRecords(prev => prev.filter(r => r.id !== id));
       setConfirmDeleteId(null);
-      setActionMessage('Record permanently purged in accordance with privacy retention policy.');
+      setActionMessage(t('location.admin.purged'));
       setTimeout(() => setActionMessage(null), 4000);
     } catch (err: any) {
-      setError(err?.message || 'Failed to delete record.');
+      setError(err?.message || t('location.admin.deleteError'));
     } finally {
       setDeletingId(null);
     }
@@ -155,11 +157,10 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
             </div>
             <div>
               <h4 className="text-base font-bold text-[#0B3322] dark:text-[#EEFAF3]">
-                Administrative Access Required
+                {t('location.admin.accessTitle')}
               </h4>
               <p className="text-xs text-[#6B8B7B] dark:text-[#88B8A0] mt-1 max-w-md mx-auto">
-                Only users with an <span className="font-semibold text-rose-600 dark:text-rose-400">ADMIN</span> or{' '}
-                <span className="font-semibold text-rose-600 dark:text-rose-400">SUPERADMIN</span> role can inspect precise coordinate logs. Current role: <span className="font-mono font-bold uppercase">{userRole || 'GUEST'}</span>.
+                {t('location.admin.accessBody', { role: userRole || 'GUEST' })}
               </p>
             </div>
             <button
@@ -176,14 +177,14 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-1.5 text-[#517663] dark:text-[#88B8A0] font-semibold">
                   <Filter className="w-3.5 h-3.5" />
-                  <span>Purpose:</span>
+                  <span>{t('location.purpose')}</span>
                 </div>
                 <select
                   value={purposeFilter}
                   onChange={e => setPurposeFilter(e.target.value)}
                   className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#12281E] border border-[#D5E6DC] dark:border-[#1E4130] text-[#0B3322] dark:text-[#EEFAF3] font-medium focus:outline-none focus:border-[#088647]"
                 >
-                  <option value="ALL">All Purposes</option>
+                  <option value="ALL">{t('location.admin.allPurposes')}</option>
                   <option value="DELIVERY_DISPATCH">DELIVERY_DISPATCH</option>
                   <option value="LIVE_ORDER_TRACKING">LIVE_ORDER_TRACKING</option>
                   <option value="WORKER_AVAILABILITY">WORKER_AVAILABILITY</option>
@@ -196,7 +197,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                     onChange={e => setIncludeRevoked(e.target.checked)}
                     className="accent-[#088647] rounded"
                   />
-                  <span>Include Revoked Records</span>
+                  <span>{t('location.admin.includeRevoked')}</span>
                 </label>
               </div>
 
@@ -207,7 +208,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                   className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#12281E] border border-[#D5E6DC] dark:border-[#1E4130] text-[#0B3322] dark:text-[#EEFAF3] hover:bg-[#F0F5F2] dark:hover:bg-[#163828] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                  <span>Refresh</span>
+                  <span>{t('location.admin.refresh')}</span>
                 </button>
               </div>
             </div>
@@ -225,7 +226,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
               {loading && records.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[#6B8B7B] dark:text-[#88B8A0] flex items-center justify-center gap-2">
                   <RefreshCw className="w-4 h-4 animate-spin text-[#088647]" />
-                  <span>Loading consented GPS records...</span>
+                  <span>{t('location.admin.loading')}</span>
                 </div>
               ) : error ? (
                 <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs">
@@ -241,12 +242,12 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="bg-[#F0F5F2] dark:bg-[#12281E] text-[#517663] dark:text-[#88B8A0] uppercase text-[10px] font-bold tracking-wider border-b border-[#E3EDE6] dark:border-[#1E4130]">
                         <tr>
-                          <th className="py-3 px-4">Worker / User</th>
-                          <th className="py-3 px-4">Coordinates & Accuracy</th>
-                          <th className="py-3 px-4">Purpose & Consent</th>
-                          <th className="py-3 px-4">Timestamp</th>
-                          <th className="py-3 px-4">Status</th>
-                          <th className="py-3 px-4 text-right">Privacy Action</th>
+                          <th className="py-3 px-4">{t('location.admin.thWorker')}</th>
+                          <th className="py-3 px-4">{t('location.admin.thCoords')}</th>
+                          <th className="py-3 px-4">{t('location.admin.thPurpose')}</th>
+                          <th className="py-3 px-4">{t('location.admin.thTimestamp')}</th>
+                          <th className="py-3 px-4">{t('location.admin.thStatus')}</th>
+                          <th className="py-3 px-4 text-right">{t('location.admin.thPrivacy')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E3EDE6] dark:divide-[#1E4130]">
@@ -254,7 +255,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                           <tr key={rec.id} className="hover:bg-[#F9FCFA] dark:hover:bg-[#163828]/40 transition-colors">
                             <td className="py-3 px-4">
                               <div className="font-bold text-[#0B3322] dark:text-[#EEFAF3]">
-                                {rec.user?.fullName || (rec.user as any)?.name || 'Unknown User'}
+                                {rec.user?.fullName || (rec.user as any)?.name || t('location.admin.unknownUser')}
                               </div>
                               <div className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] flex items-center gap-1.5 mt-0.5">
                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
@@ -303,12 +304,12 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                             <td className="py-3 px-4">
                               {rec.consent?.isRevoked ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                  Revoked
+                                  {t('location.admin.revoked')}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                                   <CheckCircle2 className="w-3 h-3" />
-                                  Active
+                                  {t('location.admin.active')}
                                 </span>
                               )}
                             </td>
@@ -317,7 +318,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                               <button
                                 onClick={() => setConfirmDeleteId(rec.id)}
                                 disabled={deletingId === rec.id}
-                                title="Permanently delete from audit log"
+                                title={t('location.admin.deleteTitle')}
                                 className="p-1.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 {deletingId === rec.id ? (
@@ -338,12 +339,12 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
 
             {/* Footer */}
             <div className="p-4 sm:px-6 bg-[#F8FAF9] dark:bg-[#0A1812] border-t border-[#E3EDE6] dark:border-[#1A3326] flex items-center justify-between text-xs text-[#6B8B7B] dark:text-[#88B8A0]">
-              <span>Showing {records.length} consented records</span>
+              <span>{t('location.admin.showing', { count: String(records.length) })}</span>
               <button
                 onClick={onClose}
                 className="px-4 py-2 rounded-xl bg-white dark:bg-[#12281E] border border-[#D5E6DC] dark:border-[#1E4130] text-[#0B3322] dark:text-[#EEFAF3] font-bold hover:bg-[#F0F5F2] dark:hover:bg-[#163828] transition-colors cursor-pointer"
               >
-                Close Audit View
+                {t('location.admin.closeView')}
               </button>
             </div>
           </>
@@ -354,9 +355,9 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
         open={Boolean(confirmDeleteId)}
         mode="confirm"
         danger
-        title="Purge GPS Location Record"
-        description="Permanent Privacy Deletion: Are you sure you want to permanently purge this location audit record from the database?"
-        confirmLabel="Purge Record"
+        title={t('location.admin.purgeTitle')}
+        description={t('location.admin.purgeDesc')}
+        confirmLabel={t('location.admin.purgeConfirm')}
         loading={Boolean(deletingId)}
         onConfirm={confirmDelete}
         onClose={() => setConfirmDeleteId(null)}

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MapPin, Navigation, ShieldCheck, Trash2 } from 'lucide-react';
 import { LocationConsentModal } from './LocationConsentModal';
+import { useT } from '@/context/LanguageContext';
 import { locationApi } from '@/lib/locationApi';
 import { GeolocationCoordinates } from '@/hooks/useGeolocation';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
@@ -28,6 +29,7 @@ export function LocationShareWidget({
   } | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [confirmRevokeOpen, setConfirmRevokeOpen] = useState(false);
+  const t = useT();
   const [toast, setToast] = useState<string | null>(null);
 
   const fetchActive = async () => {
@@ -89,11 +91,11 @@ export function LocationShareWidget({
       await locationApi.revokeHistory();
       setActiveLocation(null);
       setConfirmRevokeOpen(false);
-      setToast('Location consent revoked. Position cleared.');
+      setToast(t('location.revokeRevoked'));
       setTimeout(() => setToast(null), 3000);
     } catch (err: any) {
       setConfirmRevokeOpen(false);
-      setToast(err?.message || 'Unable to revoke location right now.');
+      setToast(err?.message || t('location.revokeError'));
       setTimeout(() => setToast(null), 3000);
     } finally {
       setRevoking(false);
@@ -149,7 +151,7 @@ export function LocationShareWidget({
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer bg-[#F0F5F2] dark:bg-[#12281E] text-[#47705B] dark:text-[#88B8A0] border border-[#D5E5DC] dark:border-[#1E4130] hover:border-[#075C3B] hover:text-[#075C3B] dark:hover:text-white shadow-xs ${className}`}
           >
             <MapPin className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399]" />
-            <span>Share GPS</span>
+            <span>{t('location.shareGps')}</span>
           </button>
         )}
 
@@ -212,21 +214,21 @@ export function LocationShareWidget({
             )}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
               <div className="bg-[#F8FAF9] dark:bg-[#12281E] p-3 rounded-xl border border-[#E8F0EB] dark:border-[#1E4130]">
-                <p className="text-[#6B8B7B] dark:text-[#88B8A0]">Latitude</p>
+                <p className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.latitude').replace(':','')}</p>
                 <p className="font-mono font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-0.5">
                   {activeLocation.latitude.toFixed(4)}° N
                 </p>
               </div>
               <div className="bg-[#F8FAF9] dark:bg-[#12281E] p-3 rounded-xl border border-[#E8F0EB] dark:border-[#1E4130]">
-                <p className="text-[#6B8B7B] dark:text-[#88B8A0]">Longitude</p>
+                <p className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.longitude').replace(':','')}</p>
                 <p className="font-mono font-bold text-[#0B3322] dark:text-[#EEFAF3] mt-0.5">
                   {activeLocation.longitude.toFixed(4)}° E
                 </p>
               </div>
               <div className="bg-[#F8FAF9] dark:bg-[#12281E] p-3 rounded-xl border border-[#E8F0EB] dark:border-[#1E4130] col-span-2 sm:col-span-1">
-                <p className="text-[#6B8B7B] dark:text-[#88B8A0]">Reported Accuracy</p>
+                <p className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.reportedAccuracy')}</p>
                 <p className="font-bold text-[#075C3B] dark:text-[#34D399] mt-0.5">
-                  {activeLocation.accuracy ? `± ${activeLocation.accuracy} meters` : 'Standard GPS fix'}
+                  {activeLocation.accuracy ? t('location.meters', { acc: String(activeLocation.accuracy) }) : t('location.standardGps')}
                 </p>
               </div>
             </div>
@@ -234,7 +236,7 @@ export function LocationShareWidget({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#EDF5F0] dark:border-[#1A3326]">
               <div className="flex items-center gap-1.5 text-xs text-[#517663] dark:text-[#97C2AC]">
                 <ShieldCheck className="w-4 h-4 text-[#075C3B] dark:text-[#34D399]" />
-                <span>Consent verified. Never tracked in background.</span>
+                <span>{t('location.consentVerified')}</span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -245,7 +247,7 @@ export function LocationShareWidget({
                   className="px-3 py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Revoke</span>
+                  <span>{t('common.revoke')}</span>
                 </button>
                 <button
                   type="button"
@@ -253,7 +255,7 @@ export function LocationShareWidget({
                   className="px-3.5 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                 >
                   <MapPin className="w-3.5 h-3.5" />
-                  <span>Update GPS</span>
+                  <span>{t('location.updateGps')}</span>
                 </button>
               </div>
             </div>
@@ -274,7 +276,7 @@ export function LocationShareWidget({
               className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white font-bold transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
             >
               <MapPin className="w-3.5 h-3.5" />
-              <span>Share My Location</span>
+              <span>{t('location.shareCta')}</span>
             </button>
           </div>
         )}
@@ -296,9 +298,9 @@ export function LocationShareWidget({
         open={confirmRevokeOpen}
         mode="confirm"
         danger
-        title="Revoke Location Sharing Consent"
-        description="Are you sure you want to revoke your shared location and clear active GPS records?"
-        confirmLabel="Revoke & Clear"
+        title={t('location.revokeTitle')}
+        description={t('location.revokeDesc')}
+        confirmLabel={t('location.revokeConfirm')}
         loading={revoking}
         onConfirm={confirmRevoke}
         onClose={() => setConfirmRevokeOpen(false)}
