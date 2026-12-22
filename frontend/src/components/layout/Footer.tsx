@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Mail, Phone, MapPin, ArrowUpRight } from 'lucide-react';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface FooterProps {
   onScrollTo?: (sectionId: string) => void;
@@ -11,6 +12,7 @@ interface FooterProps {
 export const Footer: React.FC<FooterProps> = ({
   onScrollTo,
 }) => {
+  const { t } = useLanguage();
   const handleScroll = (sectionId: string) => {
     if (onScrollTo) {
       onScrollTo(sectionId);
@@ -37,17 +39,17 @@ export const Footer: React.FC<FooterProps> = ({
               </span>
             </div>
             <p className="text-xs text-[#2E7D32] dark:text-[#34D399] font-bold tracking-wide uppercase">
-              Farmers • Buyers • Better Tomorrow
+              {t('footer.tagline')}
             </p>
             <p className="text-xs text-[#527063] dark:text-[#88A89A] max-w-sm leading-relaxed pt-1">
-              Ethiopia's trusted agricultural marketplace connecting farmers directly with households, retailers, and restaurants with transparent prices and verified logistics.
+              {t('footer.description')}
             </p>
           </div>
 
           {/* Col 2: Quick Links */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#11382B] dark:text-[#E6F4ED] mb-4">
-              Quick Links
+              {t('footer.quickLinks')}
             </h4>
             <ul className="space-y-2.5 text-xs">
               <li>
@@ -55,7 +57,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('hero')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Home
+                  {t('nav.home')}
                 </button>
               </li>
               <li>
@@ -63,7 +65,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('categories')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Categories
+                  {t('nav.categories')}
                 </button>
               </li>
               <li>
@@ -72,7 +74,7 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Products
+                  {t('nav.products')}
                 </Link>
               </li>
               <li>
@@ -81,7 +83,7 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Farmers
+                  {t('nav.farmers')}
                 </Link>
               </li>
               <li>
@@ -89,7 +91,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('intercity-trade')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Intercity Trade
+                  {t('nav.intercity')}
                 </button>
               </li>
               <li>
@@ -97,7 +99,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('how-it-works')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  How It Works
+                  {t('nav.howItWorks')}
                 </button>
               </li>
             </ul>
@@ -106,7 +108,7 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Col 3: For Users */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#11382B] dark:text-[#E6F4ED] mb-4">
-              For Users
+              {t('footer.forUsers')}
             </h4>
             <ul className="space-y-2.5 text-xs">
               <li>
@@ -115,7 +117,7 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="font-semibold text-[#2E7D32] dark:text-[#34D399] hover:underline transition-colors flex items-center gap-1"
                 >
-                  <span>Create Account</span>
+                  <span>{t('footer.createAccount')}</span>
                   <ArrowUpRight className="w-3 h-3" />
                 </Link>
               </li>
@@ -125,7 +127,7 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
                 >
-                  Farmer Portal
+                  {t('footer.farmerPortal')}
                 </Link>
               </li>
               <li>
@@ -134,9 +136,9 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors flex items-center gap-1.5"
                 >
-                  <span>Delivery &amp; Freight Worker</span>
+                  <span>{t('footer.deliveryWorker')}</span>
                   <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                    LOCAL &amp; INTER-CITY
+                    {t('footer.localIntercity')}
                   </span>
                 </Link>
               </li>
@@ -146,7 +148,7 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
                 >
-                  Buyer Dashboard
+                  {t('footer.buyerDashboard')}
                 </Link>
               </li>
               <li>
@@ -155,7 +157,7 @@ export const Footer: React.FC<FooterProps> = ({
                   prefetch={false}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors"
                 >
-                  Admin Portal
+                  {t('footer.adminPortal')}
                 </Link>
               </li>
               <li>
@@ -163,7 +165,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('how-it-works')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  How It Works
+                  {t('nav.howItWorks')}
                 </button>
               </li>
               <li>
@@ -171,7 +173,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('testimonials')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Community Stories
+                  {t('footer.communityStories')}
                 </button>
               </li>
               <li>
@@ -179,7 +181,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => handleScroll('about')}
                   className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
                 >
-                  Impact Metrics
+                  {t('footer.impactMetrics')}
                 </button>
               </li>
             </ul>
@@ -188,7 +190,7 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Col 4: Contact Us & Socials */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#11382B] dark:text-[#E6F4ED] mb-4">
-              Contact Us
+              {t('footer.contactUs')}
             </h4>
             <ul className="space-y-3 text-xs text-[#527063] dark:text-[#88A89A]">
               <li className="flex items-center gap-2.5">
@@ -205,7 +207,7 @@ export const Footer: React.FC<FooterProps> = ({
               </li>
               <li className="flex items-center gap-2.5">
                 <MapPin className="w-4 h-4 text-[#2E7D32] dark:text-[#34D399] shrink-0" />
-                <span>Addis Ababa, Ethiopia</span>
+                <span>{t('footer.location')}</span>
               </li>
             </ul>
 
@@ -264,25 +266,25 @@ export const Footer: React.FC<FooterProps> = ({
 
         {/* Bottom Copyright & Legal Links */}
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between text-xs text-[#7A988B] dark:text-[#688879] gap-3">
-          <p>© 2026 AgriMarket. All rights reserved.</p>
+          <p>{t('footer.copyright')}</p>
           <div className="flex items-center gap-5">
             <Link
               href="/privacy"
               className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
             >
-              Privacy Policy
+              {t('footer.privacyPolicy')}
             </Link>
             <Link
               href="/terms"
               className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
             >
-              Terms of Service
+              {t('footer.termsOfService')}
             </Link>
             <a
               href="mailto:support@agrimarket.et"
               className="hover:text-[#2E7D32] dark:hover:text-[#34D399] transition-colors cursor-pointer"
             >
-              Support Center
+              {t('footer.supportCenter')}
             </a>
           </div>
         </div>

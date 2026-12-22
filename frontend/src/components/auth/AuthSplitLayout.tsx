@@ -6,6 +6,8 @@ import Image from 'next/image';
 import { ArrowLeft, ShieldCheck, Truck, Users } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { useLanguage } from '@/context/LanguageContext';
+import type { TranslationKey } from '@/lib/i18n';
 
 export interface AuthSplitLayoutProps {
   /** Which side the hero landscape image panel appears on desktop (`lg:`). */
@@ -43,11 +45,11 @@ function AgriMarketBrandMark({ lightText = false }: { lightText?: boolean }) {
   );
 }
 
-const PILLARS = [
-  { icon: Users, label: 'Local Farmers' },
-  { icon: ShieldCheck, label: 'Fair Farm Pricing' },
-  { icon: Truck, label: 'Reliable Delivery' },
-] as const;
+const PILLARS: { icon: React.ElementType; labelKey: TranslationKey }[] = [
+  { icon: Users, labelKey: 'auth.pillar.farmers' },
+  { icon: ShieldCheck, labelKey: 'auth.pillar.pricing' },
+  { icon: Truck, labelKey: 'auth.pillar.delivery' },
+];
 
 export function AuthSplitLayout({
   imageSide,
@@ -57,6 +59,7 @@ export function AuthSplitLayout({
   tagline,
   children,
 }: AuthSplitLayoutProps) {
+  const { t } = useLanguage();
   const imageOrderClass = imageSide === 'left' ? 'lg:order-1' : 'lg:order-2';
   const formOrderClass = imageSide === 'left' ? 'lg:order-2' : 'lg:order-1';
 
@@ -68,7 +71,7 @@ export function AuthSplitLayout({
       >
         <Image
           src="/images/signup_landscape_hero.jpg"
-          alt="Farmer tending green terraced crops on AgriMarket"
+          alt={t('auth.imageAlt')}
           fill
           priority
           sizes="50vw"
@@ -112,12 +115,12 @@ export function AuthSplitLayout({
               const Icon = pillar.icon;
               return (
                 <div
-                  key={pillar.label}
+                  key={pillar.labelKey}
                   className="flex flex-col items-center text-center px-3 first:pl-0 last:pr-0 gap-2"
                 >
                   <Icon className="w-6 h-6 text-[#C5E8A6]" strokeWidth={1.75} />
                   <span className="text-xs font-semibold text-white/95 tracking-wide">
-                    {pillar.label}
+                    {t(pillar.labelKey)}
                   </span>
                 </div>
               );
@@ -151,7 +154,7 @@ export function AuthSplitLayout({
           <Link
             href="/"
             className="p-2 -ml-2 rounded-lg text-[#0B5D38] dark:text-[#34D399] hover:bg-[#EAF5EE] dark:hover:bg-[#132A20] transition-colors"
-            aria-label="Back to home"
+            aria-label={t('auth.backHome')}
           >
             <ArrowLeft className="w-5 h-5" />
           </Link>
@@ -165,7 +168,7 @@ export function AuthSplitLayout({
         <div className="lg:hidden relative w-full h-36 sm:h-44 overflow-hidden shrink-0 pointer-events-none">
           <Image
             src="/images/signup_landscape_hero.jpg"
-            alt="Scenic terraced farm landscape"
+            alt={t('auth.imageAltShort')}
             fill
             priority
             sizes="100vw"
