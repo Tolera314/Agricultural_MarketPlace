@@ -483,7 +483,7 @@ function SignupFormContent() {
             type="button"
             onClick={() => handleVerifyCode()}
             disabled={isVerifying || otpDigits.join('').length !== 6}
-            className="w-full py-3 px-6 rounded-xl bg-[#0B5D38] hover:bg-[#084A2C] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+            className="w-full py-3 px-6 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
           >
             {isVerifying ? (
               <>
@@ -762,7 +762,7 @@ function SignupFormContent() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 px-6 rounded-xl bg-[#0B5D38] hover:bg-[#084A2C] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed transition-all cursor-pointer"
+              className="w-full py-3 px-6 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed transition-all cursor-pointer"
             >
               {isLoading ? (
                 <>

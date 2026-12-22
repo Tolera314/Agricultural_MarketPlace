@@ -94,7 +94,7 @@ export function LocationPermission({
           type="button"
           onClick={onRequestLocation}
           disabled={isLoading}
-          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
         >
           {isLoading ? (
             <>

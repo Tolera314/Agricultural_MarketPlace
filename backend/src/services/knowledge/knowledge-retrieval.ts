@@ -8,6 +8,21 @@ import {
   generateSingleEmbedding,
 } from './embedding-provider.js';
 import { detectPgVectorExtension, KNOWLEDGE_CACHE_EPOCH_KEY } from './knowledge-ingestion.js';
+import type { AssistantActorRole } from '../chatbot-tools/types.js';
+
+function isChunkAllowedForRole(metadata: unknown, actorRole?: AssistantActorRole): boolean {
+  if (!metadata || typeof metadata !== 'object') return true;
+  const allowed = (metadata as { allowedRoles?: unknown }).allowedRoles;
+  if (!Array.isArray(allowed) || allowed.length === 0) return true;
+  if (!actorRole) return false;
+  return allowed.includes(actorRole);
+}
+
+function toSafePublicSourceLabel(title: string, sectionHeading: string | null): string {
+  const cleanTitle = (title || 'AgriMarket Guide').replace(/\bdocs\/[^\s#]+#?/gi, '').trim();
+  const cleanSection = (sectionHeading || '').replace(/[*`]/g, '').trim();
+  return cleanSection && cleanSection !== cleanTitle ? `${cleanTitle} · ${cleanSection}` : cleanTitle;
+}
 
 export interface RetrievedKnowledgeChunk {
   id: string;
@@ -83,6 +98,7 @@ function computeKeywordOverlap(tokens: string[], chunkText: string, titleText: s
 export async function retrieveKnowledge(params: {
   query: string;
   language?: 'en' | 'am' | 'om';
+  role?: AssistantActorRole | undefined;
   topK?: number;
   minScore?: number;
   category?: string;
@@ -92,6 +108,7 @@ export async function retrieveKnowledge(params: {
   const topK = Math.min(10, Math.max(1, params.topK ?? cfg.ragTopK));
   const minScore = params.minScore ?? cfg.ragMinScore;
   const preferredLang = params.language || 'en';
+  const roleScope = params.role || 'GUEST';
 
   if (!cleanQuery) {
     return { chunks: [], sourceReferences: [], searchMode: 'fts_cosine_hybrid', fromCache: false };
@@ -99,7 +116,7 @@ export async function retrieveKnowledge(params: {
 
   const epoch = (await cacheService.get<string>(KNOWLEDGE_CACHE_EPOCH_KEY)) || '0';
   const queryDigest = crypto.createHash('sha256').update(cleanQuery.toLowerCase()).digest('hex').slice(0, 24);
-  const cacheKey = `rag:v${epoch}:${preferredLang}:${params.category || 'all'}:${topK}:${minScore}:${queryDigest}`;
+  const cacheKey = `rag:v${epoch}:${roleScope}:${preferredLang}:${params.category || 'all'}:${topK}:${minScore}:${queryDigest}`;
 
   const cached = await cacheService.get<Omit<KnowledgeSearchResult, 'fromCache'>>(cacheKey);
   if (cached && Array.isArray(cached.chunks)) {
@@ -129,6 +146,7 @@ export async function retrieveKnowledge(params: {
         version: string;
         sourceReference: string;
         content: string;
+        metadata: unknown;
         vecScore: number;
         ftsScore: number;
       }>
@@ -143,6 +161,7 @@ export async function retrieveKnowledge(params: {
         kc."version",
         kc."sourceReference",
         kc."content",
+        kc."metadata",
         COALESCE(1 - (kc."embedding_vector" <=> ${vectorLiteral}::vector), 0) AS "vecScore",
         COALESCE(ts_rank_cd(kc."search_vector", plainto_tsquery('simple', ${cleanQuery})), 0) AS "ftsScore"
       FROM "knowledge_chunks" kc
@@ -157,10 +176,12 @@ export async function retrieveKnowledge(params: {
           + LEAST(1.0, COALESCE(ts_rank_cd(kc."search_vector", plainto_tsquery('simple', ${cleanQuery})), 0)) * 0.32
           + CASE WHEN kc."language" = ${preferredLang} THEN 0.08 ELSE 0 END
         ) DESC
-      LIMIT ${topK * 3}
+      LIMIT ${topK * 4}
     `;
 
-    candidates = rows.map((r) => {
+    candidates = rows
+      .filter((r) => isChunkAllowedForRole(r.metadata, params.role))
+      .map((r) => {
       const lexical = computeKeywordOverlap(tokens, r.content, `${r.title} ${r.sectionHeading || ''}`);
       const langBoost = r.language === preferredLang ? 0.08 : r.language === 'en' ? 0.02 : 0;
       const ftsNorm = Math.min(1, Number(r.ftsScore || 0));
@@ -174,7 +195,7 @@ export async function retrieveKnowledge(params: {
         category: r.category,
         language: r.language,
         version: r.version,
-        sourceReference: r.sourceReference,
+        sourceReference: toSafePublicSourceLabel(r.title, r.sectionHeading),
         content: r.content,
         score: combined,
       };
@@ -196,11 +217,14 @@ export async function retrieveKnowledge(params: {
         version: true,
         sourceReference: true,
         content: true,
+        metadata: true,
         embedding: true,
       },
     });
 
-    candidates = rows.map((r) => {
+    candidates = rows
+      .filter((r) => isChunkAllowedForRole(r.metadata, params.role))
+      .map((r) => {
       const vecScore = Math.max(0, cosineSimilarity(queryVec, r.embedding || []));
       const lexical = computeKeywordOverlap(tokens, r.content, `${r.title} ${r.sectionHeading || ''}`);
       const langBoost = r.language === preferredLang ? 0.08 : r.language === 'en' ? 0.02 : 0;
@@ -213,7 +237,7 @@ export async function retrieveKnowledge(params: {
         category: r.category,
         language: r.language,
         version: r.version,
-        sourceReference: r.sourceReference,
+        sourceReference: toSafePublicSourceLabel(r.title, r.sectionHeading),
         content: r.content,
         score: combined,
       };

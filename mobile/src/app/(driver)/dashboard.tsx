@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, FlatList, Linking, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { Avatar, Card, ErrorView } from '../../components/ui';
 import { DashboardSkeleton, KpiTile, VerificationBanner } from '../../components/dashboard';
 import { LiveTrackingMap } from '../../components/map/LiveTrackingMap';
 import { LocationStatusBadge } from '../../components/map/LocationStatusBadge';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { DeliveryJob, DeliveryOffer, Notification, WorkerDashboard, WorkerProfile } from '../../types';
 
 interface DriverHomeData {
@@ -34,6 +34,7 @@ function activityTitle(status?: string): string {
 const DUTY_STATES = ['ONLINE', 'BUSY', 'OFFLINE'] as const;
 
 export default function DriverDashboardScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { onboardingSubmitted } = useLocalSearchParams<{ onboardingSubmitted?: string }>();
@@ -290,6 +291,20 @@ export default function DriverDashboardScreen() {
                   backgroundActive={tracker.backgroundEnabled}
                 />
               </View>
+              {tracker.permissionStatus === 'denied' && (
+                <View style={styles.permBanner}>
+                  <Ionicons name="warning-outline" size={16} color="#92400E" />
+                  <Text style={styles.permText}>
+                    Location permission is turned off. Open settings to share live route progress.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.permBtn, { backgroundColor: theme.primary }]}
+                    onPress={() => void Linking.openSettings()}
+                  >
+                    <Text style={[styles.permBtnText, { color: theme.primaryOnDarkText }]}>Settings</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
               <LiveTrackingMap deliveryId={active.id} orderId={active.orderId} height={210} />
             </View>
           ) : (
@@ -326,10 +341,10 @@ export default function DriverDashboardScreen() {
                   ) : null}
                   <View style={styles.offerActions}>
                     <TouchableOpacity
-                      style={styles.acceptBtn}
+                      style={[styles.acceptBtn, { backgroundColor: theme.primary }]}
                       onPress={() => act(() => workerApi.acceptOffer(o.offerId), 'Accept')}
                     >
-                      <Text style={styles.acceptText}>Accept Job</Text>
+                      <Text style={[styles.acceptText, { color: theme.primaryOnDarkText }]}>Accept Job</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.rejectBtn}
@@ -578,4 +593,19 @@ const styles = StyleSheet.create({
   activitySub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 1 },
   activityFee: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
   activityTime: { fontSize: 10, color: Colors.textMuted, marginTop: 1 },
+  permBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 8,
+    marginBottom: Spacing.xs,
+  },
+  permText: { flex: 1, fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' },
+  permBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full },
+  permBtnText: { fontSize: 11, fontWeight: '800' },
 });

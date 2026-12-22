@@ -56,7 +56,7 @@ export function ChatInput({
             onClick={onSend}
             disabled={!value.trim() || isStreaming}
             aria-label="Send message"
-            className="h-9 w-9 rounded-xl bg-[#075C3B] hover:bg-[#05462D] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            className="h-9 w-9 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />
           </button>
