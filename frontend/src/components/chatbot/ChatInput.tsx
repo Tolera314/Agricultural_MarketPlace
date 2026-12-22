@@ -2,11 +2,14 @@
 
 import React from 'react';
 import { Send, Square } from 'lucide-react';
+import type { SupportedLanguage } from '@/lib/i18n';
+import { t as translate } from '@/lib/i18n';
 
 export function ChatInput({
   value,
   isStreaming,
   placeholder,
+  language = 'en',
   onChange,
   onSend,
   onStop,
@@ -14,6 +17,7 @@ export function ChatInput({
   value: string;
   isStreaming: boolean;
   placeholder: string;
+  language?: SupportedLanguage;
   onChange: (next: string) => void;
   onSend: () => void;
   onStop?: () => void;
@@ -37,7 +41,7 @@ export function ChatInput({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
-          aria-label="Ask AgriMarket Assistant"
+          aria-label={translate(language, 'chatbot.inputAria')}
           className="flex-1 resize-none rounded-xl border border-slate-200 dark:border-[#1E4130] bg-slate-50 dark:bg-[#081711] px-3 py-2 text-xs sm:text-[13px] text-slate-900 dark:text-emerald-50 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 max-h-28"
         />
 
@@ -45,7 +49,7 @@ export function ChatInput({
           <button
             type="button"
             onClick={onStop}
-            aria-label="Stop response"
+            aria-label={translate(language, 'chatbot.stopResponse')}
             className="h-9 w-9 rounded-xl bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
@@ -55,7 +59,7 @@ export function ChatInput({
             type="button"
             onClick={onSend}
             disabled={!value.trim() || isStreaming}
-            aria-label="Send message"
+            aria-label={translate(language, 'chatbot.sendMessage')}
             className="h-9 w-9 rounded-xl bg-[#075C3B] hover:bg-[#05462D] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />

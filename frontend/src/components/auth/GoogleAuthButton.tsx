@@ -4,6 +4,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginWithGoogle, linkGoogleAccount, AuthUser, getDashboardRouteForUser } from '@/lib/auth';
 import { AlertCircle, Lock, Eye, EyeOff, CheckCircle2, ShieldCheck, X } from 'lucide-react';
+import { useLanguage } from '@/context/LanguageContext';
 
 declare global {
   interface Window {
@@ -39,6 +40,7 @@ export function GoogleAuthButton({
   onError,
 }: GoogleAuthButtonProps) {
   const router = useRouter();
+  const { t } = useLanguage();
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [gisLoaded, setGisLoaded] = useState(false);
@@ -122,7 +124,7 @@ export function GoogleAuthButton({
       return;
     }
 
-    const err = result.error || 'Google authentication failed.';
+    const err = result.error || t('auth.google.failed');
     setErrorMessage(err);
     if (onError) onError(err);
   };
@@ -143,14 +145,14 @@ export function GoogleAuthButton({
       return;
     }
 
-    setLinkError(result.error || 'Failed to verify account password.');
+    setLinkError(result.error || t('auth.google.passwordFailed'));
   };
 
   const startGoogleAuth = () => {
     setErrorMessage(null);
 
     if (!clientId) {
-      const msg = 'Google Client ID is not configured. Please check your environment settings.';
+      const msg = t('auth.google.notConfigured');
       setErrorMessage(msg);
       if (onError) onError(msg);
       return;
@@ -169,7 +171,7 @@ export function GoogleAuthButton({
             } else if (response.error) {
               setIsLoading(false);
               if (response.error !== 'popup_closed_by_user') {
-                const msg = `Google sign-in error: ${response.error}`;
+                const msg = t('auth.google.signInError', { error: response.error });
                 setErrorMessage(msg);
                 if (onError) onError(msg);
               }
@@ -236,13 +238,13 @@ export function GoogleAuthButton({
         onClick={startGoogleAuth}
         disabled={isLoading}
         id={`google-${mode}-btn`}
-        aria-label={mode === 'signup' ? 'Sign up with Google' : 'Sign in with Google'}
+        aria-label={mode === 'signup' ? t('auth.google.signUp') : t('auth.google.signIn')}
         className={`w-full py-3 px-6 rounded-xl bg-white dark:bg-[#12281E] border border-[#D5E2DA] dark:border-[#224A37] hover:bg-gray-50 dark:hover:bg-[#183528] text-xs sm:text-sm font-semibold text-[#183E2C] dark:text-[#D5EADF] flex items-center justify-center gap-3 transition-colors shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
       >
         {isLoading ? (
           <>
             <div className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-            <span>Connecting with Google...</span>
+            <span>{t('auth.google.connecting')}</span>
           </>
         ) : (
           <>
@@ -264,7 +266,7 @@ export function GoogleAuthButton({
                 d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
               />
             </svg>
-            <span>{mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}</span>
+            <span>{mode === 'signup' ? t('auth.google.signUp') : t('auth.google.continue')}</span>
           </>
         )}
       </button>
@@ -285,7 +287,7 @@ export function GoogleAuthButton({
                 setPendingCredential(null);
               }}
               className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors"
-              aria-label="Close dialog"
+              aria-label={t('common.closeDialog')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -296,16 +298,16 @@ export function GoogleAuthButton({
               </div>
               <div>
                 <h3 id="link-modal-title" className="text-base font-bold text-[#0D3823] dark:text-[#EEFAF3]">
-                  Link Your Google Account
+                  {t('auth.google.linkTitle')}
                 </h3>
                 <p className="text-xs text-[#527563] dark:text-[#90B8A3]">
-                  Secure identity linking verification
+                  {t('auth.google.linkSubtitle')}
                 </p>
               </div>
             </div>
 
             <p className="text-xs text-[#355A46] dark:text-[#A7CEBC] leading-relaxed">
-              An AgriMarket account with email <strong className="text-[#0D3823] dark:text-[#EEFAF3]">{conflictEmail}</strong> already exists. To protect your account from takeover, enter your password to link your Google login.
+              {t('auth.google.linkBody', { email: conflictEmail })}
             </p>
 
             {linkError && (
@@ -321,7 +323,7 @@ export function GoogleAuthButton({
                   htmlFor="link-password"
                   className="block text-xs font-bold text-[#143E2C] dark:text-[#D5EADF] mb-1.5"
                 >
-                  AgriMarket Account Password <span className="text-rose-500">*</span>
+                  {t('auth.google.accountPassword')} <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#719181] dark:text-[#5B806E]">
@@ -335,7 +337,7 @@ export function GoogleAuthButton({
                     required
                     value={linkPassword}
                     onChange={(e) => setLinkPassword(e.target.value)}
-                    placeholder="Enter existing password"
+                    placeholder={t('auth.google.passwordPlaceholder')}
                     className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl bg-[#FAF8F5] dark:bg-[#12281E] border border-[#D5E2DA] dark:border-[#224A37] text-[#113123] dark:text-white placeholder-[#8FA79B] dark:placeholder-[#4E7361] focus:outline-none focus:ring-2 focus:ring-[#075C3B]"
                   />
                   <button
@@ -357,7 +359,7 @@ export function GoogleAuthButton({
                   }}
                   className="flex-1 py-2.5 px-4 rounded-xl border border-gray-300 dark:border-gray-700 text-xs font-semibold text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -367,7 +369,7 @@ export function GoogleAuthButton({
                   {linkLoading ? (
                     <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                   ) : (
-                    <span>Confirm & Link</span>
+                    <span>{t('auth.google.confirmLink')}</span>
                   )}
                 </button>
               </div>

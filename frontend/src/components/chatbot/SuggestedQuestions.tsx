@@ -2,14 +2,18 @@
 
 import React from 'react';
 import { Sparkles } from 'lucide-react';
+import type { SupportedLanguage } from '@/lib/i18n';
+import { t as translate } from '@/lib/i18n';
 
 export function SuggestedQuestions({
   suggestions,
   disabled,
+  language = 'en',
   onSelect,
 }: {
   suggestions: string[];
   disabled?: boolean;
+  language?: SupportedLanguage;
   onSelect: (question: string) => void;
 }) {
   if (suggestions.length === 0) return null;
@@ -18,7 +22,7 @@ export function SuggestedQuestions({
     <div className="space-y-1.5">
       <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-emerald-300/70">
         <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-        <span>Suggested questions</span>
+        <span>{translate(language, 'chatbot.suggestedQuestions')}</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {suggestions.map((q) => (
