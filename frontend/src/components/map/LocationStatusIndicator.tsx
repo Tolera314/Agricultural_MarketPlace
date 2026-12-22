@@ -3,6 +3,8 @@
 import React from 'react';
 import { Wifi, WifiOff, Clock, CheckCircle2, AlertTriangle, CloudOff } from 'lucide-react';
 import type { FreshnessLevel, SocketConnectionState } from '@/hooks/useLiveTracking';
+import { useT } from '@/context/LanguageContext';
+import { t as translateLang } from '@/lib/i18n';
 
 export interface LocationStatusIndicatorProps {
   freshness: FreshnessLevel;
@@ -15,13 +17,13 @@ export interface LocationStatusIndicatorProps {
   className?: string;
 }
 
-function formatAgeLabel(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) return 'Unknown update time';
-  if (seconds < 10) return 'Just now';
-  if (seconds < 60) return `${seconds}s ago`;
+function formatAgeLabel(seconds: number | null | undefined, t: (k: string, v?: Record<string,string>) => string): string {
+  if (seconds === null || seconds === undefined) return t('map.ageUnknown');
+  if (seconds < 10) return t('social.justNow');
+  if (seconds < 60) return t('map.ageSeconds', { n: String(seconds) });
   const mins = Math.floor(seconds / 60);
-  if (mins < 60) return `${mins}m ago`;
-  return `${Math.floor(mins / 60)}h ago`;
+  if (mins < 60) return t('map.ageMinutes', { n: String(mins) });
+  return t('map.ageHours', { n: String(Math.floor(mins / 60)) });
 }
 
 export function LocationStatusIndicator({
@@ -34,6 +36,7 @@ export function LocationStatusIndicator({
   showBackgroundCaveat = false,
   className = '',
 }: LocationStatusIndicatorProps) {
+  const t = useT();
   const isSocketDisconnected =
     socketState === 'disconnected' || socketState === 'reconnecting' || socketState === 'error';
 
@@ -53,14 +56,14 @@ export function LocationStatusIndicator({
           : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
 
   const label = trackingStopped
-    ? 'Tracking Stopped'
+    ? t('map.trackingStopped')
     : effectiveFreshness === 'LIVE'
-      ? 'Live GPS'
+      ? t('map.liveGps')
       : effectiveFreshness === 'RECENT'
-        ? 'Recent Signal'
+        ? t('map.recentSignal')
         : effectiveFreshness === 'STALE'
-          ? 'Stale Location'
-          : 'Location Unavailable';
+          ? t('map.staleLocation')
+          : t('map.locationUnavailable');
 
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>
@@ -81,13 +84,13 @@ export function LocationStatusIndicator({
         {ageSeconds !== null && ageSeconds !== undefined && !trackingStopped && (
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#517663] dark:text-[#88B8A0]">
             <Clock className="w-3 h-3" />
-            Updated {formatAgeLabel(ageSeconds)}
+            {t('map.updated', { age: formatAgeLabel(ageSeconds, t as never) })}
           </span>
         )}
 
         {accuracyMeters !== null && accuracyMeters !== undefined && accuracyMeters > 0 && (
           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F2F7F4] dark:bg-[#12281E] text-[11px] font-mono font-semibold text-[#0B3322] dark:text-[#EEFAF3] border border-[#DCEAE0] dark:border-[#1E4130]">
-            ±{Math.round(accuracyMeters)}m GPS
+            {t('map.accuracyGps', { m: String(Math.round(accuracyMeters)) })}
           </span>
         )}
 
@@ -101,26 +104,26 @@ export function LocationStatusIndicator({
           >
             {socketState === 'connected' ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
             {socketState === 'connected'
-              ? 'Real-time connected'
+              ? t('map.socketConnected')
               : socketState === 'reconnecting'
-                ? 'Reconnecting...'
+                ? t('map.socketReconnecting')
                 : socketState === 'connecting'
-                  ? 'Connecting...'
-                  : 'Offline / Polling fallback'}
+                  ? t('map.socketConnecting')
+                  : t('map.socketOffline')}
           </span>
         )}
 
         {queuedFixesCount > 0 && (
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-bold">
             <CloudOff className="w-3 h-3" />
-            {queuedFixesCount} offline fix{queuedFixesCount === 1 ? '' : 'es'} queued
+            {t('map.offlineQueued', { n: String(queuedFixesCount), plural: queuedFixesCount === 1 ? '' : t('map.offlineQueuedPlural') })}
           </span>
         )}
       </div>
 
       {showBackgroundCaveat && (
         <p className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0]">
-          Browser notice: Live GPS streaming updates while this tab stays open in the foreground; background browser suspension may pause updates.
+          {t('map.backgroundCaveat')}
         </p>
       )}
     </div>
