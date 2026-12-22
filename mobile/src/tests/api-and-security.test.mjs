@@ -14,6 +14,7 @@ import {
 } from '../services/api.ts';
 import { authApi } from '../services/authApi.ts';
 import { buyerApi } from '../services/buyerApi.ts';
+import { logisticsApi } from '../services/logisticsApi.ts';
 import { socialApi } from '../services/socialApi.ts';
 import { workerApi } from '../services/workerApi.ts';
 import { farmerApi } from '../services/farmerApi.ts';
@@ -198,6 +199,15 @@ test('guest checkoutCalculate works without auth and buyerApi.syncCart + authApi
       targetId: 'farmer-1',
       reason: 'FRAUD_OR_SUSPICIOUS_ACTIVITY',
     });
+    await logisticsApi.getBuyerShipment('ord-1');
+    await logisticsApi.verifyDelivery({
+      shipmentOrderId: 'so-1',
+      otpCode: '123456',
+      receivedQuantityKg: 0,
+      cargoCondition: 'DAMAGED',
+      raiseDispute: true,
+    });
+    await socialApi.createPostComment('post-1', 'Fresh harvest!');
 
     assert.match(captured[0].url, /\/api\/buyer\/checkout\/calculate$/);
     assert.equal(captured[0].headers.Authorization, undefined);
@@ -219,6 +229,12 @@ test('guest checkoutCalculate works without auth and buyerApi.syncCart + authApi
 
     assert.match(captured[3].url, /\/api\/reports$/);
     assert.equal(captured[3].method, 'POST');
+    assert.match(captured[4].url, /\/api\/logistics\/buyer\/shipment\/ord-1$/);
+    assert.match(captured[5].url, /\/api\/logistics\/shipments\/deliver$/);
+    assert.equal(captured[5].body.receivedQuantityKg, 0);
+    assert.equal(captured[5].body.raiseDispute, true);
+    assert.match(captured[6].url, /\/api\/posts\/post-1\/comments$/);
+    assert.deepEqual(captured[6].body, { content: 'Fresh harvest!' });
   } finally {
     globalThis.fetch = originalFetch;
     setAccessToken(null);

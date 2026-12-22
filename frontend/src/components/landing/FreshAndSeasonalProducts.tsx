@@ -339,7 +339,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
                     <span className="text-xs sm:text-base font-extrabold text-[#11382B] dark:text-[#F3FAF6]">
                       ETB {prod.pricePerKg}
                     </span>
-                    <span className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D]">/ kg</span>
+                    <span className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D]">/ {prod.unit || 'kg'}</span>
                   </div>
 
                   {/* Distance & Rating */}

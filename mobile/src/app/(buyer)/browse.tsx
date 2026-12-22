@@ -30,6 +30,8 @@ export default function BuyerBrowseScreen() {
   const params = useLocalSearchParams<{ category?: string }>();
   const [tab, setTab] = useState<Tab>('products');
   const [query, setQuery] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortOption>('distance');
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -38,6 +40,8 @@ export default function BuyerBrowseScreen() {
 
   const category = selectedCategory ?? params.category ?? '';
   const debouncedQuery = useDebouncedValue(query, 350);
+  const debouncedMin = useDebouncedValue(minPrice, 350);
+  const debouncedMax = useDebouncedValue(maxPrice, 350);
 
   useEffect(() => {
     let active = true;
@@ -55,10 +59,14 @@ export default function BuyerBrowseScreen() {
   }, []);
 
   const fetchMarketplace = useCallback(async (): Promise<BrowseData> => {
+    const parsedMin = debouncedMin.trim() !== '' && Number.isFinite(Number(debouncedMin)) ? Number(debouncedMin) : undefined;
+    const parsedMax = debouncedMax.trim() !== '' && Number.isFinite(Number(debouncedMax)) ? Number(debouncedMax) : undefined;
     const [p, geoF, fallbackF, c] = await Promise.all([
       buyerApi.products({
         search: debouncedQuery.trim() || undefined,
         category: category || undefined,
+        minPrice: parsedMin,
+        maxPrice: parsedMax,
         sortBy,
         lat: gps?.latitude,
         lng: gps?.longitude,
@@ -91,7 +99,7 @@ export default function BuyerBrowseScreen() {
       farmers,
       categories: rawCats.map((item) => (typeof item === 'string' ? item : item.name)).filter(Boolean),
     };
-  }, [debouncedQuery, category, sortBy, gps, radiusKm]);
+  }, [debouncedQuery, debouncedMin, debouncedMax, category, sortBy, gps, radiusKm]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchMarketplace,
@@ -199,6 +207,26 @@ export default function BuyerBrowseScreen() {
             </Text>
           </TouchableOpacity>
       </View>
+        {tab === 'products' && (
+          <View style={{ flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.sm }}>
+            <TextInput
+              style={[styles.searchWrap, { flex: 1, marginBottom: 0, paddingVertical: 6, fontSize: FontSize.xs }]}
+              placeholder="Min ETB"
+              placeholderTextColor={Colors.textMuted}
+              keyboardType="numeric"
+              value={minPrice}
+              onChangeText={setMinPrice}
+            />
+            <TextInput
+              style={[styles.searchWrap, { flex: 1, marginBottom: 0, paddingVertical: 6, fontSize: FontSize.xs }]}
+              placeholder="Max ETB"
+              placeholderTextColor={Colors.textMuted}
+              keyboardType="numeric"
+              value={maxPrice}
+              onChangeText={setMaxPrice}
+            />
+          </View>
+        )}
         {tab === 'products' && categories.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm, paddingBottom: Spacing.sm }}>
             <TouchableOpacity style={[styles.chip, !category && styles.chipActive]} onPress={() => setSelectedCategory('')}>

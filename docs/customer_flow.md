@@ -136,8 +136,8 @@ Rendered by `frontend/src/app/page.tsx` with `CartDrawer`:
 2. **`Hero`:** Interactive crop suggestion/market ticker card triggers category/crop filtering and scrolls to browse section.
 3. **`ShopByCategory`:** Calls `GET /api/buyer/categories` (`getCategories()`), filtering out `all` so category cards display live active listing counts per category with retry support on failure.
 4. **`FreshAndSeasonalProducts`:** Calls `GET /api/buyer/products?limit=8`.
-   - Displays harvest thumbnail, farmer/farm name, Haversine distance (`km`), rating (`0` if unreviewed), review count, unit price, stock, and `intercityEligible` / organic flags.
-   - **Heart Icon on Landing Card:** Currently toggles local React `favorites` state only (persistent favorites require authentication inside Buyer Dashboard).
+   - Displays harvest thumbnail, farmer/farm name, Haversine distance (`km`), rating (`0` if unreviewed), review count, unit price (`/ {prod.unit || 'kg'}`), stock, and `intercityEligible` / organic flags.
+   - **Heart Icon on Landing Card:** Signed-in buyers toggle persistent product favorites via `POST /api/buyer/favorites/:listingId/toggle` (with optimistic state rollback on failure); guests are prompted via `AuthRequiredModal`.
    - **`Add to Cart`:** Adds 1 unit to `CartContext` (`localStorage`) without requiring login.
    - **`Buy Now`:** If guest, opens `AuthRequiredModal`.
 5. **`ConnectAcrossCities`:**
@@ -151,8 +151,8 @@ Handled by `frontend/src/app/products/page.tsx` -> `GET /api/buyer/products`:
 - **Active Filters & Sorting:**
   - `search`: Case-insensitive match across `ProductListing.name`, `description`, or `farmer.fullName`.
   - `category`: Matches `categoryId`, `category.slug`, or partial `category.name` (excludes `all`).
-  - `sortBy`: `distance` (default nearest-first), `price_asc`, `price_desc`. *(Note: the UI dropdown includes `rating`, and the backend `searchProducts()` handles `price_asc`, `price_desc`, and defaults otherwise to `distance` sort).*
-  - `minPrice` / `maxPrice`: Supported by `GET /api/buyer/products` query params.
+  - `sortBy`: `distance` (default nearest-first), `price_asc`, `price_desc`, `rating`.
+  - `minPrice` / `maxPrice`: Supported both by backend `GET /api/buyer/products` and price-range inputs on `/products` (Web) and `(buyer)/browse` (Mobile).
   - Only returns `status: 'ACTIVE'` and `stockQuantity > 0` listings, exposing `availableStock = max(0, stockQuantity - reservedQuantity)`.
 - **Purchase Gating:**
   - **`Add to Cart`**: Works immediately for guests and `BUYER`/`ADMIN`/`SUPERADMIN`; stores item in `CartContext`.
@@ -163,8 +163,8 @@ Handled by `frontend/src/app/products/page.tsx` -> `GET /api/buyer/products`:
 
 ### 3.3 Single Product Detail Flow (`/products/[id]`)
 Handled by `frontend/src/app/products/[id]/page.tsx` -> `GET /api/buyer/products/:productId`:
-1. Displays full harvest specifications: 100% Farm-Gate Price badge, quality grade (`Grade A`, etc.), aggregated farmer star rating and review count, Haversine distance, unreserved `availableStock`, `minOrderQty`, `intercityEligible`, `minBulkOrderQty`, `cargoVolumePerUnitM3`, and `handlingRequirement` (highlighting `COLD_CHAIN_REFRIGERATED`).
-2. **Quantity Stepper:** Clamped between `1` and `stockQuantity`.
+1. Displays full harvest specifications: 100% Farm-Gate Price badge, quality grade (`Grade A`, etc.), dynamic cultivation method (`cultivationMethod` or `Certified Organic` / `Heirloom / Natural`), aggregated farmer star rating and review count, Haversine distance, unreserved `availableStock`, `minOrderQty`, `intercityEligible`, `minBulkOrderQty`, `cargoVolumePerUnitM3`, and `handlingRequirement` (highlighting `COLD_CHAIN_REFRIGERATED`).
+2. **Quantity Stepper:** Clamped between `minOrderQty` (`>= 1`) and `availableStock ?? stockQuantity`.
 3. **Navigation & Conversion Actions:**
    - **`View Farmer`:** Navigates to `/farmers/[farmerId]`.
    - **`Add to Bag`:** Pushes selected quantity into `CartContext`.
@@ -175,6 +175,7 @@ Handled by `frontend/src/app/products/[id]/page.tsx` -> `GET /api/buyer/products
 ### 3.4 Public Farmers Directory (`/farmers`) & Farmer Profile (`/farmers/[id]`)
 1. **`/farmers` (`GET /api/buyer/farmers` & `/api/buyer/farmers/nearby`):**
    - Queries `FarmerProfile` where `verificationStatus === 'VERIFIED'` and active stock exists.
+   - Includes a browser GPS **"Near Me (Use GPS)"** / **"GPS Active (Clear)"** toggle on `/farmers` that centers proximity queries on the buyer's live GPS fix.
    - Filters within radius (`maxRadiusKm` param, or SuperAdmin `defaultServiceRadiusKm`, or controller default `50` km / fallback `35` km), sorted ascending by `distanceKm`.
    - Client-side search filters displayed cards by farmer name, farm name, city/location, and produce names.
 2. **`/farmers/[id]` (`GET /api/buyer/farmers/:farmerId`):**
@@ -308,13 +309,13 @@ Authenticated customers operate primarily inside `/dashboard/buyer` (or `/dashbo
    - **Recent Orders** (latest 2 cards with status badge and `Track` modal trigger).
 2. **Tab 2 — `Browse Products` (`products`):**
    - Category pills (`All Products` + DB categories), Sort selector (`Nearest First (Default)`, `Price: Low to High`, `Price: High to Low`, `Top Rated`), search bar sync, distance pill, Heart Favorite toggle (`POST /api/buyer/favorites/:listingId/toggle`), stock count, `+ Add` to dashboard cart.
-3. **Tab 3 — `My Orders` (`orders`):** Shows full order history, inter-city bulk/consolidated tags, line items, transport/loading fee breakdowns, 6-digit `deliveryOtp` handover PIN banner, `Complete Payment` (when `CHAPA` + `PENDING_PAYMENT`/`APPROVED`), `Track Delivery`, `Verify Scale Weight`, and `Cancel`.
+3. **Tab 3 — `My Orders` (`orders`):** Shows full order history, inter-city bulk/consolidated tags, line items, transport/loading fee breakdowns, 6-digit `deliveryOtp` handover PIN banner, `Complete Payment` / `Retry Payment` (when `CHAPA` + payable pending/failed state), `Track Delivery`, `Verify Scale Weight`, `Rate Order`, `Report`, and pre-transit `Cancel` modal (with optional cancellation `reason`).
 4. **Tab 4 — `Saved Farmers` (`farmers`):** Saved producers grid (`Message`, `View Harvest`, Heart unsaving toggle).
 5. **Tab 5 — `Favorites` (`favorites`):** Saved produce grid with 1-click `Add to Cart`.
 6. **Tab 6 — `Delivery Addresses` (`addresses`):** Saved address cards (`Default` badge, GPS coordinates, delivery notes, Add/Delete controls).
 7. **Tab 7 — `Messages` (`messages`):** Split-pane `BuyerChatView` real-time farmer chat portal.
-8. **Tab 8 — `Profile` (`profile`):** Displays `UserAvatar`, fullName, phone, and static market city (`Addis Ababa`) in read-only inputs.
-9. **Tab 9 — `Settings` (`settings`):** Language selector (`en`, `am`, `om`), Order SMS Updates checkbox (persisted in `localStorage`), and `Sign Out` button.
+8. **Tab 8 — `Profile` (`profile`):** Editable Full Name, Phone, and Email (`PUT /api/auth/profile`), Password Change (`PUT /api/auth/password`), Cloudinary Avatar upload/remove (`POST`/`DELETE /api/auth/profile/avatar`), and `LocationShareWidget` GPS consent & live position sharing card.
+9. **Tab 9 — `Settings` (`settings`):** Backend-synced Language selector (`en`, `am` [Preview], `om` [Preview]) and Order SMS Updates toggle persisted in PostgreSQL `UserProfile` (`GET`/`PUT`/`PATCH /api/auth/preferences` with `localStorage` cache), plus `Sign Out` and `Sign Out All Devices`.
 
 ---
 
@@ -514,7 +515,7 @@ For active inter-city orders (not yet `CANCELLED`, `DELIVERED`, `PARTIALLY_DELIV
    - **6-Digit Carrier Release PIN (`otpCode`):** Verified against `Order.deliveryOtp` (7-day inter-city expiry, max **5 wrong attempts** before `429 OTP_MAX_ATTEMPTS_EXCEEDED`).
    - **Refresh Expired/Locked OTP (`POST /api/logistics/buyer/orders/:orderId/regenerate-otp`):** Clicking **"Refresh Expired/Locked OTP"** mints a fresh 6-digit OTP (`7 days`), resets `deliveryOtpAttempts` to `0`, updates modal/tracking UI, and dispatches SMS + in-app notification (`OTP_REFRESHED`).
    - **Optional Scale/Shortage Photo Upload (`POST /api/logistics/upload`):** Accepts JPEG, PNG, WebP, or PDF up to `5 MB` uploaded to Cloudinary (`agrimarket/logistics/delivery_evidence`).
-   - **Optional Inspector Notes (`buyerNotes`).**
+   - **Optional Inspector Notes (`buyerNotes`) & Explicit Dispute Flag (`raiseDispute`):** Supports free-text inspection notes and an explicit **`Flag Dispute`** checkbox forwarded as `raiseDispute`.
 2. **Verification Execution & Escrow Settlement (`POST /api/logistics/shipments/deliver` / `:id/deliver` -> `verifyBuyerDelivery`):**
    - Calculates `shortageKg = max(0, dispatchedWeight - receivedWeight)`.
    - Evaluates **`hasDispute`**: triggered if **`shortageKg > 0.5 kg`** OR **`cargoCondition` is `DAMAGED` or `SPOILED`** OR **`raiseDispute === true`**.
@@ -532,14 +533,14 @@ For active inter-city orders (not yet `CANCELLED`, `DELIVERED`, `PARTIALLY_DELIV
 3. **Administrative Dispute Resolution (`resolveDisputeAndSettlement`):**
    - Admin resolves disputes with one of three decisions: **`RELEASE_PAYOUT`**, **`PARTIAL_REFUND`**, or **`FULL_REFUND`** (`refundAmount` deducted from `netCarrierPayout`).
    - Updates `Dispute` (`RESOLVED`), `DeliveryConfirmation` (`RESOLVED_RELEASED` or `RESOLVED_REFUND`), `TransportSettlement` (`REFUNDED` or `ELIGIBLE_FOR_PAYOUT`), `Order.status` (`REFUNDED` for full refund, `DELIVERED` otherwise), and logs `AuditLog`.
-4. **Incident Reporting Endpoint (`POST /api/logistics/shipments/:id/incidents`):** Backend authorizes Buyers linked to an order on the shipment to submit incident reports (`type`, `severity`, `title`, `description`, GPS coords, `photoEvidenceUrl`), adding a timeline event and notifying shipment participants. *(See Section 16 regarding UI exposure).*
+4. **Incident Reporting (`POST /api/logistics/shipments/:id/incidents`):** Backend authorizes Buyers linked to an order on the shipment to submit incident reports (`type`, `severity`, `title`, `description`, GPS coords, `photoEvidenceUrl`), adding a timeline event and notifying shipment participants. Exposed in both Web (`dashboard/buyer` tracking modal) and Mobile (`shared/order/[id]`) UI.
 
 ---
 
 ## 11. Order Cancellation & Reservation Release Flows
 
 ### 11.1 Buyer-Initiated Cancellation (`POST /api/buyer/orders/:orderId/cancel`)
-- **UI Visibility:** In `My Orders`, the **`Cancel`** button renders when `order.status` is `CONFIRMED` or `PREPARING`.
+- **UI Visibility:** In `My Orders`, the **`Cancel`** button renders for pre-transit statuses (`PENDING_PAYMENT`, `PENDING_APPROVAL`, `APPROVED`, `CONFIRMED`, `PREPARING`, `READY_FOR_PICKUP`) and opens an in-UI cancellation modal allowing an optional cancellation `reason` across both Web and Mobile.
 - **Backend Pre-Transit Rule Validation (`cancelBuyerOrder`):**
   - Verifies ownership (`buyerId === ctx.userId`, else `404`).
   - **Blocked (`400 ORDER_CANCELLATION_FORBIDDEN`)** if `Order.status` is in `['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED']` OR if any linked `Shipment.status` is in `['PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING']`.
@@ -595,9 +596,9 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 ### 13.3 Delivery Address Book (`addresses` tab)
 - **`GET /api/buyer/addresses`:** Sorted by `isDefault DESC, createdAt DESC`.
 - **`POST /api/buyer/addresses`:**
-  - Modal **Auto-Detect Real GPS** triggers `navigator.geolocation` + Nominatim reverse geocoding to prefill `streetAddress`, `city`, `subcity`, `latitude`, and `longitude`.
+  - Modal **Auto-Detect Real GPS** triggers `navigator.geolocation` + Nominatim reverse geocoding on Web (and `LocationPickerModal` with `Location.reverseGeocodeAsync` + Nominatim fallback on Mobile) to prefill `streetAddress`, `city`, `subcity`, `latitude`, and `longitude`.
   - Backend validates coordinates (`-90..90` lat, `-180..180` lng). When `isDefault: true`, atomically clears `isDefault` on the buyer's existing addresses first.
-- **`PUT /api/buyer/addresses/:addressId`:** Ownership-checked (`403 FORBIDDEN_ADDRESS`); enforces default address exclusivity on update. *(Exposed in backend & `buyerApi.updateAddress`; UI currently offers Add & Delete).*
+- **`PUT /api/buyer/addresses/:addressId`:** Ownership-checked (`403 FORBIDDEN_ADDRESS`); enforces default address exclusivity on update. Both Web and Mobile UI expose **Edit**, **Set Default**, and **Delete** address actions.
 - **`DELETE /api/buyer/addresses/:addressId`:**
   - Ownership-checked (`403`).
   - **Active Order Protection:** Checks if any active buyer order (`PENDING_PAYMENT`, `PENDING_APPROVAL`, `APPROVED`, `CONFIRMED`, `PREPARING`, `READY_FOR_PICKUP`, `IN_TRANSIT`) references that `streetAddress`; blocks deletion with **`400 ADDRESS_IN_USE`** (`"Cannot delete address linked to an active in-transit delivery or open order."`).
@@ -637,7 +638,7 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 ### 15.1 Progressive Web App & Auth-Safe Service Worker (`frontend/public/sw.js` & `PwaInstallPrompt.tsx`)
 - **Pre-cached Shell (`agrimarket-static-v2`):** `/`, `/offline`, `/manifest.webmanifest`, icons, signup landscape hero.
 - **Security Isolation Rule (`PRIVATE_ROUTE_PREFIXES`):** Navigations under `/dashboard`, `/onboarding`, `/admin`, `/orders`, `/profile`, `/messages`, `/settings`, `/worker`, `/farmer`, `/buyer` are **NEVER cached** (`cache: 'no-store'`). When offline, the browser safely falls back to **`/offline`** (which shows cached draft assurance and `"Check Connection"` retry) without ever caching or leaking another user's private order/dashboard data.
-- **Public Nav Cache & Asset Caching:** Public pages (`/`, `/products`, `/farmers`, `/login`, `/signup`, `/verify-otp`, `/forgot-password`, `/reset-password`, `/offline`) update cache on 200 OK and fall back when offline; static `/_next/static/`, `/images/`, `/icons/`, `/fonts/` use Stale-While-Revalidate.
+- **Public Nav Cache & Asset Caching:** Public pages (`/`, `/products`, `/farmers`, `/login`, `/signup`, `/verify-otp`, `/forgot-password`, `/reset-password`, `/privacy`, `/terms`, `/offline`) update cache on 200 OK and fall back when offline; static `/_next/static/`, `/images/`, `/icons/`, `/fonts/` use Stale-While-Revalidate.
 - **Network Passthrough:** `/api/*`, non-GET methods, cross-origin hosts (e.g., Chapa, backend API host), `_rsc` payloads, and WebSockets bypass cache completely.
 - **Online/Offline UX (`PwaInstallPrompt`):** Fixed amber status ribbon while `navigator.onLine === false`, emerald reconnect toast on `online` event, and deferred `beforeinstallprompt` install banner (dismissible for 7 days via `localStorage` `agrimarket_pwa_install_dismissed`).
 
@@ -660,7 +661,7 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
    - **Web:** `CartContext` (`localStorage` key `agrimarket_guest_cart`) is shared by landing pages, `/products`, `/farmers`, `CartDrawer`, and `/dashboard/buyer`. On login, `POST /api/buyer/cart/sync` merges guest items into PostgreSQL `buyer_cart_items`, and subsequent mutations sync via `PUT/DELETE /api/buyer/cart`.
    - **Mobile:** Guests open directly into `(buyer)/home` without a login wall, browse products/farmers/posts/ratings, and manage a persistent guest cart in `SecureStore` (`agrimarket_cart`). Checkout, orders, favorites, ratings/reviews, post likes, reports, and account settings require login (with `?redirect=` returning buyers straight to checkout after auth and syncing the guest cart via `POST /api/buyer/cart/sync`).
 3. **Backend-Persisted Preferences & Incremental i18n:** `UserProfile.preferredLanguage` (`en` / `am` / `om`) and `UserProfile.orderSmsUpdates` (`boolean`) persist in PostgreSQL and sync via `GET/PUT/PATCH /api/auth/preferences` across Web & Mobile. `en` has full coverage; `am` and `om` are labeled honestly as **Preview** dictionaries until complete app-wide translation strings are authored.
-4. **Ratings, Farmer Activity Posts, Reporting & Buyer Self-Service:** Both Web and Mobile surface Farmer Posts (`/api/posts/farmer/:farmerId`, like toggle), separate Farmer/Delivery Worker Ratings (`/api/ratings/*`), private Reporting (`/api/reports`), editable Profile/Avatar/Password, Address Edit & Set Default, Notification mark-read, Order-linked Support Tickets, Transit Incident reporting (`POST /api/logistics/shipments/:id/incidents`), and Global `Sign Out All Devices` (`POST /api/auth/logout-all`).
+4. **Ratings, Farmer Activity Posts, Comments, Reporting & Buyer Self-Service:** Both Web and Mobile surface Farmer Posts (`/api/posts/farmer/:farmerId`, like toggle, plus full comments via `GET/POST /api/posts/:postId/comments` and `DELETE /api/posts/comments/:commentId`), separate Farmer/Delivery Worker Ratings (`/api/ratings/*`), private Reporting (`/api/reports`), editable Profile/Avatar/Password, Web Buyer Profile `LocationShareWidget`, Address Edit/Set Default (with reverse-geocoding on Mobile `LocationPickerModal`), Notification mark-read, Order-linked categorized Support Tickets, Mobile & Web Inter-City Freight Waybill / Scale Verification / Transit Incident reporting (`POST /api/logistics/shipments/:id/incidents`), Mobile `Produce`/`Farmers` Favorites switcher + price-range filtering, and Global `Sign Out All Devices` (`POST /api/auth/logout-all`).
 5. **Reservation Expiry Scheduler:** `backend/src/index.ts` schedules `inventoryService.releaseExpiredReservations()` every 60 seconds with non-overlapping execution and graceful shutdown cleanup.
 
 ---
@@ -678,7 +679,7 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 | `/forgot-password`, `/reset-password` | Public | Single-use 6-digit recovery OTP request & password reset |
 | `/onboarding/select-role` | Auth (`PENDING_ROLE`) | Role selection; choosing `BUYER` completes onboarding immediately |
 | `/dashboard/buyer`, `/dashboard/buyer/[tab]` | Auth (`BUYER`, `ADMIN`, `SUPERADMIN`) | Full 9-tab Buyer Portal, local/inter-city cart, Chapa verify hook, OTP & scale modals |
-| `/checkout/simulate-chapa` | Auth | Non-production Chapa sandbox payment channel simulator (`Telebirr`, `CBE Birr`, `Card`) |
+| `/checkout/simulate-chapa` | Auth (`BUYER`, `ADMIN`, `SUPERADMIN`) | Non-production Chapa sandbox payment channel simulator (`Telebirr`, `CBE Birr`, `Card`) |
 | `/offline` | Public (PWA) | Safe offline fallback for uncached private portals and disconnected states |
 
 ### 17.2 Backend Customer-Accessible Endpoints
@@ -709,6 +710,6 @@ Accessible via `Talk with Farmer` (`/farmers/[id]`), Nearby Farmers card icons (
 | **Messaging** | `POST/GET /api/messages/conversations`, `/conversations/:id/messages`, `PATCH .../read` | `BUYER, FARMER, ADMIN, SUPERADMIN` | Buyer–farmer persistent chat threads, auto-read & unread counts |
 | **Notifications & Support** | `GET /api/buyer/notifications`, `PATCH .../read`, `POST /api/buyer/support` | `BUYER, ADMIN, SUPERADMIN` | Notification feed & support ticket submission (`OPEN`) |
 | **Cart Sync** | `GET/PUT/DELETE /api/buyer/cart`, `POST /api/buyer/cart/sync` | `BUYER, ADMIN, SUPERADMIN` | Persistent PostgreSQL cart CRUD & guest-cart merge upon authentication |
-| **Social & Reputation** | `GET /api/posts/farmer/:farmerId`, `POST /api/posts/:postId/toggle-like`, `GET /api/ratings/{farmers,workers}/:id`, `GET /api/ratings/eligibility/:orderId`, `POST /api/ratings/{farmer,delivery-worker}`, `POST /api/reports` | Public read / Auth write | Farmer activity posts, likes, separate farmer & worker ratings, and private safety reporting |
+| **Social & Reputation** | `GET /api/posts/farmer/:farmerId`, `POST /api/posts/:postId/toggle-like`, `GET/POST /api/posts/:postId/comments`, `DELETE /api/posts/comments/:commentId`, `GET /api/ratings/{farmers,workers}/:id`, `GET /api/ratings/eligibility/:orderId`, `POST /api/ratings/{farmer,delivery-worker}`, `POST /api/reports` | Public read / Auth write | Farmer activity posts, likes, comments, separate farmer & worker ratings, and private safety reporting |
 | **Preferences & Account** | `GET/PUT/PATCH /api/auth/preferences`, `PUT /api/auth/profile`, `PUT /api/auth/password`, `POST/DELETE /api/auth/profile/avatar`, `POST /api/auth/logout-all` | Auth | Persisted language/SMS preferences, editable profile, password rotation, avatar upload, and global session revocation |
 | **Auth & Onboarding** | `/api/auth/*`, `/api/onboarding/select-role`, `/api/locations/*` | Public / Auth | Registration, OTP, Google OAuth/Link, JWT refresh rotation, password reset, `BUYER` role completion & location APIs |

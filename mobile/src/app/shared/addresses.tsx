@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
@@ -101,6 +102,47 @@ export default function AddressesScreen() {
     ]);
   };
 
+  const reverseFillAddress = async (latitude: number, longitude: number, labelHint?: string) => {
+    try {
+      const geo = await Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []);
+      if (geo && geo.length > 0) {
+        const g = geo[0];
+        const street = [g.streetNumber, g.street || g.name].filter(Boolean).join(' ') || labelHint || '';
+        const city = g.city || g.region || '';
+        const subcity = g.district || g.subregion || '';
+        setForm((prev) => ({
+          ...prev,
+          streetAddress: prev.streetAddress.trim() || street,
+          city: city || prev.city,
+          subcity: subcity || prev.subcity,
+        }));
+        return;
+      }
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+      );
+      if (res.ok) {
+        const body = (await res.json()) as {
+          address?: { road?: string; suburb?: string; district?: string; city?: string; town?: string };
+        };
+        const a = body.address || {};
+        setForm((prev) => ({
+          ...prev,
+          streetAddress: prev.streetAddress.trim() || a.road || a.suburb || labelHint || '',
+          city: a.city || a.town || prev.city,
+          subcity: a.suburb || a.district || prev.subcity,
+        }));
+      }
+    } catch {
+      if (labelHint) {
+        setForm((prev) => ({
+          ...prev,
+          streetAddress: prev.streetAddress.trim() || labelHint,
+        }));
+      }
+    }
+  };
+
   return (
     <View style={styles.screen}>
       <View style={styles.headerPad}>
@@ -197,6 +239,7 @@ export default function AddressesScreen() {
         onClose={() => setPickerOpen(false)}
         onSelect={(sel) => {
           setPinCoords({ latitude: sel.latitude, longitude: sel.longitude });
+          void reverseFillAddress(sel.latitude, sel.longitude, sel.label);
           setPickerOpen(false);
         }}
       />
