@@ -3,18 +3,37 @@ import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { Button, EmptyState, ScreenHeader } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 
 export default function CartScreen() {
   const router = useRouter();
-  const { items, subtotal, count, updateQty, removeItem } = useCart();
+  const { isAuthenticated } = useAuth();
+  const { items, subtotal, count, warnings, dismissWarnings, updateQty, removeItem } = useCart();
 
   return (
     <View style={styles.screen}>
       <View style={styles.headerPad}>
         <ScreenHeader title="Cart" subtitle={count ? `${count} item(s) · ETB ${subtotal.toLocaleString()}` : 'Your shopping cart'} />
+        {warnings.length > 0 ? (
+          <TouchableOpacity
+            onPress={dismissWarnings}
+            style={{
+              marginBottom: Spacing.sm,
+              padding: Spacing.sm,
+              borderRadius: Radius.md,
+              backgroundColor: '#FEF3C7',
+              borderWidth: 1,
+              borderColor: '#F59E0B',
+            }}
+          >
+            <Text style={{ fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' }}>
+              {warnings.join(' ')} (Tap to dismiss)
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       <FlatList
         data={items}
@@ -63,7 +82,15 @@ export default function CartScreen() {
             <Text style={styles.subtotalLabel}>Subtotal</Text>
             <Text style={styles.subtotal}>ETB {subtotal.toLocaleString()}</Text>
           </View>
-          <Button title="Checkout" onPress={() => router.push('/(buyer)/checkout')} style={styles.checkoutBtn} />
+          <Button
+            title={isAuthenticated ? 'Checkout' : 'Sign in to Checkout'}
+            onPress={() =>
+              isAuthenticated
+                ? router.push('/(buyer)/checkout')
+                : router.push({ pathname: '/(auth)/login', params: { redirect: '/(buyer)/checkout' } })
+            }
+            style={styles.checkoutBtn}
+          />
         </View>
       )}
       <View style={{ height: items.length > 0 ? 0 : 40 }} />

@@ -1,5 +1,8 @@
+import type { Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
+import { homeRouteForRole } from '../app/index';
+import type { Role } from '../types';
 
 /**
  * Native Google Sign-In flow helpers.
@@ -23,6 +26,7 @@ export type GoogleAuthMode = 'signin' | 'link';
 export interface PendingGoogleAuth {
   state: string;
   mode: GoogleAuthMode;
+  redirect?: string;
 }
 
 export interface PendingGoogleLink {
@@ -45,11 +49,11 @@ export function isGoogleRedirectConfigured(): boolean {
  * reads `r` to know where to bounce the user, and the app verifies the whole
  * string on return for CSRF protection.
  */
-export async function buildGoogleAuthUrl(mode: GoogleAuthMode): Promise<string> {
+export async function buildGoogleAuthUrl(mode: GoogleAuthMode, redirect?: string): Promise<string> {
   const nonce = Crypto.randomUUID();
   const returnUrl = Linking.createURL(GOOGLE_AUTH_PATH);
   const state = JSON.stringify({ n: nonce, r: returnUrl });
-  pendingAuth = { state, mode };
+  pendingAuth = { state, mode, ...(redirect ? { redirect } : {}) };
 
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
@@ -98,4 +102,24 @@ export function describeGoogleAuthError(error?: string, description?: string): s
     default:
       return description || 'Google sign-in failed. Please try again.';
   }
+}
+
+/**
+ * Resolves the post-Google-auth destination, honoring safe internal BUYER
+ * redirect paths while preserving onboarding guards for new accounts.
+ */
+export function resolvePostGoogleRoute(
+  user: { role?: Role | null; onboardingStatus?: string | null },
+  redirect?: string | null
+): Href {
+  const safeRedirect =
+    redirect &&
+    redirect.startsWith('/') &&
+    !redirect.startsWith('//') &&
+    !redirect.includes('://') &&
+    user.role === 'BUYER' &&
+    user.onboardingStatus !== 'PENDING_ROLE'
+      ? (redirect as Href)
+      : null;
+  return safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus);
 }

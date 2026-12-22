@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, ShieldCheck, CheckCircle2, Truck, AlertCircle, Loader2, RefreshCw, Clock } from 'lucide-react';
 import { CartItem, MarketLocation } from '@/types';
 import { useAuth } from '@/context/AuthContext';
@@ -41,10 +42,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [orderRef, setOrderRef] = useState('');
   const [orderStatusResult, setOrderStatusResult] = useState<string>('');
+  const [pendingPaymentOrderId, setPendingPaymentOrderId] = useState<string | null>(null);
+  const [chapaInitError, setChapaInitError] = useState<string | null>(null);
+  const [isRetryingPayment, setIsRetryingPayment] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [roleErrorMessage, setRoleErrorMessage] = useState<string | null>(null);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (user?.fullName && !buyerName) {
+      setBuyerName(user.fullName);
+    }
+  }, [user?.fullName, buyerName]);
 
   const selectedCityMeta =
     ETHIOPIAN_CITIES.find((c) => c.name.toLowerCase() === destinationCity.toLowerCase()) ||
@@ -148,22 +158,38 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
       const res = await buyerApi.createOrder(orderPayload);
       const createdOrder = res?.data;
-      const generatedRef = createdOrder?.orderNumber || `#AGRI-${createdOrder?.id?.slice(-6)?.toUpperCase() || Math.floor(100000 + Math.random() * 900000)}`;
+      const generatedRef =
+        createdOrder?.orderNumber ||
+        `#AGRI-${createdOrder?.id?.slice(-6)?.toUpperCase() || Math.floor(100000 + Math.random() * 900000)}`;
       setOrderRef(generatedRef);
       setOrderStatusResult(createdOrder?.status || 'CONFIRMED');
+      setChapaInitError(null);
+      setPendingPaymentOrderId(null);
 
       // Only redirect to Chapa if order is NOT waiting for administrator approval first
       if (paymentMethod === 'CHAPA' && createdOrder?.id && createdOrder?.status !== 'PENDING_APPROVAL') {
         try {
-          const returnUrl = `${window.location.origin}/dashboard/buyer?tab=orders&tx_ref=${generatedRef}&orderId=${createdOrder.id}&payment=success`;
+          const returnUrl = `${window.location.origin}/dashboard/buyer?tab=orders&orderId=${encodeURIComponent(createdOrder.id)}`;
           const chapaRes = await paymentApi.initializeChapa(createdOrder.id, returnUrl);
           if (chapaRes.data?.checkoutUrl) {
             onClearCart();
             window.location.href = chapaRes.data.checkoutUrl;
             return;
           }
+          // Order exists in DB, clear cart so we don't create duplicate orders; allow retry in place.
+          onClearCart();
+          setPendingPaymentOrderId(createdOrder.id);
+          setChapaInitError('Chapa checkout link was not returned. Please retry payment below or from My Orders.');
+          setCheckoutStep('confirmed');
+          return;
         } catch (chapaErr: any) {
-          console.error('[Chapa Checkout Error]:', chapaErr);
+          onClearCart();
+          setPendingPaymentOrderId(createdOrder.id);
+          setChapaInitError(
+            chapaErr?.message || 'Unable to start Chapa checkout right now. Your order is saved—retry payment below without creating a duplicate order.'
+          );
+          setCheckoutStep('confirmed');
+          return;
         }
       }
 
@@ -180,10 +206,31 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   };
 
+  const handleRetryChapaPayment = async () => {
+    if (!pendingPaymentOrderId) return;
+    setIsRetryingPayment(true);
+    setChapaInitError(null);
+    try {
+      const returnUrl = `${window.location.origin}/dashboard/buyer?tab=orders&orderId=${encodeURIComponent(pendingPaymentOrderId)}`;
+      const chapaRes = await paymentApi.initializeChapa(pendingPaymentOrderId, returnUrl);
+      if (chapaRes.data?.checkoutUrl) {
+        window.location.href = chapaRes.data.checkoutUrl;
+        return;
+      }
+      setChapaInitError('Chapa checkout link was not returned. Please try again shortly.');
+    } catch (err: any) {
+      setChapaInitError(err?.message || 'Unable to reach Chapa checkout. Please try again from My Orders.');
+    } finally {
+      setIsRetryingPayment(false);
+    }
+  };
+
   const handleReset = () => {
     setCheckoutStep('cart');
     setRoleErrorMessage(null);
     setOrderError(null);
+    setChapaInitError(null);
+    setPendingPaymentOrderId(null);
     onClose();
   };
 
@@ -198,7 +245,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <h3 className="font-display font-bold text-lg text-[#173F35] dark:text-[#EDF7F1]">
               {checkoutStep === 'cart' && 'Your Direct Farm Order'}
               {checkoutStep === 'checkout' && 'Delivery Information'}
-              {checkoutStep === 'confirmed' && 'Order Confirmed'}
+              {checkoutStep === 'confirmed' && (chapaInitError ? 'Payment Action Required' : 'Order Confirmed')}
             </h3>
           </div>
           <button
@@ -501,21 +548,67 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {checkoutStep === 'confirmed' && (
             <div className="py-8 text-center space-y-5">
-              <div className="w-16 h-16 rounded-2xl bg-[#E5EDE4] dark:bg-[#18352A] text-[#173F35] dark:text-[#34D399] flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-8 h-8 text-[#39745A] dark:text-[#34D399]" />
+              <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto ${
+                chapaInitError
+                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400'
+                  : 'bg-[#E5EDE4] dark:bg-[#18352A] text-[#173F35] dark:text-[#34D399]'
+              }`}>
+                {chapaInitError ? (
+                  <AlertCircle className="w-8 h-8" />
+                ) : (
+                  <CheckCircle2 className="w-8 h-8 text-[#39745A] dark:text-[#34D399]" />
+                )}
               </div>
 
               <div>
-                <span className="text-xs font-bold uppercase tracking-wider text-[#39745A] dark:text-[#34D399]">
-                  {orderStatusResult === 'PENDING_APPROVAL' ? 'Pending Administrator Approval' : 'Order Placed Successfully'}
+                <span className={`text-xs font-bold uppercase tracking-wider ${
+                  chapaInitError ? 'text-amber-600 dark:text-amber-400' : 'text-[#39745A] dark:text-[#34D399]'
+                }`}>
+                  {chapaInitError
+                    ? 'Order Saved — Payment Pending'
+                    : orderStatusResult === 'PENDING_APPROVAL'
+                    ? 'Pending Administrator Approval'
+                    : 'Order Placed Successfully'}
                 </span>
                 <h4 className="font-display text-2xl font-bold text-[#173F35] dark:text-[#EDF7F1] mt-1">
-                  {orderStatusResult === 'PENDING_APPROVAL' ? 'Inventory Reserved — Under Review' : 'Direct Harvest Reserved'}
+                  {chapaInitError
+                    ? 'Complete Chapa Payment'
+                    : orderStatusResult === 'PENDING_APPROVAL'
+                    ? 'Inventory Reserved — Under Review'
+                    : 'Direct Harvest Reserved'}
                 </h4>
                 <p className="text-xs text-[#68766C] dark:text-[#88A89A] mt-1">
                   Reference: <strong className="font-mono text-[#173F35] dark:text-[#34D399]">{orderRef}</strong>
                 </p>
               </div>
+
+              {chapaInitError && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-left text-xs text-amber-800 dark:text-amber-300 space-y-3">
+                  <p>{chapaInitError}</p>
+                  <div className="flex flex-col gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRetryChapaPayment}
+                      disabled={isRetryingPayment}
+                      className="w-full py-2.5 px-4 rounded-xl bg-[#075C3B] hover:bg-[#05452c] text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                    >
+                      {isRetryingPayment ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-4 h-4" />
+                      )}
+                      <span>{isRetryingPayment ? 'Opening Chapa...' : 'Retry Payment via Chapa'}</span>
+                    </button>
+                    <Link
+                      href="/dashboard/buyer?tab=orders"
+                      onClick={handleReset}
+                      className="w-full py-2 px-4 rounded-xl border border-amber-300 dark:border-amber-700 text-center font-semibold hover:bg-amber-100/50 dark:hover:bg-amber-900/20"
+                    >
+                      View Order in My Orders
+                    </Link>
+                  </div>
+                </div>
+              )}
 
               <div className="bg-white dark:bg-[#11221C] p-4 rounded-2xl border border-[#E5EDE4] dark:border-[#1E3A2F] text-left space-y-2 text-xs">
                 <div className="font-semibold text-[#173F35] dark:text-[#EDF7F1] pb-1 border-b border-[#E5EDE4] dark:border-[#1E3A2F]">

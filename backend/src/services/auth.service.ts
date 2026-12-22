@@ -11,6 +11,61 @@ export const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "1
 export const STANDARD_SESSION_HOURS = Math.max(1, Number(process.env.STANDARD_SESSION_HOURS) || 24);
 export const REMEMBER_ME_REFRESH_DAYS = Math.max(1, Number(process.env.REFRESH_TOKEN_DAYS) || 30);
 
+export const SUPPORTED_LANGUAGES = ["en", "am", "om"] as const;
+export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
+
+const USER_PROFILE_PUBLIC_SELECT = {
+  avatarUrl: true,
+  preferredLanguage: true,
+  orderSmsUpdates: true,
+} as const;
+
+/**
+ * Shared serializer ensuring every auth response consistently exposes profile avatar & user preferences.
+ */
+export function serializeAuthUser(user: {
+  id: string;
+  fullName: string;
+  phone: string | null;
+  email: string | null;
+  role: string;
+  isActive?: boolean;
+  isVerified: boolean;
+  onboardingStatus?: string | null;
+  createdAt?: Date;
+  userProfile?: {
+    avatarUrl?: string | null;
+    preferredLanguage?: string | null;
+    orderSmsUpdates?: boolean | null;
+  } | null;
+}) {
+  const rawLang = user.userProfile?.preferredLanguage;
+  const preferredLanguage: SupportedLanguage = SUPPORTED_LANGUAGES.includes(rawLang as SupportedLanguage)
+    ? (rawLang as SupportedLanguage)
+    : "en";
+  const orderSmsUpdates =
+    typeof user.userProfile?.orderSmsUpdates === "boolean" ? user.userProfile.orderSmsUpdates : true;
+
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    phone: user.phone,
+    email: user.email,
+    role: user.role,
+    ...(user.isActive !== undefined ? { isActive: user.isActive } : {}),
+    isVerified: user.isVerified,
+    onboardingStatus: user.onboardingStatus || "PENDING_ROLE",
+    ...(user.createdAt !== undefined ? { createdAt: user.createdAt } : {}),
+    avatarUrl: user.userProfile?.avatarUrl ?? null,
+    preferredLanguage,
+    orderSmsUpdates,
+    preferences: {
+      preferredLanguage,
+      orderSmsUpdates,
+    },
+  };
+}
+
 /**
  * Issue a short-lived, cryptographically signed JWT carrying role & revocation version.
  */
@@ -157,7 +212,7 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
 
   const existingToken = await prisma.refreshToken.findUnique({
     where: { tokenHash },
-    include: { user: { include: { userProfile: { select: { avatarUrl: true } } } } },
+    include: { user: { include: { userProfile: { select: USER_PROFILE_PUBLIC_SELECT } } } },
   });
 
   if (!existingToken) {
@@ -219,16 +274,7 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
     isPersistent: session.isPersistent,
-    user: {
-      id: user.id,
-      fullName: user.fullName,
-      phone: user.phone,
-      email: user.email,
-      role: user.role,
-      isVerified: user.isVerified,
-      onboardingStatus: user.onboardingStatus,
-      avatarUrl: (user as any).userProfile?.avatarUrl ?? null,
-    },
+    user: serializeAuthUser(user),
   };
 }
 
@@ -356,15 +402,7 @@ export async function registerUser(input: RegisterInput, meta: RequestMetadata =
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
     token: session.accessToken,
-    user: {
-      id: user.id,
-      fullName: user.fullName,
-      phone: user.phone,
-      email: user.email,
-      role: user.role,
-      isVerified: user.isVerified,
-      onboardingStatus: user.onboardingStatus,
-    },
+    user: serializeAuthUser(user),
   };
 }
 
@@ -433,6 +471,9 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
       otpCode: null,
       otpExpiresAt: null,
     },
+    include: {
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
+    },
   });
 
   // Mark OTPVerification as used
@@ -455,15 +496,7 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
     token: session.accessToken,
-    user: {
-      id: updated.id,
-      fullName: updated.fullName,
-      phone: updated.phone,
-      email: updated.email,
-      role: updated.role,
-      isVerified: true,
-      onboardingStatus: updated.onboardingStatus,
-    },
+    user: serializeAuthUser(updated),
     message: "Account verified successfully! Welcome to AgriMarket.",
   };
 }
@@ -538,7 +571,7 @@ export async function loginUser(
       ? { email: resolved.value }
       : { phone: resolved.value },
     include: {
-      userProfile: { select: { avatarUrl: true } },
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
   });
 
@@ -570,16 +603,7 @@ export async function loginUser(
     expiresAt: session.expiresAt,
     isPersistent: session.isPersistent,
     token: session.accessToken,
-    user: {
-      id: user.id,
-      fullName: user.fullName,
-      phone: user.phone,
-      email: user.email,
-      role: user.role,
-      isVerified: user.isVerified,
-      onboardingStatus: (user as any).onboardingStatus || "PENDING_ROLE",
-      avatarUrl: (user as any).userProfile?.avatarUrl ?? null,
-    },
+    user: serializeAuthUser(user),
   };
 }
 
@@ -603,7 +627,7 @@ export async function forgotPassword(identifier: string) {
       ? { email: resolved.value }
       : { phone: resolved.value },
     include: {
-      userProfile: { select: { avatarUrl: true } },
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
   });
 
@@ -664,7 +688,7 @@ export async function verifyPasswordResetCode(identifier: string, code: string) 
       ? { email: resolved.value }
       : { phone: resolved.value },
     include: {
-      userProfile: { select: { avatarUrl: true } },
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
   });
 
@@ -718,7 +742,7 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
       ? { email: resolved.value }
       : { phone: resolved.value },
     include: {
-      userProfile: { select: { avatarUrl: true } },
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
   });
 
@@ -795,7 +819,7 @@ export async function getUserById(userId: string) {
       isVerified: true,
       onboardingStatus: true,
       createdAt: true,
-      userProfile: { select: { avatarUrl: true } },
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
   });
 
@@ -805,30 +829,21 @@ export async function getUserById(userId: string) {
     throw err;
   }
 
-  return {
-    id: user.id,
-    fullName: user.fullName,
-    phone: user.phone,
-    email: user.email,
-    role: user.role,
-    isActive: user.isActive,
-    isVerified: user.isVerified,
-    onboardingStatus: user.onboardingStatus,
-    createdAt: user.createdAt,
-    avatarUrl: user.userProfile?.avatarUrl ?? null,
-  };
+  return serializeAuthUser(user);
 }
 
 export interface UpdateProfileInput {
   fullName?: string;
   email?: string | null;
   phone?: string | null;
+  preferredLanguage?: string;
+  orderSmsUpdates?: boolean;
 }
 
 /**
- * Update authenticated user's self-service profile fields (fullName, email, phone).
- * Enforces email/phone uniqueness, normalizes Ethiopian phone numbers, prevents mass assignment,
- * and records an immutable AuditLog entry.
+ * Update authenticated user's self-service profile fields and notification preferences.
+ * Enforces email/phone uniqueness, normalizes Ethiopian phone numbers, validates language codes,
+ * prevents mass assignment, and records an immutable AuditLog entry.
  */
 export async function updateUserProfile(
   userId: string,
@@ -846,7 +861,7 @@ export async function updateUserProfile(
       isActive: true,
       isVerified: true,
       onboardingStatus: true,
-      userProfile: { select: { avatarUrl: true } },
+      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
   });
 
@@ -949,7 +964,52 @@ export async function updateUserProfile(
     throw err;
   }
 
+  let nextLanguage = existingUser.userProfile?.preferredLanguage || "en";
+  if (input.preferredLanguage !== undefined) {
+    if (
+      typeof input.preferredLanguage !== "string" ||
+      !SUPPORTED_LANGUAGES.includes(input.preferredLanguage.trim().toLowerCase() as SupportedLanguage)
+    ) {
+      const err = new Error("Unsupported language selection. Supported languages: en, am, om.");
+      (err as any).status = 400;
+      (err as any).field = "preferredLanguage";
+      throw err;
+    }
+    nextLanguage = input.preferredLanguage.trim().toLowerCase();
+  }
+
+  let nextSmsUpdates =
+    typeof existingUser.userProfile?.orderSmsUpdates === "boolean"
+      ? existingUser.userProfile.orderSmsUpdates
+      : true;
+  if (input.orderSmsUpdates !== undefined) {
+    if (typeof input.orderSmsUpdates !== "boolean") {
+      const err = new Error("orderSmsUpdates preference must be a boolean.");
+      (err as any).status = 400;
+      (err as any).field = "orderSmsUpdates";
+      throw err;
+    }
+    nextSmsUpdates = input.orderSmsUpdates;
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
+    const hasPreferenceUpdate =
+      input.preferredLanguage !== undefined || input.orderSmsUpdates !== undefined;
+    if (hasPreferenceUpdate) {
+      await tx.userProfile.upsert({
+        where: { userId },
+        create: {
+          userId,
+          preferredLanguage: nextLanguage,
+          orderSmsUpdates: nextSmsUpdates,
+        },
+        update: {
+          ...(input.preferredLanguage !== undefined ? { preferredLanguage: nextLanguage } : {}),
+          ...(input.orderSmsUpdates !== undefined ? { orderSmsUpdates: nextSmsUpdates } : {}),
+        },
+      });
+    }
+
     const saved = await tx.user.update({
       where: { id: userId },
       data: {
@@ -966,7 +1026,7 @@ export async function updateUserProfile(
         isActive: true,
         isVerified: true,
         onboardingStatus: true,
-        userProfile: { select: { avatarUrl: true } },
+        userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
       },
     });
 
@@ -980,11 +1040,15 @@ export async function updateUserProfile(
           fullName: existingUser.fullName,
           email: existingUser.email,
           phone: existingUser.phone,
+          preferredLanguage: existingUser.userProfile?.preferredLanguage ?? "en",
+          orderSmsUpdates: existingUser.userProfile?.orderSmsUpdates ?? true,
         },
         newValue: {
           fullName: saved.fullName,
           email: saved.email,
           phone: saved.phone,
+          preferredLanguage: saved.userProfile?.preferredLanguage ?? "en",
+          orderSmsUpdates: saved.userProfile?.orderSmsUpdates ?? true,
         },
         ipAddress: meta.ipAddress ?? null,
         userAgent: meta.userAgent ?? null,
@@ -994,17 +1058,7 @@ export async function updateUserProfile(
     return saved;
   });
 
-  return {
-    id: updated.id,
-    fullName: updated.fullName,
-    phone: updated.phone,
-    email: updated.email,
-    role: updated.role,
-    isActive: updated.isActive,
-    isVerified: updated.isVerified,
-    onboardingStatus: updated.onboardingStatus,
-    avatarUrl: updated.userProfile?.avatarUrl ?? null,
-  };
+  return serializeAuthUser(updated);
 }
 
 /**
@@ -1264,7 +1318,11 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
       },
     },
     include: {
-      user: true,
+      user: {
+        include: {
+          userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
+        },
+      },
     },
   });
 
@@ -1279,27 +1337,21 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
     }
 
     // Update avatar if provided
+    let freshProfile = user.userProfile;
     if (picture) {
-      await prisma.userProfile.upsert({
+      freshProfile = await prisma.userProfile.upsert({
         where: { userId: user.id },
         create: { userId: user.id, avatarUrl: picture },
         update: { avatarUrl: picture },
-      }).catch(() => {});
+        select: USER_PROFILE_PUBLIC_SELECT,
+      }).catch(() => user.userProfile);
     }
 
     const session = await createSession(user, meta);
     return {
       success: true,
       isNewUser: false,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        phone: user.phone,
-        email: user.email,
-        role: user.role,
-        isVerified: user.isVerified,
-        onboardingStatus: user.onboardingStatus,
-      },
+      user: serializeAuthUser({ ...user, userProfile: freshProfile }),
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
       expiresAt: session.expiresAt,
@@ -1375,15 +1427,10 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
   return {
     success: true,
     isNewUser: true,
-    user: {
-      id: newUser.id,
-      fullName: newUser.fullName,
-      phone: newUser.phone,
-      email: newUser.email,
-      role: newUser.role,
-      isVerified: newUser.isVerified,
-      onboardingStatus: newUser.onboardingStatus,
-    },
+    user: serializeAuthUser({
+      ...newUser,
+      userProfile: picture ? { avatarUrl: picture, preferredLanguage: "en", orderSmsUpdates: true } : null,
+    }),
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,
@@ -1469,19 +1516,16 @@ export async function linkGoogleAccount(credential: string, password: string, me
     }
   });
 
+  const linkedUser = await prisma.user.findUnique({
+    where: { id: user.id },
+    include: { userProfile: { select: USER_PROFILE_PUBLIC_SELECT } },
+  });
+
   const session = await createSession(user, meta);
   return {
     success: true,
     message: "Google account linked successfully.",
-    user: {
-      id: user.id,
-      fullName: user.fullName,
-      phone: user.phone,
-      email: user.email,
-      role: user.role,
-      isVerified: user.isVerified,
-      onboardingStatus: user.onboardingStatus,
-    },
+    user: serializeAuthUser(linkedUser || user),
     accessToken: session.accessToken,
     refreshToken: session.refreshToken,
     expiresAt: session.expiresAt,

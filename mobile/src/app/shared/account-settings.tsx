@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../contexts/AuthContext';
 import { authApi } from '../../services/authApi';
+import { SUPPORTED_LANGUAGES, getLanguageMeta, normalizeLanguage, t, type SupportedLanguage } from '../../lib/i18n';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Avatar, Button, Card, Divider, Input, ScreenHeader } from '../../components/ui';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
@@ -37,6 +38,33 @@ export default function AccountSettingsScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+  const [preferredLanguage, setPreferredLanguage] = useState<SupportedLanguage>(
+    normalizeLanguage(user?.preferredLanguage)
+  );
+  const [orderSmsUpdates, setOrderSmsUpdates] = useState<boolean>(
+    typeof user?.orderSmsUpdates === 'boolean' ? user.orderSmsUpdates : true
+  );
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  const savePreferences = async (patch: { preferredLanguage?: SupportedLanguage; orderSmsUpdates?: boolean }) => {
+    const prevLang = preferredLanguage;
+    const prevSms = orderSmsUpdates;
+    if (patch.preferredLanguage) setPreferredLanguage(patch.preferredLanguage);
+    if (typeof patch.orderSmsUpdates === 'boolean') setOrderSmsUpdates(patch.orderSmsUpdates);
+    setSavingPrefs(true);
+    try {
+      const res = await authApi.updatePreferences(patch);
+      const updated = unwrapResponse<{ user?: AuthUser }>(res)?.user;
+      if (updated) await updateUserState(updated);
+      Alert.alert('Saved', t(patch.preferredLanguage ?? preferredLanguage, 'settings.saved'));
+    } catch (e: unknown) {
+      setPreferredLanguage(prevLang);
+      setOrderSmsUpdates(prevSms);
+      Alert.alert('Save failed', getErrorMessage(e, 'Could not save preferences.'));
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
 
   const pickAvatar = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -189,6 +217,59 @@ export default function AccountSettingsScreen() {
         <Input label="Phone Number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+2519..." />
         <Input label="Email Address" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" placeholder="you@example.com" />
         <Button title="Save Profile" loading={savingProfile} onPress={() => void saveProfile()} />
+      </Card>
+
+      <Card style={{ marginTop: Spacing.md }}>
+        <Text style={styles.sectionTitle}>{t(preferredLanguage, 'settings.preferencesTitle')}</Text>
+        <Divider />
+        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, marginBottom: Spacing.sm }}>
+          {t(preferredLanguage, 'settings.languageHint')}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: Spacing.xs, flexWrap: 'wrap', marginBottom: Spacing.sm }}>
+          {SUPPORTED_LANGUAGES.map((lang) => {
+            const active = preferredLanguage === lang.code;
+            return (
+              <TouchableOpacity
+                key={lang.code}
+                disabled={savingPrefs}
+                onPress={() => void savePreferences({ preferredLanguage: lang.code })}
+                style={{
+                  paddingHorizontal: Spacing.md,
+                  paddingVertical: 8,
+                  borderRadius: 999,
+                  borderWidth: 1,
+                  borderColor: active ? Colors.primary : Colors.border,
+                  backgroundColor: active ? Colors.primaryLight : Colors.surfaceAlt,
+                }}
+              >
+                <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? Colors.primary : Colors.text }}>
+                  {lang.nativeLabel} ({lang.coverage === 'complete' ? 'Full' : 'Preview'})
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        {getLanguageMeta(preferredLanguage).notice ? (
+          <Text style={{ fontSize: FontSize.xs, color: '#92400E', marginBottom: Spacing.sm }}>
+            {getLanguageMeta(preferredLanguage).notice}
+          </Text>
+        ) : null}
+        <Divider />
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 }}>
+          <View style={{ flex: 1, paddingRight: Spacing.sm }}>
+            <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: Colors.text }}>
+              {t(preferredLanguage, 'settings.smsTitle')}
+            </Text>
+            <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary }}>
+              {t(preferredLanguage, 'settings.smsHint')}
+            </Text>
+          </View>
+          <Switch
+            value={orderSmsUpdates}
+            disabled={savingPrefs}
+            onValueChange={(val) => void savePreferences({ orderSmsUpdates: val })}
+          />
+        </View>
       </Card>
 
       <Card style={{ marginTop: Spacing.md }}>

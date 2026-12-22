@@ -19,11 +19,13 @@ export function ProductCard({
   product,
   onPress,
   onFavorite,
+  onAddToCart,
   showFarmer = false,
 }: {
   product: ProductListing;
   onPress?: () => void;
   onFavorite?: () => void;
+  onAddToCart?: () => void;
   showFarmer?: boolean;
 }) {
   const img = productImage(product);
@@ -68,6 +70,24 @@ export function ProductCard({
             </Text>
           ) : null}
         </View>
+        {onAddToCart ? (
+          <TouchableOpacity
+            style={{
+              marginTop: Spacing.sm,
+              paddingVertical: 7,
+              borderRadius: Radius.md,
+              backgroundColor: Colors.primary,
+              alignItems: 'center',
+              flexDirection: 'row',
+              justifyContent: 'center',
+              gap: 4,
+            }}
+            onPress={onAddToCart}
+          >
+            <Ionicons name="cart-outline" size={14} color="#fff" />
+            <Text style={{ color: '#fff', fontSize: FontSize.xs, fontWeight: '700' }}>Add to Cart</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
     </TouchableOpacity>
   );

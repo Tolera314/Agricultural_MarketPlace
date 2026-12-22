@@ -8,9 +8,9 @@ import {
   GOOGLE_REDIRECT_URI,
   consumePendingGoogleAuth,
   describeGoogleAuthError,
+  resolvePostGoogleRoute,
   stashPendingGoogleLink,
 } from '../../services/googleRedirect';
-import { homeRouteForRole } from '../index';
 import { Button } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 
@@ -79,7 +79,8 @@ export default function GoogleAuthCallback() {
     let active = true;
     loginWithGoogle(code, GOOGLE_REDIRECT_URI)
       .then((user) => {
-        if (active) router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+        if (!active) return;
+        router.replace(resolvePostGoogleRoute(user, pending.redirect));
       })
       .catch((err: unknown) => {
         if (!active) return;

@@ -30,14 +30,21 @@ export function RouteGuard({
     // 1. Unauthenticated users cannot access protected routes
     if (!isAuthenticated || !user) {
       clearClientSessionState();
-      const safeRedirect = sanitizeRedirectPath(pathname) || '/dashboard';
+      const search = typeof window !== 'undefined' ? window.location.search : '';
+      const safeRedirect = sanitizeRedirectPath(`${pathname}${search}`) || '/dashboard';
       router.replace(`/login?redirect=${encodeURIComponent(safeRedirect)}&session=expired`);
       return;
     }
 
     // 2. Newly registered users who haven't picked a role must choose one
     if (user.onboardingStatus === 'PENDING_ROLE' && !pathname.startsWith('/onboarding/select-role')) {
-      router.replace('/onboarding/select-role');
+      const search = typeof window !== 'undefined' ? window.location.search : '';
+      const safeRedirect = sanitizeRedirectPath(`${pathname}${search}`);
+      router.replace(
+        safeRedirect && safeRedirect !== '/dashboard'
+          ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+          : '/onboarding/select-role'
+      );
       return;
     }
 

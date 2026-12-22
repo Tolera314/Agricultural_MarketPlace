@@ -9,18 +9,18 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import * as Google from 'expo-auth-session/providers/google';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiClientError } from '../../services/api';
-import { homeRouteForRole } from '../../app/index';
 import {
   GOOGLE_CLIENT_ID,
   buildGoogleAuthUrl,
   consumePendingGoogleLink,
   isGoogleRedirectConfigured,
+  resolvePostGoogleRoute,
 } from '../../services/googleRedirect';
 import { Button, Input } from '../ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
@@ -95,6 +95,7 @@ function useLinkSubmission(
   setPendingLink?: (value: PendingLinkState | null) => void
 ) {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { linkGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
   const [linkPassword, setLinkPassword] = useState('');
@@ -125,7 +126,7 @@ function useLinkSubmission(
           onLinked?.();
           Alert.alert('Linked', 'Google account linked successfully.');
         } else {
-          router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+          router.replace(resolvePostGoogleRoute(user, redirect));
         }
       } catch (err: unknown) {
         setLinkError(err instanceof Error ? err.message : 'Password verification failed.');
@@ -133,7 +134,7 @@ function useLinkSubmission(
         setBusy(false);
       }
     },
-    [linkPassword, linkGoogle, mode, onLinked, router, setPendingLink]
+    [linkPassword, linkGoogle, mode, onLinked, redirect, router, setPendingLink]
   );
 
   return { busy, setBusy, linkPassword, setLinkPassword, linkError, setLinkError, submitLink };
@@ -146,6 +147,7 @@ function useLinkSubmission(
  * code through POST /api/auth/google.
  */
 function NativeGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const [pendingLink, setPendingLink] = useState<PendingLinkState | null>(null);
   const link = useLinkSubmission(mode, onLinked, setPendingLink);
   const { setLinkPassword: resetLinkPassword, setLinkError: resetLinkError } = link;
@@ -181,7 +183,7 @@ function NativeGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps
   const handlePress = async () => {
     link.setBusy(true);
     try {
-      const authUrl = await buildGoogleAuthUrl(mode);
+      const authUrl = await buildGoogleAuthUrl(mode, redirect);
       await WebBrowser.openBrowserAsync(authUrl);
     } catch {
       Alert.alert('Google Sign-In', 'Unable to open Google sign-in. Please try again.');
@@ -229,6 +231,7 @@ function NativeGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps
  */
 function WebGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { user: currentUser, loginWithGoogle, linkGoogle } = useAuth();
   const [busy, setBusy] = useState(false);
   const [pendingLink, setPendingLink] = useState<PendingLinkState | null>(null);
@@ -285,7 +288,7 @@ function WebGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
     loginWithGoogle(credential, redirectUri)
       .then((user) => {
         if (active) {
-          router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+          router.replace(resolvePostGoogleRoute(user, redirect));
         }
       })
       .catch((err: unknown) => {
@@ -313,7 +316,7 @@ function WebGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
     return () => {
       active = false;
     };
-  }, [response, request?.redirectUri, mode, currentUser?.email, loginWithGoogle, router]);
+  }, [response, request?.redirectUri, mode, currentUser?.email, loginWithGoogle, redirect, router]);
 
   const handlePress = async () => {
     setBusy(true);
@@ -339,7 +342,7 @@ function WebGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps) {
         onLinked?.();
         Alert.alert('Linked', 'Google account linked successfully.');
       } else {
-        router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+        router.replace(resolvePostGoogleRoute(user, redirect));
       }
     } catch (err: unknown) {
       setLinkError(err instanceof Error ? err.message : 'Password verification failed.');

@@ -77,7 +77,13 @@ export function middleware(request: NextRequest) {
     const sessionExpired = request.nextUrl.searchParams.get('session') === 'expired';
     const requestedRedirect = request.nextUrl.searchParams.get('redirect');
     if (!sessionExpired && !requestedRedirect) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+      const redirectResponse = NextResponse.redirect(new URL('/dashboard', request.url));
+      redirectResponse.headers.set('X-Frame-Options', 'DENY');
+      redirectResponse.headers.set('X-Content-Type-Options', 'nosniff');
+      redirectResponse.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      redirectResponse.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+      redirectResponse.headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+      return redirectResponse;
     }
   }
 

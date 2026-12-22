@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { Href, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
@@ -19,6 +19,7 @@ import { homeRouteForRole } from '../index';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { login } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -35,7 +36,11 @@ export default function LoginScreen() {
     setError(null);
     try {
       const user = await login({ identifier: identifier.trim(), password, rememberMe });
-      router.replace(homeRouteForRole(user.role, user.onboardingStatus));
+      const safeRedirect =
+        redirect && redirect.startsWith('/') && !redirect.startsWith('//') && user.role === 'BUYER'
+          ? (redirect as Href)
+          : null;
+      router.replace(safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus));
     } catch (err: unknown) {
       setError(err instanceof ApiClientError ? err.message : 'Login failed. Please try again.');
     } finally {
@@ -109,10 +114,27 @@ export default function LoginScreen() {
 
           <View style={styles.footerRow}>
             <Text style={styles.footerText}>New to AgriMarket?</Text>
-            <TouchableOpacity onPress={() => router.push('/(auth)/register')}>
+            <TouchableOpacity
+              onPress={() =>
+                router.push(
+                  redirect
+                    ? { pathname: '/(auth)/register', params: { redirect } }
+                    : '/(auth)/register'
+                )
+              }
+            >
               <Text style={styles.link}>Create account</Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={{ marginTop: Spacing.md, alignItems: 'center' }}
+            onPress={() => router.replace('/(buyer)/home')}
+          >
+            <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary }}>
+              Browse Marketplace as Guest →
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <Text style={styles.hint}>

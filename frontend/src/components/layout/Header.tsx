@@ -321,13 +321,17 @@ export const Header: React.FC<HeaderProps> = ({
                           </Link>
 
                           <Link
-                            href="/dashboard/buyer"
+                            href={
+                              user.role === 'BUYER'
+                                ? '/dashboard/buyer?tab=orders'
+                                : getRoleDashboardUrl(user.role)
+                            }
                             prefetch={false}
                             onClick={() => setUserDropdownOpen(false)}
                             className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
                           >
                             <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>My Orders & Profile</span>
+                            <span>{user.role === 'BUYER' ? 'My Orders & Profile' : 'Account & Settings'}</span>
                           </Link>
                         </div>
 
