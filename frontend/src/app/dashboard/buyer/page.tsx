@@ -379,26 +379,17 @@ function BuyerDashboardContent(props: any) {
       }));
       setAddressGpsStatus(`Real GPS Captured: ${lat.toFixed(4)}° N, ${lon.toFixed(4)}° E (±${coords.accuracy}m accuracy)`);
 
-      // Smart reverse geocoding to fill address fields without manual typing
+      // Smart reverse geocoding via backend proxy to fill address fields without raw client Nominatim dependencies
       try {
-        const controller = new AbortController();
-        const tId = setTimeout(() => controller.abort(), 3500);
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`,
-          { signal: controller.signal }
-        );
-        clearTimeout(tId);
-        if (res.ok) {
-          const data = await res.json();
-          const addr = data.address || {};
-          const sub = addr.suburb || addr.neighbourhood || addr.district || '';
-          const city = addr.city || addr.town || 'Addis Ababa';
-          const road = addr.road || addr.amenity || '';
+        const rev = await locationApi.reverseGeocode(lat, lon);
+        if (rev) {
           setAddressForm((prev) => ({
             ...prev,
-            city: city || prev.city,
-            subcity: sub || prev.subcity,
-            streetAddress: road ? `${road}${sub ? `, ${sub}` : ''}` : prev.streetAddress,
+            city: rev.city || prev.city,
+            subcity: rev.subcity || prev.subcity,
+            streetAddress: rev.streetAddress
+              ? `${rev.streetAddress}${rev.subcity ? `, ${rev.subcity}` : ''}`
+              : prev.streetAddress || rev.label || prev.streetAddress,
           }));
         }
       } catch {
@@ -3571,9 +3562,23 @@ function BuyerDashboardContent(props: any) {
                       latitude: coords.latitude,
                       longitude: coords.longitude,
                     }));
-                    setAddressGpsStatus(
-                      `Pin adjusted to ${coords.latitude.toFixed(4)}° N, ${coords.longitude.toFixed(4)}° E`
-                    );
+                    setAddressGpsStatus('Resolving selected map address...');
+                    locationApi
+                      .reverseGeocode(coords.latitude, coords.longitude)
+                      .then((rev) => {
+                        setAddressGpsStatus(`Pin set: ${rev.label}`);
+                        setAddressForm((prev) => ({
+                          ...prev,
+                          city: rev.city || prev.city,
+                          subcity: rev.subcity || prev.subcity,
+                          streetAddress: prev.streetAddress.trim()
+                            ? prev.streetAddress
+                            : rev.streetAddress || rev.label,
+                        }));
+                      })
+                      .catch(() => {
+                        setAddressGpsStatus('Map pin adjusted.');
+                      });
                   }}
                   caption="Tap map to refine drop-off gate pin"
                 >

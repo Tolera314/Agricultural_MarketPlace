@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 
 // ─── Button ────────────────────────────────────────────────────────
 
@@ -36,16 +36,17 @@ export function Button({
   icon?: keyof typeof Ionicons.glyphMap;
   style?: ViewStyle;
 }) {
+  const theme = useThemeColors();
   const isDisabled = disabled || loading;
   const bg =
-    variant === 'primary' ? Colors.primary :
+    variant === 'primary' ? theme.primary :
     variant === 'danger' ? Colors.danger :
-    variant === 'secondary' ? Colors.primaryLight :
-    variant === 'outline' ? Colors.surface : 'transparent';
+    variant === 'secondary' ? theme.primaryTint :
+    variant === 'outline' ? theme.surface : 'transparent';
   const fg =
-    variant === 'primary' || variant === 'danger' ? '#fff' :
-    variant === 'secondary' ? Colors.primary :
-    variant === 'outline' ? Colors.primary : Colors.primary;
+    variant === 'primary' ? theme.primaryOnDarkText :
+    variant === 'danger' ? '#fff' :
+    theme.primary;
 
   return (
     <TouchableOpacity
@@ -54,7 +55,7 @@ export function Button({
       activeOpacity={0.85}
       style={[
         styles.button,
-        { backgroundColor: bg, borderColor: variant === 'outline' ? Colors.borderStrong : 'transparent' },
+        { backgroundColor: bg, borderColor: variant === 'outline' ? theme.borderStrong : 'transparent' },
         variant === 'outline' && { borderWidth: 1 },
         isDisabled && { opacity: 0.55 },
         style,

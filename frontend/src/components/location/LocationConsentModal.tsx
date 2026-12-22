@@ -264,7 +264,7 @@ export function LocationConsentModal({
           {isDone ? (
             <button
               onClick={handleClose}
-              className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold transition-colors cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors cursor-pointer"
             >
               Done &bull; Continue
             </button>
@@ -279,7 +279,7 @@ export function LocationConsentModal({
               <button
                 onClick={handleShareClick}
                 disabled={isRequesting}
-                className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
+                className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Retry GPS
@@ -297,7 +297,7 @@ export function LocationConsentModal({
               <button
                 onClick={handleShareClick}
                 disabled={isRequesting}
-                className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
+                className="flex-1 py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm disabled:opacity-60"
               >
                 <MapPin className="w-3.5 h-3.5" />
                 <span>{isRequesting ? 'Sharing...' : 'Share My Location'}</span>

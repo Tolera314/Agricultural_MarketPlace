@@ -49,14 +49,14 @@ test('Web chatbot UI components render messages, live-data badges, citations, su
       message: {
         id: 'm1',
         role: 'ASSISTANT',
-        content: 'Your order #AGRI-123456 is currently CONFIRMED.',
+        content: 'Your **order #AGRI-123456** is currently CONFIRMED.',
         language: 'en',
         toolsUsed: ['getMyOrders'],
         sourceReferences: [
           {
-            title: 'Customer Flow Guide',
+            title: 'Buyer Marketplace Guide',
             sectionHeading: 'Order Lifecycle',
-            sourceReference: 'docs/customer_flow.md#Order Lifecycle',
+            sourceReference: 'docs/buyer/buyer-marketplace-guide.md#Order Lifecycle',
             language: 'en',
             version: '1.0.0',
             score: 0.88,
@@ -67,9 +67,12 @@ test('Web chatbot UI components render messages, live-data badges, citations, su
       },
     })
   );
-  assert.match(assistantMsgHtml, /#AGRI-123456/);
+  assert.match(assistantMsgHtml, /<strong[^>]*>order #AGRI-123456<\/strong>/);
+  assert.ok(!assistantMsgHtml.includes('**'), 'Assistant markdown bold should be formatted, not literal **');
   assert.match(assistantMsgHtml, /Live data checked/);
-  assert.match(assistantMsgHtml, /Customer Flow Guide/);
+  assert.match(assistantMsgHtml, /Buyer Marketplace Guide/);
+  assert.ok(!assistantMsgHtml.includes('docs/'), 'Source badge and hover title must not expose repo file paths');
+  assert.ok(!assistantMsgHtml.includes('.md'), 'Source badge and hover title must not expose .md paths');
 
   const errMsgHtml = renderToStaticMarkup(
     React.createElement(ChatMessage, {

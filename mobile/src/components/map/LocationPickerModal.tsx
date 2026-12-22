@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,12 +12,12 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
-import { PlaceSearchResponse, PlaceSearchResult } from '../../types';
+import { PlaceSearchResponse, PlaceSearchResult, ReverseGeocodeResponse } from '../../types';
 import { isValidCoordinate, LatLngPoint } from '../../utils/location';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { locationApi } from '../../services/locationApi';
 import { Button } from '../ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { LocationMap } from './LocationMap';
 
 export interface LocationSelection {
@@ -41,6 +41,7 @@ export function LocationPickerModal({
   onClose,
   onSelect,
 }: LocationPickerModalProps) {
+  const theme = useThemeColors();
   const [selected, setSelected] = useState<LatLngPoint | null>(
     initialCoords && isValidCoordinate(initialCoords.latitude, initialCoords.longitude)
       ? initialCoords
@@ -51,6 +52,39 @@ export function LocationPickerModal({
   const [results, setResults] = useState<PlaceSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [resolvingLabel, setResolvingLabel] = useState(false);
+  const reverseReqRef = useRef(0);
+
+  const resolveReadableLabel = async (lat: number, lng: number, defaultLabel: string) => {
+    const reqId = ++reverseReqRef.current;
+    setResolvingLabel(true);
+    setLabel(defaultLabel);
+    try {
+      const geo = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng }).catch(() => []);
+      if (reqId !== reverseReqRef.current) return;
+      if (geo && geo.length > 0) {
+        const g = geo[0];
+        const resolved = [g.name || g.street, g.district || g.subregion, g.city || g.region]
+          .filter(Boolean)
+          .slice(0, 2)
+          .join(', ');
+        if (resolved) {
+          setLabel(resolved);
+          return;
+        }
+      }
+      const res = await locationApi.reverseGeocode(lat, lng).catch(() => null);
+      if (reqId !== reverseReqRef.current) return;
+      const payload = unwrapResponse<ReverseGeocodeResponse>(res);
+      if (payload?.label) {
+        setLabel(payload.label);
+      }
+    } finally {
+      if (reqId === reverseReqRef.current) {
+        setResolvingLabel(false);
+      }
+    }
+  };
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -98,7 +132,7 @@ export function LocationPickerModal({
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       setSelected({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-      setLabel('Current GPS Position');
+      void resolveReadableLabel(pos.coords.latitude, pos.coords.longitude, 'Current GPS Position');
     } catch (e: unknown) {
       Alert.alert('GPS failed', getErrorMessage(e, 'Could not detect GPS location.'));
     } finally {
@@ -180,11 +214,15 @@ export function LocationPickerModal({
             }
             onMapPress={(coords) => {
               setSelected(coords);
-              setLabel('Pinned Map Location');
+              void resolveReadableLabel(coords.latitude, coords.longitude, 'Selected Pin Location');
             }}
           />
-          <Text style={styles.hint}>
-            Tap anywhere on the map to adjust pin{selected ? ` (${selected.latitude.toFixed(5)}, ${selected.longitude.toFixed(5)})` : ''}
+          <Text style={[styles.hint, { color: theme.textMuted }]}>
+            {resolvingLabel
+              ? 'Resolving place name…'
+              : label
+              ? `Selected: ${label}`
+              : 'Tap anywhere on the map or search an Ethiopian city/area'}
           </Text>
         </View>
 

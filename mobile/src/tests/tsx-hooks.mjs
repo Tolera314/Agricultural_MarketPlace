@@ -11,6 +11,8 @@ const MOCK_MODULES = {
     import React from 'react';
     export const Platform = { OS: 'android' };
     export const StyleSheet = { create: (s) => s, absoluteFill: {} };
+    export const useColorScheme = () => 'light';
+    export const Linking = { openURL: async () => true, openSettings: async () => {}, canOpenURL: async () => true };
     export const View = (p) => React.createElement('div', p, p.children);
     export const ScrollView = (p) => React.createElement('div', p, p.children);
     export const FlatList = (p) =>

@@ -1,27 +1,37 @@
-import fs from 'fs/promises';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import prisma from '../../config/prisma.js';
 import { getAiConfig } from '../../config/ai.js';
-import { cacheService } from '../../config/redis.js';
-import { chunkKnowledgeDocument, computeContentHash, normalizeDocumentText } from './document-chunking.js';
-import { formatPgVectorLiteral, generateEmbeddings } from './embedding-provider.js';
+import type { AssistantActorRole } from '../chatbot-tools/types.js';
+import { chunkKnowledgeDocument, normalizeDocumentText } from './document-chunker.js';
+import {
+  APPROVED_KNOWLEDGE_SOURCES,
+  loadApprovedMarkdownDocument,
+  resolveRepoRoot,
+  type ApprovedKnowledgeSource,
+} from './document-loader.js';
+import { validateKnowledgeDocument } from './document-validator.js';
+import { formatPgVectorLiteral, generateEmbeddings } from './embedding-service.js';
+import {
+  bumpKnowledgeCacheEpoch,
+  computeDocumentFingerprint,
+  KNOWLEDGE_CACHE_EPOCH_KEY,
+  removeRetiredOrUnapprovedDocs,
+} from './knowledge-versioning.js';
 
-export interface ApprovedKnowledgeSource {
-  slug: string;
-  title: string;
-  category: 'DOCUMENTATION' | 'FAQ' | 'POLICY' | 'GUIDE' | 'ADR';
-  language: 'en' | 'am' | 'om';
-  version: string;
-  relativePath: string;
-}
+export {
+  APPROVED_KNOWLEDGE_SOURCES,
+  resolveRepoRoot,
+  KNOWLEDGE_CACHE_EPOCH_KEY,
+  bumpKnowledgeCacheEpoch,
+};
+export type { ApprovedKnowledgeSource };
 
 export interface IngestionDocumentResult {
   slug: string;
-  status: 'indexed' | 'skipped_unchanged' | 'missing_file';
+  status: 'indexed' | 'skipped_unchanged' | 'missing_file' | 'rejected';
   chunkCount: number;
   version: string;
   contentHash?: string;
+  reason?: string;
 }
 
 export interface IngestionSummary {
@@ -29,136 +39,9 @@ export interface IngestionSummary {
   indexedCount: number;
   skippedCount: number;
   removedStaleCount: number;
+  rejectedCount: number;
   pgvectorEnabled: boolean;
   results: IngestionDocumentResult[];
-}
-
-export const KNOWLEDGE_CACHE_EPOCH_KEY = 'ai:knowledge:epoch';
-
-/**
- * Curated, approved platform documentation manifest.
- * Only files listed here (or explicitly submitted as approved docs by ADMIN/SUPERADMIN)
- * are indexed into PostgreSQL and accessible to the RAG retriever.
- */
-export const APPROVED_KNOWLEDGE_SOURCES: readonly ApprovedKnowledgeSource[] = [
-  {
-    slug: 'platform-policy-faq-en',
-    title: 'AgriMarket Platform Policies, Business Rules & FAQ (English)',
-    category: 'FAQ',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/PLATFORM_POLICY_AND_FAQ_EN.md',
-  },
-  {
-    slug: 'platform-policy-faq-am',
-    title: 'AgriMarket Platform Policies & FAQ (Amharic)',
-    category: 'FAQ',
-    language: 'am',
-    version: '1.0.0',
-    relativePath: 'docs/PLATFORM_POLICY_AND_FAQ_AM.md',
-  },
-  {
-    slug: 'platform-policy-faq-om',
-    title: 'AgriMarket Platform Policies & FAQ (Afaan Oromo)',
-    category: 'FAQ',
-    language: 'om',
-    version: '1.0.0',
-    relativePath: 'docs/PLATFORM_POLICY_AND_FAQ_OM.md',
-  },
-  {
-    slug: 'customer-flow-guide',
-    title: 'AgriMarket Customer & Buyer Flows Reference',
-    category: 'GUIDE',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/customer_flow.md',
-  },
-  {
-    slug: 'delivery-worker-operations-manual',
-    title: 'Delivery Worker & Inter-City Logistics Operations Manual',
-    category: 'GUIDE',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/DELIVERY_WORKER_OPERATIONS_MANUAL.md',
-  },
-  {
-    slug: 'geolocation-tracking-guide',
-    title: 'Geolocation, PostGIS Proximity & Real-Time Delivery Tracking',
-    category: 'DOCUMENTATION',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/GEOLOCATION_AND_TRACKING.md',
-  },
-  {
-    slug: 'platform-srs',
-    title: 'AgriMarket Software Requirements Specification (SRS)',
-    category: 'POLICY',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/AgriMarket_Software_Requirements_Specification_SRS.md',
-  },
-  {
-    slug: 'platform-sdd',
-    title: 'AgriMarket Software Design Description (SDD)',
-    category: 'DOCUMENTATION',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/AgriMarket_Software_Design_Description_SDD.md',
-  },
-  {
-    slug: 'adr-auth-session',
-    title: 'ADR 0002: JWT Authentication & Session Security',
-    category: 'ADR',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/adr/0002-dual-mode-stateful-stateless-jwt-authentication.md',
-  },
-  {
-    slug: 'adr-cart-dispatch',
-    title: 'ADR 0004: Multi-Farmer Cart Partitioning & Discrete Dispatch',
-    category: 'ADR',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/adr/0004-multi-farmer-cart-partitioning-and-discrete-dispatch.md',
-  },
-  {
-    slug: 'adr-geolocation-privacy',
-    title: 'ADR 0005: Consent-Based Differential Geolocation Privacy',
-    category: 'ADR',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/adr/0005-consent-based-differential-geolocation-privacy.md',
-  },
-  {
-    slug: 'adr-chapa-payments',
-    title: 'ADR 0007: Payment Gateway Architecture (Chapa)',
-    category: 'ADR',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/adr/0007-payment-gateway-abstraction-chapa-and-sandbox-emulation.md',
-  },
-  {
-    slug: 'adr-rbac-verification',
-    title: 'ADR 0008: Role-Based Access Control & Verification',
-    category: 'ADR',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/adr/0008-rbac-with-administrative-onboarding-verification.md',
-  },
-  {
-    slug: 'adr-messaging-moderation',
-    title: 'ADR 0009: In-Platform Messaging & Administrative Moderation',
-    category: 'ADR',
-    language: 'en',
-    version: '1.0.0',
-    relativePath: 'docs/adr/0009-in-platform-messaging-with-administrative-moderation.md',
-  },
-] as const;
-
-export function resolveRepoRoot(): string {
-  const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  // backend/src/services/knowledge -> repo root (4 levels up)
-  return path.resolve(__dirname, '../../../../');
 }
 
 export async function detectPgVectorExtension(): Promise<boolean> {
@@ -196,15 +79,12 @@ async function warmUpDatabaseConnection(maxAttempts = 3): Promise<void> {
   throw lastError;
 }
 
-export async function bumpKnowledgeCacheEpoch(): Promise<void> {
-  await cacheService.set(KNOWLEDGE_CACHE_EPOCH_KEY, String(Date.now()), 86_400 * 7);
-}
-
 /**
- * Ingests a single approved document cleanly inside a database transaction:
- * - Skips unchanged content via SHA-256 contentHash
- * - Replaces chunks transactionally when modified
- * - Updates pgvector column when extension is active
+ * Validates and ingests a single approved knowledge document inside a transaction:
+ * - Rejects unapproved/excluded/internal documents and removes prior chunks if rejected
+ * - Skips unchanged content + model/chunk config via SHA-256 fingerprint
+ * - Replaces chunks transactionally when modified or when embedding model changes
+ * - Populates pgvector(384) HNSW column in small batches to avoid Neon timeouts
  */
 export async function ingestSingleApprovedDocument(params: {
   slug: string;
@@ -214,26 +94,43 @@ export async function ingestSingleApprovedDocument(params: {
   version: string;
   sourcePath: string;
   rawContent: string;
+  allowedRoles?: readonly AssistantActorRole[] | undefined;
+  isApproved?: boolean | undefined;
   indexedById?: string | undefined;
   forceReindex?: boolean | undefined;
   pgvectorAvailable?: boolean | undefined;
 }): Promise<IngestionDocumentResult> {
+  const validation = validateKnowledgeDocument({
+    sourcePath: params.sourcePath,
+    title: params.title,
+    language: params.language,
+    rawContent: params.rawContent,
+    isApproved: params.isApproved,
+  });
+
+  if (!validation.ok) {
+    // Rejected / unapproved / excluded doc: remove any stale chunks so retrieval never serves it
+    await prisma.knowledgeDocument.deleteMany({ where: { slug: params.slug } }).catch(() => {});
+    await bumpKnowledgeCacheEpoch();
+    return {
+      slug: params.slug,
+      status: 'rejected',
+      chunkCount: 0,
+      version: params.version,
+      reason: validation.reason,
+    };
+  }
+
   const cfg = getAiConfig();
   const normalized = normalizeDocumentText(params.rawContent);
-  const contentHash = computeContentHash(
-    normalized,
-    JSON.stringify({
-      title: params.title,
-      category: params.category,
-      language: params.language,
-      version: params.version,
-      sourcePath: params.sourcePath,
-      embeddingProvider: cfg.embeddingProvider,
-      embeddingModel: cfg.embeddingProvider === 'local_hybrid' ? 'local_hybrid_384' : cfg.embeddingModel,
-      chunkSize: cfg.chunkSize,
-      chunkOverlap: cfg.chunkOverlap,
-    })
-  );
+  const contentHash = computeDocumentFingerprint(normalized, {
+    title: params.title,
+    category: params.category,
+    language: params.language,
+    version: params.version,
+    sourcePath: params.sourcePath,
+    allowedRoles: params.allowedRoles,
+  });
 
   const existing = await prisma.knowledgeDocument.findUnique({
     where: { slug: params.slug },
@@ -322,11 +219,13 @@ export async function ingestSingleApprovedDocument(params: {
                 category: params.category,
                 language: params.language,
                 version: params.version,
-                sourceReference: chunk.sourceReference,
+                sourceReference: `${params.slug}#${chunk.sectionHeading || chunk.chunkIndex}`,
                 content: chunk.content,
                 tokenCount: chunk.tokenCount,
                 embedding: embeddings[i] || [],
-                metadata: { sourcePath: params.sourcePath },
+                metadata: {
+                  allowedRoles: params.allowedRoles ? [...params.allowedRoles] : [],
+                },
               };
             }),
           });
@@ -380,9 +279,10 @@ export async function ingestSingleApprovedDocument(params: {
 
 /**
  * Full repository knowledge synchronization pipeline:
- * - Indexes approved docs/*.md & docs/adr/*.md entries
- * - Skips unchanged files via contentHash
- * - Removes stale DB documents no longer in the approved catalog
+ * - Loads curated docs/{user-guides,buyer,farmer,delivery,admin,policies,faqs}/*.md
+ * - Validates and excludes unapproved/technical files
+ * - Skips unchanged content + model versions via fingerprint hash
+ * - Removes retired, deleted, or rejected DB documents no longer in the approved catalog
  */
 export async function ingestApprovedKnowledgeBase(options: {
   indexedById?: string | undefined;
@@ -396,11 +296,8 @@ export async function ingestApprovedKnowledgeBase(options: {
   const activeSlugs: string[] = [];
 
   for (const src of APPROVED_KNOWLEDGE_SOURCES) {
-    const absPath = path.resolve(root, src.relativePath);
-    let rawContent: string | null = null;
-    try {
-      rawContent = await fs.readFile(absPath, 'utf8');
-    } catch {
+    const loaded = await loadApprovedMarkdownDocument(src, root);
+    if (!loaded) {
       results.push({
         slug: src.slug,
         status: 'missing_file',
@@ -410,7 +307,6 @@ export async function ingestApprovedKnowledgeBase(options: {
       continue;
     }
 
-    activeSlugs.push(src.slug);
     const docResult = await ingestSingleApprovedDocument({
       slug: src.slug,
       title: src.title,
@@ -418,27 +314,21 @@ export async function ingestApprovedKnowledgeBase(options: {
       language: src.language,
       version: src.version,
       sourcePath: src.relativePath,
-      rawContent,
+      rawContent: loaded.rawContent,
+      allowedRoles: src.allowedRoles,
       indexedById: options.indexedById,
       forceReindex: options.forceReindex,
       pgvectorAvailable: pgvectorEnabled,
     });
+    if (docResult.status !== 'rejected') {
+      activeSlugs.push(src.slug);
+    }
     results.push(docResult);
   }
 
-  // Remove stale approved manifest entries that were removed or retired from APPROVED_KNOWLEDGE_SOURCES
-  let removedStaleCount = 0;
-  if (activeSlugs.length > 0) {
-    const deleted = await prisma.knowledgeDocument.deleteMany({
-      where: {
-        sourcePath: { startsWith: 'docs/' },
-        slug: { notIn: activeSlugs },
-      },
-    });
-    removedStaleCount = deleted.count;
-  }
+  const removedStaleCount = await removeRetiredOrUnapprovedDocs(activeSlugs);
 
-  if (removedStaleCount > 0 || results.some((r) => r.status === 'indexed')) {
+  if (removedStaleCount > 0 || results.some((r) => r.status === 'indexed' || r.status === 'rejected')) {
     await bumpKnowledgeCacheEpoch();
   }
 
@@ -447,6 +337,7 @@ export async function ingestApprovedKnowledgeBase(options: {
     indexedCount: results.filter((r) => r.status === 'indexed').length,
     skippedCount: results.filter((r) => r.status === 'skipped_unchanged').length,
     removedStaleCount,
+    rejectedCount: results.filter((r) => r.status === 'rejected').length,
     pgvectorEnabled,
     results,
   };

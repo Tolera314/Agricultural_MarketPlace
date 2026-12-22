@@ -395,6 +395,23 @@ export const locationApi = {
     return apiFetch<PlaceSearchResponse>(`/api/locations/search?${q.toString()}`);
   },
 
+  /** Reverse-geocode coordinates cleanly via backend */
+  reverseGeocode: async (
+    lat: number,
+    lng: number
+  ): Promise<{
+    latitude: number;
+    longitude: number;
+    label: string;
+    streetAddress: string | null;
+    subcity: string | null;
+    city: string | null;
+    region: string | null;
+  }> => {
+    const q = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+    return apiFetch(`/api/locations/reverse?${q.toString()}`);
+  },
+
   /** Fetch all consented user location records (Admin/SuperAdmin only) */
   getAdminRecords: async (params: {
     page?: number;

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
@@ -11,7 +11,7 @@ import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../
 import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
 import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
 import { LocationStatusBadge } from '../../../components/map/LocationStatusBadge';
-import { Colors, FontSize, Spacing } from '../../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
 import { DeliveryJob } from '../../../types';
 
 const NEXT: Record<string, { status: string; label: string }[]> = {
@@ -22,6 +22,7 @@ const NEXT: Record<string, { status: string; label: string }[]> = {
 };
 
 export default function DeliveryDetailScreen() {
+  const theme = useThemeColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [busy, setBusy] = useState(false);
   const [otpCode, setOtpCode] = useState('');
@@ -187,6 +188,19 @@ export default function DeliveryDetailScreen() {
             />
           </View>
           {tracker.error ? <Text style={{ color: Colors.danger, fontSize: FontSize.xs, marginBottom: Spacing.sm }}>{tracker.error}</Text> : null}
+          {tracker.permissionStatus === 'denied' && (
+            <View style={styles.permBanner}>
+              <Text style={styles.permText}>
+                GPS access denied. Enable location permission in system settings to share live tracking.
+              </Text>
+              <TouchableOpacity
+                style={[styles.permBtn, { backgroundColor: theme.primary }]}
+                onPress={() => void Linking.openSettings()}
+              >
+                <Text style={[styles.permBtnText, { color: theme.primaryOnDarkText }]}>Open Settings</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           <Button
             title={tracker.isStreaming ? 'Pause GPS Broadcast' : 'Start Live GPS Tracking'}
             variant={tracker.isStreaming ? 'outline' : 'secondary'}
@@ -272,4 +286,18 @@ const styles = StyleSheet.create({
   codRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   codLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
   codValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.primary },
+  permBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.sm,
+    marginBottom: Spacing.sm,
+  },
+  permText: { flex: 1, fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' },
+  permBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.full },
+  permBtnText: { fontSize: 11, fontWeight: '800' },
 });

@@ -3,12 +3,13 @@ import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, Vi
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
+import { locationApi } from '../../services/locationApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
+import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, EmptyState, ErrorView, Input, LoadingView, ScreenHeader } from '../../components/ui';
 import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { BuyerAddress } from '../../types';
+import { BuyerAddress, ReverseGeocodeResponse } from '../../types';
 
 const INITIAL_FORM = {
   label: 'Home',
@@ -118,19 +119,14 @@ export default function AddressesScreen() {
         }));
         return;
       }
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
-      );
-      if (res.ok) {
-        const body = (await res.json()) as {
-          address?: { road?: string; suburb?: string; district?: string; city?: string; town?: string };
-        };
-        const a = body.address || {};
+      const res = await locationApi.reverseGeocode(latitude, longitude).catch(() => null);
+      const rev = unwrapResponse<ReverseGeocodeResponse>(res);
+      if (rev) {
         setForm((prev) => ({
           ...prev,
-          streetAddress: prev.streetAddress.trim() || a.road || a.suburb || labelHint || '',
-          city: a.city || a.town || prev.city,
-          subcity: a.suburb || a.district || prev.subcity,
+          streetAddress: prev.streetAddress.trim() || rev.streetAddress || rev.subcity || rev.label || labelHint || '',
+          city: rev.city || prev.city,
+          subcity: rev.subcity || prev.subcity,
         }));
       }
     } catch {

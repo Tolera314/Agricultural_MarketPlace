@@ -42,6 +42,17 @@ export interface PlaceSearchResponse {
   providerAvailable: boolean;
 }
 
+export interface ReverseGeocodeResult {
+  latitude: number;
+  longitude: number;
+  label: string;
+  streetAddress: string | null;
+  subcity: string | null;
+  city: string | null;
+  region: string | null;
+  source: 'database' | 'osm' | 'openrouteservice' | 'coordinates';
+}
+
 export interface IRoutingProvider {
   readonly name: 'osrm' | 'openrouteservice';
   calculateRoute(waypoints: Coordinates[]): Promise<{
@@ -485,6 +496,110 @@ export class RoutingService {
     }
 
     return result;
+  }
+
+  /**
+   * Reverse-geocodes coordinates into a human-readable Ethiopian neighborhood, street, city, and region.
+   * Resolves local platform hubs first, then external geocoder if configured/available, gracefully falling back.
+   */
+  public async reverseGeocode(rawLat: number, rawLng: number): Promise<ReverseGeocodeResult> {
+    const valid = assertValidCoordinatePair(rawLat, rawLng, 'reverse_geocode');
+    const cacheKey = `geo:reverse:${valid.latitude.toFixed(4)}:${valid.longitude.toFixed(4)}`;
+    const cached = await cacheService.get<ReverseGeocodeResult>(cacheKey);
+    if (cached) return cached;
+
+    let nearestCity: { name: string; region: string | null; distKm: number } | null = null;
+    try {
+      const cities = await prisma.city.findMany({
+        where: { isActive: true },
+        select: { name: true, regionName: true, latitude: true, longitude: true },
+        take: 40,
+      });
+      for (const c of cities) {
+        if (!Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) continue;
+        const d = await geospatialService.calculateStraightLineDistance(valid, {
+          latitude: c.latitude,
+          longitude: c.longitude,
+        });
+        if (!nearestCity || d.distanceKm < nearestCity.distKm) {
+          nearestCity = { name: c.name, region: c.regionName ?? null, distKm: d.distanceKm };
+        }
+      }
+    } catch {
+      // Non-blocking city fallback lookup
+    }
+
+    const nominatimReverseUrl = (
+      process.env.REVERSE_GEOCODING_API_URL || 'https://nominatim.openstreetmap.org/reverse'
+    ).replace(/\/+$/, '');
+
+    try {
+      const url = `${nominatimReverseUrl}?format=jsonv2&lat=${valid.latitude}&lon=${valid.longitude}&addressdetails=1`;
+      const res = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'AgriMarket-Platform/1.0',
+        },
+        signal: AbortSignal.timeout(2500),
+      });
+      if (res.ok) {
+        const body = (await res.json()) as {
+          display_name?: string;
+          address?: {
+            road?: string;
+            neighbourhood?: string;
+            suburb?: string;
+            city_district?: string;
+            district?: string;
+            city?: string;
+            town?: string;
+            state?: string;
+          };
+        };
+        const a = body.address || {};
+        const streetAddress = a.road || a.neighbourhood || null;
+        const subcity = a.suburb || a.city_district || a.district || null;
+        const city = a.city || a.town || nearestCity?.name || null;
+        const region = a.state || nearestCity?.region || null;
+        const shortParts = [streetAddress, subcity, city].filter(Boolean);
+        const label =
+          shortParts.length > 0
+            ? shortParts.join(', ')
+            : (body.display_name || '').split(',').slice(0, 2).join(', ').trim() ||
+              (city ? `${city}${region ? `, ${region}` : ''}` : 'Pinned Location');
+
+        const result: ReverseGeocodeResult = {
+          latitude: valid.latitude,
+          longitude: valid.longitude,
+          label,
+          streetAddress,
+          subcity,
+          city,
+          region,
+          source: 'osm',
+        };
+        await cacheService.set(cacheKey, result, 1800);
+        return result;
+      }
+    } catch {
+      // Graceful fallback to local Ethiopian City proximity when external geocoding is offline
+    }
+
+    const fallbackLabel =
+      nearestCity && nearestCity.distKm <= 60
+        ? `Near ${nearestCity.name}${nearestCity.region ? `, ${nearestCity.region}` : ''}`
+        : 'Selected Ethiopia Location';
+
+    return {
+      latitude: valid.latitude,
+      longitude: valid.longitude,
+      label: fallbackLabel,
+      streetAddress: null,
+      subcity: null,
+      city: nearestCity && nearestCity.distKm <= 60 ? nearestCity.name : null,
+      region: nearestCity && nearestCity.distKm <= 60 ? nearestCity.region : null,
+      source: nearestCity && nearestCity.distKm <= 60 ? 'database' : 'coordinates',
+    };
   }
 }
 
