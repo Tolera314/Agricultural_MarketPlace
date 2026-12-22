@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Mail, Phone, MapPin, ArrowUpRight } from 'lucide-react';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 interface FooterProps {
   onScrollTo?: (sectionId: string) => void;
@@ -12,7 +12,7 @@ interface FooterProps {
 export const Footer: React.FC<FooterProps> = ({
   onScrollTo,
 }) => {
-  const { t } = useLanguage();
+  const t = useT();
   const handleScroll = (sectionId: string) => {
     if (onScrollTo) {
       onScrollTo(sectionId);

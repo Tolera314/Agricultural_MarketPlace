@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { ArrowLeft, ShieldCheck, Truck, Users } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 
 export interface AuthSplitLayoutProps {
@@ -59,7 +59,7 @@ export function AuthSplitLayout({
   tagline,
   children,
 }: AuthSplitLayoutProps) {
-  const { t } = useLanguage();
+  const t = useT();
   const imageOrderClass = imageSide === 'left' ? 'lg:order-1' : 'lg:order-2';
   const formOrderClass = imageSide === 'left' ? 'lg:order-2' : 'lg:order-1';
 

@@ -4,7 +4,7 @@ import React from 'react';
 import { Star, BadgeCheck, MessageSquareQuote, ChevronLeft, ChevronRight } from 'lucide-react';
 import { resolveBackendMediaUrl } from '@/lib/socialApi';
 import type { ReviewItemData } from '@/lib/ratingApi';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 interface RatingReviewListProps {
   reviews: ReviewItemData[];
@@ -23,7 +23,7 @@ export function RatingReviewList({
   loading = false,
   emptyMessage,
 }: RatingReviewListProps) {
-  const { t } = useLanguage();
+  const t = useT();
   const resolvedEmpty = emptyMessage ?? t('rating.empty');
   if (loading) {
     return (

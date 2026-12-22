@@ -5,7 +5,7 @@ import { ShieldAlert, X, CheckCircle2, Loader2 } from 'lucide-react';
 import { reportApi, type ReportReasonCategory, type ReportTargetType } from '@/lib/reportApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { ReportReasonSelector } from './ReportReasonSelector';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 export interface ReportTargetPayload {
   targetType: ReportTargetType;
@@ -22,7 +22,7 @@ interface ReportDialogProps {
 }
 
 export function ReportDialog({ open, target, onClose, onSubmitted }: ReportDialogProps) {
-  const { t } = useLanguage();
+  const t = useT();
   const [reasonCategory, setReasonCategory] = useState<ReportReasonCategory | ''>('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);

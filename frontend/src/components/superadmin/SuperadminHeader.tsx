@@ -8,7 +8,7 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface SuperadminHeaderProps {
@@ -19,7 +19,7 @@ interface SuperadminHeaderProps {
 export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeaderProps) {
   const router = useRouter();
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const t = useT();
   const cached = getCachedUserProfile();
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Superadmin');
   const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');

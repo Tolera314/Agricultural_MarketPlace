@@ -4,7 +4,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginWithGoogle, linkGoogleAccount, AuthUser, getDashboardRouteForUser } from '@/lib/auth';
 import { AlertCircle, Lock, Eye, EyeOff, CheckCircle2, ShieldCheck, X } from 'lucide-react';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 declare global {
   interface Window {
@@ -40,7 +40,7 @@ export function GoogleAuthButton({
   onError,
 }: GoogleAuthButtonProps) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const t = useT();
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [gisLoaded, setGisLoaded] = useState(false);

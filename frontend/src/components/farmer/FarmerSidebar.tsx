@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { logout } from '@/lib/auth';
 import { farmerApi } from '@/lib/farmerApi';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 
 export interface FarmerNavItem {
@@ -60,7 +60,7 @@ export default function FarmerSidebar({
   onClose,
 }: FarmerSidebarProps) {
   const pathname = usePathname();
-  const { t } = useLanguage();
+  const t = useT();
   const [supportOpen, setSupportOpen] = useState(false);
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessage, setSupportMessage] = useState('');

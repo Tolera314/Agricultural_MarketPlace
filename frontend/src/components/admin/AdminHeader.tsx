@@ -8,7 +8,7 @@ import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 
@@ -20,7 +20,7 @@ interface AdminHeaderProps {
 export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
   const router = useRouter();
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const t = useT();
   const cached = getCachedUserProfile();
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Administrator');
   const [adminRoleKey, setAdminRoleKey] = useState<TranslationKey>(() => {

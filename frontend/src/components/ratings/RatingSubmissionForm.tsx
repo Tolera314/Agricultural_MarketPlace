@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Star, Loader2, CheckCircle2, X } from 'lucide-react';
 import { ratingApi, type ExistingOrderRating } from '@/lib/ratingApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 export interface RatingModalTarget {
   orderId: string;
@@ -28,7 +28,7 @@ export function RatingSubmissionForm({
   onClose,
   onSubmitted,
 }: RatingSubmissionFormProps) {
-  const { t } = useLanguage();
+  const t = useT();
   const [stars, setStars] = useState(5);
   const [hoverStars, setHoverStars] = useState<number | null>(null);
   const [reviewText, setReviewText] = useState('');

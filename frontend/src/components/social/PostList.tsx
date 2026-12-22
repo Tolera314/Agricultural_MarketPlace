@@ -10,6 +10,7 @@ import {
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { PostCard } from './PostCard';
 import { ReportDialog, type ReportTargetPayload } from '../moderation/ReportDialog';
+import { useT } from '@/context/LanguageContext';
 
 interface PostListProps {
   mode: 'farmer-public' | 'farmer-owner';
@@ -37,6 +38,7 @@ export function PostList({
   externalNewPost,
   pageSize = 6,
 }: PostListProps) {
+  const t = useT();
   const [posts, setPosts] = useState<FarmerPostItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -61,7 +63,7 @@ export function PostList({
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);
     } catch (err: any) {
-      setError(getHumanReadableErrorMessage(err, 'Unable to load farm activity posts.'));
+      setError(getHumanReadableErrorMessage(err, t('social.loadPostsError')));
     } finally {
       setLoading(false);
     }
@@ -90,7 +92,7 @@ export function PostList({
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);
     } catch (err: any) {
-      setError(getHumanReadableErrorMessage(err, 'Unable to load more posts. Please try again.'));
+      setError(getHumanReadableErrorMessage(err, t('social.loadMorePostsError')));
     } finally {
       setLoadingMore(false);
     }
@@ -108,7 +110,7 @@ export function PostList({
     setReportTarget({
       targetType: 'POST',
       targetId: post.id,
-      targetLabel: `Post by ${post.farmer.farmName || post.farmer.fullName}`,
+      targetLabel: t('social.postBy', { name: post.farmer.farmName || post.farmer.fullName }),
     });
   }
 
@@ -116,7 +118,7 @@ export function PostList({
     setReportTarget({
       targetType: 'COMMENT',
       targetId: comment.id,
-      targetLabel: `Comment by ${comment.author.fullName}`,
+      targetLabel: t('social.commentBy', { name: comment.author.fullName }),
     });
   }
 
@@ -153,7 +155,7 @@ export function PostList({
           className="inline-flex items-center gap-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 px-4 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50"
         >
           <RefreshCw className="h-3.5 w-3.5" />
-          Try again
+          {t('social.tryAgain')}
         </button>
       </div>
     );
@@ -166,12 +168,10 @@ export function PostList({
           <Sprout className="h-6 w-6" />
         </div>
         <h3 className="mt-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-          No posts have been published yet.
+          {t('social.noPosts')}
         </h3>
         <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          {mode === 'farmer-owner'
-            ? 'Share updates about planting, irrigation, crop health, or upcoming harvests to build buyer trust.'
-            : 'Check back soon for daily field activities and harvest updates from this farmer.'}
+          {mode === 'farmer-owner' ? t('social.noPostsOwner') : t('social.noPostsPublic')}
         </p>
       </div>
     );
@@ -208,7 +208,7 @@ export function PostList({
             className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-5 py-2.5 text-sm font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 disabled:opacity-50"
           >
             {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
-            {loadingMore ? 'Loading posts...' : 'Load more posts'}
+            {loadingMore ? t('social.loadingPosts') : t('social.loadMorePosts')}
           </button>
         </div>
       )}

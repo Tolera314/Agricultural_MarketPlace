@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ShoppingBag, Lock, ArrowRight, UserPlus, X, ShieldCheck } from 'lucide-react';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 
 interface AuthRequiredModalProps {
   isOpen: boolean;
@@ -24,7 +24,7 @@ export function AuthRequiredModal({
   productName,
 }: AuthRequiredModalProps) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const t = useT();
   const resolvedTitle = title ?? t('auth.required.title');
   const resolvedMessage = message ?? t('auth.required.message');
 

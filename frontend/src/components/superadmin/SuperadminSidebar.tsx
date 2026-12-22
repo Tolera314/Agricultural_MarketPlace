@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 import {
   LayoutDashboard,
@@ -48,7 +48,7 @@ interface SuperadminSidebarProps {
 
 export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebarProps) {
   const pathname = usePathname();
-  const { t } = useLanguage();
+  const t = useT();
 
   const SidebarBody = () => (
     <div className="flex flex-col h-full bg-[#003D31] text-white select-none">

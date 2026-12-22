@@ -22,7 +22,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { LanguageSelector } from './LanguageSelector';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
-import { useLanguage } from '@/context/LanguageContext';
+import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 
 interface HeaderProps {
@@ -66,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
   const pathname = usePathname();
   const { user, isAuthenticated, isLoading, logout } = useAuth();
   const { totalCartCount, setIsCartDrawerOpen } = useCart();
-  const { t } = useLanguage();
+  const t = useT();
 
   const effectiveCartCount = cartCount !== undefined ? cartCount : totalCartCount;
   const effectiveOpenCart = onOpenCart || (() => setIsCartDrawerOpen(true));
