@@ -136,6 +136,12 @@ export default function FarmerProfileScreen() {
             icon="settings-outline"
             onPress={() => router.push('/shared/account-settings')}
           />
+          <Button
+            title="AI Assistant & Support"
+            variant="outline"
+            icon="sparkles-outline"
+            onPress={() => router.push('/shared/support')}
+          />
         </View>
       </Card>
 
