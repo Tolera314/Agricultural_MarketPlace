@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { RefreshCw, ShieldCheck, ExternalLink } from 'lucide-react';
 import { useLiveTracking } from '@/hooks/useLiveTracking';
 import { LocationMap } from './LocationMap';
 import { FarmerMapMarker } from './FarmerMapMarker';
@@ -143,6 +143,33 @@ export function LiveTrackingMap({
           />
         )}
       </LocationMap>
+
+      {(tracking?.pickup || tracking?.dropoff) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {tracking.pickup && (
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&destination=${tracking.pickup.latitude},${tracking.pickup.longitude}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DCEAE0] dark:border-[#1E4130] bg-white dark:bg-[#12281E] text-xs font-bold text-[#075C3B] dark:text-[#10B981] hover:bg-[#F2F7F4] dark:hover:bg-[#163828] transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Directions to Pickup</span>
+            </a>
+          )}
+          {tracking.dropoff && (
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&destination=${tracking.dropoff.latitude},${tracking.dropoff.longitude}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DCEAE0] dark:border-[#1E4130] bg-white dark:bg-[#12281E] text-xs font-bold text-[#075C3B] dark:text-[#10B981] hover:bg-[#F2F7F4] dark:hover:bg-[#163828] transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Directions to Drop-off</span>
+            </a>
+          )}
+        </div>
+      )}
 
       {showDistances && tracking && (
         <DistanceInformation

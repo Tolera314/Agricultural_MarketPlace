@@ -5,7 +5,7 @@
 The AgriMarket Intelligent AI Assistant is deeply integrated into the existing **Node.js + Express 5 + Prisma v7 + PostgreSQL** backend (`backend/src/*`) and consumed by both the **Next.js 15 Web Application** (`frontend/src/*`) and the **Expo React Native Mobile App** (`mobile/src/*`).
 
 - **No Standalone Chatbot Service:** Shares `requireAuth` / `optionalAuth`, `UserProfile.preferredLanguage`, rate limiters, SuperAdmin Maintenance Mode gating, and domain services (`buyer.service.ts`, `AdminService`, `RatingService`, `product_listings`, `orders`, `delivery_jobs`, `shipments`).
-- **Retrieval-Augmented Generation (RAG) Only:** Instead of fine-tuning/training a custom model, approved platform documentation (`docs/*.md` and `docs/adr/*.md`, including English, Amharic, and Afaan Oromo FAQ & policy documents) is ingested into PostgreSQL (`knowledge_documents` & `knowledge_chunks`) with PostgreSQL `pgvector` (`vector(384)` + HNSW cosine similarity index) and PostgreSQL `tsvector` full-text search.
+- **Retrieval-Augmented Generation (RAG) Only:** Instead of fine-tuning/training a custom model, curated user-facing Markdown documentation (`docs/user-guides/`, `docs/buyer/`, `docs/farmer/`, `docs/delivery/`, `docs/admin/`, `docs/policies/`, and `docs/faqs/{en,am,om}/`) is validated, chunked, and indexed into PostgreSQL (`knowledge_documents` & `knowledge_chunks`) with PostgreSQL `pgvector` (`vector(384)` + HNSW cosine similarity index) and `tsvector` full-text search. Internal engineering artifacts (`docs/adr/`, `docs/figures/`, `docs/implementation/`, `docs/prompt/`, `SRS`, `SDD`, `customer_flow.md`, and `/api/...` specifications) are strictly excluded from user RAG.
 - **Strictly Read-Only Server Tool Allowlist:** GroqCloud never connects directly to PostgreSQL and cannot execute SQL. It may only request approved backend functions registered in `services/chatbot-tools/tool-registry.ts`, which derive `userId` and `role` solely from server-validated JWT/database state.
 - **Optional & Gracefully Degraded:** If `GROQ_API_KEY` is missing, rate-limited, or GroqCloud is unreachable, the marketplace (browsing, cart, checkout, Chapa payment, orders, deliveries) remains 100% operational and the chat widget renders clean retryable error states while preserving unsent drafts.
 
@@ -54,10 +54,10 @@ npx prisma migrate deploy
 
 ## 4. Knowledge Base Ingestion Workflow
 
-Ingestion is completely isolated from runtime retrieval (`knowledge-ingestion.ts` vs `knowledge-retrieval.ts`).
+Ingestion is completely isolated from runtime retrieval (`document-loader.ts` -> `document-validator.ts` -> `knowledge-versioning.ts` -> `document-chunker.ts` -> `embedding-service.ts` -> `knowledge-ingestion.ts` vs `knowledge-retrieval.ts`).
 
 ### Updating & Syncing Knowledge Documents
-1. Edit or update any approved document in `docs/*.md` or `docs/adr/*.md` (including `docs/PLATFORM_POLICY_AND_FAQ_EN.md`, `docs/PLATFORM_POLICY_AND_FAQ_AM.md`, `docs/PLATFORM_POLICY_AND_FAQ_OM.md`), or register new approved files inside `APPROVED_KNOWLEDGE_SOURCES` in `backend/src/services/knowledge/knowledge-ingestion.ts`.
+1. Edit or update curated user-facing Markdown documents in `docs/user-guides/`, `docs/buyer/`, `docs/farmer/`, `docs/delivery/`, `docs/admin/`, `docs/policies/`, or `docs/faqs/{en,am,om}/`, or register new approved files inside `APPROVED_KNOWLEDGE_SOURCES` in `backend/src/services/knowledge/document-loader.ts`. Internal technical documents (`docs/adr/`, `docs/figures/`, SRS/SDD) and `/api/...` route listings are rejected automatically by `document-validator.ts`.
 2. Run the ingestion CLI:
    ```bash
    cd backend

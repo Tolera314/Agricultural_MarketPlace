@@ -123,6 +123,21 @@ export const locationApi = {
     return apiFetch<Envelope<PlaceSearchResponse>>(`/api/locations/search?${q.toString()}`);
   },
 
+  reverseGeocode: (latitude: number, longitude: number) => {
+    const q = new URLSearchParams({ lat: String(latitude), lng: String(longitude) });
+    return apiFetch<
+      Envelope<{
+        latitude: number;
+        longitude: number;
+        label: string;
+        streetAddress: string | null;
+        subcity: string | null;
+        city: string | null;
+        region: string | null;
+      }>
+    >(`/api/locations/reverse?${q.toString()}`);
+  },
+
   getDeliveryTracking: (deliveryId: string) =>
     apiFetch<Envelope<DeliveryTrackingSnapshot>>(
       `/api/deliveries/${encodeURIComponent(deliveryId)}/tracking`

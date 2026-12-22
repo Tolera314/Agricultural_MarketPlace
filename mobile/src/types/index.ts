@@ -435,6 +435,17 @@ export interface PlaceSearchResponse {
   providerAvailable?: boolean;
 }
 
+export interface ReverseGeocodeResponse {
+  latitude: number;
+  longitude: number;
+  label: string;
+  streetAddress: string | null;
+  subcity: string | null;
+  city: string | null;
+  region: string | null;
+  source?: string;
+}
+
 export interface NearbyFarmerGeoResult {
   farmerId: string;
   farmerProfileId?: string;

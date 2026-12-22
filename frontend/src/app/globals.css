@@ -21,12 +21,68 @@
   color-scheme: light;
   --background: #FAF8F5;
   --foreground: #252B26;
+  --btn-primary: #075C3B;
+  --btn-primary-hover: #05462D;
 }
 
 .dark {
   color-scheme: dark;
   --background: #0B1512;
   --foreground: #ECF7F1;
+  --btn-primary: #10B981;
+  --btn-primary-hover: #059669;
+}
+
+/* Unified primary button palette across all UI, AI, location & dashboard controls */
+button:is(
+  [class~="bg-[#075C3B]"],
+  [class~="bg-[#0B5D38]"],
+  [class~="bg-[#0F7638]"],
+  [class~="bg-[#173F35]"],
+  [class~="bg-[#1B4332]"],
+  [class~="bg-[#006838]"],
+  [class~="bg-[#2E7D32]"],
+  [class~="bg-emerald-600"],
+  [class~="bg-emerald-700"]
+),
+a:is(
+  [class~="bg-[#075C3B]"],
+  [class~="bg-[#0B5D38]"],
+  [class~="bg-[#0F7638]"],
+  [class~="bg-[#173F35]"],
+  [class~="bg-[#1B4332]"],
+  [class~="bg-[#006838]"],
+  [class~="bg-[#2E7D32]"],
+  [class~="bg-emerald-600"],
+  [class~="bg-emerald-700"]
+) {
+  background-color: var(--btn-primary);
+  color: #ffffff;
+}
+
+button:is(
+  [class~="bg-[#075C3B]"],
+  [class~="bg-[#0B5D38]"],
+  [class~="bg-[#0F7638]"],
+  [class~="bg-[#173F35]"],
+  [class~="bg-[#1B4332]"],
+  [class~="bg-[#006838]"],
+  [class~="bg-[#2E7D32]"],
+  [class~="bg-emerald-600"],
+  [class~="bg-emerald-700"]
+):not(:disabled):hover,
+a:is(
+  [class~="bg-[#075C3B]"],
+  [class~="bg-[#0B5D38]"],
+  [class~="bg-[#0F7638]"],
+  [class~="bg-[#173F35]"],
+  [class~="bg-[#1B4332]"],
+  [class~="bg-[#006838]"],
+  [class~="bg-[#2E7D32]"],
+  [class~="bg-emerald-600"],
+  [class~="bg-emerald-700"]
+):hover {
+  background-color: var(--btn-primary-hover);
 }
 
 html {

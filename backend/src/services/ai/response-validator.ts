@@ -8,6 +8,15 @@ const SENSITIVE_PATTERNS: readonly RegExp[] = [
   /STRICT NON-NEGOTIABLE RULES:[\s\S]{0,400}/gi,
 ];
 
+const INTERNAL_TECH_LEAKS: Array<{ pattern: RegExp; replacement: string }> = [
+  // Strip explicit HTTP method + internal /api/... route leakage
+  { pattern: /\(\s*(?:GET|POST|PUT|PATCH|DELETE)\s+`?\/api\/[^)\s`]+`?\s*\)/gi, replacement: '' },
+  { pattern: /\b(?:GET|POST|PUT|PATCH|DELETE)\s+`?\/api\/[A-Za-z0-9/_:{}-]+`?/gi, replacement: '[the AgriMarket app]' },
+  { pattern: /`?\/api\/[A-Za-z0-9/_:{}-]+`?/gi, replacement: 'AgriMarket service' },
+  // Strip repository docs/.../*.md paths & hashes so users never see internal file paths
+  { pattern: /\b(?:docs|backend|frontend|mobile)\/[A-Za-z0-9/_.-]+\.(?:md|ts|tsx|mjs|sql|png)(?:#[^\s)]*)?/gi, replacement: 'AgriMarket Help Guide' },
+];
+
 const FALLBACK_MESSAGES = {
   en: 'I could not find reliable AgriMarket information for that request right now. Please check your dashboard or contact Support for direct assistance.',
   am: 'ለዚህ ጥያቄ የተረጋገጠ የAgriMarket መረጃ አሁን ማግኘት አልቻልኩም። እባክዎን በመተግበሪያው ውስጥ ይመልከቱ ወይም የድጋፍ ቡድኑን ያነጋግሩ።',
@@ -33,8 +42,17 @@ export function sanitizeAssistantOutput(
     }
   }
 
-  // Strip leaked internal XML delimiter wrappers if any appeared
-  clean = clean.replace(/\n{3,}/g, '\n\n').trim();
+  for (const { pattern, replacement } of INTERNAL_TECH_LEAKS) {
+    if (pattern.test(clean)) {
+      wasSanitized = true;
+      clean = clean.replace(pattern, replacement);
+    }
+  }
+
+  clean = clean
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 
   if (!clean) {
     return {

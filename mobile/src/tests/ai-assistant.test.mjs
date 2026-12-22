@@ -71,4 +71,12 @@ test('Mobile SupportAssistant renders AI toolbar, language switcher, and escalat
   assert.match(html, /AM/);
   assert.match(html, /OM/);
   assert.match(html, /Contact human support/);
+  assert.ok(!html.includes('docs/'), 'Mobile AI UI should never leak doc file paths');
+});
+
+test('Mobile theme primary button palette enforces #075C3B in light mode and #10B981 in dark mode', async () => {
+  const { getPrimaryButtonColor } = await import('../constants/theme.ts');
+  assert.equal(getPrimaryButtonColor('light'), '#075C3B');
+  assert.equal(getPrimaryButtonColor('dark'), '#10B981');
+  assert.equal(getPrimaryButtonColor(null), '#075C3B');
 });
