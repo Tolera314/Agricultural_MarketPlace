@@ -7,6 +7,7 @@ import {
   LngLatBounds,
   type MapMouseEvent,
 } from 'maplibre-gl';
+import { useT } from '@/context/LanguageContext';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Loader2, AlertTriangle, Map as MapIcon, Search, MapPin, X } from 'lucide-react';
 import { MapContext } from './MapContext';
@@ -44,7 +45,7 @@ export function LocationMapInner({
   interactive = true,
   onMapClick,
   enableSearch,
-  searchPlaceholder = 'Search city, market, or street...',
+  searchPlaceholder,
   onSearchPlaceSelect,
   className = '',
   heightClassName = 'h-72 sm:h-80',
@@ -54,6 +55,7 @@ export function LocationMapInner({
   caption,
   children,
 }: LocationMapProps) {
+  const t = useT();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
@@ -66,7 +68,7 @@ export function LocationMapInner({
   const [mapReady, setMapReady] = useState(false);
   const [tileWarning, setTileWarning] = useState<string | null>(() =>
     isProductionTileWarningVisible()
-      ? 'Production map tiles not configured (NEXT_PUBLIC_MAP_STYLE_URL). Showing geometric map view.'
+      ? t('map.tilesNotConfigured')
       : null
   );
   const fallbackAppliedRef = useRef(false);
@@ -105,7 +107,7 @@ export function LocationMapInner({
         fallbackAppliedRef.current = true;
         const isDark =
           typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-        setTileWarning('Map tiles temporarily unavailable — spatial pins & routes remain active.');
+        setTileWarning(t('map.tilesUnavailable'));
         try {
           map.setStyle(createOfflineCanvasStyle(isDark));
           setMapReady(true);
@@ -193,14 +195,14 @@ export function LocationMapInner({
       if ((res.results || []).length === 0) {
         setSearchError(
           res.providerAvailable
-            ? 'No matching place found. Try a nearby town or tap directly on the map.'
-            : 'External search offline and no registered hub matched. Tap the map to set your pin.'
+            ? t('map.noPlaceFound')
+            : t('map.searchOffline')
         );
       }
     } catch (err: any) {
       if (reqId !== searchReqIdRef.current) return;
       setSearchResults([]);
-      setSearchError(err?.message || 'Unable to search places right now. Tap map directly.');
+      setSearchError(err?.message || t('map.searchError'));
       setDropdownOpen(true);
     } finally {
       if (reqId === searchReqIdRef.current) {
@@ -291,7 +293,7 @@ export function LocationMapInner({
                   setDropdownOpen(false);
                 }
               }}
-              placeholder={searchPlaceholder}
+              placeholder={searchPlaceholder ?? t('map.searchPlaceholder')}
               aria-label="Search place on map"
               className="flex-1 min-w-0 bg-transparent text-[11px] font-medium text-[#0B3322] dark:text-[#EEFAF3] placeholder:text-[#6B8B7B] focus:outline-none"
             />
@@ -350,7 +352,7 @@ export function LocationMapInner({
       {loading && (
         <div className="absolute inset-0 z-10 bg-white/70 dark:bg-[#081510]/70 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 text-xs font-semibold text-[#0B3322] dark:text-[#EEFAF3]">
           <Loader2 className="w-5 h-5 animate-spin text-[#075C3B] dark:text-[#34D399]" />
-          <span>Loading geospatial view...</span>
+          <span>{t('map.loadingView')}</span>
         </div>
       )}
 
