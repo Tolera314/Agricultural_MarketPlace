@@ -136,6 +136,12 @@ export interface ProductListing {
   locationName?: string | null;
   distanceKm?: number | null;
   distanceDisplay?: string | null;
+  distanceRangeDisplay?: string | null;
+  locationRangeDisplay?: string | null;
+  minOrderQty?: number | null;
+  qualityGrade?: string | null;
+  harvestDate?: string | null;
+  farmerVerified?: boolean;
   rating?: number | null;
   averageRating?: number | null;
   reviewsCount?: number | null;
@@ -163,10 +169,13 @@ export interface FarmerSummary {
   locationName?: string;
   distanceKm?: number | null;
   distanceDisplay?: string | null;
+  distanceRangeDisplay?: string | null;
   rating?: number | null;
   averageRating?: number | null;
   reviewsCount?: number | null;
   productsSummary?: string;
+  productThumbnails?: Array<{ id: string; name: string; imageUrl?: string | null }>;
+  activeProductsCount?: number;
   priceRangeDisplay?: string;
   bio?: string | null;
   description?: string | null;

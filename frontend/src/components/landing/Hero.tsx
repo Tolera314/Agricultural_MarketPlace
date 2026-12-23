@@ -35,8 +35,8 @@ const TrendThumbnail: React.FC<{ src?: string | null; alt: string }> = ({ src, a
 
   if (!src || failed) {
     return (
-      <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-gradient-to-br from-[#075C3B] to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
-        <Sprout className="w-5 h-5" />
+      <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-br from-[#075C3B] to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
+        <Sprout className="w-6 h-6" />
       </div>
     );
   }
@@ -46,7 +46,7 @@ const TrendThumbnail: React.FC<{ src?: string | null; alt: string }> = ({ src, a
       src={src}
       alt={alt}
       onError={() => setFailed(true)}
-      className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover border border-emerald-500/25 shadow-xs shrink-0"
+      className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover border border-emerald-500/20 shadow-xs shrink-0"
     />
   );
 };
@@ -79,10 +79,10 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
           onExploreTrend(trend);
         }
       }}
-      className="market-price-card w-full p-4 sm:p-4.5 cursor-pointer text-left"
+      className="market-price-card w-full p-3.5 sm:p-4 cursor-pointer text-left"
     >
       {/* Card Header (Clean Live badge, no chevrons or animated dot) */}
-      <div className="flex items-center justify-between gap-2 mb-3">
+      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-6 h-6 rounded-lg bg-[#E6F4EA] dark:bg-emerald-950/80 flex items-center justify-center shrink-0">
             <TrendingUp className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#10B981]" />
@@ -98,72 +98,54 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
       </div>
 
       {/* Inner Product Showcase Box */}
-      <div className="w-full rounded-xl bg-white/85 dark:bg-[#0A1A13]/85 border border-[#E5EDE4] dark:border-emerald-900/40 p-3">
+      <div className="w-full rounded-2xl bg-white/95 dark:bg-[#0A1A13]/90 border border-[#E5EDE4] dark:border-emerald-900/45 p-2.5 sm:p-3">
         {overviewLoading && !trend ? (
           <div className="flex items-center gap-3 py-1">
-            <div className="w-12 h-12 rounded-xl bg-gray-200 dark:bg-gray-700 animate-pulse shrink-0" />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-gray-200 dark:bg-gray-700 animate-pulse shrink-0" />
             <div className="space-y-1.5 flex-1 animate-pulse">
-              <div className="h-3 w-24 bg-gray-200 dark:bg-gray-700 rounded" />
-              <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded" />
+              <div className="h-3.5 w-28 bg-gray-200 dark:bg-gray-700 rounded" />
+              <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded" />
+              <div className="h-4 w-24 bg-gray-200 dark:bg-gray-700 rounded" />
             </div>
           </div>
         ) : trend ? (
-          <div className="flex items-center justify-between gap-3 w-full">
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <TrendThumbnail src={trend.imageUrl} alt={trend.productName} />
+          <div className="flex items-center gap-3 min-w-0 w-full">
+            <TrendThumbnail src={trend.imageUrl} alt={trend.productName} />
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#111827] dark:text-white truncate">
-                  <span className="truncate">{trend.productName}</span>
-                  {trend.categoryName ? (
-                    <span className="text-[10px] font-medium text-[#4A675B] dark:text-[#88A89A] truncate">
-                      · {trend.categoryName}
-                    </span>
-                  ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="text-xs sm:text-[14px] font-extrabold text-[#111827] dark:text-white truncate leading-tight">
+                {trend.productName}
+              </div>
+              {trend.categoryName ? (
+                <div className="text-[11px] font-medium text-[#5A6D63] dark:text-[#88A89A] truncate mt-0.5">
+                  {trend.categoryName}
                 </div>
-                <div className="text-sm sm:text-base font-extrabold text-[#075C3B] dark:text-[#10B981] whitespace-nowrap mt-0.5">
-                  {formatTrendPrice(trend)}
-                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
-                    /{trend.unit}
+              ) : null}
+              <div className="text-sm sm:text-[17px] font-extrabold text-[#075C3B] dark:text-[#10B981] whitespace-nowrap leading-tight mt-1">
+                {formatTrendPrice(trend)}
+                <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                  /{trend.unit}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold text-[#0F7638] dark:text-[#34D399] mt-0.5">
+                <TrendingUp className="w-3 h-3 shrink-0" />
+                <span>{trend.listingsCount} live</span>
+                {typeof trend.orderCount === 'number' && trend.orderCount > 0 ? (
+                  <span className="text-gray-500 dark:text-gray-400">
+                    · {trend.orderCount} {trend.orderCount === 1 ? 'order' : 'orders'}
                   </span>
-                </div>
-                <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold text-[#0F7638] dark:text-[#34D399] mt-0.5">
-                  <TrendingUp className="w-3 h-3 shrink-0" />
-                  <span>{trend.listingsCount} live</span>
-                  {typeof trend.orderCount === 'number' && trend.orderCount > 0 ? (
-                    <span className="text-gray-500 dark:text-gray-400">
-                      · {trend.orderCount} {trend.orderCount === 1 ? 'order' : 'orders'}
-                    </span>
-                  ) : trend.trendSignal ? (
-                    <span className="text-gray-500 dark:text-gray-400 truncate">
-                      · {trend.trendSignal}
-                    </span>
-                  ) : null}
-                </div>
+                ) : trend.trendSignal ? (
+                  <span className="text-gray-500 dark:text-gray-400 truncate">
+                    · {trend.trendSignal}
+                  </span>
+                ) : null}
               </div>
             </div>
-
-            {/* Visual Sparkline Accent */}
-            <svg
-              viewBox="0 0 72 32"
-              className="w-14 sm:w-16 h-8 shrink-0 hidden xs:block overflow-visible"
-              aria-hidden="true"
-            >
-              <path
-                d="M2 25 C 12 22, 16 14, 26 16 C 34 18, 40 9, 49 11 C 57 12, 62 5, 68 4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                className="text-[#10B981]"
-              />
-              <circle cx="68" cy="4" r="3" className="fill-[#10B981]" />
-            </svg>
           </div>
         ) : (
           <div className="flex items-center gap-3 py-1">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#075C3B] to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
-              <Sprout className="w-5 h-5" />
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-gradient-to-br from-[#075C3B] to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0">
+              <Sprout className="w-6 h-6" />
             </div>
             <div className="min-w-0">
               <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">
@@ -178,9 +160,9 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
       </div>
 
       {/* Footer: Location + Explore CTA */}
-      <div className="mt-2.5 pt-2 border-t border-[#E5EDE4]/80 dark:border-emerald-900/40 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 gap-2">
+      <div className="mt-2.5 pt-2 border-t border-[#E5EDE4]/80 dark:border-emerald-900/40 flex items-center justify-between text-[11px] text-gray-600 dark:text-gray-300 gap-2">
         <span className="inline-flex items-center gap-1 truncate font-medium">
-          <MapPin className="w-3 h-3 text-[#075C3B] dark:text-[#10B981] shrink-0" />
+          <MapPin className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#10B981] shrink-0" />
           <span className="truncate">{displayCity}</span>
         </span>
         <span className="text-[#075C3B] dark:text-[#10B981] font-bold hover:underline shrink-0">
@@ -229,7 +211,7 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
 
   return (
     <div
-      className="relative w-full max-w-[340px] sm:max-w-[360px] mx-auto xl:mx-0 overflow-hidden rounded-[22px] p-1"
+      className="relative w-full max-w-[330px] sm:max-w-[370px] mx-auto -rotate-[1.5deg] hover:rotate-0 transition-transform duration-300 ease-out"
       onMouseEnter={() => onHoverChange(true)}
       onMouseLeave={() => onHoverChange(false)}
       onFocus={() => onHoverChange(true)}
@@ -237,33 +219,35 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
       role="region"
       aria-label="Live agricultural market price trends"
     >
-      {/* Full-card automatic sliding stage */}
-      <div className="relative w-full">
-        {outgoing && (
+      {/* Full-card automatic sliding stage with generous vertical padding so shadows stay unclipped */}
+      <div className="relative w-full overflow-hidden px-3 py-4 -mx-3 -my-4">
+        <div className="relative w-full">
+          {outgoing && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 z-10 pointer-events-none trend-card-slide-out-left"
+            >
+              <SingleTrendCard
+                trend={outgoing}
+                headerTitle={headerTitle}
+                fallbackCity={fallbackCity}
+                overviewLoading={false}
+                onExploreTrend={onExploreTrend}
+              />
+            </div>
+          )}
           <div
-            aria-hidden="true"
-            className="absolute inset-0 z-10 pointer-events-none trend-card-slide-out-left"
+            key={`${active?.listingId || 'empty'}-${safeIndex}`}
+            className={outgoing ? 'relative z-20 trend-card-slide-in-right' : 'relative z-20'}
           >
             <SingleTrendCard
-              trend={outgoing}
+              trend={active}
               headerTitle={headerTitle}
               fallbackCity={fallbackCity}
-              overviewLoading={false}
+              overviewLoading={overviewLoading}
               onExploreTrend={onExploreTrend}
             />
           </div>
-        )}
-        <div
-          key={`${active?.listingId || 'empty'}-${safeIndex}`}
-          className={outgoing ? 'relative z-20 trend-card-slide-in-right' : 'relative z-20'}
-        >
-          <SingleTrendCard
-            trend={active}
-            headerTitle={headerTitle}
-            fallbackCity={fallbackCity}
-            overviewLoading={overviewLoading}
-            onExploreTrend={onExploreTrend}
-          />
         </div>
       </div>
     </div>
@@ -373,19 +357,19 @@ export const Hero: React.FC<HeroProps> = ({
 
         /* ── Floating Frosted Glass Market Trends Container ── */
         .market-price-card {
-          backdrop-filter: blur(14px);
-          -webkit-backdrop-filter: blur(14px);
-          background: rgba(255, 255, 255, 0.90);
-          border: 1px solid rgba(255, 255, 255, 0.95);
-          box-shadow: 0 18px 40px -12px rgba(7, 92, 59, 0.18), 0 6px 18px -6px rgba(0, 0, 0, 0.08);
-          border-radius: 18px;
+          backdrop-filter: blur(16px);
+          -webkit-backdrop-filter: blur(16px);
+          background: rgba(248, 250, 246, 0.95);
+          border: 1px solid rgba(255, 255, 255, 0.96);
+          box-shadow: 0 22px 46px -12px rgba(4, 38, 22, 0.32), 0 8px 20px -6px rgba(0, 0, 0, 0.14);
+          border-radius: 22px;
           pointer-events: auto;
           transition: transform 0.25s ease, box-shadow 0.25s ease;
         }
         .dark .market-price-card {
-          background: rgba(13, 33, 24, 0.92);
-          border: 1px solid rgba(16, 185, 129, 0.25);
-          box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.48);
+          background: rgba(13, 33, 24, 0.93);
+          border: 1px solid rgba(16, 185, 129, 0.28);
+          box-shadow: 0 22px 46px -12px rgba(0, 0, 0, 0.56);
         }
         .market-price-card:hover {
           transform: translateY(-2px);
@@ -409,18 +393,10 @@ export const Hero: React.FC<HeroProps> = ({
         aria-label="AgriMarket Hero Section"
         className="relative w-full overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1512] pt-4 sm:pt-8 lg:pt-10 pb-10 sm:pb-12 lg:pb-14 transition-colors"
       >
-        {/* Soft Atmospheric Sunlit Hillside Backdrop + Left Readability Wash */}
+        {/* Soft Atmospheric Sunlit Hillside Glow */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_78%_35%,rgba(16,185,129,0.18),rgba(232,245,233,0.42)_48%,transparent_78%)] dark:bg-[radial-gradient(ellipse_at_78%_35%,rgba(16,185,129,0.16),rgba(7,92,59,0.22)_46%,transparent_76%)]"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-full lg:w-[68%] z-0 opacity-20 dark:opacity-15 bg-[url('/images/farm_bg.jpg')] bg-cover bg-center"
-          style={{
-            maskImage: 'linear-gradient(to left, rgba(0,0,0,0.9) 25%, transparent 92%)',
-            WebkitMaskImage: 'linear-gradient(to left, rgba(0,0,0,0.9) 25%, transparent 92%)',
-          }}
         />
 
         {/* Delicate Floating Leaf Accents */}
@@ -524,32 +500,85 @@ export const Hero: React.FC<HeroProps> = ({
               </div>
             </div>
 
-            {/* Right Column: Farmer Cutout & Non-Overlapping Sliding Market Trends Card */}
-            <div className="lg:col-span-6 xl:col-span-7 flex flex-col xl:flex-row items-center xl:items-end justify-center xl:justify-end gap-4 xl:gap-4">
-              {/* Transparent Cutout Farmer + Harvest Basket (Never obscured by Trends card) */}
-              <div className="relative flex justify-center items-end shrink-0">
-                <img
-                  src="/images/hero_farm_bg.jpg"
-                  alt="Ethiopian farmer smiling with fresh agricultural produce"
-                  className="w-[78%] max-w-[300px] sm:max-w-[350px] xl:w-[335px] xl:max-w-[335px] 2xl:w-[380px] 2xl:max-w-[380px] h-auto object-contain object-bottom select-none pointer-events-none drop-shadow-xl"
+            {/* Right Column: Farmer Visual Stage & Lower-Chest Floating Auto-Sliding Trends Card */}
+            <div className="lg:col-span-6 xl:col-span-7 flex justify-center lg:justify-end">
+              <div className="relative w-full max-w-[580px] xl:max-w-[650px] h-[380px] sm:h-[430px] lg:h-[465px] xl:h-[495px]">
+                {/* Soft-Edge Scenic Valley Backdrop & Continuous Sweeping Green/Gold Curve */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"
                   style={{
-                    maskImage: 'linear-gradient(to bottom, black 84%, transparent 100%)',
-                    WebkitMaskImage: 'linear-gradient(to bottom, black 84%, transparent 100%)',
+                    maskImage:
+                      'linear-gradient(to right, transparent 0%, black 16%, black 92%, transparent 100%)',
+                    WebkitMaskImage:
+                      'linear-gradient(to right, transparent 0%, black 16%, black 92%, transparent 100%)',
                   }}
-                />
-              </div>
+                >
+                  <img
+                    src="/images/stats_farm_bg_clean.jpg"
+                    alt=""
+                    className="w-full h-full object-cover object-center scale-105 blur-[2.5px] opacity-90 dark:opacity-60"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#075C3B]/45 via-emerald-950/15 to-sky-100/20 dark:from-[#04140E]/80 dark:via-[#075C3B]/30 dark:to-[#04140E]/40" />
 
-              {/* Full-Card Auto-Sliding Market Trends Showcase */}
-              <div className="w-full max-w-[345px] xl:w-[340px] shrink-0 xl:pb-4 z-20">
-                <HeroTrendCard
-                  trends={trends}
-                  activeIndex={activeIndex}
-                  outgoingIndex={outgoingIndex}
-                  fallbackCity={fallbackCity}
-                  overviewLoading={overviewLoading}
-                  onHoverChange={setPaused}
-                  onExploreTrend={handleMarketCardClick}
-                />
+                  {/* Signature Flowing Diagonal Emerald-to-Gold Harvest Swoop Behind Hat */}
+                  <svg
+                    viewBox="0 0 640 500"
+                    preserveAspectRatio="none"
+                    className="absolute inset-0 w-full h-full"
+                    fill="none"
+                  >
+                    <defs>
+                      <linearGradient id="heroRibbonGrad" x1="0%" y1="90%" x2="88%" y2="0%">
+                        <stop offset="0%" stopColor="#16A34A" stopOpacity="0.82" />
+                        <stop offset="56%" stopColor="#22C55E" stopOpacity="0.72" />
+                        <stop offset="76%" stopColor="#FACC15" stopOpacity="0.92" />
+                        <stop offset="100%" stopColor="#FDE047" stopOpacity="0.95" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M -25 365 C 145 245, 290 120, 445 -20 L 535 -20 C 375 130, 215 265, 45 405 Z"
+                      fill="url(#heroRibbonGrad)"
+                    />
+                  </svg>
+
+                  {/* Single Floating Fresh Leaf Accent */}
+                  <svg
+                    viewBox="0 0 60 60"
+                    className="absolute top-[41%] right-[13%] w-8 h-8 text-[#4ADE80] drop-shadow-sm rotate-[22deg]"
+                    fill="currentColor"
+                  >
+                    <path d="M48 12C26 12 14 24 12 46C34 44 46 32 48 12ZM22 36C27 29 34 22 41 19C35 25 28 31 22 36Z" />
+                  </svg>
+                </div>
+
+                {/* Cropped-Top Transparent Cutout Farmer: Face & Hat Clear Upper Half, Basket Grounds Lower Edges */}
+                <div
+                  className="pointer-events-none absolute inset-0 overflow-hidden z-10"
+                  style={{
+                    maskImage: 'linear-gradient(to bottom, black 82%, transparent 98%)',
+                    WebkitMaskImage: 'linear-gradient(to bottom, black 82%, transparent 98%)',
+                  }}
+                >
+                  <img
+                    src="/images/hero_farm_bg.jpg"
+                    alt="Ethiopian farmer smiling with fresh agricultural produce"
+                    className="absolute left-1/2 -translate-x-1/2 -top-[21%] h-[130%] w-auto max-w-none select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.28)]"
+                  />
+                </div>
+
+                {/* Floating Auto-Sliding Market Trends Card Anchored in Lower Chest Zone (Below Smile & Collar) */}
+                <div className="absolute bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 w-[90%] max-w-[330px] sm:max-w-[370px] z-20">
+                  <HeroTrendCard
+                    trends={trends}
+                    activeIndex={activeIndex}
+                    outgoingIndex={outgoingIndex}
+                    fallbackCity={fallbackCity}
+                    overviewLoading={overviewLoading}
+                    onHoverChange={setPaused}
+                    onExploreTrend={handleMarketCardClick}
+                  />
+                </div>
               </div>
             </div>
           </div>

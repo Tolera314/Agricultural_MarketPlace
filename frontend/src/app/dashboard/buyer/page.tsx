@@ -59,6 +59,9 @@ import { paymentApi } from '@/lib/paymentApi';
 import { locationApi, type NearbyFarmerItem } from '@/lib/locationApi';
 import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi';
 import { RatingSummary } from '@/components/ratings/RatingSummary';
+import { VerifiedFarmerCard } from '@/components/marketplace/VerifiedFarmerCard';
+import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
+import { formatDistanceRangeKm, formatProductLocationRange } from '@/lib/distance';
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
@@ -1603,85 +1606,80 @@ function BuyerDashboardContent(props: any) {
                     </LocationMap>
                   )}
 
-                  <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {(postgisFarmers && postgisFarmers.length > 0
                       ? postgisFarmers.slice(0, 4).map((pf) => {
                           const matched = nearbyFarmers.find((nf) => nf.id === pf.farmerId);
                           return {
                             id: pf.farmerId,
-                            name: pf.farmName || pf.fullName,
-                            locationSubtitle: `${pf.straightLineDistanceKm} km straight-line • ${pf.farmLocation || matched?.locationName || 'Verified Farm'}`,
+                            name: matched?.name || pf.fullName,
+                            farmName: pf.farmName || pf.fullName,
+                            isVerified: matched?.isVerified !== false,
+                            locationName: pf.farmLocation || matched?.locationName || 'Ethiopia',
                             distanceKm: pf.straightLineDistanceKm,
-                            distanceDisplay: `${pf.straightLineDistanceKm} km`,
-                            productsSummary: matched?.productsSummary || `${pf.activeProductCount} active listing(s)`,
+                            distanceDisplay: matched?.distanceDisplay || null,
+                            distanceRangeDisplay: formatDistanceRangeKm(
+                              pf.straightLineDistanceKm,
+                              matched?.distanceRangeDisplay
+                            ),
                             rating: matched?.rating ?? 0,
                             reviewsCount: matched?.reviewsCount ?? 0,
-                            priceRangeDisplay: matched?.priceRangeDisplay || 'Direct Farm Pricing',
+                            productsList: matched?.productsList || [],
+                            productThumbnails: matched?.productThumbnails || [],
+                            activeProductsCount:
+                              matched?.activeProductsCount ?? pf.activeProductCount ?? 0,
+                            productsSummary:
+                              matched?.productsSummary ||
+                              `${pf.activeProductCount} active listing(s)`,
+                            priceRangeDisplay:
+                              matched?.priceRangeDisplay || 'Price unavailable',
                             avatarUrl: matched?.avatarUrl ?? null,
                           };
                         })
-                      : nearbyFarmers.slice(0, 3)
+                      : nearbyFarmers.slice(0, 4).map((farmer) => ({
+                          id: farmer.id,
+                          name: farmer.name || farmer.farmName || 'Verified Farmer',
+                          farmName: farmer.farmName || farmer.name || 'Verified Farm',
+                          isVerified: farmer.isVerified !== false,
+                          locationName: farmer.locationName || 'Ethiopia',
+                          distanceKm: farmer.distanceKm ?? null,
+                          distanceDisplay: farmer.distanceDisplay ?? null,
+                          distanceRangeDisplay: formatDistanceRangeKm(
+                            farmer.distanceKm,
+                            farmer.distanceRangeDisplay
+                          ),
+                          rating: farmer.rating ?? 0,
+                          reviewsCount: farmer.reviewsCount ?? 0,
+                          productsList: Array.isArray(farmer.productsList)
+                            ? farmer.productsList
+                            : [],
+                          productThumbnails: Array.isArray(farmer.productThumbnails)
+                            ? farmer.productThumbnails
+                            : [],
+                          activeProductsCount:
+                            typeof farmer.activeProductsCount === 'number'
+                              ? farmer.activeProductsCount
+                              : Array.isArray(farmer.productsList)
+                              ? farmer.productsList.length
+                              : 0,
+                          productsSummary: farmer.productsSummary || 'Fresh Produce',
+                          priceRangeDisplay:
+                            farmer.priceRangeDisplay || 'Price unavailable',
+                          avatarUrl: farmer.avatarUrl ?? null,
+                        }))
                     ).map((farmer) => (
-                      <div
+                      <VerifiedFarmerCard
                         key={farmer.id}
-                        className="bg-white dark:bg-[#0D221A] p-4 rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between gap-4 shadow-xs hover:border-[#075C3B]/40 transition-colors"
-                      >
-                        <div className="flex items-center gap-3.5">
-                          <UserAvatar
-                            src={farmer.avatarUrl}
-                            name={farmer.name}
-                            size="lg"
-                            className="border border-[#E5EDE7] dark:border-[#132A20] shrink-0"
-                          />
-                          <div className="space-y-1">
-                            <div className="font-bold text-xs text-[#1E2923] dark:text-white">
-                              {farmer.name}
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                              <span>{farmer.locationSubtitle || `${farmer.distanceKm} km`}</span>
-                              <span>•</span>
-                              <RatingSummary
-                                compact
-                                averageRating={farmer.rating}
-                                totalReviews={farmer.reviewsCount}
-                              />
-                            </div>
-                            <div className="flex items-center gap-2">
-                              {/* Pill Badge */}
-                              <span className="px-2 py-0.5 rounded-full bg-[#EBF2EE] dark:bg-[#112D22] text-[#075C3B] dark:text-[#34D399] text-[10px] font-bold">
-                                {farmer.distanceDisplay || `${farmer.distanceKm} km`}
-                              </span>
-                              <span className="text-[11px] text-[#517663] dark:text-[#88B8A0] truncate max-w-[180px]">
-                                {farmer.productsSummary || 'Fresh Produce'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] font-bold text-[#075C3B] dark:text-[#34D399]">
-                              {farmer.priceRangeDisplay || 'Price on listing'}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleStartChatWithFarmer(farmer.id)}
-                            className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-100 border border-emerald-200/50 text-xs font-bold transition-colors cursor-pointer"
-                            title={`Talk with ${farmer.name}`}
-                          >
-                            <MessageSquare className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => {
-                              setSearchQuery(farmer.name);
-                              navigateToTab('products');
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors cursor-pointer"
-                          >
-                            View
-                          </button>
-                        </div>
-                      </div>
+                        farmer={farmer}
+                        onCardClick={(f) => {
+                          setSearchQuery(f.farmName || f.name);
+                          navigateToTab('products');
+                        }}
+                        onTalkWithFarmer={(f, e) => {
+                          e.stopPropagation();
+                          handleStartChatWithFarmer(f.id);
+                        }}
+                      />
                     ))}
                   </div>
                 </div>
@@ -1913,82 +1911,48 @@ function BuyerDashboardContent(props: any) {
               {/* Product Cards Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {products.map((prod) => (
-                  <div
+                  <ProductShowcaseCard
                     key={prod.id}
-                    className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] overflow-hidden shadow-xs hover:border-[#075C3B]/40 transition-all flex flex-col justify-between"
-                  >
-                    <div>
-                      {/* Image Thumbnail with Distance Badge */}
-                      <div className="relative h-44 w-full bg-[#EBF2EE] dark:bg-[#11241B]">
-                        <Image
-                          src={prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
-                          alt={prod.name}
-                          fill
-                          className="object-cover"
-                        />
-                        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/90 dark:bg-black/80 backdrop-blur-xs text-[10px] font-bold text-[#075C3B] dark:text-[#34D399]">
-                          {prod.distanceDisplay || `${prod.distanceKm} km away`}
-                        </div>
-                        <button
-                          onClick={() => handleToggleFavorite(prod.id)}
-                          className="absolute top-3 right-3 p-1.5 rounded-full bg-white/90 dark:bg-black/80 backdrop-blur-xs text-[#517663] dark:text-[#88B8A0] hover:text-red-500 cursor-pointer transition-colors"
-                          title="Save to Favorites"
-                        >
-                          <Heart
-                            className={`w-4 h-4 ${prod.isFavorite ? 'fill-red-500 text-red-500' : ''
-                              }`}
-                          />
-                        </button>
-                      </div>
-
-                      {/* Content */}
-                      <div className="p-4 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399]">
-                            {prod.categoryName || 'Produce'}
-                          </span>
-                          <span className="text-[10px] text-[#7A9988] dark:text-[#64947C]">
-                            Stock: {prod.stockQuantity} {prod.unit}
-                          </span>
-                        </div>
-
-                        <h3 className="font-bold text-sm text-[#1E2923] dark:text-white leading-tight">
-                          {prod.name}
-                        </h3>
-
-                        <div className="text-xs text-[#517663] dark:text-[#88B8A0] flex items-center justify-between">
-                          <span>{prod.farmerName}</span>
-                          <span className="flex items-center text-amber-500 font-semibold">
-                            ★ {prod.rating}
-                          </span>
-                        </div>
-
-                        <p className="text-[11px] text-[#517663] dark:text-[#88B8A0] line-clamp-2">
-                          {prod.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Footer: Price + Add to Cart */}
-                    <div className="p-4 pt-0 border-t border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between mt-3">
-                      <div>
-                        <div className="text-sm font-bold text-[#075C3B] dark:text-[#34D399]">
-                          ETB {prod.pricePerUnit}{' '}
-                          <span className="text-[10px] text-[#7A9988] font-normal">
-                            /{prod.unit}
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        onClick={() => addToCart(prod, 1)}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add</span>
-                      </button>
-                    </div>
-                  </div>
+                    product={{
+                      id: prod.id,
+                      name: prod.name || 'Farm Harvest',
+                      farmerId: prod.farmerId || '',
+                      farmerName: prod.farmerName || 'Verified Farmer',
+                      farmName: prod.farmName || prod.farmerName || 'Verified Farm',
+                      categoryName: prod.categoryName || 'Produce',
+                      categorySlug: prod.categorySlug ?? null,
+                      description: prod.description || '',
+                      pricePerUnit: Number(prod.pricePerUnit ?? prod.price ?? 0),
+                      unit: prod.unit || 'kg',
+                      stockQuantity: Number(prod.availableStock ?? prod.stockQuantity ?? 0),
+                      qualityGrade: prod.qualityGrade || 'A',
+                      harvestDate: prod.harvestDate ?? null,
+                      minOrderQty: typeof prod.minOrderQty === 'number' ? prod.minOrderQty : Number(prod.minOrderQty || 1),
+                      farmerVerified: typeof prod.farmerVerified === 'boolean' ? prod.farmerVerified : true,
+                      distanceKm: typeof prod.distanceKm === 'number' ? prod.distanceKm : null,
+                      distanceRangeDisplay: prod.distanceRangeDisplay ?? null,
+                      rating: typeof prod.rating === 'number' ? prod.rating : 0,
+                      reviewsCount: Number(prod.reviewsCount ?? 0),
+                      imageUrl: prod.imageUrl || prod.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+                      intercityEligible: Boolean(prod.intercityEligible),
+                      originCity: prod.originCity || null,
+                    }}
+                    isFavorite={!!prod.isFavorite}
+                    onCardClick={() => router.push(`/products/${prod.id}`)}
+                    onAddToCart={(_, e) => {
+                      e.stopPropagation();
+                      addToCart(prod, 1);
+                    }}
+                    onBuyNow={(_, e) => {
+                      e.stopPropagation();
+                      addToCart(prod, 1);
+                      setIsCartOpen(true);
+                    }}
+                    onToggleFavorite={(pid, e) => {
+                      e.stopPropagation();
+                      handleToggleFavorite(pid);
+                    }}
+                  />
                 ))}
               </div>
             </div>
@@ -2322,7 +2286,12 @@ function BuyerDashboardContent(props: any) {
                         </span>
                       </div>
                       <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                        {prod.farmerName} • {prod.distanceDisplay}
+                        {prod.farmerName} •{' '}
+                        {formatProductLocationRange({
+                          originCity: prod.originCity,
+                          distanceKm: prod.distanceKm,
+                          distanceRangeDisplay: prod.distanceRangeDisplay,
+                        })}
                       </p>
                       <button
                         onClick={() => addToCart(prod, 1)}
