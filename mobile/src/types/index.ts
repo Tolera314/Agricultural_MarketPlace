@@ -294,6 +294,14 @@ export interface Order {
   pricePerUnit?: number;
   deliveryAddress?: AddressLike | string | null;
   deliveryJobId?: string | null;
+  deliveryJob?: {
+    id: string;
+    status?: string;
+    workerId?: string | null;
+    assignedWorkerName?: string | null;
+    workerPhone?: string | null;
+    vehicleType?: string | null;
+  } | null;
   deliveryOtp?: string | null;
   tradeType?: string | null;
   fulfillmentType?: string | null;
@@ -650,17 +658,26 @@ export interface Conversation {
 
 export interface ChatMessage {
   id: string;
+  conversationId?: string;
   senderId?: string;
   content?: string;
   message?: string;
   text?: string;
   createdAt?: string;
   isRead?: boolean;
+  readAt?: string | null;
+  clientMessageId?: string;
+  deliveryStatus?: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 }
 
 export interface ConversationDetailResponse {
   conversation?: Conversation;
   messages?: ChatMessage[];
+  pagination?: {
+    hasMoreOlder?: boolean;
+    nextBeforeCursor?: string | null;
+    syncedAt?: string;
+  };
 }
 
 export interface Notification {

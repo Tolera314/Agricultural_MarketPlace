@@ -1296,6 +1296,7 @@ export async function getBuyerOrders(ctx: BuyerContext, options: { status?: stri
       ? {
           id: o.deliveryJob.id,
           status: o.deliveryJob.status,
+          workerId: o.deliveryJob.assignedWorker || null,
           assignedWorkerName: o.deliveryJob.worker?.fullName || null,
           workerPhone: o.deliveryJob.worker?.phone || null,
           vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
@@ -1375,6 +1376,7 @@ export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
       ? {
           id: o.deliveryJob.id,
           status: o.deliveryJob.status,
+          workerId: o.deliveryJob.assignedWorker || null,
           assignedWorkerName: o.deliveryJob.worker?.fullName || null,
           workerPhone: o.deliveryJob.worker?.phone || null,
           vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,

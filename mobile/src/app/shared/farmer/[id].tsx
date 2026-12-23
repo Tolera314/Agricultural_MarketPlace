@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useToast } from '../../../contexts/ToastContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { messageApi } from '../../../services/messageApi';
 import {
@@ -17,7 +18,8 @@ import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Avatar, Button, ErrorView, LoadingView, StatusBadge } from '../../../components/ui';
 import { ProductCard } from '../../../components/cards';
-import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
+import { ReportModal, type ReportModalTarget } from '../../../components/ReportModal';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
 import { FarmerDetailResponse, FarmerSummary, ProductListing } from '../../../types';
 
 type ProfileTab = 'products' | 'posts' | 'reviews';
@@ -33,6 +35,8 @@ interface FarmerPageData {
 export default function FarmerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const theme = useThemeColors();
+  const { showToast } = useToast();
   const { isAuthenticated, user } = useAuth();
   const [messaging, setMessaging] = useState(false);
   const [activeTab, setActiveTab] = useState<ProfileTab>('products');
@@ -41,6 +45,7 @@ export default function FarmerDetailScreen() {
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
 
   const fetchFarmer = useCallback(async (): Promise<FarmerPageData> => {
     const [res, postsRes, ratingsRes] = await Promise.all([
@@ -97,21 +102,27 @@ export default function FarmerDetailScreen() {
     }
     try {
       const res = await socialApi.togglePostLike(postId);
-      const payload = unwrapResponse<{ liked?: boolean; likesCount?: number }>(res);
+      const payload = unwrapResponse<{ liked?: boolean; likesCount?: number; likeCount?: number }>(res);
       setData((prev) =>
         prev
           ? {
               ...prev,
-              posts: prev.posts.map((post) =>
-                post.id === postId
-                  ? {
-                      ...post,
-                      likedByMe: payload?.liked ?? !post.likedByMe,
-                      isLiked: payload?.liked ?? !post.isLiked,
-                      likesCount: payload?.likesCount ?? post.likesCount,
-                    }
-                  : post
-              ),
+              posts: prev.posts.map((post) => {
+                if (post.id !== postId) return post;
+                const currentLiked = Boolean(post.viewerHasLiked ?? post.likedByMe ?? post.isLiked);
+                const nextLiked = payload?.liked ?? !currentLiked;
+                const currentCount = Number(post.likeCount ?? post.likesCount ?? 0);
+                const nextCount =
+                  payload?.likeCount ?? payload?.likesCount ?? Math.max(0, currentCount + (nextLiked ? 1 : -1));
+                return {
+                  ...post,
+                  viewerHasLiked: nextLiked,
+                  likedByMe: nextLiked,
+                  isLiked: nextLiked,
+                  likeCount: nextCount,
+                  likesCount: nextCount,
+                };
+              }),
             }
           : prev
       );
@@ -203,46 +214,20 @@ export default function FarmerDetailScreen() {
     }
   };
 
-  const reportFarmer = () => {
+  const openReport = (target: ReportModalTarget) => {
     if (!isAuthenticated) {
       router.push({ pathname: '/(auth)/login', params: { redirect: `/shared/farmer/${id}` } });
       return;
     }
-    Alert.alert('Report Farmer', 'Select a reason to notify AgriMarket moderation:', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Misleading / Fraud',
-        onPress: async () => {
-          try {
-            await socialApi.submitReport({
-              targetType: 'FARMER',
-              targetId: farmerUserId,
-              reasonCategory: 'FRAUD_OR_SUSPICIOUS',
-              description: 'Reported from mobile farmer profile.',
-            });
-            Alert.alert('Report submitted', 'Thank you. Our moderation team will review this report privately.');
-          } catch (e: unknown) {
-            Alert.alert('Error', getErrorMessage(e, 'Could not submit report.'));
-          }
-        },
-      },
-      {
-        text: 'Unprofessional Behavior',
-        onPress: async () => {
-          try {
-            await socialApi.submitReport({
-              targetType: 'FARMER',
-              targetId: farmerUserId,
-              reasonCategory: 'UNPROFESSIONAL_BEHAVIOR',
-              description: 'Reported from mobile farmer profile.',
-            });
-            Alert.alert('Report submitted', 'Thank you. Our moderation team will review this report privately.');
-          } catch (e: unknown) {
-            Alert.alert('Error', getErrorMessage(e, 'Could not submit report.'));
-          }
-        },
-      },
-    ]);
+    setReportTarget(target);
+  };
+
+  const reportFarmer = () => {
+    openReport({
+      targetType: 'FARMER',
+      targetId: farmerUserId,
+      targetLabel: farmer.farmName || farmer.fullName,
+    });
   };
 
   const toggleSave = async () => {
@@ -279,9 +264,9 @@ export default function FarmerDetailScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
       >
         <View style={styles.header}>
           <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
@@ -422,27 +407,52 @@ export default function FarmerDetailScreen() {
                         style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
                       >
                         <Ionicons
-                          name={post.likedByMe || post.isLiked ? 'heart' : 'heart-outline'}
+                          name={
+                            post.viewerHasLiked || post.likedByMe || post.isLiked
+                              ? 'heart'
+                              : 'heart-outline'
+                          }
                           size={17}
-                          color={post.likedByMe || post.isLiked ? Colors.danger : Colors.textSecondary}
+                          color={
+                            post.viewerHasLiked || post.likedByMe || post.isLiked
+                              ? theme.danger
+                              : theme.textSecondary
+                          }
                         />
-                        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
-                          {post.likesCount ?? 0} likes
+                        <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary, fontWeight: '700' }}>
+                          {post.likeCount ?? post.likesCount ?? 0} likes
                         </Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => void openCommentsModal(post)}
                         style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}
                       >
-                        <Ionicons name="chatbubble-outline" size={16} color={Colors.textSecondary} />
-                        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '700' }}>
-                          {post.commentsCount ?? 0} comments
+                        <Ionicons name="chatbubble-outline" size={16} color={theme.textSecondary} />
+                        <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary, fontWeight: '700' }}>
+                          {post.commentCount ?? post.commentsCount ?? 0} comments
                         </Text>
                       </TouchableOpacity>
                     </View>
-                    <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>
-                      {new Date(post.createdAt).toLocaleDateString()}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                      {!isOwn ? (
+                        <TouchableOpacity
+                          onPress={() =>
+                            openReport({
+                              targetType: 'POST',
+                              targetId: post.id,
+                              targetLabel: 'Farm update post',
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel="Report farm post"
+                        >
+                          <Ionicons name="flag-outline" size={15} color={theme.textMuted} />
+                        </TouchableOpacity>
+                      ) : null}
+                      <Text style={{ fontSize: FontSize.xs, color: theme.textMuted }}>
+                        {new Date(post.createdAt).toLocaleDateString()}
+                      </Text>
+                    </View>
                   </View>
                 </View>
               ))}
@@ -535,14 +545,29 @@ export default function FarmerDetailScreen() {
                     }}
                   >
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.text }}>
+                      <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: theme.text }}>
                         {c.author?.fullName || 'Community Member'}
                       </Text>
                       {isAuthor ? (
                         <TouchableOpacity onPress={() => void deleteOwnComment(c.id)}>
-                          <Text style={{ fontSize: FontSize.xs, color: Colors.danger, fontWeight: '700' }}>Delete</Text>
+                          <Text style={{ fontSize: FontSize.xs, color: theme.danger, fontWeight: '700' }}>Delete</Text>
                         </TouchableOpacity>
-                      ) : null}
+                      ) : (
+                        <TouchableOpacity
+                          onPress={() => {
+                            setCommentsPost(null);
+                            openReport({
+                              targetType: 'COMMENT',
+                              targetId: c.id,
+                              targetLabel: c.author?.fullName || 'Comment',
+                            });
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Report comment"
+                        >
+                          <Ionicons name="flag-outline" size={14} color={theme.textMuted} />
+                        </TouchableOpacity>
+                      )}
                     </View>
                     <Text style={{ fontSize: FontSize.sm, color: Colors.textSecondary }}>{c.content}</Text>
                     <Text style={{ fontSize: 10, color: Colors.textMuted }}>
@@ -588,6 +613,15 @@ export default function FarmerDetailScreen() {
           </View>
         </View>
       </Modal>
+
+      <ReportModal
+        visible={Boolean(reportTarget)}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={() => {
+          showToast('Report submitted for moderation review.', 'success');
+        }}
+      />
     </View>
   );
 }

@@ -218,6 +218,12 @@ export default function FarmerProfileScreen() {
             icon="sparkles-outline"
             onPress={() => router.push('/shared/support')}
           />
+          <Button
+            title="Privacy, Terms & About AgriMarket"
+            variant="outline"
+            icon="document-text-outline"
+            onPress={() => router.push('/shared/legal')}
+          />
         </View>
       </Card>
 

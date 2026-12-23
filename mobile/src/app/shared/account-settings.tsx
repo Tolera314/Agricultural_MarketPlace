@@ -17,6 +17,7 @@ import { Avatar, Button, Card, Divider, Input, ScreenHeader } from '../../compon
 import { ChipSelector } from '../../components/ChipSelector';
 import { LanguageSelector } from '../../components/LanguageSelector';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
+import { LocationConsentCard } from '../../components/location/LocationConsentCard';
 import { FontSize, Spacing, ThemeMode, useThemeColors } from '../../constants/theme';
 import { AuthTokensPayload, AuthUser } from '../../types';
 
@@ -291,6 +292,32 @@ export default function AccountSettingsScreen() {
           Link your Google account so you can also sign in with Google using the same verified email.
         </Text>
         <GoogleAuthButton mode="link" onLinked={() => void refreshUser()} />
+      </Card>
+
+      <LocationConsentCard source="ACCOUNT_SETTINGS" onUpdated={() => void refreshUser()} />
+
+      <Card style={{ marginTop: Spacing.md }}>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Legal &amp; Platform Trust</Text>
+        <Divider />
+        <Text style={[styles.hint, { color: theme.textSecondary }]}>
+          Review how AgriMarket protects location data, governs trade, and operates across Ethiopia.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap' }}>
+          <Button
+            title="Privacy Policy"
+            variant="outline"
+            icon="shield-checkmark-outline"
+            onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'privacy' } })}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Terms"
+            variant="outline"
+            icon="document-text-outline"
+            onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'terms' } })}
+            style={{ flex: 1 }}
+          />
+        </View>
       </Card>
 
       <Button

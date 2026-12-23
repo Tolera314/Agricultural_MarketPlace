@@ -10,6 +10,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { VEHICLE_TYPE_OPTIONS } from '../../utils/driverValidation';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { ChipSelector } from '../../components/ChipSelector';
+import { LocationConsentCard } from '../../components/location/LocationConsentCard';
 import { Avatar, Button, Card, Divider, Input, LoadingView, Row, StatusBadge } from '../../components/ui';
 import { FontSize, Radius, Spacing, ThemeMode, useThemeColors } from '../../constants/theme';
 import { WorkerProfile, WorkerProfileUpdateInput } from '../../types';
@@ -320,6 +321,8 @@ export default function DriverProfileScreen() {
         />
       </Card>
 
+      <LocationConsentCard source="DRIVER_PROFILE" onUpdated={reload} />
+
       <Card style={{ marginTop: Spacing.md }}>
         <Text style={[styles.sectionTitle, { color: theme.text }]}>Operations &amp; Links</Text>
         <Divider />
@@ -357,6 +360,11 @@ export default function DriverProfileScreen() {
           icon="sparkles-outline"
           label="AI Assistant & Support"
           onPress={() => router.push('/shared/support')}
+        />
+        <QuickLink
+          icon="document-text-outline"
+          label="Privacy, Terms & About AgriMarket"
+          onPress={() => router.push('/shared/legal')}
         />
       </Card>
 
