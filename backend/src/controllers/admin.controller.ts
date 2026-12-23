@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { OrderStatus } from '@prisma/client';
 import { AdminService } from '../services/admin.service.js';
 import { ReportService } from '../services/report.service.js';
 
@@ -162,7 +163,17 @@ export async function updateOrderStatus(req: Request, res: Response, next: NextF
       return res.status(400).json({ success: false, error: { message: 'Order ID and status are required.' } });
     }
 
-    const updated = await AdminService.updateOrderStatus(id, status, reason || 'Administrative order management', adminId);
+    const normalizedStatus = String(status).trim().toUpperCase();
+    if (!Object.values(OrderStatus).includes(normalizedStatus as OrderStatus)) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: `Invalid order status "${status}". Must be one of: ${Object.values(OrderStatus).join(', ')}.`,
+        },
+      });
+    }
+
+    const updated = await AdminService.updateOrderStatus(id, normalizedStatus as OrderStatus, reason || 'Administrative order management', adminId);
     return res.json({ success: true, data: updated, message: `Order status updated to ${status}.` });
   } catch (err) {
     next(err);
