@@ -268,7 +268,8 @@ test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), 
   assert.match(heroHtml, /Red Tomatoes/);
   assert.match(heroHtml, /4 live/);
   assert.match(heroHtml, /hero_farm_bg\.jpg/);
-  assert.match(heroHtml, /stats_farm_bg_clean\.jpg/);
+  assert.ok(!heroHtml.includes('stats_farm_bg_clean.jpg'), 'Blurry valley backdrop box should be removed behind hero cutout');
+  assert.ok(!heroHtml.includes('heroRibbonGrad'), 'Extra yellow/green color stripe behind cutout should be removed');
   assert.ok(!heroHtml.includes('Previous trending product'), 'Chevrons should be removed from auto-sliding trend card');
   assert.ok(!heroHtml.includes('animate-pulse'), 'Animated dot should be removed from Live badge');
   assert.ok(!heroHtml.includes('>Listing<'), 'Listing link button should be removed from trend card');
