@@ -54,10 +54,11 @@ export const farmerApi = {
   uploadProductImage: async (fileUri: string, fileName: string, mimeType = 'image/jpeg') => {
     const form = new FormData();
     appendUploadFile(form, 'file', { uri: fileUri, name: fileName, type: mimeType });
-    return apiFetch<Envelope<UploadedImageResponse>>('/api/farmer/upload-image', {
-      method: 'POST',
-      body: form,
-    });
+    return apiFetch<Envelope<UploadedImageResponse>>(
+      '/api/farmer/upload-image',
+      { method: 'POST', body: form },
+      { timeoutMs: 45_000 }
+    );
   },
 
   orders: () =>

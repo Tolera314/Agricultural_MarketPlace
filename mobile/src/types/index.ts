@@ -140,7 +140,10 @@ export interface ProductListing {
   distanceRangeDisplay?: string | null;
   locationRangeDisplay?: string | null;
   minOrderQty?: number | null;
+  minBulkOrderQty?: number | null;
   qualityGrade?: string | null;
+  handlingRequirement?: string | null;
+  cargoVolumePerUnitM3?: number | null;
   harvestDate?: string | null;
   farmerVerified?: boolean;
   rating?: number | null;
@@ -1059,6 +1062,10 @@ export interface FarmerLocalDelivery {
   vehicle: string;
   origin: string;
   destination: string;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  dropoffLatitude?: number | null;
+  dropoffLongitude?: number | null;
   status: string;
   eta: string;
   trackingActive?: boolean;
@@ -1091,20 +1098,27 @@ export type ReportReasonCategory =
   | 'OTHER';
 
 export type ActivityCategory =
-  | 'HARVESTING'
+  | 'LAND_PREPARATION'
   | 'PLANTING'
   | 'IRRIGATION'
-  | 'PACKAGING'
-  | 'MARKET_READY'
-  | 'FARM_UPDATE';
+  | 'FERTILIZING'
+  | 'CROP_MANAGEMENT'
+  | 'HARVESTING'
+  | 'PRODUCT_PREPARATION'
+  | 'PROGRESS'
+  | 'GENERAL';
 
 export interface IntercityShipmentPickup {
   id: string;
+  shipmentId?: string;
+  orderId?: string;
   pickupSequence: number;
   pickupAddress: string;
   collectedQuantityKg?: number;
   packageCount?: number;
   cargoCondition?: string;
+  photoEvidenceUrl?: string | null;
+  notes?: string | null;
   driverConfirmed?: boolean;
   farmerConfirmed?: boolean;
   farmerConfirmedAt?: string | null;

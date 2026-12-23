@@ -63,11 +63,25 @@ export interface FarmerPostItem {
   textContent?: string | null;
   imageUrl?: string | null;
   imagePublicId?: string | null;
+  status?: string;
+  moderationReason?: string | null;
+  likeCount?: number;
+  commentCount?: number;
+  viewerHasLiked?: boolean;
   likesCount?: number;
   commentsCount?: number;
   likedByMe?: boolean;
   isLiked?: boolean;
   createdAt: string;
+  updatedAt?: string;
+  recentComments?: FarmerPostComment[];
+  farmer?: {
+    id?: string;
+    fullName?: string;
+    farmName?: string;
+    avatarUrl?: string | null;
+    isVerified?: boolean;
+  };
 }
 
 export interface RatingSummaryPayload {
