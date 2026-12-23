@@ -1,4 +1,10 @@
-import { ApiResponse, Envelope } from '../types';
+import {
+  ApiResponse,
+  Envelope,
+  IntercityShipment,
+  IntercityShipmentPickup,
+  WorkerFreightEarnings,
+} from '../types';
 import { apiFetch, appendUploadFile } from './api';
 
 export interface ShipmentPickupStop {
@@ -119,7 +125,81 @@ export const logisticsApi = {
       {
         method: 'POST',
         body: form,
-      }
+      },
+      { timeoutMs: 45_000 }
     );
   },
+
+  // ─── Worker Inter-City Freight ───────────────────────────────────
+  getWorkerEarnings: () =>
+    apiFetch<Envelope<WorkerFreightEarnings>>('/api/logistics/worker/earnings'),
+
+  getWorkerShipments: (status?: string) => {
+    const qs = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+    return apiFetch<Envelope<IntercityShipment[]>>(`/api/logistics/worker/shipments${qs}`);
+  },
+
+  getAvailableShipments: () =>
+    apiFetch<ApiResponse<IntercityShipment[]> & { meta?: Record<string, unknown> }>(
+      '/api/logistics/shipments/available'
+    ),
+
+  acceptShipment: (shipmentId: string) =>
+    apiFetch<Envelope<IntercityShipment>>(
+      `/api/logistics/shipments/${encodeURIComponent(shipmentId)}/accept`,
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
+
+  rejectShipment: (shipmentId: string, reason: string) =>
+    apiFetch<Envelope<Record<string, unknown>>>(
+      `/api/logistics/shipments/${encodeURIComponent(shipmentId)}/reject`,
+      { method: 'POST', body: JSON.stringify({ reason }) }
+    ),
+
+  updateMilestone: (
+    shipmentId: string,
+    payload: {
+      status: string;
+      title?: string;
+      notes?: string;
+      latitude?: number;
+      longitude?: number;
+    }
+  ) =>
+    apiFetch<Envelope<IntercityShipment>>(
+      `/api/logistics/shipments/${encodeURIComponent(shipmentId)}/milestone`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
+
+  getShipmentDetails: (shipmentId: string) =>
+    apiFetch<Envelope<IntercityShipment>>(
+      `/api/logistics/shipments/${encodeURIComponent(shipmentId)}`
+    ),
+
+  // ─── Farmer Bulk Freight Pickups & Handover ──────────────────────
+  getFarmerOrders: () =>
+    apiFetch<Envelope<IntercityShipmentPickup[]>>('/api/logistics/farmer/orders'),
+
+  confirmFarmerAvailability: (orderId: string) =>
+    apiFetch<Envelope<Record<string, unknown>>>(
+      `/api/logistics/farmer/orders/${encodeURIComponent(orderId)}/confirm-availability`,
+      { method: 'PATCH' }
+    ),
+
+  confirmPickup: (
+    shipmentId: string,
+    pickupId: string,
+    payload: {
+      collectedQuantityKg: number;
+      packageCount?: number;
+      cargoCondition?: string;
+      photoEvidenceUrl?: string;
+      notes?: string;
+      farmerConfirmed?: boolean;
+    }
+  ) =>
+    apiFetch<Envelope<Record<string, unknown>>>(
+      `/api/logistics/shipments/${encodeURIComponent(shipmentId)}/pickups/${encodeURIComponent(pickupId)}/confirm`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    ),
 };

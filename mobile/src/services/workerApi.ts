@@ -1,13 +1,16 @@
 import {
   CashReconciliation,
+  CashReconciliationsPayload,
   CorridorBatch,
   DeliveryJob,
   DeliveryOffer,
   Envelope,
   Notification,
+  SubmitCashReconciliationInput,
   SupportTicketInput,
   WorkerDashboard,
   WorkerEarningsReport,
+  WorkerIncidentInput,
   WorkerProfile,
   WorkerProfileUpdateInput,
 } from '../types';
@@ -59,10 +62,7 @@ export const workerApi = {
       body: JSON.stringify({ status, ...extra }),
     }),
 
-  reportIncident: (
-    jobId: string,
-    payload: { reason: string; description?: string; severity?: string }
-  ) =>
+  reportIncident: (jobId: string, payload: WorkerIncidentInput) =>
     apiFetch<Envelope<Record<string, unknown>>>(
       `/api/worker/deliveries/${encodeURIComponent(jobId)}/incident`,
       {
@@ -94,15 +94,18 @@ export const workerApi = {
     ),
 
   reconciliations: () =>
-    apiFetch<Envelope<CashReconciliation[] | { reconciliations?: CashReconciliation[] }>>(
+    apiFetch<Envelope<CashReconciliationsPayload | CashReconciliation[]>>(
       '/api/worker/reconciliations'
     ),
 
-  submitReconciliation: (data: { amount: number; reference?: string; notes?: string }) =>
-    apiFetch<Envelope<CashReconciliation>>('/api/worker/reconciliations/submit', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }),
+  submitReconciliation: (data: SubmitCashReconciliationInput) =>
+    apiFetch<Envelope<{ success?: boolean; message?: string }>>(
+      '/api/worker/reconciliations/submit',
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }
+    ),
 
   profile: () =>
     apiFetch<Envelope<{ profile?: WorkerProfile } & WorkerProfile>>('/api/worker/profile'),

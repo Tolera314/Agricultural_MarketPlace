@@ -217,8 +217,8 @@ export default function FarmerDetailScreen() {
             await socialApi.submitReport({
               targetType: 'FARMER',
               targetId: farmerUserId,
-              reason: 'FRAUD_OR_SUSPICIOUS_ACTIVITY',
-              explanation: 'Reported from mobile farmer profile.',
+              reasonCategory: 'FRAUD_OR_SUSPICIOUS',
+              description: 'Reported from mobile farmer profile.',
             });
             Alert.alert('Report submitted', 'Thank you. Our moderation team will review this report privately.');
           } catch (e: unknown) {
@@ -233,8 +233,8 @@ export default function FarmerDetailScreen() {
             await socialApi.submitReport({
               targetType: 'FARMER',
               targetId: farmerUserId,
-              reason: 'UNPROFESSIONAL_BEHAVIOR',
-              explanation: 'Reported from mobile farmer profile.',
+              reasonCategory: 'UNPROFESSIONAL_BEHAVIOR',
+              description: 'Reported from mobile farmer profile.',
             });
             Alert.alert('Report submitted', 'Thank you. Our moderation team will review this report privately.');
           } catch (e: unknown) {

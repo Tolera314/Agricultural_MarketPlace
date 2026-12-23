@@ -7,9 +7,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import { farmerApi } from '../../services/farmerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, unwrapResponse } from '../../utils/format';
-import { Avatar, ErrorView } from '../../components/ui';
+import { Avatar, Card, ErrorView } from '../../components/ui';
 import { DashboardSkeleton, KpiTile, VerificationBanner } from '../../components/dashboard';
 import { OrderCard } from '../../components/cards';
+import { RevenueChart } from '../../components/RevenueChart';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import {
   FarmerDashboard,
@@ -25,15 +26,6 @@ interface FarmerOverviewData {
   products: ProductListing[];
   notifications: Notification[];
   earnings: FarmerEarnings | null;
-}
-
-function productImage(p: ProductListing): string | null {
-  const imgs = p.images;
-  if (Array.isArray(imgs) && imgs.length > 0) {
-    const first = imgs[0];
-    return typeof first === 'string' ? first : first?.url || null;
-  }
-  return p.imageUrl || null;
 }
 
 export default function FarmerDashboardScreen() {
@@ -65,12 +57,16 @@ export default function FarmerDashboardScreen() {
     'Failed to load dashboard.'
   );
 
+  const handleRefresh = useCallback(() => {
+    setChartReload((n) => n + 1);
+    refresh();
+  }, [refresh]);
+
   if (loading && !data) return <DashboardSkeleton />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
   const metrics = data?.dashboard?.metrics;
   const recentOrders = data?.recentOrders ?? [];
-  const products = data?.products ?? [];
   const unreadNotifs = (data?.notifications ?? []).filter((n) => !n.isRead && !n.readAt).length;
   const earnings = data?.earnings ?? null;
   const profile = data?.dashboard?.profile;
@@ -88,7 +84,7 @@ export default function FarmerDashboardScreen() {
         styles.content,
         { paddingTop: Math.max(insets.top + Spacing.sm, Spacing.lg) },
       ]}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={Colors.primary} />}
     >
       <View style={styles.headerRow}>
         <TouchableOpacity
@@ -241,6 +237,10 @@ export default function FarmerDashboardScreen() {
           <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
         </TouchableOpacity>
       ) : null}
+
+      <Card style={{ marginBottom: Spacing.md }}>
+        <RevenueChart reloadToken={chartReload} />
+      </Card>
 
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Recent Orders</Text>

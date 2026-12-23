@@ -3,7 +3,9 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
+import { triggerLayoutTransition, useReducedMotion } from '../utils/motion';
 import { FarmerSummary, Order, ProductListing } from '../types';
+import { AnimatedPressable } from './AnimatedPressable';
 import { Avatar, StatusBadge } from './ui';
 
 function formatMobileDistanceRange(distanceKm?: number | null, explicitRange?: string | null): string {
@@ -45,6 +47,7 @@ export function ProductCard({
   showFarmer?: boolean;
 }) {
   const theme = useThemeColors();
+  const reducedMotion = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
   const img = productImage(product);
   const price = product.pricePerUnit;
@@ -64,13 +67,19 @@ export function ProductCard({
       : null;
 
   return (
-    <TouchableOpacity style={styles.productCard} onPress={onPress} activeOpacity={0.85}>
+    <AnimatedPressable
+      style={[
+        styles.productCard,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+      onPress={onPress}
+    >
       <View style={styles.productImageWrap}>
         {img ? (
           <Image source={{ uri: img }} style={styles.productImage} contentFit="cover" />
         ) : (
-          <View style={[styles.productImage, styles.imageFallback]}>
-            <Ionicons name="leaf" size={28} color={Colors.textMuted} />
+          <View style={[styles.productImage, styles.imageFallback, { backgroundColor: theme.surfaceAlt }]}>
+            <Ionicons name="leaf" size={28} color={theme.textMuted} />
           </View>
         )}
         {product.isFavorite !== undefined && onFavorite ? (
@@ -78,17 +87,17 @@ export function ProductCard({
             <Ionicons
               name={product.isFavorite ? 'heart' : 'heart-outline'}
               size={18}
-              color={product.isFavorite ? Colors.danger : Colors.textSecondary}
+              color={product.isFavorite ? theme.danger : theme.textSecondary}
             />
           </TouchableOpacity>
         ) : null}
       </View>
       <View style={{ padding: Spacing.md }}>
-        <Text style={styles.productName} numberOfLines={1}>{product.name}</Text>
+        <Text style={[styles.productName, { color: theme.text }]} numberOfLines={1}>{product.name}</Text>
         <View style={styles.productFooter}>
-          <Text style={styles.productPrice}>
+          <Text style={[styles.productPrice, { color: theme.primary }]}>
             ETB {typeof price === 'number' ? price.toLocaleString() : price}
-            <Text style={styles.productUnit}> /{unit}</Text>
+            <Text style={[styles.productUnit, { color: theme.textMuted }]}> /{unit}</Text>
           </Text>
         </View>
         {onAddToCart ? (
@@ -113,7 +122,10 @@ export function ProductCard({
         ) : null}
         <TouchableOpacity
           style={styles.expandToggle}
-          onPress={() => setExpanded((prev) => !prev)}
+          onPress={() => {
+            triggerLayoutTransition(reducedMotion);
+            setExpanded((prev) => !prev);
+          }}
           hitSlop={6}
         >
           <Text style={[styles.expandToggleText, { color: theme.primary }]}>
@@ -126,36 +138,36 @@ export function ProductCard({
           />
         </TouchableOpacity>
         {expanded ? (
-          <View style={styles.expandedBox}>
-            <Text style={styles.expandedLine} numberOfLines={1}>
+          <View style={[styles.expandedBox, { backgroundColor: theme.surfaceAlt }]}>
+            <Text style={[styles.expandedLine, { color: theme.textSecondary }]} numberOfLines={1}>
               Location: {locationLabel}
             </Text>
             {product.stockQuantity != null || product.availableQuantity != null || product.availableStock != null ? (
-              <Text style={styles.expandedLine}>
+              <Text style={[styles.expandedLine, { color: theme.textSecondary }]}>
                 Stock: {product.availableStock ?? product.stockQuantity ?? product.availableQuantity} {unit}
               </Text>
             ) : null}
             {(showFarmer || product.farmName || product.farmerName) ? (
-              <Text style={styles.expandedLine} numberOfLines={1}>
+              <Text style={[styles.expandedLine, { color: theme.textSecondary }]} numberOfLines={1}>
                 Farm: {product.farmName || product.farmerName}
               </Text>
             ) : null}
             {product.qualityGrade ? (
-              <Text style={styles.expandedLine}>Grade: {product.qualityGrade}</Text>
+              <Text style={[styles.expandedLine, { color: theme.textSecondary }]}>Grade: {product.qualityGrade}</Text>
             ) : null}
             {formattedHarvest ? (
-              <Text style={styles.expandedLine}>Harvested: {formattedHarvest}</Text>
+              <Text style={[styles.expandedLine, { color: theme.textSecondary }]}>Harvested: {formattedHarvest}</Text>
             ) : null}
             {product.minOrderQty != null && product.minOrderQty > 0 ? (
-              <Text style={styles.expandedLine}>Min order: {product.minOrderQty} {unit}</Text>
+              <Text style={[styles.expandedLine, { color: theme.textSecondary }]}>Min order: {product.minOrderQty} {unit}</Text>
             ) : null}
             {product.description ? (
-              <Text style={styles.expandedLine} numberOfLines={2}>{product.description}</Text>
+              <Text style={[styles.expandedLine, { color: theme.textSecondary }]} numberOfLines={2}>{product.description}</Text>
             ) : null}
           </View>
         ) : null}
       </View>
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 }
 
@@ -168,31 +180,38 @@ export function FarmerCard({
   onPress?: () => void;
   onSave?: () => void;
 }) {
+  const theme = useThemeColors();
   const displayName = farmer.name || farmer.fullName || farmer.farmName || 'Farmer';
   const effectiveRating = farmer.averageRating ?? farmer.rating ?? null;
   const hasRatings = effectiveRating != null && effectiveRating > 0 && (farmer.reviewsCount ?? 1) > 0;
   return (
-    <TouchableOpacity style={styles.farmerCard} onPress={onPress} activeOpacity={0.85}>
+    <AnimatedPressable
+      style={[
+        styles.farmerCard,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+      onPress={onPress}
+    >
       <View style={styles.farmerTop}>
         <Avatar uri={farmer.avatarUrl} name={displayName} size={48} />
         <View style={{ flex: 1, marginLeft: Spacing.md }}>
-          <Text style={styles.farmerName} numberOfLines={1}>{displayName}</Text>
+          <Text style={[styles.farmerName, { color: theme.text }]} numberOfLines={1}>{displayName}</Text>
           {farmer.farmName && farmer.farmName !== displayName ? (
-            <Text style={styles.productMeta} numberOfLines={1}>{farmer.farmName}</Text>
+            <Text style={[styles.productMeta, { color: theme.textSecondary }]} numberOfLines={1}>{farmer.farmName}</Text>
           ) : null}
           <View style={styles.ratingRow}>
             <Ionicons
               name="star"
               size={12}
-              color={hasRatings ? Colors.gold : Colors.textMuted}
+              color={hasRatings ? Colors.gold : theme.textMuted}
             />
-            <Text style={styles.ratingText}>
+            <Text style={[styles.ratingText, { color: theme.textSecondary }]}>
               {hasRatings
                 ? `${Number(effectiveRating).toFixed(1)}${farmer.reviewsCount != null ? ` (${farmer.reviewsCount})` : ''}`
                 : 'No ratings yet'}
             </Text>
             {farmer.distanceRangeDisplay || farmer.distanceKm != null || farmer.distanceDisplay ? (
-              <Text style={styles.productMeta}>
+              <Text style={[styles.productMeta, { color: theme.textSecondary }]}>
                 {' '}
                 · {formatMobileDistanceRange(farmer.distanceKm, farmer.distanceRangeDisplay)}
               </Text>
@@ -204,20 +223,20 @@ export function FarmerCard({
             <Ionicons
               name={farmer.isSaved ? 'heart' : 'heart-outline'}
               size={20}
-              color={farmer.isSaved ? Colors.danger : Colors.textMuted}
+              color={farmer.isSaved ? theme.danger : theme.textMuted}
             />
           </TouchableOpacity>
         ) : null}
       </View>
       {farmer.productsSummary ? (
-        <Text style={[styles.productMeta, { marginTop: Spacing.sm }]} numberOfLines={2}>
+        <Text style={[styles.productMeta, { marginTop: Spacing.sm, color: theme.textSecondary }]} numberOfLines={2}>
           {farmer.productsSummary}
         </Text>
       ) : null}
       {farmer.priceRangeDisplay ? (
-        <Text style={styles.priceRange}>{farmer.priceRangeDisplay}</Text>
+        <Text style={[styles.priceRange, { color: theme.primary }]}>{farmer.priceRangeDisplay}</Text>
       ) : null}
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 }
 
@@ -230,6 +249,7 @@ export function OrderCard({
   onPress?: () => void;
   subtitle?: string;
 }) {
+  const theme = useThemeColors();
   const items = order.items || order.orderItems || [];
   const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
   const itemSummary =
@@ -239,11 +259,19 @@ export function OrderCard({
       ? `${order.productName}${order.quantity != null ? ` ×${order.quantity}` : ''}`
       : `${order.itemsCount ?? 0} item(s)`;
   return (
-    <TouchableOpacity style={styles.orderCard} onPress={onPress} activeOpacity={0.85}>
+    <AnimatedPressable
+      style={[
+        styles.orderCard,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+      onPress={onPress}
+    >
       <View style={styles.orderTop}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.orderId}>{order.orderNumber || `Order ${String(order.id).slice(0, 8)}`}</Text>
-          <Text style={styles.productMeta}>
+          <Text style={[styles.orderId, { color: theme.text }]}>
+            {order.orderNumber || `Order ${String(order.id).slice(0, 8)}`}
+          </Text>
+          <Text style={[styles.productMeta, { color: theme.textSecondary }]}>
             {subtitle || order.buyerName || order.farmerName || ''}
             {order.createdAt ? ` · ${new Date(order.createdAt).toLocaleDateString()}` : ''}
           </Text>
@@ -251,17 +279,19 @@ export function OrderCard({
         <StatusBadge status={order.status} />
       </View>
       <View style={styles.orderBottom}>
-        <Text style={styles.productMeta} numberOfLines={1}>
+        <Text style={[styles.productMeta, { color: theme.textSecondary }]} numberOfLines={1}>
           {itemSummary}
         </Text>
-        <Text style={styles.orderTotal}>ETB {Number(total).toLocaleString()}</Text>
+        <Text style={[styles.orderTotal, { color: theme.primary }]}>
+          ETB {Number(total).toLocaleString()}
+        </Text>
       </View>
       {order.paymentStatus ? (
         <View style={{ marginTop: Spacing.xs }}>
           <StatusBadge status={order.paymentStatus} />
         </View>
       ) : null}
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 }
 
@@ -269,7 +299,7 @@ export function StatCard({
   label,
   value,
   icon,
-  tint = Colors.primaryLight,
+  tint,
   sub,
 }: {
   label: string;
@@ -278,14 +308,15 @@ export function StatCard({
   tint?: string;
   sub?: string;
 }) {
+  const theme = useThemeColors();
   return (
-    <View style={styles.statCard}>
-      <View style={[styles.statIcon, { backgroundColor: tint }]}>
-        <Ionicons name={icon} size={18} color={Colors.primary} />
+    <View style={[styles.statCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+      <View style={[styles.statIcon, { backgroundColor: tint ?? theme.primaryTint }]}>
+        <Ionicons name={icon} size={18} color={theme.primary} />
       </View>
-      <Text style={styles.statValue} numberOfLines={1}>{value}</Text>
-      <Text style={styles.statLabel} numberOfLines={1}>{label}</Text>
-      {sub ? <Text style={styles.statSub} numberOfLines={1}>{sub}</Text> : null}
+      <Text style={[styles.statValue, { color: theme.text }]} numberOfLines={1}>{value}</Text>
+      <Text style={[styles.statLabel, { color: theme.textSecondary }]} numberOfLines={1}>{label}</Text>
+      {sub ? <Text style={[styles.statSub, { color: theme.textMuted }]} numberOfLines={1}>{sub}</Text> : null}
     </View>
   );
 }

@@ -4,10 +4,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { DashboardSkeleton } from '../../components/dashboard';
-import { Colors, FontSize } from '../../constants/theme';
+import { FontSize, useThemeColors } from '../../constants/theme';
 import { homeRouteForRole } from '../index';
 
 export default function DriverLayout() {
+  const theme = useThemeColors();
   const { user, isLoading } = useAuth();
   const insets = useSafeAreaInsets();
 
@@ -25,12 +26,12 @@ export default function DriverLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textMuted,
+        tabBarActiveTintColor: theme.primary,
+        tabBarInactiveTintColor: theme.textMuted,
         tabBarLabelStyle: { fontSize: FontSize.xs, fontWeight: '700' },
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
+          backgroundColor: theme.surface,
+          borderTopColor: theme.border,
           height: 58 + insets.bottom,
           paddingTop: 6,
           paddingBottom: Math.max(insets.bottom, 8),

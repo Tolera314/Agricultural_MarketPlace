@@ -7,13 +7,13 @@ import {
   Text,
   TextInput,
   TextInputProps,
-  TouchableOpacity,
   View,
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
+import { AnimatedPressable } from './AnimatedPressable';
 
 // ─── Button ────────────────────────────────────────────────────────
 
@@ -34,25 +34,32 @@ export function Button({
   loading?: boolean;
   disabled?: boolean;
   icon?: keyof typeof Ionicons.glyphMap;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }) {
   const theme = useThemeColors();
   const isDisabled = disabled || loading;
   const bg =
-    variant === 'primary' ? theme.primary :
-    variant === 'danger' ? Colors.danger :
-    variant === 'secondary' ? theme.primaryTint :
-    variant === 'outline' ? theme.surface : 'transparent';
+    variant === 'primary'
+      ? theme.primary
+      : variant === 'danger'
+      ? theme.danger
+      : variant === 'secondary'
+      ? theme.primaryTint
+      : variant === 'outline'
+      ? theme.surface
+      : 'transparent';
   const fg =
-    variant === 'primary' ? theme.primaryOnDarkText :
-    variant === 'danger' ? '#fff' :
-    theme.primary;
+    variant === 'primary'
+      ? theme.primaryOnDarkText
+      : variant === 'danger'
+      ? '#fff'
+      : theme.primary;
 
   return (
-    <TouchableOpacity
+    <AnimatedPressable
       onPress={onPress}
       disabled={isDisabled}
-      activeOpacity={0.85}
+      scaleTo={0.975}
       style={[
         styles.button,
         { backgroundColor: bg, borderColor: variant === 'outline' ? theme.borderStrong : 'transparent' },
@@ -69,7 +76,7 @@ export function Button({
           <Text style={[styles.buttonText, { color: fg }]}>{title}</Text>
         </>
       )}
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 }
 
@@ -79,20 +86,29 @@ export function Input({
   label,
   error,
   icon,
+  style,
   ...props
 }: TextInputProps & { label?: string; error?: string; icon?: keyof typeof Ionicons.glyphMap }) {
+  const theme = useThemeColors();
   return (
     <View style={{ marginBottom: Spacing.md }}>
-      {label ? <Text style={styles.label}>{label}</Text> : null}
-      <View style={[styles.inputWrap, error ? { borderColor: Colors.danger } : null]}>
-        {icon ? <Ionicons name={icon} size={16} color={Colors.textMuted} style={{ marginRight: 8 }} /> : null}
+      {label ? <Text style={[styles.label, { color: theme.text }]}>{label}</Text> : null}
+      <View
+        style={[
+          styles.inputWrap,
+          { backgroundColor: theme.surfaceAlt, borderColor: error ? theme.danger : theme.border },
+        ]}
+      >
+        {icon ? (
+          <Ionicons name={icon} size={16} color={theme.textMuted} style={{ marginRight: 8 }} />
+        ) : null}
         <TextInput
-          placeholderTextColor={Colors.textMuted}
-          style={styles.input}
+          placeholderTextColor={theme.textMuted}
+          style={[styles.input, { color: theme.text }, style]}
           {...props}
         />
       </View>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
+      {error ? <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text> : null}
     </View>
   );
 }
@@ -100,7 +116,18 @@ export function Input({
 // ─── Card ──────────────────────────────────────────────────────────
 
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  const theme = useThemeColors();
+  return (
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
 // ─── Screen header ─────────────────────────────────────────────────
@@ -114,11 +141,14 @@ export function ScreenHeader({
   subtitle?: string;
   right?: React.ReactNode;
 }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.headerRow}>
       <View style={{ flex: 1 }}>
-        <Text style={styles.headerTitle}>{title}</Text>
-        {subtitle ? <Text style={styles.headerSubtitle}>{subtitle}</Text> : null}
+        <Text style={[styles.headerTitle, { color: theme.text }]}>{title}</Text>
+        {subtitle ? (
+          <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>{subtitle}</Text>
+        ) : null}
       </View>
       {right}
     </View>
@@ -127,39 +157,42 @@ export function ScreenHeader({
 
 // ─── Status badge ──────────────────────────────────────────────────
 
-const STATUS_COLORS: Record<string, { bg: string; fg: string }> = {
-  ACTIVE: { bg: Colors.successBg, fg: Colors.success },
-  VERIFIED: { bg: Colors.successBg, fg: Colors.success },
-  APPROVED: { bg: Colors.successBg, fg: Colors.success },
-  DELIVERED: { bg: Colors.successBg, fg: Colors.success },
-  COMPLETED: { bg: Colors.successBg, fg: Colors.success },
-  PAID: { bg: Colors.successBg, fg: Colors.success },
-  PENDING: { bg: Colors.warningBg, fg: Colors.warning },
-  PENDING_PAYMENT: { bg: Colors.warningBg, fg: Colors.warning },
-  PENDING_APPROVAL: { bg: Colors.warningBg, fg: Colors.warning },
-  PREPARING: { bg: Colors.infoBg, fg: Colors.info },
-  READY_FOR_PICKUP: { bg: Colors.infoBg, fg: Colors.info },
-  PENDING_DELIVERY: { bg: Colors.infoBg, fg: Colors.info },
-  HEADING_TO_PICKUP: { bg: Colors.infoBg, fg: Colors.info },
-  EN_ROUTE: { bg: Colors.infoBg, fg: Colors.info },
-  IN_TRANSIT: { bg: Colors.infoBg, fg: Colors.info },
-  PARTIALLY_DELIVERED: { bg: Colors.warningBg, fg: Colors.warning },
-  ASSIGNED: { bg: Colors.infoBg, fg: Colors.info },
-  OUT_FOR_DELIVERY: { bg: Colors.infoBg, fg: Colors.info },
-  PICKED_UP: { bg: Colors.infoBg, fg: Colors.info },
-  DISPUTED: { bg: Colors.dangerBg, fg: Colors.danger },
-  CANCELLED: { bg: Colors.dangerBg, fg: Colors.danger },
-  FAILED: { bg: Colors.dangerBg, fg: Colors.danger },
-  DRAFT: { bg: '#F3F4F6', fg: '#4B5563' },
-  REJECTED: { bg: Colors.dangerBg, fg: Colors.danger },
-};
-
 export function StatusBadge({ status }: { status?: string | null }) {
+  const theme = useThemeColors();
   const key = (status || 'UNKNOWN').toUpperCase();
-  const c = STATUS_COLORS[key] || { bg: '#F3F4F6', fg: '#4B5563' };
+  const successSet = new Set(['ACTIVE', 'VERIFIED', 'APPROVED', 'DELIVERED', 'COMPLETED', 'PAID', 'TRANSFERRED']);
+  const warningSet = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'PARTIALLY_DELIVERED', 'SUBMITTED']);
+  const infoSet = new Set([
+    'PREPARING',
+    'READY_FOR_PICKUP',
+    'PENDING_DELIVERY',
+    'HEADING_TO_PICKUP',
+    'EN_ROUTE',
+    'IN_TRANSIT',
+    'ASSIGNED',
+    'OUT_FOR_DELIVERY',
+    'PICKED_UP',
+    'SCHEDULED',
+    'LOADING',
+    'READY_FOR_DISPATCH',
+    'ARRIVED',
+    'UNLOADING',
+  ]);
+  const dangerSet = new Set(['DISPUTED', 'CANCELLED', 'FAILED', 'REJECTED', 'SUSPENDED']);
+
+  const badgeColors = successSet.has(key)
+    ? { bg: theme.successBg, fg: theme.success }
+    : warningSet.has(key)
+    ? { bg: theme.warningBg, fg: theme.warning }
+    : infoSet.has(key)
+    ? { bg: theme.infoBg, fg: theme.info }
+    : dangerSet.has(key)
+    ? { bg: theme.dangerBg, fg: theme.danger }
+    : { bg: theme.surfaceAlt, fg: theme.textSecondary };
+
   return (
-    <View style={[styles.badge, { backgroundColor: c.bg }]}>
-      <Text style={[styles.badgeText, { color: c.fg }]}>{formatStatus(key)}</Text>
+    <View style={[styles.badge, { backgroundColor: badgeColors.bg }]}>
+      <Text style={[styles.badgeText, { color: badgeColors.fg }]}>{formatStatus(key)}</Text>
     </View>
   );
 }
@@ -172,10 +205,11 @@ export function formatStatus(s?: string | null): string {
 // ─── States ────────────────────────────────────────────────────────
 
 export function LoadingView({ label = 'Loading…' }: { label?: string }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.stateBox}>
-      <ActivityIndicator size="large" color={Colors.primary} />
-      <Text style={styles.stateText}>{label}</Text>
+      <ActivityIndicator size="large" color={theme.primary} />
+      <Text style={[styles.stateText, { color: theme.textSecondary }]}>{label}</Text>
     </View>
   );
 }
@@ -191,22 +225,28 @@ export function EmptyState({
   subtitle?: string;
   action?: React.ReactNode;
 }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.stateBox}>
-      <Ionicons name={icon} size={44} color={Colors.textMuted} />
-      <Text style={styles.emptyTitle}>{title}</Text>
-      {subtitle ? <Text style={styles.stateText}>{subtitle}</Text> : null}
+      <Ionicons name={icon} size={44} color={theme.textMuted} />
+      <Text style={[styles.emptyTitle, { color: theme.text }]}>{title}</Text>
+      {subtitle ? (
+        <Text style={[styles.stateText, { color: theme.textSecondary }]}>{subtitle}</Text>
+      ) : null}
       {action}
     </View>
   );
 }
 
 export function ErrorView({ message, onRetry }: { message?: string; onRetry?: () => void }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.stateBox}>
-      <Ionicons name="cloud-offline-outline" size={44} color={Colors.danger} />
-      <Text style={styles.emptyTitle}>Something went wrong</Text>
-      <Text style={styles.stateText}>{message || 'Please check your connection and try again.'}</Text>
+      <Ionicons name="cloud-offline-outline" size={44} color={theme.danger} />
+      <Text style={[styles.emptyTitle, { color: theme.text }]}>Something went wrong</Text>
+      <Text style={[styles.stateText, { color: theme.textSecondary }]}>
+        {message || 'Please check your connection and try again.'}
+      </Text>
       {onRetry ? (
         <Button title="Retry" variant="outline" onPress={onRetry} style={{ marginTop: Spacing.md }} />
       ) : null}
@@ -217,6 +257,7 @@ export function ErrorView({ message, onRetry }: { message?: string; onRetry?: ()
 // ─── Avatar ────────────────────────────────────────────────────────
 
 export function Avatar({ uri, name, size = 44 }: { uri?: string | null; name?: string; size?: number }) {
+  const theme = useThemeColors();
   const initials = (name || '?')
     .split(' ')
     .map((p) => p[0])
@@ -225,23 +266,42 @@ export function Avatar({ uri, name, size = 44 }: { uri?: string | null; name?: s
     .join('')
     .toUpperCase();
   if (uri) {
-    return <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" />;
+    return (
+      <Image
+        source={{ uri }}
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+        contentFit="cover"
+      />
+    );
   }
   return (
-    <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
-      <Text style={{ color: Colors.primary, fontWeight: '700', fontSize: size * 0.36 }}>{initials}</Text>
+    <View
+      style={[
+        styles.avatarFallback,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: theme.primaryTint,
+        },
+      ]}
+    >
+      <Text style={{ color: theme.primary, fontWeight: '700', fontSize: size * 0.36 }}>
+        {initials}
+      </Text>
     </View>
   );
 }
 
 // ─── Misc ──────────────────────────────────────────────────────────
 
-export function Row({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
+export function Row({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[{ flexDirection: 'row', alignItems: 'center' }, style]}>{children}</View>;
 }
 
 export function Divider() {
-  return <View style={{ height: 1, backgroundColor: Colors.border, marginVertical: Spacing.md }} />;
+  const theme = useThemeColors();
+  return <View style={{ height: 1, backgroundColor: theme.border, marginVertical: Spacing.md }} />;
 }
 
 export function PressableRow({
@@ -251,7 +311,7 @@ export function PressableRow({
 }: {
   children: React.ReactNode;
   onPress?: () => void;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [style, pressed && { opacity: 0.7 }]}>
@@ -271,36 +331,36 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   buttonText: { fontSize: FontSize.md, fontWeight: '700' },
-  label: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: 6 },
+  label: { fontSize: FontSize.sm, fontWeight: '600', marginBottom: 6 },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: Colors.border,
     borderRadius: Radius.lg,
     paddingHorizontal: Spacing.md,
     minHeight: 46,
   },
-  input: { flex: 1, fontSize: FontSize.md, color: Colors.text, paddingVertical: 10 },
-  errorText: { fontSize: FontSize.xs, color: Colors.danger, marginTop: 4 },
+  input: { flex: 1, fontSize: FontSize.md, paddingVertical: 10 },
+  errorText: { fontSize: FontSize.xs, marginTop: 4 },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.lg,
   },
   headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.lg },
-  headerTitle: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.text },
-  headerSubtitle: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 2 },
+  headerTitle: { fontSize: FontSize.xxl, fontWeight: '800' },
+  headerSubtitle: { fontSize: FontSize.sm, marginTop: 2 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.full, alignSelf: 'flex-start' },
   badgeText: { fontSize: FontSize.xs, fontWeight: '700' },
-  stateBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: Spacing.xxxl * 2, paddingHorizontal: Spacing.xl },
-  stateText: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: Spacing.sm, textAlign: 'center' },
-  emptyTitle: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.text, marginTop: Spacing.md, textAlign: 'center' },
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.xxxl * 2,
+    paddingHorizontal: Spacing.xl,
+  },
+  stateText: { fontSize: FontSize.sm, marginTop: Spacing.sm, textAlign: 'center' },
+  emptyTitle: { fontSize: FontSize.lg, fontWeight: '700', marginTop: Spacing.md, textAlign: 'center' },
   avatarFallback: {
-    backgroundColor: Colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
   },

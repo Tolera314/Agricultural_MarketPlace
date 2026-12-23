@@ -6,7 +6,7 @@ import { extractList, unwrapResponse } from '../../utils/format';
 import { Card, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
 import { StatCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
-import { CashReconciliation, WorkerEarningsReport } from '../../types';
+import { CashReconciliation, CashReconciliationsPayload, WorkerEarningsReport } from '../../types';
 
 const PERIODS: { key: WorkerEarningsPeriod; label: string }[] = [
   { key: 'today', label: 'Today' },
@@ -17,6 +17,7 @@ const PERIODS: { key: WorkerEarningsPeriod; label: string }[] = [
 interface EarningsPayload {
   earnings: WorkerEarningsReport | null;
   reconciliations: CashReconciliation[];
+  pendingTotal: number | null;
 }
 
 export default function DriverEarningsScreen() {
@@ -27,9 +28,15 @@ export default function DriverEarningsScreen() {
       workerApi.earnings(period),
       workerApi.reconciliations().catch(() => null),
     ]);
+    const recPayload = unwrapResponse<CashReconciliationsPayload | CashReconciliation[]>(r);
+    const pendingTotal =
+      recPayload && !Array.isArray(recPayload) && typeof recPayload.pendingTotal === 'number'
+        ? recPayload.pendingTotal
+        : null;
     return {
       earnings: unwrapResponse<WorkerEarningsReport>(e),
-      reconciliations: extractList<CashReconciliation>(r, 'reconciliations'),
+      reconciliations: extractList<CashReconciliation>(r, 'records', 'reconciliations'),
+      pendingTotal,
     };
   }, [period]);
 
@@ -43,6 +50,7 @@ export default function DriverEarningsScreen() {
 
   const e = data?.earnings;
   const recs = data?.reconciliations ?? [];
+  const pendingCod = e?.pendingCodBalance ?? data?.pendingTotal ?? 0;
 
   return (
     <ScrollView
@@ -69,7 +77,7 @@ export default function DriverEarningsScreen() {
 
       <View style={styles.statsRow}>
         <StatCard label="Earnings" value={`ETB ${Number(e?.totalEarnings ?? 0).toLocaleString()}`} icon="cash" />
-        <StatCard label="Pending COD" value={`ETB ${Number(e?.pendingCodBalance ?? 0).toLocaleString()}`} icon="wallet" tint="#FEF3C7" />
+        <StatCard label="Pending COD" value={`ETB ${Number(pendingCod).toLocaleString()}`} icon="wallet" tint="#FEF3C7" />
         <StatCard label="Deliveries" value={e?.deliveryCount ?? 0} icon="bicycle" tint="#DBEAFE" />
       </View>
 

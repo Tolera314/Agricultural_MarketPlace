@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
+import { isValidChapaTxRef } from '../../utils/navigation';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { OrderCard } from '../../components/cards';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
@@ -34,9 +35,9 @@ export default function BuyerOrdersScreen() {
   const items = data ?? [];
 
   useEffect(() => {
-    if (!isAuthenticated || !txRefParam) return;
+    if (!isAuthenticated || !isValidChapaTxRef(txRefParam)) return;
     buyerApi
-      .verifyChapa(txRefParam)
+      .verifyChapa(txRefParam.trim())
       .then(() => {
         Alert.alert('Payment Verified', 'Chapa payment confirmed by backend.');
       })

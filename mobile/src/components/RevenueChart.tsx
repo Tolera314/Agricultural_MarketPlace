@@ -3,7 +3,8 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { farmerApi } from '../services/farmerApi';
 import { extractList, unwrapResponse } from '../utils/format';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
+import { triggerLayoutTransition, useReducedMotion } from '../utils/motion';
 import { FarmerAnalytics, FarmerAnalyticsBucket } from '../types';
 
 type Period = 'week' | 'month' | 'year';
@@ -23,6 +24,8 @@ function formatETB(v: number): string {
 }
 
 export function RevenueChart({ reloadToken = 0 }: { reloadToken?: number }) {
+  const theme = useThemeColors();
+  const reducedMotion = useReducedMotion();
   const [period, setPeriod] = useState<Period>('week');
   const [series, setSeries] = useState<FarmerAnalyticsBucket[]>([]);
   const [total, setTotal] = useState(0);
@@ -30,35 +33,39 @@ export function RevenueChart({ reloadToken = 0 }: { reloadToken?: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async (p: Period) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await farmerApi.analytics(p);
-      const data = unwrapResponse<FarmerAnalytics>(res);
-      // Backend returns `series`; tolerate the web shape (`bars`) too.
-      const buckets =
-        (Array.isArray(data?.series) && data.series.length > 0 ? data.series : null) ||
-        extractList<FarmerAnalyticsBucket>(data, 'bars', 'series');
-      setSeries(buckets);
-      setTotal(
-        typeof data?.totalRevenue === 'number'
-          ? data.totalRevenue
-          : buckets.reduce((s, b) => s + (b.value || 0), 0)
-      );
-      setGrowth(typeof data?.growthPct === 'number' ? data.growthPct : (data?.growth ?? null));
-    } catch {
-      setSeries([]);
-      setTotal(0);
-      setGrowth(null);
-      setError('Unable to load revenue analytics.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (p: Period) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await farmerApi.analytics(p);
+        const data = unwrapResponse<FarmerAnalytics>(res);
+        // Backend returns `series`; tolerate the web shape (`bars`) too.
+        const buckets =
+          (Array.isArray(data?.series) && data.series.length > 0 ? data.series : null) ||
+          extractList<FarmerAnalyticsBucket>(data, 'bars', 'series');
+        triggerLayoutTransition(reducedMotion);
+        setSeries(buckets);
+        setTotal(
+          typeof data?.totalRevenue === 'number'
+            ? data.totalRevenue
+            : buckets.reduce((s, b) => s + (b.value || 0), 0)
+        );
+        setGrowth(typeof data?.growthPct === 'number' ? data.growthPct : (data?.growth ?? null));
+      } catch {
+        setSeries([]);
+        setTotal(0);
+        setGrowth(null);
+        setError('Unable to load revenue analytics.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [reducedMotion]
+  );
 
   useEffect(() => {
-    load(period);
+    void load(period);
   }, [period, reloadToken, load]);
 
   const maxVal = series.length > 0 ? Math.max(...series.map((d) => d.value || 0), 0) : 0;
@@ -67,38 +74,66 @@ export function RevenueChart({ reloadToken = 0 }: { reloadToken?: number }) {
     <View>
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.caption}>Total Revenue</Text>
-          <Text style={styles.total}>
+          <Text style={[styles.caption, { color: theme.textMuted }]}>Revenue Analytics</Text>
+          <Text style={[styles.total, { color: theme.text }]}>
             {loading ? '…' : error ? '—' : formatETB(total)}
           </Text>
         </View>
         <View style={styles.periodRow}>
-          {PERIODS.map((p) => (
-            <TouchableOpacity
-              key={p.key}
-              style={[styles.periodBtn, period === p.key && styles.periodBtnActive]}
-              onPress={() => setPeriod(p.key)}
-            >
-              <Text style={[styles.periodText, period === p.key && styles.periodTextActive]}>
-                {p.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          {PERIODS.map((p) => {
+            const active = period === p.key;
+            return (
+              <TouchableOpacity
+                key={p.key}
+                style={[
+                  styles.periodBtn,
+                  { borderColor: theme.border, backgroundColor: theme.surface },
+                  active && { backgroundColor: theme.primary, borderColor: theme.primary },
+                ]}
+                onPress={() => setPeriod(p.key)}
+              >
+                <Text
+                  style={[
+                    styles.periodText,
+                    { color: theme.primary },
+                    active && { color: theme.primaryOnDarkText },
+                  ]}
+                >
+                  {p.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </View>
 
       {error ? (
-        <TouchableOpacity style={styles.chartBox} onPress={() => load(period)}>
-          <Text style={styles.errorText}>{error}</Text>
-          <Text style={styles.retryText}>Tap to retry</Text>
+        <TouchableOpacity
+          style={[styles.chartBox, { borderColor: theme.border }]}
+          onPress={() => void load(period)}
+        >
+          <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
+          <Text style={[styles.retryText, { color: theme.primary }]}>Tap to retry</Text>
         </TouchableOpacity>
       ) : loading ? (
-        <View style={[styles.chartBox, { alignItems: 'center', justifyContent: 'center' }]}>
-          <Text style={styles.muted}>Loading revenue chart…</Text>
+        <View
+          style={[
+            styles.chartBox,
+            { borderColor: theme.border, alignItems: 'center', justifyContent: 'center' },
+          ]}
+        >
+          <Text style={[styles.muted, { color: theme.textMuted }]}>Loading revenue chart…</Text>
         </View>
       ) : series.length === 0 ? (
-        <View style={[styles.chartBox, { alignItems: 'center', justifyContent: 'center' }]}>
-          <Text style={styles.muted}>No revenue data recorded for this period yet.</Text>
+        <View
+          style={[
+            styles.chartBox,
+            { borderColor: theme.border, alignItems: 'center', justifyContent: 'center' },
+          ]}
+        >
+          <Text style={[styles.muted, { color: theme.textMuted }]}>
+            No revenue data recorded for this period yet.
+          </Text>
         </View>
       ) : (
         <View style={styles.chartArea}>
@@ -117,7 +152,7 @@ export function RevenueChart({ reloadToken = 0 }: { reloadToken?: number }) {
                     ]}
                   />
                 </View>
-                <Text style={styles.barLabel} numberOfLines={1}>
+                <Text style={[styles.barLabel, { color: theme.textMuted }]} numberOfLines={1}>
                   {d.label}
                 </Text>
               </View>
@@ -126,12 +161,14 @@ export function RevenueChart({ reloadToken = 0 }: { reloadToken?: number }) {
         </View>
       )}
 
-      <View style={styles.footerRow}>
-        <Ionicons name="trending-up" size={14} color={Colors.success} />
-        <Text style={styles.footerText}>
+      <View style={[styles.footerRow, { borderTopColor: theme.border }]}>
+        <Ionicons name="trending-up" size={14} color={theme.success} />
+        <Text style={[styles.footerText, { color: theme.success }]}>
           {growth == null
             ? 'No prior period to compare'
-            : `${growth >= 0 ? '+' : ''}${growth}% vs previous ${period === 'week' ? 'week' : period === 'month' ? 'month' : 'year'}`}
+            : `${growth >= 0 ? '+' : ''}${growth}% vs previous ${
+                period === 'week' ? 'week' : period === 'month' ? 'month' : 'year'
+              }`}
         </Text>
       </View>
     </View>
@@ -145,25 +182,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.sm,
   },
-  caption: { fontSize: 11, fontWeight: '600', color: Colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.5 },
-  total: { fontSize: FontSize.xl, fontWeight: '800', color: '#1B4332' },
+  caption: {
+    fontSize: 11,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  total: { fontSize: FontSize.xl, fontWeight: '800' },
   periodRow: { flexDirection: 'row', gap: 4 },
   periodBtn: {
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
   },
-  periodBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  periodText: { fontSize: 11, fontWeight: '700', color: Colors.primary },
-  periodTextActive: { color: '#fff' },
+  periodText: { fontSize: 11, fontWeight: '700' },
   chartBox: {
     height: 150,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: Colors.border,
     borderRadius: Radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
@@ -179,7 +216,7 @@ const styles = StyleSheet.create({
   barCol: { flex: 1, alignItems: 'center', height: '100%', justifyContent: 'flex-end' },
   barTrack: { flex: 1, width: '100%', justifyContent: 'flex-end', minHeight: 8 },
   bar: { width: '100%', borderTopLeftRadius: 6, borderTopRightRadius: 6, minHeight: 4 },
-  barLabel: { fontSize: 9, color: Colors.textMuted, marginTop: 4 },
+  barLabel: { fontSize: 9, marginTop: 4 },
   footerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -187,10 +224,9 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
     paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
-  footerText: { fontSize: 11, fontWeight: '700', color: Colors.success },
-  muted: { fontSize: 11, color: Colors.textMuted, textAlign: 'center' },
-  errorText: { fontSize: 11, fontWeight: '700', color: Colors.danger, textAlign: 'center' },
-  retryText: { fontSize: 11, fontWeight: '700', color: Colors.primary, marginTop: 6 },
+  footerText: { fontSize: 11, fontWeight: '700' },
+  muted: { fontSize: 11, textAlign: 'center' },
+  errorText: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  retryText: { fontSize: 11, fontWeight: '700', marginTop: 6 },
 });

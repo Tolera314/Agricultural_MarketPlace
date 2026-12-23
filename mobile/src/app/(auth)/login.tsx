@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
@@ -16,6 +16,7 @@ import { LanguageSelector } from '../../components/LanguageSelector';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
+import { sanitizeInternalRedirect } from '../../utils/navigation';
 import { homeRouteForRole } from '../index';
 
 export default function LoginScreen() {
@@ -38,8 +39,8 @@ export default function LoginScreen() {
     try {
       const user = await login({ identifier: identifier.trim(), password, rememberMe });
       const safeRedirect =
-        redirect && redirect.startsWith('/') && !redirect.startsWith('//') && user.role === 'BUYER'
-          ? (redirect as Href)
+        user.role === 'BUYER'
+          ? sanitizeInternalRedirect(redirect, ['/(buyer)/', '/shared/'])
           : null;
       router.replace(safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus));
     } catch (err: unknown) {
