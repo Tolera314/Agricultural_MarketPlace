@@ -2,10 +2,11 @@ import React from 'react';
 import { Redirect, Stack } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { DashboardSkeleton } from '../../components/dashboard';
-import { Colors } from '../../constants/theme';
+import { useThemeColors } from '../../constants/theme';
 import { homeRouteForRole } from '../index';
 
 export default function AuthLayout() {
+  const theme = useThemeColors();
   const { user, isLoading } = useAuth();
 
   if (isLoading) return <DashboardSkeleton />;
@@ -15,7 +16,7 @@ export default function AuthLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: Colors.background },
+        contentStyle: { backgroundColor: theme.background },
       }}
     />
   );

@@ -14,21 +14,12 @@ export type MobileLocationPermissionState = 'unknown' | 'granted' | 'denied' | '
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 let cachedSessionCoords: MobileCoords | null = null;
-let promptDismissedInSession = false;
-let nearestPopupShownInSession = false;
 
 export function resetMobileAutoLocationSession() {
   cachedSessionCoords = null;
-  promptDismissedInSession = false;
-  nearestPopupShownInSession = false;
 }
 
-export function useAutoLocationDiscovery(options?: {
-  autoPromptIfDisabled?: boolean;
-  showNearestOnAutoGrant?: boolean;
-}) {
-  const autoPromptIfDisabled = options?.autoPromptIfDisabled ?? true;
-  const showNearestOnAutoGrant = options?.showNearestOnAutoGrant ?? true;
+export function useAutoLocationDiscovery() {
   const { user } = useAuth();
 
   const [gps, setGps] = useState<MobileCoords | null>(() => {
@@ -40,8 +31,6 @@ export function useAutoLocationDiscovery(options?: {
   const [permissionStatus, setPermissionStatus] = useState<MobileLocationPermissionState>('unknown');
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [requesting, setRequesting] = useState(false);
-  const [enablePromptOpen, setEnablePromptOpen] = useState(false);
-  const [nearestPopupOpen, setNearestPopupOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const checkedRef = useRef(false);
 
@@ -61,39 +50,31 @@ export function useAutoLocationDiscovery(options?: {
     [user]
   );
 
-  const captureCurrentPosition = useCallback(
-    async (openNearestAfter: boolean): Promise<MobileCoords | null> => {
-      setRequesting(true);
-      setErrorMessage(null);
-      try {
-        const pos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        const next: MobileCoords = {
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
-          accuracy: pos.coords.accuracy != null ? Math.round(pos.coords.accuracy) : undefined,
-          timestamp: pos.timestamp || Date.now(),
-        };
-        cachedSessionCoords = next;
-        setGps(next);
-        setPermissionStatus('granted');
-        setEnablePromptOpen(false);
-        syncWithServerIfSignedIn(next);
-        if (openNearestAfter) {
-          nearestPopupShownInSession = true;
-          setNearestPopupOpen(true);
-        }
-        return next;
-      } catch {
-        setErrorMessage('Unable to detect your GPS signal right now. Please check device location settings.');
-        return null;
-      } finally {
-        setRequesting(false);
-      }
-    },
-    [syncWithServerIfSignedIn]
-  );
+  const captureCurrentPosition = useCallback(async (): Promise<MobileCoords | null> => {
+    setRequesting(true);
+    setErrorMessage(null);
+    try {
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const next: MobileCoords = {
+        latitude: Number(pos.coords.latitude.toFixed(6)),
+        longitude: Number(pos.coords.longitude.toFixed(6)),
+        accuracy: pos.coords.accuracy != null ? Math.round(pos.coords.accuracy) : undefined,
+        timestamp: pos.timestamp || Date.now(),
+      };
+      cachedSessionCoords = next;
+      setGps(next);
+      setPermissionStatus('granted');
+      syncWithServerIfSignedIn(next);
+      return next;
+    } catch {
+      setErrorMessage('Unable to detect your GPS signal right now. Please check device location settings.');
+      return null;
+    } finally {
+      setRequesting(false);
+    }
+  }, [syncWithServerIfSignedIn]);
 
   useEffect(() => {
     if (checkedRef.current) return;
@@ -109,34 +90,23 @@ export function useAutoLocationDiscovery(options?: {
           const hasFreshCache =
             cachedSessionCoords !== null && Date.now() - cachedSessionCoords.timestamp <= CACHE_TTL_MS;
           if (!hasFreshCache) {
-            await captureCurrentPosition(showNearestOnAutoGrant && !nearestPopupShownInSession);
-          } else {
-            if (cachedSessionCoords) {
-              setGps(cachedSessionCoords);
-              syncWithServerIfSignedIn(cachedSessionCoords);
-            }
-            if (showNearestOnAutoGrant && !nearestPopupShownInSession) {
-              nearestPopupShownInSession = true;
-              setNearestPopupOpen(true);
-            }
+            await captureCurrentPosition();
+          } else if (cachedSessionCoords) {
+            setGps(cachedSessionCoords);
+            syncWithServerIfSignedIn(cachedSessionCoords);
           }
         } else {
           setPermissionStatus(perm.status === 'denied' ? 'denied' : 'undetermined');
-          if (autoPromptIfDisabled && !promptDismissedInSession) {
-            setEnablePromptOpen(true);
-          }
         }
       })
       .catch(() => {
-        if (active && autoPromptIfDisabled && !promptDismissedInSession) {
-          setEnablePromptOpen(true);
-        }
+        // Silent no-op when location permission cannot be queried automatically.
       });
 
     return () => {
       active = false;
     };
-  }, [autoPromptIfDisabled, captureCurrentPosition, showNearestOnAutoGrant, syncWithServerIfSignedIn]);
+  }, [captureCurrentPosition, syncWithServerIfSignedIn]);
 
   const requestAndEnableLocation = useCallback(async (): Promise<MobileCoords | null> => {
     setRequesting(true);
@@ -151,36 +121,17 @@ export function useAutoLocationDiscovery(options?: {
             ? 'Location access is turned off in device settings. Open Settings to allow AgriMarket location access.'
             : 'Location permission was declined. Enable GPS so we can find nearby farmers and fastest delivery.'
         );
-        setEnablePromptOpen(true);
         setRequesting(false);
         return null;
       }
       setPermissionStatus('granted');
-      return await captureCurrentPosition(true);
+      return await captureCurrentPosition();
     } catch {
       setErrorMessage('Could not request location permission.');
-      setEnablePromptOpen(true);
       setRequesting(false);
       return null;
     }
   }, [captureCurrentPosition]);
-
-  const dismissEnablePrompt = useCallback(() => {
-    promptDismissedInSession = true;
-    setEnablePromptOpen(false);
-  }, []);
-
-  const closeNearestPopup = useCallback(() => {
-    setNearestPopupOpen(false);
-  }, []);
-
-  const openNearestPopup = useCallback(() => {
-    if (gps) {
-      setNearestPopupOpen(true);
-    } else {
-      setEnablePromptOpen(true);
-    }
-  }, [gps]);
 
   return {
     gps,
@@ -188,11 +139,6 @@ export function useAutoLocationDiscovery(options?: {
     canAskAgain,
     requesting,
     errorMessage,
-    enablePromptOpen,
-    nearestPopupOpen,
     requestAndEnableLocation,
-    dismissEnablePrompt,
-    closeNearestPopup,
-    openNearestPopup,
   };
 }

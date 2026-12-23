@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { useLanguage, type LanguageChangeResult } from '../contexts/LanguageContext';
 
 export function LanguageSelector({
@@ -13,6 +13,7 @@ export function LanguageSelector({
   disabled?: boolean;
   onResult?: (result: LanguageChangeResult) => void;
 }) {
+  const theme = useThemeColors();
   const { language, setLanguage, orderedLanguages, isSavingLanguage } = useLanguage();
 
   const handlePress = async (code: string) => {
@@ -23,7 +24,7 @@ export function LanguageSelector({
   if (variant === 'compact') {
     return (
       <View style={styles.compactRow}>
-        <Ionicons name="globe-outline" size={14} color={Colors.primary} />
+        <Ionicons name="globe-outline" size={14} color={theme.primary} />
         <View style={styles.compactPills}>
           {orderedLanguages.map((lang) => {
             const active = language === lang.code;
@@ -34,9 +35,19 @@ export function LanguageSelector({
                 onPress={() => void handlePress(lang.code)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
-                style={[styles.compactChip, active && styles.compactChipActive]}
+                style={[
+                  styles.compactChip,
+                  { borderColor: theme.border, backgroundColor: theme.surface },
+                  active && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
+                ]}
               >
-                <Text style={[styles.compactText, active && styles.compactTextActive]}>
+                <Text
+                  style={[
+                    styles.compactText,
+                    { color: theme.textSecondary },
+                    active && { fontWeight: '700', color: theme.primary },
+                  ]}
+                >
                   {lang.nativeLabel}
                 </Text>
               </TouchableOpacity>
@@ -58,9 +69,19 @@ export function LanguageSelector({
             onPress={() => void handlePress(lang.code)}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            style={[styles.pill, active && styles.pillActive]}
+            style={[
+              styles.pill,
+              { borderColor: theme.border, backgroundColor: theme.surfaceAlt },
+              active && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
+            ]}
           >
-            <Text style={[styles.pillText, active && styles.pillTextActive]}>
+            <Text
+              style={[
+                styles.pillText,
+                { color: theme.text },
+                active && { color: theme.primary },
+              ]}
+            >
               {lang.nativeLabel}
             </Text>
           </TouchableOpacity>
@@ -81,20 +102,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceAlt,
-  },
-  pillActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primaryLight,
   },
   pillText: {
     fontSize: FontSize.xs,
     fontWeight: '700',
-    color: Colors.text,
-  },
-  pillTextActive: {
-    color: Colors.primary,
   },
   compactRow: {
     flexDirection: 'row',
@@ -114,20 +125,9 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-  },
-  compactChipActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primaryLight,
   },
   compactText: {
     fontSize: FontSize.xs,
     fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  compactTextActive: {
-    fontWeight: '700',
-    color: Colors.primary,
   },
 });

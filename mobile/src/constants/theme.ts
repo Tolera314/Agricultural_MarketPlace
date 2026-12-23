@@ -1,8 +1,11 @@
 /**
- * AgriMarket design tokens — extracted from the Next.js website
- * (frontend/src/app/globals.css @theme + dashboard palette).
+ * AgriMarket design tokens — aligned with the Next.js website
+ * (`frontend/src/app/globals.css` palette).
  */
+import React, { useContext } from 'react';
 import { useColorScheme, type ColorSchemeName } from 'react-native';
+
+export type ThemeMode = 'system' | 'light' | 'dark';
 
 export const Colors = {
   // Brand
@@ -95,8 +98,30 @@ export function getPrimaryButtonColor(scheme?: ColorSchemeName | null): string {
   return scheme === 'dark' ? Colors.primaryDarkTheme : Colors.primary;
 }
 
-export function useThemeColors() {
-  const scheme = useColorScheme();
+export interface ThemePalette {
+  isDark: boolean;
+  primary: string;
+  primaryTint: string;
+  primaryOnDarkText: string;
+  background: string;
+  surface: string;
+  surfaceAlt: string;
+  border: string;
+  borderStrong: string;
+  text: string;
+  textSecondary: string;
+  textMuted: string;
+  success: string;
+  successBg: string;
+  warning: string;
+  warningBg: string;
+  danger: string;
+  dangerBg: string;
+  info: string;
+  infoBg: string;
+}
+
+export function buildThemeColors(scheme?: ColorSchemeName | null): ThemePalette {
   const isDark = scheme === 'dark';
   return {
     isDark,
@@ -111,5 +136,26 @@ export function useThemeColors() {
     text: isDark ? Colors.darkText : Colors.text,
     textSecondary: isDark ? Colors.darkTextSecondary : Colors.textSecondary,
     textMuted: isDark ? Colors.darkTextMuted : Colors.textMuted,
+    success: isDark ? '#34D399' : Colors.success,
+    successBg: isDark ? 'rgba(16, 185, 129, 0.16)' : Colors.successBg,
+    warning: isDark ? '#FBBF24' : Colors.warning,
+    warningBg: isDark ? 'rgba(245, 158, 11, 0.16)' : Colors.warningBg,
+    danger: isDark ? '#F87171' : Colors.danger,
+    dangerBg: isDark ? 'rgba(239, 68, 68, 0.16)' : Colors.dangerBg,
+    info: isDark ? '#60A5FA' : Colors.info,
+    infoBg: isDark ? 'rgba(59, 130, 246, 0.16)' : Colors.infoBg,
   };
+}
+
+/**
+ * Lightweight override context populated by ThemeProvider so `useThemeColors()`
+ * honors explicit user theme choices while remaining safe outside ThemeProvider.
+ */
+export const ThemeOverrideContext = React.createContext<'light' | 'dark' | null>(null);
+
+export function useThemeColors(): ThemePalette {
+  const override = useContext(ThemeOverrideContext);
+  const systemScheme = useColorScheme();
+  const effectiveScheme = override ?? systemScheme;
+  return buildThemeColors(effectiveScheme);
 }

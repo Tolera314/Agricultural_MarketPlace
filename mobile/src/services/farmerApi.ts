@@ -1,8 +1,12 @@
 import {
   Envelope,
   FarmerDashboard,
+  FarmerLocalDelivery,
   FarmerProductInput,
   FarmerProfileUpdateInput,
+  FarmerSettings,
+  FarmerWithdrawalInput,
+  FarmerWithdrawalResult,
   Notification,
   Order,
   ProductListing,
@@ -50,10 +54,11 @@ export const farmerApi = {
   uploadProductImage: async (fileUri: string, fileName: string, mimeType = 'image/jpeg') => {
     const form = new FormData();
     appendUploadFile(form, 'file', { uri: fileUri, name: fileName, type: mimeType });
-    return apiFetch<Envelope<UploadedImageResponse>>('/api/farmer/upload-image', {
-      method: 'POST',
-      body: form,
-    });
+    return apiFetch<Envelope<UploadedImageResponse>>(
+      '/api/farmer/upload-image',
+      { method: 'POST', body: form },
+      { timeoutMs: 45_000 }
+    );
   },
 
   orders: () =>
@@ -67,9 +72,24 @@ export const farmerApi = {
 
   earnings: () => apiFetch<Envelope<Record<string, unknown>>>('/api/farmer/earnings'),
 
-  deliveries: () => apiFetch<Envelope<Record<string, unknown>[]>>('/api/farmer/deliveries'),
+  requestWithdrawal: (payload: FarmerWithdrawalInput) =>
+    apiFetch<Envelope<FarmerWithdrawalResult>>('/api/farmer/withdraw', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
-  reviews: () => apiFetch<Envelope<Review[]>>('/api/farmer/reviews'),
+  deliveries: () => apiFetch<Envelope<FarmerLocalDelivery[]>>('/api/farmer/deliveries'),
+
+  reviews: () =>
+    apiFetch<
+      Envelope<Review[]> & {
+        summary?: {
+          averageRating?: number | null;
+          totalReviews?: number;
+          distribution?: Record<string, number>;
+        };
+      }
+    >('/api/farmer/reviews'),
 
   replyReview: (reviewId: string, reply: string) =>
     apiFetch<Envelope<Review>>(`/api/farmer/reviews/${encodeURIComponent(reviewId)}/reply`, {
@@ -83,6 +103,14 @@ export const farmerApi = {
     apiFetch<Envelope<Record<string, unknown>>>('/api/farmer/profile', {
       method: 'PUT',
       body: JSON.stringify(data),
+    }),
+
+  getSettings: () => apiFetch<Envelope<FarmerSettings>>('/api/farmer/settings'),
+
+  updateSettings: (payload: Partial<FarmerSettings>) =>
+    apiFetch<Envelope<FarmerSettings>>('/api/farmer/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
     }),
 
   verificationStatus: () =>

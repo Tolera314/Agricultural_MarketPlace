@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { LiveSocketLocationEvent, TrackingCoordinate } from '../types';
+import { ChatMessage, LiveSocketLocationEvent, TrackingCoordinate } from '../types';
 import { API_BASE_URL, getAccessToken, refreshSessionTokens } from './api';
 
 export type SocketConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
@@ -46,9 +46,24 @@ export interface WorkerLocationEmitPayload {
   shipmentId?: string;
 }
 
+export interface ChatPushMessageEvent {
+  conversationId: string;
+  message: ChatMessage;
+}
+
+export interface ChatStatusPushEvent {
+  conversationId: string;
+  status: 'sent' | 'delivered' | 'read';
+  messageId?: string;
+  actorId?: string;
+  readCount?: number;
+  occurredAt?: string;
+}
+
 interface AckEnvelope {
   ok?: boolean;
   error?: string;
+  code?: string;
   message?: string;
 }
 
@@ -60,12 +75,24 @@ export interface TrackingEventHandlers {
   onConnectionChange?: (state: SocketConnectionState) => void;
 }
 
+export interface ChatEventHandlers {
+  onMessage?: (ev: ChatPushMessageEvent) => void;
+  onStatus?: (ev: ChatStatusPushEvent) => void;
+  onConversationUpdated?: (ev: ChatPushMessageEvent) => void;
+  onConnectionChange?: (state: SocketConnectionState) => void;
+  onReconnect?: () => void;
+}
+
 let socket: Socket | null = null;
 let socketToken: string | null = null;
 let currentState: SocketConnectionState = 'disconnected';
 let refreshingSocketAuth = false;
+let hasEverConnected = false;
+
 const stateListeners = new Set<(state: SocketConnectionState) => void>();
+const reconnectListeners = new Set<() => void>();
 const activeRoomTargets = new Map<string, TrackingJoinTarget>();
+const activeChatRooms = new Set<string>();
 
 function roomKey(target: TrackingJoinTarget): string {
   return JSON.stringify({
@@ -88,8 +115,14 @@ export function getJoinedRoomCount(): number {
   return activeRoomTargets.size;
 }
 
+export function getJoinedChatRoomCount(): number {
+  return activeChatRooms.size;
+}
+
 export function disconnectSocket(): void {
   activeRoomTargets.clear();
+  activeChatRooms.clear();
+  hasEverConnected = false;
   if (socket) {
     socket.removeAllListeners();
     socket.disconnect();
@@ -119,23 +152,33 @@ export function ensureTrackingSocket(): Socket | null {
   }
 
   socketToken = token;
+  hasEverConnected = false;
   notifyState('connecting');
 
   socket = io(API_BASE_URL, {
     auth: { token },
     transports: ['websocket', 'polling'],
     reconnection: true,
-    reconnectionDelay: 1500,
-    reconnectionDelayMax: 10_000,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 15_000,
+    randomizationFactor: 0.5,
   });
 
   socket.on('connect', () => {
+    const isReconnect = hasEverConnected;
+    hasEverConnected = true;
     notifyState('connected');
-    // Re-subscribe automatically to every active tracking room across reconnects.
+
     if (socket) {
       for (const target of activeRoomTargets.values()) {
         socket.emit('tracking:join', target);
       }
+      for (const conversationId of activeChatRooms) {
+        socket.emit('chat:join', { conversationId });
+      }
+    }
+    if (isReconnect) {
+      reconnectListeners.forEach((fn) => fn());
     }
   });
 
@@ -146,7 +189,11 @@ export function ensureTrackingSocket(): Socket | null {
   socket.on('connect_error', async (err: Error) => {
     notifyState('reconnecting');
     const msg = String(err?.message || '').toUpperCase();
-    const isAuthErr = msg.includes('TOKEN') || msg.includes('AUTH') || msg.includes('EXPIRED') || msg.includes('INVALID');
+    const isAuthErr =
+      msg.includes('TOKEN') ||
+      msg.includes('AUTH') ||
+      msg.includes('EXPIRED') ||
+      msg.includes('INVALID');
     if (isAuthErr && !refreshingSocketAuth) {
       refreshingSocketAuth = true;
       try {
@@ -270,6 +317,135 @@ export function subscribeTrackingEvents(handlers: TrackingEventHandlers): () => 
       s.off('tracking:location', handleLoc);
       s.off('tracking:status', handleStatus);
       s.off('tracking:stopped', handleStopped);
+    }
+  };
+}
+
+// ─── Hybrid Real-Time Chat Helpers ────────────────────────────────────────────
+
+export async function joinChatRoom(
+  conversationId: string
+): Promise<AckEnvelope & { conversationId?: string }> {
+  if (!conversationId) return { ok: false, error: 'CONVERSATION_REQUIRED' };
+  activeChatRooms.add(conversationId);
+
+  const s = ensureTrackingSocket();
+  if (!s) {
+    return { ok: false, error: 'NO_AUTH', message: 'Not authenticated' };
+  }
+
+  if (!s.connected) {
+    await new Promise<void>((resolve) => {
+      const timeout = setTimeout(resolve, 4000);
+      s.once('connect', () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve({ ok: false, error: 'TIMEOUT' });
+      }
+    }, 5000);
+
+    s.emit('chat:join', { conversationId }, (ack: AckEnvelope | undefined) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ack ?? { ok: false, error: 'NO_ACK' });
+    });
+  });
+}
+
+export function leaveChatRoom(conversationId: string): void {
+  activeChatRooms.delete(conversationId);
+  if (!socket?.connected || !conversationId) return;
+  socket.emit('chat:leave', { conversationId });
+}
+
+export async function sendChatMessageOverSocket(payload: {
+  conversationId: string;
+  content: string;
+  clientMessageId?: string;
+}): Promise<{ ok: boolean; data?: ChatMessage; message?: string }> {
+  const s = ensureTrackingSocket();
+  if (!s || !s.connected) {
+    return { ok: false, message: 'Socket disconnected' };
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve({ ok: false, message: 'Socket message acknowledgement timeout' });
+      }
+    }, 5000);
+
+    s.emit(
+      'chat:message',
+      payload,
+      (ack: (AckEnvelope & { data?: ChatMessage }) | undefined) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (ack?.ok && ack.data) {
+          resolve({ ok: true, data: ack.data });
+        } else {
+          resolve({ ok: false, message: ack?.message || 'Socket send failed' });
+        }
+      }
+    );
+  });
+}
+
+export function emitChatDelivered(conversationId: string, messageId?: string): void {
+  if (!socket?.connected || !conversationId) return;
+  socket.emit('chat:delivered', { conversationId, ...(messageId ? { messageId } : {}) });
+}
+
+export function emitChatRead(conversationId: string): void {
+  if (!socket?.connected || !conversationId) return;
+  socket.emit('chat:read', { conversationId });
+}
+
+export function subscribeChatEvents(handlers: ChatEventHandlers): () => void {
+  const s = ensureTrackingSocket();
+
+  const handleMsg = (ev: ChatPushMessageEvent) => handlers.onMessage?.(ev);
+  const handleStatus = (ev: ChatStatusPushEvent) => handlers.onStatus?.(ev);
+  const handleConvUpdated = (ev: ChatPushMessageEvent) => handlers.onConversationUpdated?.(ev);
+
+  if (handlers.onConnectionChange) {
+    stateListeners.add(handlers.onConnectionChange);
+    handlers.onConnectionChange(currentState);
+  }
+  if (handlers.onReconnect) {
+    reconnectListeners.add(handlers.onReconnect);
+  }
+
+  if (s) {
+    s.on('chat:message', handleMsg);
+    s.on('chat:status', handleStatus);
+    s.on('chat:conversation:updated', handleConvUpdated);
+  }
+
+  return () => {
+    if (handlers.onConnectionChange) {
+      stateListeners.delete(handlers.onConnectionChange);
+    }
+    if (handlers.onReconnect) {
+      reconnectListeners.delete(handlers.onReconnect);
+    }
+    if (s) {
+      s.off('chat:message', handleMsg);
+      s.off('chat:status', handleStatus);
+      s.off('chat:conversation:updated', handleConvUpdated);
     }
   };
 }

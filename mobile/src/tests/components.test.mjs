@@ -4,8 +4,9 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { FarmerCard, OrderCard, ProductCard } from '../components/cards.tsx';
-import { NearestFarmersLocationModal } from '../components/location/NearestFarmersLocationModal.tsx';
+import { FloatingTabBar } from '../components/FloatingTabBar.tsx';
 import { StatusBadge } from '../components/ui.tsx';
+import { ThemeProvider } from '../contexts/ThemeContext.tsx';
 import { homeRouteForRole } from '../app/index.tsx';
 
 test('FarmerCard shows "No ratings yet" when there are zero reviews and real average when rated', () => {
@@ -107,32 +108,53 @@ test('ProductCard renders minimalist collapsed state with details tucked behind 
   assert.doesNotMatch(html, /Sheger Farm/);
 });
 
-test('NearestFarmersLocationModal prompts to enable location when off and shows nearest farmers header when on', () => {
-  const enableHtml = renderToStaticMarkup(
-    React.createElement(NearestFarmersLocationModal, {
-      gps: null,
-      permissionStatus: 'undetermined',
-      enablePromptOpen: true,
-      nearestPopupOpen: false,
-      onEnableLocation: () => {},
-      onDismissEnablePrompt: () => {},
-      onCloseNearestPopup: () => {},
-    })
-  );
-  assert.match(enableHtml, /Enable Your Location/);
-  assert.match(enableHtml, /Enable Location/);
+test('FloatingTabBar renders modern elevated center action, active indicator, and unread badge across role layouts', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const { SafeAreaProvider } = await import('react-native-safe-area-context');
 
-  const nearestHtml = renderToStaticMarkup(
-    React.createElement(NearestFarmersLocationModal, {
-      gps: { latitude: 9.01, longitude: 38.76, timestamp: Date.now() },
-      permissionStatus: 'granted',
-      enablePromptOpen: false,
-      nearestPopupOpen: true,
-      onEnableLocation: () => {},
-      onDismissEnablePrompt: () => {},
-      onCloseNearestPopup: () => {},
-    })
+  const html = renderToStaticMarkup(
+    React.createElement(
+      SafeAreaProvider,
+      null,
+      React.createElement(
+        ThemeProvider,
+        null,
+        React.createElement(FloatingTabBar, {
+          state: {
+            index: 0,
+            routes: [
+              { key: 'k-home', name: 'dashboard' },
+              { key: 'k-products', name: 'products' },
+              { key: 'k-orders', name: 'orders' },
+              { key: 'k-messages', name: 'messages' },
+              { key: 'k-profile', name: 'profile' },
+            ],
+          },
+          emitter: { emit: () => ({ defaultPrevented: false }) },
+          navigateToTab: () => {},
+          insets: { bottom: 16 },
+          items: [
+            { name: 'dashboard', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
+            { name: 'products', label: 'Products', icon: 'leaf-outline', activeIcon: 'leaf' },
+            { name: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle', isCenter: true, badgeCount: 2 },
+            { name: 'messages', label: 'Messages', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles', badgeCount: 3 },
+            { name: 'profile', label: 'Profile', icon: 'person-outline', activeIcon: 'person' },
+          ],
+        })
+      )
+    )
   );
-  assert.match(nearestHtml, /Nearest Verified Farmers/);
-  assert.match(nearestHtml, /Shop Nearest/);
+
+  assert.match(html, /Home/);
+  assert.match(html, /Products/);
+  assert.match(html, /Messages/);
+  assert.match(html, /Profile/);
+  assert.match(html, />3</);
+  assert.match(html, />2</);
+
+  const buyerHome = await fs.readFile(path.resolve('src/app/(buyer)/home.tsx'), 'utf8');
+  const buyerBrowse = await fs.readFile(path.resolve('src/app/(buyer)/browse.tsx'), 'utf8');
+  assert.doesNotMatch(buyerHome, /NearestFarmersLocationModal/);
+  assert.doesNotMatch(buyerBrowse, /NearestFarmersLocationModal/);
 });
