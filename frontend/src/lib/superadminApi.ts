@@ -1,5 +1,6 @@
 import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
+import type { ManagedCategoryItem, CategoryUpsertPayload } from './adminApi';
 
 async function fetchSuperadmin<T>(path: string, options: RequestInit = {}): Promise<T> {
   let res: Response;
@@ -415,5 +416,31 @@ export const superadminApi = {
       '/api/superadmin/backup/snapshot',
       { method: 'POST' }
     ),
+
+  // 11. Marketplace Categories (Unified with Admin)
+  getCategories: (params?: { search?: string; includeInactive?: boolean }) => {
+    const q = new URLSearchParams();
+    if (params?.search) q.set('search', params.search);
+    if (params?.includeInactive !== undefined) q.set('includeInactive', String(params.includeInactive));
+    const qs = q.toString();
+    return fetchSuperadmin<ManagedCategoryItem[]>(`/api/superadmin/categories${qs ? `?${qs}` : ''}`);
+  },
+
+  createCategory: (payload: CategoryUpsertPayload) =>
+    fetchSuperadmin<ManagedCategoryItem>('/api/superadmin/categories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateCategory: (id: string, payload: Partial<CategoryUpsertPayload>) =>
+    fetchSuperadmin<ManagedCategoryItem>(`/api/superadmin/categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCategory: (id: string) =>
+    fetchSuperadmin<{ deletedId: string; name: string }>(`/api/superadmin/categories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
 

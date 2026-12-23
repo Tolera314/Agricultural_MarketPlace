@@ -31,7 +31,7 @@ export interface Farmer {
 export interface Product {
   id: string;
   name: string;
-  category: 'vegetables' | 'fruits' | 'grains' | 'legumes' | 'dairy' | 'specialty';
+  category: string;
   farmerId: string;
   farmerName: string;
   farmName: string;
@@ -56,6 +56,23 @@ export interface CartItem {
 
 export type UserRole = 'buyer' | 'farmer' | 'retailer' | 'wholesaler' | 'delivery' | 'admin';
 
+export interface PublicTrendingProduct {
+  listingId: string;
+  productName: string;
+  categoryName: string;
+  unit: string;
+  minPrice: number;
+  maxPrice: number;
+  avgPrice?: number;
+  listingsCount: number;
+  orderCount?: number;
+  recent7dOrders?: number;
+  trendSignal?: string;
+  cityName: string;
+  qualityGrade: string;
+  imageUrl?: string | null;
+}
+
 export interface PublicMarketplaceOverview {
   stats: {
     verifiedFarmersCount: number;
@@ -73,17 +90,9 @@ export interface PublicMarketplaceOverview {
     longitude: number;
     activeFarmersCount: number;
   }>;
-  featuredMarketPrice: {
-    listingId: string;
-    productName: string;
-    categoryName: string;
-    unit: string;
-    minPrice: number;
-    maxPrice: number;
-    listingsCount: number;
-    cityName: string;
-    qualityGrade: string;
-  } | null;
+  hasActiveDemandTrends?: boolean;
+  featuredMarketPrice: PublicTrendingProduct | null;
+  trendingProducts?: PublicTrendingProduct[];
   testimonials: Array<{
     id: string;
     name: string;

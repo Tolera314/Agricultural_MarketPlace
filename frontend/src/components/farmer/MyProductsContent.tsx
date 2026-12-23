@@ -18,7 +18,7 @@ import { useAuth } from '@/context/AuthContext';
 // Types
 // ─────────────────────────────────────────────
 type Status   = 'Active' | 'Draft' | 'Out of Stock';
-type Category = 'Vegetables' | 'Fruits' | 'Grains' | 'Coffee & Spices' | 'Livestock' | 'Seeds';
+type Category = string;
 type Unit     = 'kg' | 'quintal' | 'piece' | 'liter';
 
 interface Product {
@@ -39,7 +39,6 @@ interface Product {
 // ─────────────────────────────────────────────
 // Catalog constants
 // ─────────────────────────────────────────────
-const CATEGORIES: Category[] = ['Vegetables', 'Fruits', 'Grains', 'Coffee & Spices', 'Livestock', 'Seeds'];
 const UNITS: Unit[]           = ['kg', 'quintal', 'piece', 'liter'];
 const GRADES                  = ['Grade A', 'Grade B', 'Grade C'];
 
@@ -50,7 +49,7 @@ const STATUS_STYLES: Record<Status, string> = {
 };
 
 const EMPTY_FORM = {
-  name: '', category: 'Vegetables' as Category, description: '',
+  name: '', category: '' as Category, description: '',
   price: '', unit: 'kg' as Unit, stock: '', grade: 'Grade A',
   status: 'Active' as Status, image: '',
   intercityEligible: true,
@@ -115,12 +114,25 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
           minBulkOrderQty: String((initial as any).minBulkOrderQty || '100'),
           cargoVolumePerUnitM3: String((initial as any).cargoVolumePerUnitM3 || '0.003'),
           handlingRequirement: (initial as any).handlingRequirement || 'VENTILATED_CRATE' }
-      : { ...EMPTY_FORM, imagePublicId: '' }
+      : { ...EMPTY_FORM, category: categoryOptions[0]?.name || '', imagePublicId: '' }
   );
   const [dragOver, setDragOver] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!initial && !form.category && categoryOptions.length > 0) {
+      setForm((p) => ({ ...p, category: categoryOptions[0].name }));
+    }
+  }, [initial, form.category, categoryOptions]);
+
+  const modalCategoryChoices = Array.from(
+    new Set([
+      ...categoryOptions.map((c) => c.name),
+      ...(initial?.category ? [initial.category] : []),
+    ].filter(Boolean))
+  );
 
   const set = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
@@ -249,9 +261,13 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
               <div className="relative">
                 <select value={form.category} onChange={e => set('category', e.target.value)}
                   className="w-full appearance-none px-3.5 py-2.5 text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0D2118] text-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-400 cursor-pointer">
-                  {(categoryOptions.length > 0 ? categoryOptions.map(c => c.name) : CATEGORIES).map(c => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
+                  {modalCategoryChoices.length === 0 ? (
+                    <option value="">Loading active categories...</option>
+                  ) : (
+                    modalCategoryChoices.map(c => (
+                      <option key={c} value={c}>{c}</option>
+                    ))
+                  )}
                 </select>
                 <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
               </div>
@@ -530,7 +546,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
         const mapped: Product[] = prodRes.data.map((l: any) => ({
           id: l.id,
           name: l.name,
-          category: (l.category?.name || 'Vegetables') as Category,
+          category: (l.category?.name || 'Uncategorized') as Category,
           categoryId: l.categoryId,
           price: Number(l.pricePerUnit),
           unit: (l.unit || 'kg') as Unit,
@@ -719,7 +735,14 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           <select value={catFilter} onChange={e => setCatFilter(e.target.value)}
             className="appearance-none pl-8 pr-8 py-2 text-xs font-semibold rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-[#0D2118] text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer">
             <option value="All">All Categories</option>
-            {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+            {Array.from(
+              new Set([
+                ...categoryOptions.map(c => c.name),
+                ...products.map(p => p.category).filter(Boolean),
+              ])
+            )
+              .sort()
+              .map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400 pointer-events-none" />
         </div>

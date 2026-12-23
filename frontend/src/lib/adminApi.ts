@@ -241,4 +241,51 @@ export const adminApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+
+  getCategories: (params?: { search?: string; includeInactive?: boolean }) => {
+    const q = buildQueryString({
+      search: params?.search,
+      includeInactive: params?.includeInactive,
+    });
+    return fetchAdmin<ManagedCategoryItem[]>(`/api/admin/categories${q ? `?${q}` : ''}`);
+  },
+
+  createCategory: (payload: CategoryUpsertPayload) =>
+    fetchAdmin<ManagedCategoryItem>('/api/admin/categories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateCategory: (id: string, payload: Partial<CategoryUpsertPayload>) =>
+    fetchAdmin<ManagedCategoryItem>(`/api/admin/categories/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCategory: (id: string) =>
+    fetchAdmin<{ deletedId: string; name: string }>(`/api/admin/categories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
 };
+
+export interface ManagedCategoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  iconUrl: string | null;
+  image: string;
+  isActive: boolean;
+  totalListingsCount: number;
+  activeListingsCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CategoryUpsertPayload {
+  name: string;
+  slug?: string;
+  description?: string | null;
+  iconUrl?: string | null;
+  isActive?: boolean;
+}

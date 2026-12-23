@@ -1,7 +1,20 @@
 'use client';
 
-import React from 'react';
-import { Users, ShoppingBag, Building2, CheckCircle2, ArrowRight, Sprout } from 'lucide-react';
+import React, { useState } from 'react';
+import Link from 'next/link';
+import {
+  Users,
+  ShoppingBag,
+  Building2,
+  CheckCircle2,
+  ArrowRight,
+  Sprout,
+  ShieldCheck,
+  TrendingUp,
+  Truck,
+  X,
+  MapPin,
+} from 'lucide-react';
 
 import { PublicMarketplaceOverview } from '@/types';
 
@@ -9,13 +22,65 @@ const statsFarmBg = '/images/stats_farm_bg_clean.jpg';
 
 interface CommunityImpactProps {
   stats?: PublicMarketplaceOverview['stats'] | null;
+  cities?: PublicMarketplaceOverview['cities'];
   loading?: boolean;
   onLearnMore?: () => void;
 }
 
-export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading = false, onLearnMore }) => {
+export const CommunityImpact: React.FC<CommunityImpactProps> = ({
+  stats,
+  cities = [],
+  loading = false,
+  onLearnMore,
+}) => {
+  const [impactModalOpen, setImpactModalOpen] = useState(false);
+
+  const pillars = [
+    {
+      title: 'Direct Farm-Gate Value',
+      desc: 'Farmers set transparent prices and retain stronger harvest margins by connecting directly with households, shops, and institutional buyers.',
+      icon: TrendingUp,
+    },
+    {
+      title: 'Verified Trust & Accountability',
+      desc: 'Identity checks, documented KYC onboarding, Chapa payment verification, and earned transaction reviews protect every order.',
+      icon: ShieldCheck,
+    },
+    {
+      title: 'Smart Local & Inter-City Logistics',
+      desc: 'GPS-matched nearby deliveries and fixed-rate regional bulk corridors cut transit delays and reduce post-harvest spoilage.',
+      icon: Truck,
+    },
+  ];
+
   return (
     <section id="about" className="py-10 sm:py-14 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
+      {/* Executive About Header */}
+      <div className="mb-6 sm:mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="max-w-3xl">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs font-semibold tracking-wide mb-3 border border-emerald-200/60 dark:border-emerald-800/40">
+            <Sprout className="w-3.5 h-3.5" />
+            <span>About AgriMarket</span>
+          </div>
+          <h2 className="text-xl xs:text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#11382B] dark:text-[#E8F7EE] tracking-tight">
+            Building a Transparent Agricultural Economy for Ethiopia
+          </h2>
+          <p className="mt-2 text-xs sm:text-base text-[#4A675B] dark:text-[#88A89A] leading-relaxed">
+            AgriMarket connects verified regional producers directly with households, retailers, and food businesses — combining real-time price visibility, secure Chapa settlements, and accountable local and inter-city delivery.
+          </p>
+        </div>
+
+        <Link
+          href="/about"
+          prefetch={false}
+          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#075C3B] dark:text-[#10B981] hover:underline shrink-0"
+        >
+          <span>Read Full About &amp; Mission</span>
+          <ArrowRight className="w-4 h-4" />
+        </Link>
+      </div>
+
+      {/* Main Impact Showcase Card */}
       <div className="rounded-2xl sm:rounded-3xl overflow-hidden border border-[#D5E3DB] dark:border-[#1E3A2F] shadow-sm grid grid-cols-1 lg:grid-cols-12 min-h-[260px] transition-colors">
         {/* Left Side: Farm Field Background with single floating Stats Box */}
         <div
@@ -31,14 +96,14 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading
               Trusted by Farmers, Buyers &amp; Communities
             </h3>
             <p className="text-[11px] sm:text-sm text-[#4A675B] dark:text-[#88A89A] mt-1 mb-4 sm:mb-6">
-              We're building a transparent, resilient agricultural economy across Ethiopia, one transaction at a time.
+              Real-time platform activity measured directly from verified transactions and regional agricultural hubs.
             </p>
 
             {/* 4 Stats Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 xs:gap-3 sm:gap-5 pt-3 border-t border-[#EDF3EF] dark:border-[#1E3A2F]">
               {/* Stat 1 */}
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#2E7D32] dark:text-[#34D399] shrink-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] shrink-0">
                   <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
@@ -53,7 +118,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading
 
               {/* Stat 2 */}
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#2E7D32] dark:text-[#34D399] shrink-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] shrink-0">
                   <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
@@ -68,7 +133,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading
 
               {/* Stat 3 */}
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#2E7D32] dark:text-[#34D399] shrink-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] shrink-0">
                   <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
@@ -83,7 +148,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading
 
               {/* Stat 4 */}
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#2E7D32] dark:text-[#34D399] shrink-0">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] shrink-0">
                   <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
@@ -117,20 +182,180 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({ stats, loading
             More Than a Marketplace
           </h3>
           <p className="mt-2 text-xs sm:text-sm text-[#A5D6A7] dark:text-[#8ECFB0] leading-relaxed">
-            We empower local farmers, support rural communities, and bring fresh, healthy food to every household and culinary business.
+            We empower local farmers, strengthen rural livelihoods, and bring verified harvests directly to households and food businesses across Ethiopia.
           </p>
 
-          <div className="mt-5 sm:mt-6">
+          <div className="mt-5 sm:mt-6 flex flex-wrap items-center gap-2.5">
             <button
-              onClick={onLearnMore}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full border border-white/40 hover:border-white text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer"
+              type="button"
+              onClick={() => setImpactModalOpen(true)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
             >
               <span>Our Impact</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            {onLearnMore ? (
+              <button
+                type="button"
+                onClick={onLearnMore}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-white/35 hover:border-white text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <span>About Us</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
+
+      {/* About Pillars Strip */}
+      <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4">
+        {pillars.map((pillar) => {
+          const IconComp = pillar.icon;
+          return (
+            <div
+              key={pillar.title}
+              className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] shadow-2xs transition-colors"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] mb-3">
+                <IconComp className="w-4 h-4" />
+              </div>
+              <h4 className="text-sm sm:text-base font-bold text-[#11382B] dark:text-[#EDF7F1]">
+                {pillar.title}
+              </h4>
+              <p className="mt-1.5 text-xs text-[#527063] dark:text-[#88A89A] leading-relaxed">
+                {pillar.desc}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Interactive Impact & Regional Coverage Modal */}
+      {impactModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="agrimarket-impact-modal-title"
+        >
+          <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-gray-100 dark:border-white/10 max-w-2xl w-full p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 pb-4 border-b border-gray-100 dark:border-white/10">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#075C3B] dark:bg-emerald-950 dark:text-[#10B981] flex items-center justify-center shrink-0">
+                  <Sprout className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3
+                    id="agrimarket-impact-modal-title"
+                    className="font-extrabold text-base sm:text-lg text-[#11382B] dark:text-[#E8F7EE]"
+                  >
+                    AgriMarket Impact &amp; Regional Reach
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Live metrics from verified farmers, buyers, active listings, and regional trade hubs.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImpactModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer"
+                aria-label="Close impact dialog"
+              >
+                <X className="w-5 h-5 text-gray-500" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
+                  {stats ? stats.verifiedFarmersCount.toLocaleString() : '—'}
+                </div>
+                <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
+                  Verified Farmers
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
+                  {stats ? stats.activeBuyersCount.toLocaleString() : '—'}
+                </div>
+                <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
+                  Registered Buyers
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
+                  {stats ? stats.totalProductsCount.toLocaleString() : '—'}
+                </div>
+                <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
+                  Active Listings
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
+                <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
+                  {stats?.deliverySuccessRatePct !== null && stats?.deliverySuccessRatePct !== undefined
+                    ? `${stats.deliverySuccessRatePct}%`
+                    : stats
+                    ? stats.activeCitiesCount.toLocaleString()
+                    : '—'}
+                </div>
+                <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
+                  {stats?.deliverySuccessRatePct !== null && stats?.deliverySuccessRatePct !== undefined
+                    ? 'Delivery Success'
+                    : 'Active Cities'}
+                </div>
+              </div>
+            </div>
+
+            {cities.length > 0 && (
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                  Active Ethiopian Agricultural Hubs ({cities.length})
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-48 overflow-y-auto pr-1">
+                  {cities.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between p-3 rounded-xl bg-gray-50 dark:bg-[#11241B] border border-gray-100 dark:border-white/5"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <MapPin className="w-4 h-4 text-[#075C3B] dark:text-[#10B981] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-gray-900 dark:text-white truncate">{c.name}</div>
+                          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{c.region}</div>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] shrink-0">
+                        {c.activeFarmersCount} {c.activeFarmersCount === 1 ? 'farmer' : 'farmers'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-gray-100 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setImpactModalOpen(false)}
+                className="px-4 py-2 rounded-full border border-gray-200 dark:border-white/15 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 cursor-pointer"
+              >
+                Close
+              </button>
+              <Link
+                href="/about#impact"
+                prefetch={false}
+                onClick={() => setImpactModalOpen(false)}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors"
+              >
+                <span>Open Full About &amp; Impact Report</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

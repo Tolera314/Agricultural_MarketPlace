@@ -210,3 +210,262 @@ test('sanitizeRedirectPath and getDashboardRouteForUser preserve safe buyer chec
     '/onboarding/farmer'
   );
 });
+
+test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), and CtaBanner Learn More render cleanly', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { Hero } = await import('../components/landing/Hero.tsx');
+  const { CommunityImpact } = await import('../components/landing/CommunityImpact.tsx');
+  const { CtaBanner } = await import('../components/landing/CtaBanner.tsx');
+
+  const heroHtml = renderToStaticMarkup(
+    React.createElement(Hero, {
+      trendingProducts: [
+        {
+          listingId: 'prod-1',
+          productName: 'Red Tomatoes',
+          categoryName: 'Vegetables',
+          unit: 'kg',
+          minPrice: 45,
+          maxPrice: 60,
+          listingsCount: 4,
+          orderCount: 12,
+          cityName: 'Bishoftu',
+          qualityGrade: 'A',
+        },
+        {
+          listingId: 'prod-2',
+          productName: 'Red Onions',
+          categoryName: 'Vegetables',
+          unit: 'kg',
+          minPrice: 70,
+          maxPrice: 85,
+          listingsCount: 3,
+          orderCount: 8,
+          cityName: 'Adama',
+          qualityGrade: 'A',
+        },
+        {
+          listingId: 'prod-3',
+          productName: 'White Teff',
+          categoryName: 'Grains',
+          unit: 'quintal',
+          minPrice: 9200,
+          maxPrice: 9600,
+          listingsCount: 2,
+          orderCount: 5,
+          cityName: 'Hawassa',
+          qualityGrade: 'A',
+        },
+      ],
+      onSelectSuggestion: () => {},
+      onExploreClick: () => {},
+      onStartSellingClick: () => {},
+    })
+  );
+
+  assert.match(heroHtml, /Live Market Trends/);
+  assert.match(heroHtml, /1\/3/);
+  assert.match(heroHtml, /Red Tomatoes/);
+  assert.match(heroHtml, /Red Onions/);
+  assert.match(heroHtml, /White Teff/);
+  assert.match(heroHtml, /4 live/);
+  assert.match(heroHtml, /hero_farm_bg\.jpg/);
+  assert.ok(!heroHtml.includes('>Listing<'), 'Listing link button should be removed from trend card');
+
+  const noDemandTrendsHtml = renderToStaticMarkup(
+    React.createElement(Hero, {
+      trendingProducts: [
+        {
+          listingId: 'prod-1',
+          productName: 'Teff',
+          categoryName: 'Grains',
+          unit: 'kg',
+          minPrice: 120,
+          maxPrice: 120,
+          listingsCount: 2,
+          orderCount: 0,
+          trendSignal: 'Multi-Farm Supply',
+          cityName: 'Addis Ababa',
+          qualityGrade: 'A',
+        },
+        {
+          listingId: 'prod-2',
+          productName: 'Green Peppers',
+          categoryName: 'Vegetables',
+          unit: 'kg',
+          minPrice: 75,
+          maxPrice: 75,
+          listingsCount: 1,
+          orderCount: 0,
+          trendSignal: 'Fresh Harvest',
+          cityName: 'Hawassa',
+          qualityGrade: 'A',
+        },
+      ],
+      onSelectSuggestion: () => {},
+      onExploreClick: () => {},
+      onStartSellingClick: () => {},
+    })
+  );
+  assert.match(noDemandTrendsHtml, /Fresh Market Watch/);
+  assert.match(noDemandTrendsHtml, /Multi-Farm Supply/);
+
+  const emptyTrendsHtml = renderToStaticMarkup(
+    React.createElement(Hero, {
+      trendingProducts: [],
+      featuredMarketPrice: null,
+      overviewLoading: false,
+      onSelectSuggestion: () => {},
+      onExploreClick: () => {},
+      onStartSellingClick: () => {},
+    })
+  );
+  assert.match(emptyTrendsHtml, /Verified Harvest Catalog/);
+
+  const aboutHtml = renderToStaticMarkup(
+    React.createElement(CommunityImpact, {
+      stats: {
+        verifiedFarmersCount: 28,
+        activeBuyersCount: 140,
+        activeCitiesCount: 7,
+        totalProductsCount: 95,
+        deliverySuccessRatePct: 98,
+        finishedDeliveriesCount: 50,
+      },
+      cities: [
+        {
+          id: 'c1',
+          name: 'Addis Ababa',
+          region: 'Addis Ababa',
+          latitude: 9.03,
+          longitude: 38.74,
+          activeFarmersCount: 12,
+        },
+      ],
+      onLearnMore: () => {},
+    })
+  );
+
+  assert.match(aboutHtml, /About AgriMarket/);
+  assert.match(aboutHtml, /Our Impact/);
+  assert.match(aboutHtml, /Direct Farm-Gate Value/);
+  assert.match(aboutHtml, /Read Full About/);
+
+  const ctaHtml = renderToStaticMarkup(
+    React.createElement(CtaBanner, {
+      onGetStarted: () => {},
+    })
+  );
+
+  assert.match(ctaHtml, /Get Started/);
+  assert.match(ctaHtml, /Learn More/);
+  assert.match(ctaHtml, /href="\/about"/);
+});
+
+test('CategoryManagementPanel, ShopByCategory, and Header render category governance and navigation links', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime.js');
+  const { PathnameContext } = await import('next/dist/shared/lib/hooks-client-context.shared-runtime.js');
+  const { AuthProvider } = await import('../context/AuthContext.tsx');
+  const { CartProvider } = await import('../context/CartContext.tsx');
+  const { LanguageProvider } = await import('../context/LanguageContext.tsx');
+  const { ThemeProvider } = await import('../context/ThemeContext.tsx');
+  const { CategoryManagementPanel } = await import('../components/admin/CategoryManagementPanel.tsx');
+  const { ShopByCategory } = await import('../components/landing/ShopByCategory.tsx');
+  const { Header } = await import('../components/layout/Header.tsx');
+
+  const adminHtml = renderToStaticMarkup(
+    React.createElement(CategoryManagementPanel, { mode: 'admin' })
+  );
+  assert.match(adminHtml, /Marketplace Categories/);
+  assert.match(adminHtml, /Add Category/);
+  assert.match(adminHtml, /Active Storefront/);
+
+  const superHtml = renderToStaticMarkup(
+    React.createElement(CategoryManagementPanel, { mode: 'superadmin' })
+  );
+  assert.match(superHtml, /Marketplace Categories/);
+  assert.match(superHtml, /Live Active Listings/);
+
+  const shopCategoryHtml = renderToStaticMarkup(
+    React.createElement(ShopByCategory, {
+      selectedCategory: 'all',
+      onSelectCategory: () => {},
+    })
+  );
+  assert.match(shopCategoryHtml, /Shop by Category/);
+  assert.match(shopCategoryHtml, /Open Marketplace Sidebar/);
+  assert.match(shopCategoryHtml, /href="\/products"/);
+
+  const mockRouter = {
+    back: () => {},
+    forward: () => {},
+    refresh: () => {},
+    push: () => {},
+    replace: () => {},
+    prefetch: () => Promise.resolve(),
+  };
+
+  const headerHtml = renderToStaticMarkup(
+    React.createElement(
+      AppRouterContext.Provider,
+      { value: mockRouter },
+      React.createElement(
+        PathnameContext.Provider,
+        { value: '/about' },
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(
+            AuthProvider,
+            null,
+            React.createElement(
+              LanguageProvider,
+              null,
+              React.createElement(
+                CartProvider,
+                null,
+                React.createElement(Header, {})
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.match(headerHtml, /AgriMarket/);
+  assert.match(headerHtml, /Marketplace/);
+  assert.match(headerHtml, /Farmers/);
+  assert.match(headerHtml, /About/);
+
+  const { AuthSplitLayout } = await import('../components/auth/AuthSplitLayout.tsx');
+  const loginSplitHtml = renderToStaticMarkup(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(
+            AuthSplitLayout,
+            {
+              imageSide: 'left',
+              headlineTop: 'Welcome back to',
+              headlineHighlight: 'marketplace.',
+              tagline: 'Fresh produce.',
+            },
+            React.createElement('div', null, 'Sign in form')
+          )
+        )
+      )
+    )
+  );
+  assert.match(loginSplitHtml, /hero_farm_bg\.jpg/);
+  assert.match(loginSplitHtml, /lg:order-1/);
+  assert.match(loginSplitHtml, /object-contain/);
+});

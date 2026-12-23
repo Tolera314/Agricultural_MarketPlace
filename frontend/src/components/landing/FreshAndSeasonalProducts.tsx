@@ -16,6 +16,7 @@ interface FeaturedProductItem {
   farmerName: string;
   farmName: string;
   categoryTag: string;
+  categorySlug?: string | null;
   distanceKm: number;
   pricePerKg: number;
   rating: number;
@@ -24,6 +25,7 @@ interface FeaturedProductItem {
   description: string;
   unit: string;
   stockQuantity: number;
+  harvestDate?: string | null;
   originCity?: string;
   intercityEligible?: boolean;
   isOrganic?: boolean;
@@ -74,14 +76,16 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
           farmerName: p.farmerName || p.farmer?.fullName || p.farmerProfile?.farmName || 'Verified Regional Producer',
           farmName: p.farmName || p.farmerProfile?.farmName || p.farmerName || 'Family Farm',
           categoryTag: p.categoryName || 'Fresh Produce',
+          categorySlug: p.categorySlug ?? null,
           distanceKm: typeof p.distanceKm === 'number' ? Number(p.distanceKm.toFixed(1)) : 0,
           pricePerKg: Number(p.pricePerUnit || p.price || 0),
           rating: typeof p.rating === 'number' ? p.rating : 0,
           reviewsCount: p.reviewsCount ?? 0,
-          image: p.imageUrl || p.images?.[0]?.url || p.images?.[0]?.imageUrl || '/images/prod_tomatoes.jpg',
+          image: p.imageUrl || p.images?.[0]?.url || p.images?.[0]?.imageUrl || '/images/cat_vegetables.jpg',
           description: p.description || '',
           unit: p.unit || 'kg',
           stockQuantity: p.availableStock ?? p.stockQuantity ?? 0,
+          harvestDate: p.harvestDate ?? null,
           originCity: p.originCity,
           intercityEligible: Boolean(p.intercityEligible),
           isOrganic: Boolean(p.isOrganic),
@@ -149,7 +153,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
   const createProduct = (item: FeaturedProductItem): Product => ({
     id: item.id,
     name: item.name,
-    category: 'vegetables',
+    category: item.categorySlug || item.categoryTag || 'produce',
     farmerId: item.farmerId,
     farmerName: item.farmerName,
     farmName: item.farmName,
@@ -158,7 +162,13 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
     unit: item.unit || 'kg',
     availableQty: item.stockQuantity,
     minimumOrder: 1,
-    harvestDate: 'Fresh Harvest',
+    harvestDate: item.harvestDate
+      ? new Date(item.harvestDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : 'Available Now',
     cultivationMethod: item.isOrganic ? 'Certified Organic' : 'Heirloom / Natural',
     originCity: item.originCity || 'Ethiopia',
     isIntercityEligible: Boolean(item.intercityEligible),
@@ -367,7 +377,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
                   <button
                     type="button"
                     onClick={(e) => handleAdd(prod, e)}
-                    className="py-2 px-1.5 rounded-lg sm:rounded-xl border border-[#2E7D32] dark:border-[#34D399] text-[#2E7D32] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#163327] text-[10px] sm:text-xs font-semibold tracking-wide transition-all flex items-center justify-center gap-1 cursor-pointer"
+                    className="py-2 px-1.5 rounded-lg sm:rounded-xl border border-[#075C3B] dark:border-[#10B981] text-[#075C3B] dark:text-[#10B981] hover:bg-[#E8F5E9] dark:hover:bg-[#163327] text-[10px] sm:text-xs font-semibold tracking-wide transition-all flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <ShoppingBag className="w-3 h-3" />
                     <span>Cart</span>
@@ -376,7 +386,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
                   <button
                     type="button"
                     onClick={(e) => handleBuyNow(prod, e)}
-                    className="py-2 px-1.5 rounded-lg sm:rounded-xl bg-[#2E7D32] hover:bg-[#1B5E20] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-[10px] sm:text-xs font-semibold tracking-wide transition-all flex items-center justify-center gap-1 shadow-xs hover:shadow cursor-pointer"
+                    className="py-2 px-1.5 rounded-lg sm:rounded-xl bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] text-[10px] sm:text-xs font-semibold tracking-wide transition-all flex items-center justify-center gap-1 shadow-xs hover:shadow cursor-pointer"
                   >
                     <Zap className="w-3 h-3 fill-current" />
                     <span>Buy</span>

@@ -171,6 +171,17 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
               <Truck className="w-3.5 h-3.5" />
               <span>Delivery &amp; Freight Portal</span>
             </Link>
+
+            {onLearnMore ? (
+              <button
+                type="button"
+                onClick={onLearnMore}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#075C3B] dark:text-[#34D399] hover:underline px-2 py-2 cursor-pointer"
+              >
+                <span>Learn More About Escrow &amp; Hubs</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : null}
           </div>
         </div>
 

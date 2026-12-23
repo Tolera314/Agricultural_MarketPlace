@@ -82,6 +82,8 @@ export const Header: React.FC<HeaderProps> = ({
       setActiveTab('products');
     } else if (pathname === '/farmers' || pathname.startsWith('/farmers/')) {
       setActiveTab('farmers');
+    } else if (pathname === '/about' || pathname.startsWith('/about/')) {
+      setActiveTab('about');
     } else if (pathname === '/') {
       setActiveTab('home');
     }

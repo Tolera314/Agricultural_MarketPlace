@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Database,
   Headphones,
+  Tags,
   X,
 } from 'lucide-react';
 
@@ -32,6 +33,7 @@ export const SUPERADMIN_NAV_ITEMS: NavItem[] = [
   { nameKey: 'superadmin.nav.usersRoles', href: '/dashboard/superadmin/users', icon: Users },
   { nameKey: 'superadmin.nav.systemSettings', href: '/dashboard/superadmin/settings', icon: Settings },
   { nameKey: 'superadmin.nav.regionsMarkets', href: '/dashboard/superadmin/markets', icon: Globe },
+  { nameKey: 'admin.nav.categories', href: '/dashboard/superadmin/categories', icon: Tags },
   { nameKey: 'superadmin.nav.intercityRoutes', href: '/dashboard/superadmin/routes', icon: ArrowLeftRight },
   { nameKey: 'superadmin.nav.commissionsFees', href: '/dashboard/superadmin/commissions', icon: Percent },
   { nameKey: 'superadmin.nav.transactionLimits', href: '/dashboard/superadmin/transaction-limits', icon: SlidersHorizontal },

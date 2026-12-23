@@ -111,6 +111,7 @@ export const EN_DICTIONARY = {
   'common.closeMenu': 'Close menu',
   'admin.nav.dashboard': 'Dashboard',
   'admin.nav.productManagement': 'Product Management',
+  'admin.nav.categories': 'Categories',
   'admin.nav.buyers': 'Buyers',
   'admin.nav.deliveryWorkers': 'Delivery Workers',
   'admin.nav.orders': 'Orders',

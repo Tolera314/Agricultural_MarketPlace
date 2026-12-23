@@ -112,6 +112,7 @@ export const AM_DICTIONARY: TranslationDictionary = {
   'common.closeMenu': 'ምናሌ ዝጋ',
   'admin.nav.dashboard': 'ዳሽቦርድ',
   'admin.nav.productManagement': 'የምርት አስተዳደር',
+  'admin.nav.categories': 'ምድቦች',
   'admin.nav.buyers': 'ገዢዎች',
   'admin.nav.deliveryWorkers': 'የማድረሻ ሰራተኞች',
   'admin.nav.orders': 'ትዕዛዞች',
