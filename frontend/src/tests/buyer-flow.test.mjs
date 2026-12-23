@@ -265,12 +265,11 @@ test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), 
   );
 
   assert.match(heroHtml, /Live Market Trends/);
-  assert.match(heroHtml, /1\/3/);
   assert.match(heroHtml, /Red Tomatoes/);
-  assert.match(heroHtml, /Red Onions/);
-  assert.match(heroHtml, /White Teff/);
   assert.match(heroHtml, /4 live/);
   assert.match(heroHtml, /hero_farm_bg\.jpg/);
+  assert.ok(!heroHtml.includes('Previous trending product'), 'Chevrons should be removed from auto-sliding trend card');
+  assert.ok(!heroHtml.includes('animate-pulse'), 'Animated dot should be removed from Live badge');
   assert.ok(!heroHtml.includes('>Listing<'), 'Listing link button should be removed from trend card');
 
   const noDemandTrendsHtml = renderToStaticMarkup(
