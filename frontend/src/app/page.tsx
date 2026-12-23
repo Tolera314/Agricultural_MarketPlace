@@ -19,10 +19,13 @@ import {
 import { MarketLocation, Product, PublicMarketplaceOverview } from '@/types';
 import { buyerApi } from '@/lib/buyerApi';
 import { useCart } from '@/context/CartContext';
+import { useAutoLocation } from '@/hooks/useAutoLocation';
+import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 
 export default function Home() {
   const router = useRouter();
   const { cart, addToCart, updateQuantity, removeItem, clearCart, isCartDrawerOpen, setIsCartDrawerOpen, totalCartCount } = useCart();
+  const autoGeo = useAutoLocation();
 
   const [overview, setOverview] = useState<PublicMarketplaceOverview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -157,7 +160,11 @@ export default function Home() {
         />
 
         {/* 3. Verified Farmers Directory Preview + Search / Near Me */}
-        <VerifiedFarmers cities={overview?.cities ?? []} />
+        <VerifiedFarmers
+          cities={overview?.cities ?? []}
+          userCoords={autoGeo.coords}
+          onRequestLocation={autoGeo.requestAndEnableLocation}
+        />
 
         {/* 4. Shop by Category */}
         <ShopByCategory
@@ -177,6 +184,7 @@ export default function Home() {
         <FreshAndSeasonalProducts
           searchQuery={searchQuery}
           selectedCategory={selectedCategory}
+          userCoords={autoGeo.coords}
           onClearFilters={() => {
             setSearchQuery('');
             setSelectedCategory('all');
@@ -226,6 +234,20 @@ export default function Home() {
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}
+      />
+
+      {/* 12. Auto Location Check & Nearest Farmers Popup */}
+      <NearestFarmersPopup
+        coords={autoGeo.coords}
+        status={autoGeo.status}
+        permissionState={autoGeo.permissionState}
+        error={autoGeo.error}
+        enablePromptOpen={autoGeo.enablePromptOpen}
+        nearestPopupOpen={autoGeo.nearestPopupOpen}
+        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
+        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
+        onCloseNearestPopup={autoGeo.closeNearestPopup}
+        onBrowseNearestProducts={() => handleScrollTo('products')}
       />
     </div>
   );

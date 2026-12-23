@@ -21,6 +21,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
+import { useAutoLocation } from '@/hooks/useAutoLocation';
+import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 
 interface DisplayFarmer extends VerifiedFarmerCardData {
   distanceDisplay: string;
@@ -30,6 +32,7 @@ interface DisplayFarmer extends VerifiedFarmerCardData {
 export default function FarmersDirectoryPage() {
   const router = useRouter();
   const { isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
+  const autoGeo = useAutoLocation();
 
   const { user, isAuthenticated } = useAuth();
   const [farmers, setFarmers] = useState<DisplayFarmer[]>([]);
@@ -103,33 +106,33 @@ export default function FarmersDirectoryPage() {
   };
 
   useEffect(() => {
-    loadFarmers();
-  }, []);
+    if (autoGeo.coords) {
+      const next = { lat: autoGeo.coords.latitude, lng: autoGeo.coords.longitude };
+      setCoords(next);
+      setGpsStatus('Ranked from your live GPS location');
+      void loadFarmers(next);
+      return;
+    }
+    void loadFarmers();
+  }, [autoGeo.coords]);
 
-  const handleToggleGps = () => {
+  const handleToggleGps = async () => {
     if (coords) {
       setCoords(null);
       setGpsStatus(null);
-      loadFarmers(null);
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('GPS is unavailable in this browser.');
+      void loadFarmers(null);
       return;
     }
     setGpsStatus('Locating...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setCoords(next);
-        setGpsStatus('Ranked from your GPS location');
-        loadFarmers(next);
-      },
-      () => {
-        setGpsStatus('Location permission denied. Using default market center.');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    const detected = await autoGeo.requestAndEnableLocation();
+    if (detected) {
+      const next = { lat: detected.latitude, lng: detected.longitude };
+      setCoords(next);
+      setGpsStatus('Ranked from your GPS location');
+      void loadFarmers(next);
+    } else {
+      setGpsStatus('Location access disabled. Please enable GPS to locate nearest farmers.');
+    }
   };
 
   const cityCounts = React.useMemo(() => {
@@ -349,6 +352,19 @@ export default function FarmersDirectoryPage() {
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}
+      />
+
+      {/* 5. Auto Location & Nearest Farmers Popup */}
+      <NearestFarmersPopup
+        coords={autoGeo.coords}
+        status={autoGeo.status}
+        permissionState={autoGeo.permissionState}
+        error={autoGeo.error}
+        enablePromptOpen={autoGeo.enablePromptOpen}
+        nearestPopupOpen={autoGeo.nearestPopupOpen}
+        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
+        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
+        onCloseNearestPopup={autoGeo.closeNearestPopup}
       />
     </div>
   );

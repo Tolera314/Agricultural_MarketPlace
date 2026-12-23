@@ -83,8 +83,12 @@ export default function DriverDashboardScreen() {
   const availability = String(profile?.availability || 'OFFLINE').toUpperCase();
   const pendingCod = metrics?.pendingCodBalance ?? 0;
 
+  const shouldTrackDriver = Boolean(
+    availability === 'ONLINE' ||
+      (active?.id && ACTIVE_STATUSES.includes(activeStatus))
+  );
   const tracker = useDriverLocationTracker({
-    enabled: Boolean(active?.id && ACTIVE_STATUSES.includes(activeStatus)),
+    enabled: shouldTrackDriver,
     deliveryJobId: active?.id,
   });
 
@@ -200,6 +204,33 @@ export default function DriverDashboardScreen() {
             onPress={() => router.push('/(onboarding)/verification-status')}
           />
 
+          {(!tracker.lastCoords || tracker.permissionStatus === 'denied') ? (
+            <View style={styles.permBanner}>
+              <Ionicons
+                name={tracker.permissionStatus === 'denied' ? 'warning-outline' : 'navigate-outline'}
+                size={18}
+                color="#92400E"
+              />
+              <Text style={styles.permText}>
+                {tracker.permissionStatus === 'denied'
+                  ? 'Location permission is turned off. Enable GPS so dispatch can match you to nearest farm pickups.'
+                  : 'Checking GPS fix so dispatch knows you are the nearest courier for upcoming pickups.'}
+              </Text>
+              <TouchableOpacity
+                style={[styles.permBtn, { backgroundColor: theme.primary }]}
+                onPress={() =>
+                  tracker.permissionStatus === 'denied'
+                    ? void Linking.openSettings()
+                    : void tracker.captureAndSendNow().catch(() => {})
+                }
+              >
+                <Text style={[styles.permBtnText, { color: theme.primaryOnDarkText }]}>
+                  {tracker.permissionStatus === 'denied' ? 'Settings' : 'Enable GPS'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           <View style={styles.kpiGrid}>
             <KpiTile
               label="Active Job"
@@ -291,20 +322,6 @@ export default function DriverDashboardScreen() {
                   backgroundActive={tracker.backgroundEnabled}
                 />
               </View>
-              {tracker.permissionStatus === 'denied' && (
-                <View style={styles.permBanner}>
-                  <Ionicons name="warning-outline" size={16} color="#92400E" />
-                  <Text style={styles.permText}>
-                    Location permission is turned off. Open settings to share live route progress.
-                  </Text>
-                  <TouchableOpacity
-                    style={[styles.permBtn, { backgroundColor: theme.primary }]}
-                    onPress={() => void Linking.openSettings()}
-                  >
-                    <Text style={[styles.permBtnText, { color: theme.primaryOnDarkText }]}>Settings</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
               <LiveTrackingMap deliveryId={active.id} orderId={active.orderId} height={210} />
             </View>
           ) : (

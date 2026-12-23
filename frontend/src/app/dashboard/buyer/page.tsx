@@ -65,6 +65,8 @@ import { formatDistanceRangeKm, formatProductLocationRange } from '@/lib/distanc
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
+import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
+import { useAutoLocation } from '@/hooks/useAutoLocation';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import {
   LocationMap,
@@ -324,6 +326,7 @@ function BuyerDashboardContent(props: any) {
 
   // PostGIS Radius Search & Discovery Map for Buyer Overview
   const buyerGeo = useGeolocation();
+  const buyerAutoGeo = useAutoLocation();
   const [searchRadiusKm, setSearchRadiusKm] = useState<number>(10);
   const [postgisFarmers, setPostgisFarmers] = useState<NearbyFarmerItem[] | null>(null);
   const [loadingNearbyMap, setLoadingNearbyMap] = useState(false);
@@ -462,8 +465,10 @@ function BuyerDashboardContent(props: any) {
     setIsLoading(true);
     try {
       // 1. Dashboard Overview & Full Order History
+      const lat = buyerAutoGeo.coords?.latitude ?? buyerGeo.coordinates?.latitude;
+      const lng = buyerAutoGeo.coords?.longitude ?? buyerGeo.coordinates?.longitude;
       const [dashRes, ordersRes] = await Promise.all([
-        buyerApi.getDashboard().catch(() => null),
+        buyerApi.getDashboard(lat, lng).catch(() => null),
         buyerApi.getOrders().catch(() => null),
       ]);
       if (dashRes?.data) {
@@ -477,7 +482,7 @@ function BuyerDashboardContent(props: any) {
 
       // 2. Products with nearest-first default & real category catalog
       const [prodRes, catRes] = await Promise.all([
-        buyerApi.searchProducts({ sortBy: 'distance' }).catch(() => null),
+        buyerApi.searchProducts({ sortBy: 'distance', lat, lng }).catch(() => null),
         buyerApi.getCategories().catch(() => null),
       ]);
       if (prodRes?.data) setProducts(prodRes.data);
@@ -532,6 +537,13 @@ function BuyerDashboardContent(props: any) {
     fetchAllData();
   }, [fetchAllData]);
 
+  useEffect(() => {
+    const activeCoords = buyerAutoGeo.coords ?? buyerGeo.coordinates;
+    if (activeCoords) {
+      void runNearbyFarmerRadiusSearch(activeCoords, searchRadiusKm);
+    }
+  }, [buyerAutoGeo.coords, buyerGeo.coordinates, runNearbyFarmerRadiusSearch, searchRadiusKm]);
+
   // Handle return redirect from Chapa Gateway payment (never trust redirect param alone; always verify via backend)
   useEffect(() => {
     const txRef = searchParams.get('tx_ref');
@@ -564,9 +576,12 @@ function BuyerDashboardContent(props: any) {
   useEffect(() => {
     const fetchFiltered = async () => {
       try {
+        const activeCoords = buyerAutoGeo.coords ?? buyerGeo.coordinates;
         const res = await buyerApi.searchProducts({
           search: searchQuery,
           category: selectedCategory === 'all' ? undefined : selectedCategory,
+          lat: activeCoords?.latitude,
+          lng: activeCoords?.longitude,
           sortBy,
         });
         if (Array.isArray(res?.data)) {
@@ -577,7 +592,7 @@ function BuyerDashboardContent(props: any) {
       }
     };
     fetchFiltered();
-  }, [searchQuery, selectedCategory, sortBy]);
+  }, [searchQuery, selectedCategory, sortBy, buyerAutoGeo.coords, buyerGeo.coordinates]);
 
   // ─── Cart Management ─────────────────────────────────────────
   const addToCart = (product: any, quantity = 1) => {
@@ -1547,16 +1562,14 @@ function BuyerDashboardContent(props: any) {
                   </div>
 
                   <LocationPermission
-                    status={buyerGeo.status}
-                    permissionState={buyerGeo.permissionState}
-                    error={buyerGeo.error}
-                    accuracy={buyerGeo.coordinates?.accuracy ?? null}
+                    status={buyerGeo.coordinates ? buyerGeo.status : buyerAutoGeo.status}
+                    permissionState={buyerGeo.coordinates ? buyerGeo.permissionState : buyerAutoGeo.permissionState}
+                    error={buyerGeo.error ?? buyerAutoGeo.error}
+                    accuracy={(buyerGeo.coordinates ?? buyerAutoGeo.coords)?.accuracy ?? null}
                     onRequestLocation={async () => {
-                      try {
-                        const coords = await buyerGeo.requestLocation();
-                        await runNearbyFarmerRadiusSearch(coords, searchRadiusKm);
-                      } catch {
-                        // Error state displayed in LocationPermission
+                      const detected = await buyerAutoGeo.requestAndEnableLocation();
+                      if (detected) {
+                        await runNearbyFarmerRadiusSearch(detected, searchRadiusKm);
                       }
                     }}
                     title="Discover Farms Near You"
@@ -1564,11 +1577,13 @@ function BuyerDashboardContent(props: any) {
                     compact
                   />
 
-                  {buyerGeo.coordinates && (
+                  {(buyerGeo.coordinates ?? buyerAutoGeo.coords) && (() => {
+                    const activeCoords = (buyerGeo.coordinates ?? buyerAutoGeo.coords)!;
+                    return (
                     <LocationMap
-                      center={buyerGeo.coordinates}
+                      center={activeCoords}
                       boundsPoints={[
-                        buyerGeo.coordinates,
+                        activeCoords,
                         ...(postgisFarmers || []).map((f) => ({
                           latitude: f.farmLatitude,
                           longitude: f.farmLongitude,
@@ -1579,14 +1594,14 @@ function BuyerDashboardContent(props: any) {
                       caption={`${(postgisFarmers || []).length} farm(s) within ${searchRadiusKm} km straight-line radius`}
                     >
                       <RadiusCircle
-                        latitude={buyerGeo.coordinates.latitude}
-                        longitude={buyerGeo.coordinates.longitude}
+                        latitude={activeCoords.latitude}
+                        longitude={activeCoords.longitude}
                         radiusKm={searchRadiusKm}
                       />
                       <UserLocationMarker
-                        latitude={buyerGeo.coordinates.latitude}
-                        longitude={buyerGeo.coordinates.longitude}
-                        accuracyMeters={buyerGeo.coordinates.accuracy}
+                        latitude={activeCoords.latitude}
+                        longitude={activeCoords.longitude}
+                        accuracyMeters={activeCoords.accuracy}
                       />
                       {(postgisFarmers || []).map((pf) => (
                         <FarmerMapMarker
@@ -1604,7 +1619,8 @@ function BuyerDashboardContent(props: any) {
                         />
                       ))}
                     </LocationMap>
-                  )}
+                    );
+                  })()}
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                     {(postgisFarmers && postgisFarmers.length > 0
@@ -1909,7 +1925,7 @@ function BuyerDashboardContent(props: any) {
               </div>
 
               {/* Product Cards Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
                 {products.map((prod) => (
                   <ProductShowcaseCard
                     key={prod.id}
@@ -2161,7 +2177,7 @@ function BuyerDashboardContent(props: any) {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
                 {savedFarmers.length === 0 ? (
                   <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
                     <p className="text-sm font-bold text-[#1E2923] dark:text-white">No saved farmers yet</p>
@@ -2252,7 +2268,7 @@ function BuyerDashboardContent(props: any) {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
                 {favorites.length === 0 ? (
                   <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
                     <p className="text-sm font-bold text-[#1E2923] dark:text-white">No favorite produce saved yet</p>
@@ -4011,6 +4027,24 @@ function BuyerDashboardContent(props: any) {
         onOpenMenu={() => setSidebarOpen(true)}
         cartCount={totalCartCount}
         activeOrdersCount={orders.filter((o: any) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED').length}
+      />
+
+      {/* Auto Location Check & Nearest Farmers Popup */}
+      <NearestFarmersPopup
+        coords={buyerGeo.coordinates ?? buyerAutoGeo.coords}
+        status={buyerGeo.coordinates ? buyerGeo.status : buyerAutoGeo.status}
+        permissionState={buyerGeo.coordinates ? buyerGeo.permissionState : buyerAutoGeo.permissionState}
+        error={buyerGeo.error ?? buyerAutoGeo.error}
+        enablePromptOpen={buyerAutoGeo.enablePromptOpen}
+        nearestPopupOpen={buyerAutoGeo.nearestPopupOpen}
+        onEnableLocation={() => void buyerAutoGeo.requestAndEnableLocation()}
+        onDismissEnablePrompt={buyerAutoGeo.dismissEnablePrompt}
+        onCloseNearestPopup={buyerAutoGeo.closeNearestPopup}
+        onBrowseNearestProducts={() => {
+          setSortBy('distance');
+          navigateToTab('products');
+        }}
+        onTalkWithFarmer={(farmerId) => handleStartChatWithFarmer(farmerId)}
       />
     </div>
   );

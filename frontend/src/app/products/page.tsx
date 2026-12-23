@@ -21,6 +21,8 @@ import { formatDistanceRangeKm } from '@/lib/distance';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
+import { useAutoLocation } from '@/hooks/useAutoLocation';
+import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 import { Product } from '@/types';
 
 interface DisplayCategory {
@@ -62,6 +64,7 @@ export default function ProductsCatalogPage() {
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
   const { addToCart, isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
+  const autoGeo = useAutoLocation();
 
   const [products, setProducts] = useState<DisplayListing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -201,22 +204,27 @@ export default function ProductsCatalogPage() {
     }
   }, [searchQuery, selectedCategory, minPrice, maxPrice, coords, sortBy]);
 
-  const handleUseGps = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('GPS is unavailable in this browser.');
+  useEffect(() => {
+    if (autoGeo.coords) {
+      setCoords({ lat: autoGeo.coords.latitude, lng: autoGeo.coords.longitude });
+      setGpsStatus('Sorting by your live GPS position');
+    }
+  }, [autoGeo.coords]);
+
+  const handleUseGps = async () => {
+    if (coords) {
+      setCoords(null);
+      setGpsStatus(null);
       return;
     }
     setGpsStatus('Locating...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setGpsStatus('Sorting by your live GPS position');
-      },
-      () => {
-        setGpsStatus('Location permission denied. Showing default area.');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    const detected = await autoGeo.requestAndEnableLocation();
+    if (detected) {
+      setCoords({ lat: detected.latitude, lng: detected.longitude });
+      setGpsStatus('Sorting by your live GPS position');
+    } else {
+      setGpsStatus('Location access disabled. Enable GPS to rank closest produce first.');
+    }
   };
 
   useEffect(() => {
@@ -720,7 +728,7 @@ export default function ProductsCatalogPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
             {products.map((item) => (
               <ProductShowcaseCard
                 key={item.id}
@@ -779,6 +787,20 @@ export default function ProductsCatalogPage() {
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         redirectUrl={authRedirectUrl}
+      />
+
+      {/* 5. Auto Location & Nearest Farmers Popup */}
+      <NearestFarmersPopup
+        coords={autoGeo.coords}
+        status={autoGeo.status}
+        permissionState={autoGeo.permissionState}
+        error={autoGeo.error}
+        enablePromptOpen={autoGeo.enablePromptOpen}
+        nearestPopupOpen={autoGeo.nearestPopupOpen}
+        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
+        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
+        onCloseNearestPopup={autoGeo.closeNearestPopup}
+        onBrowseNearestProducts={() => setSortBy('distance')}
       />
     </div>
   );

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { FarmerCard, OrderCard } from '../components/cards.tsx';
+import { FarmerCard, OrderCard, ProductCard } from '../components/cards.tsx';
+import { NearestFarmersLocationModal } from '../components/location/NearestFarmersLocationModal.tsx';
 import { StatusBadge } from '../components/ui.tsx';
 import { homeRouteForRole } from '../app/index.tsx';
 
@@ -75,4 +76,63 @@ test('homeRouteForRole maps each platform role to its expected mobile entry rout
   assert.equal(homeRouteForRole('ADMIN'), '/admin-blocked');
   assert.equal(homeRouteForRole('SUPERADMIN'), '/admin-blocked');
   assert.equal(homeRouteForRole(null), '/(auth)/login');
+});
+
+test('ProductCard renders minimalist collapsed state with details tucked behind chevron', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ProductCard, {
+      product: {
+        id: 'p1',
+        name: 'Fresh Red Tomatoes',
+        pricePerUnit: 120,
+        unit: 'kg',
+        stockQuantity: 45,
+        farmerName: 'Abebe',
+        farmName: 'Sheger Farm',
+        originCity: 'Addis Ababa',
+        distanceKm: 1.8,
+        imageUrl: 'https://example.com/t.jpg',
+      },
+      showFarmer: true,
+      onAddToCart: () => {},
+    })
+  );
+  assert.match(html, /Fresh Red Tomatoes/);
+  assert.match(html, /ETB 120/);
+  assert.match(html, /\/kg/);
+  assert.match(html, /Add to Cart/);
+  assert.match(html, /Details/);
+  assert.doesNotMatch(html, /Location:/);
+  assert.doesNotMatch(html, /Stock:/);
+  assert.doesNotMatch(html, /Sheger Farm/);
+});
+
+test('NearestFarmersLocationModal prompts to enable location when off and shows nearest farmers header when on', () => {
+  const enableHtml = renderToStaticMarkup(
+    React.createElement(NearestFarmersLocationModal, {
+      gps: null,
+      permissionStatus: 'undetermined',
+      enablePromptOpen: true,
+      nearestPopupOpen: false,
+      onEnableLocation: () => {},
+      onDismissEnablePrompt: () => {},
+      onCloseNearestPopup: () => {},
+    })
+  );
+  assert.match(enableHtml, /Enable Your Location/);
+  assert.match(enableHtml, /Enable Location/);
+
+  const nearestHtml = renderToStaticMarkup(
+    React.createElement(NearestFarmersLocationModal, {
+      gps: { latitude: 9.01, longitude: 38.76, timestamp: Date.now() },
+      permissionStatus: 'granted',
+      enablePromptOpen: false,
+      nearestPopupOpen: true,
+      onEnableLocation: () => {},
+      onDismissEnablePrompt: () => {},
+      onCloseNearestPopup: () => {},
+    })
+  );
+  assert.match(nearestHtml, /Nearest Verified Farmers/);
+  assert.match(nearestHtml, /Shop Nearest/);
 });
