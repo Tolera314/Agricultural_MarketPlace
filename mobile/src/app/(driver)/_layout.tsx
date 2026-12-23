@@ -1,16 +1,53 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Redirect, Tabs } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTabBadges } from '../../hooks/useTabBadges';
 import { DashboardSkeleton } from '../../components/dashboard';
-import { FontSize, useThemeColors } from '../../constants/theme';
+import { FloatingTabBar, type FloatingTabItemConfig } from '../../components/FloatingTabBar';
 import { homeRouteForRole } from '../index';
 
 export default function DriverLayout() {
-  const theme = useThemeColors();
   const { user, isLoading } = useAuth();
-  const insets = useSafeAreaInsets();
+  const badges = useTabBadges('DELIVERY_WORKER');
+
+  const tabItems = useMemo<readonly FloatingTabItemConfig[]>(
+    () => [
+      {
+        name: 'dashboard',
+        label: 'Home',
+        icon: 'home-outline',
+        activeIcon: 'home',
+      },
+      {
+        name: 'intercity',
+        label: 'Freight',
+        icon: 'bus-outline',
+        activeIcon: 'bus',
+      },
+      {
+        name: 'deliveries',
+        label: 'Trips',
+        icon: 'bicycle-outline',
+        activeIcon: 'bicycle',
+        badgeCount: badges.activeDeliveries,
+        isCenter: true,
+        accessibilityLabel: 'Active Deliveries',
+      },
+      {
+        name: 'earnings',
+        label: 'Earnings',
+        icon: 'wallet-outline',
+        activeIcon: 'wallet',
+      },
+      {
+        name: 'profile',
+        label: 'Profile',
+        icon: 'person-outline',
+        activeIcon: 'person',
+      },
+    ],
+    [badges.activeDeliveries]
+  );
 
   if (isLoading) return <DashboardSkeleton />;
   if (!user) return <Redirect href="/(auth)/login" />;
@@ -24,49 +61,14 @@ export default function DriverLayout() {
 
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: theme.primary,
-        tabBarInactiveTintColor: theme.textMuted,
-        tabBarLabelStyle: { fontSize: FontSize.xs, fontWeight: '700' },
-        tabBarStyle: {
-          backgroundColor: theme.surface,
-          borderTopColor: theme.border,
-          height: 58 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: Math.max(insets.bottom, 8),
-        },
-      }}
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => <FloatingTabBar {...props} items={tabItems} />}
     >
-      <Tabs.Screen
-        name="dashboard"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
-        name="deliveries"
-        options={{
-          title: 'Deliveries',
-          tabBarIcon: ({ color, size }) => <Ionicons name="bicycle" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
-        name="earnings"
-        options={{
-          title: 'Earnings',
-          tabBarIcon: ({ color, size }) => <Ionicons name="cash" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen name="intercity" options={{ href: null }} />
+      <Tabs.Screen name="dashboard" options={{ title: 'Home' }} />
+      <Tabs.Screen name="intercity" options={{ title: 'Freight' }} />
+      <Tabs.Screen name="deliveries" options={{ title: 'Trips' }} />
+      <Tabs.Screen name="earnings" options={{ title: 'Earnings' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
       <Tabs.Screen name="incidents" options={{ href: null }} />
     </Tabs>
   );

@@ -11,7 +11,6 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { extractList, unwrapResponse } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard, ProductCard } from '../../components/cards';
-import { NearestFarmersLocationModal } from '../../components/location/NearestFarmersLocationModal';
 import { LocationMap, MapMarkerItem } from '../../components/map/LocationMap';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { CategoryItem, FarmerSummary, NearbyFarmersGeoResponse, ProductListing } from '../../types';
@@ -342,23 +341,6 @@ export default function BuyerBrowseScreen() {
           }}
         />
       )}
-      <NearestFarmersLocationModal
-        gps={gps}
-        permissionStatus={autoGeo.permissionStatus}
-        canAskAgain={autoGeo.canAskAgain}
-        requesting={autoGeo.requesting}
-        errorMessage={autoGeo.errorMessage}
-        enablePromptOpen={autoGeo.enablePromptOpen}
-        nearestPopupOpen={autoGeo.nearestPopupOpen}
-        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={autoGeo.closeNearestPopup}
-        onBrowseNearestProducts={() => {
-          setTab('products');
-          setSortBy('distance');
-        }}
-        onBrowseAllFarmers={() => setTab('farmers')}
-      />
     </View>
   );
 }

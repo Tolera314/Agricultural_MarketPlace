@@ -66,6 +66,11 @@ export default function BuyerProfileScreen() {
           <Text style={[styles.linkText, { color: theme.text }]}>Account Settings, Photo &amp; Password</Text>
           <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
         </TouchableOpacity>
+        <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/(buyer)/favorites')}>
+          <Ionicons name="heart-outline" size={18} color={theme.primary} />
+          <Text style={[styles.linkText, { color: theme.text }]}>Saved Produce &amp; Favorite Farms</Text>
+          <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.linkRow} onPress={() => router.push('/shared/messages')}>
           <Ionicons name="chatbubbles-outline" size={18} color={theme.primary} />
           <Text style={[styles.linkText, { color: theme.text }]}>Messages</Text>

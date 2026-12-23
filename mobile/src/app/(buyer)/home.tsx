@@ -15,7 +15,6 @@ import { extractList, unwrapResponse } from '../../utils/format';
 import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
-import { NearestFarmersLocationModal } from '../../components/location/NearestFarmersLocationModal';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { BuyerDashboard, CategoryItem, FarmerSummary, Order, ProductListing } from '../../types';
 
@@ -156,7 +155,12 @@ export default function BuyerHomeScreen() {
   );
 
   const detectNearbyGps = async () => {
-    await autoGeo.requestAndEnableLocation();
+    const coords = await autoGeo.requestAndEnableLocation();
+    if (coords) {
+      showToast('GPS updated to find nearest farmers.', 'success', 2200);
+    } else if (autoGeo.errorMessage) {
+      showToast(autoGeo.errorMessage, 'warning', 2800);
+    }
   };
 
   const handleQuickAddToCart = (p: ProductListing) => {
@@ -212,7 +216,7 @@ export default function BuyerHomeScreen() {
             {user ? `Hello, ${user.fullName?.split(' ')[0] || 'Buyer'}` : `${timeGreeting()}, Guest`}
           </Text>
           <TouchableOpacity
-            onPress={() => (gps ? autoGeo.openNearestPopup() : void detectNearbyGps())}
+            onPress={() => (gps ? router.push('/shared/farmers') : void detectNearbyGps())}
             style={styles.locPill}
             activeOpacity={0.8}
           >
@@ -462,18 +466,6 @@ export default function BuyerHomeScreen() {
         </View>
       )}
       <View style={{ height: Spacing.xxxl }} />
-      <NearestFarmersLocationModal
-        gps={gps}
-        permissionStatus={autoGeo.permissionStatus}
-        canAskAgain={autoGeo.canAskAgain}
-        requesting={autoGeo.requesting}
-        errorMessage={autoGeo.errorMessage}
-        enablePromptOpen={autoGeo.enablePromptOpen}
-        nearestPopupOpen={autoGeo.nearestPopupOpen}
-        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={autoGeo.closeNearestPopup}
-      />
     </ScrollView>
   );
 }
