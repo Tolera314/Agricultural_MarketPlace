@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { onboardingApi } from '@/lib/onboardingApi';
+import { useT } from '@/context/LanguageContext';
 import {
   FarmerIllustration,
   DeliveryWorkerIllustration,
@@ -28,6 +29,7 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
   onClose,
 }) => {
   const router = useRouter();
+  const t = useT();
   const [submittingRole, setSubmittingRole] = useState<'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -63,7 +65,7 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
         router.push('/onboarding/worker');
       }
     } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to select role. Please try again.');
+      setErrorMessage(err?.message || t('onboarding.role.selectFail'));
       setSubmittingRole(null);
     }
   };
@@ -83,7 +85,7 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
             type="button"
             onClick={onClose}
             className="absolute top-5 right-5 p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors"
-            aria-label="Close modal"
+            aria-label={t('onboarding.role.closeAria')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -95,11 +97,11 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
             id="role-selection-title"
             className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-[#0D3823] dark:text-[#EEFAF3] tracking-tight"
           >
-            Welcome to AgriMarket
+            {t('onboarding.role.welcome')}
           </h2>
 
           <p className="text-sm sm:text-base text-[#4C725E] dark:text-[#90B8A3] font-medium leading-relaxed">
-            Choose how you want to use AgriMarket. You can buy agricultural products, sell your harvest, or deliver orders to customers.
+            {t('onboarding.role.chooseDesc')}
           </p>
         </div>
 
@@ -121,9 +123,9 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                 <FarmerIllustration size={80} />
               </div>
               <div className="space-y-1.5">
-                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">Farmer</h3>
+                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">{t('onboarding.role.farmer')}</h3>
                 <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                  Sell your agricultural products directly to buyers.
+                  {t('onboarding.role.farmerDesc')}
                 </p>
               </div>
             </div>
@@ -139,7 +141,7 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <>
-                    <span>Continue as Farmer</span>
+                    <span>{t('onboarding.role.continueFarmer')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </>
                 )}
@@ -154,9 +156,9 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                 <DeliveryWorkerIllustration size={80} />
               </div>
               <div className="space-y-1.5">
-                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">Delivery Worker</h3>
+                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">{t('onboarding.role.worker')}</h3>
                 <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                  Deliver agricultural orders and earn through delivery work.
+                  {t('onboarding.role.workerDesc')}
                 </p>
               </div>
             </div>
@@ -172,7 +174,7 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <>
-                    <span>Continue as Delivery Worker</span>
+                    <span>{t('onboarding.role.continueWorker')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </>
                 )}
@@ -187,9 +189,9 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                 <BuyerIllustration size={80} />
               </div>
               <div className="space-y-1.5">
-                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">Customer / Buyer</h3>
+                <h3 className="font-bold text-lg text-[#0D3823] dark:text-[#EEFAF3]">{t('onboarding.role.buyer')}</h3>
                 <p className="text-xs text-[#507662] dark:text-[#97BFA9] leading-relaxed">
-                  Discover fresh agricultural products and order directly from farmers.
+                  {t('onboarding.role.buyerDesc')}
                 </p>
               </div>
             </div>
@@ -205,7 +207,7 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <>
-                    <span>Continue as Buyer</span>
+                    <span>{t('onboarding.role.continueBuyer')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </>
                 )}
