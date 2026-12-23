@@ -27,6 +27,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { formatProductLocationRange } from '@/lib/distance';
 import { Product } from '@/types';
 import { ProductDetailSkeleton } from '@/components/ui/Skeleton';
 
@@ -102,9 +103,11 @@ export default function ProductDetailPage() {
       farmerId: productData.farmer?.id || productData.farmerId || '',
       farmerName: productData.farmer?.name || productData.farmerName || 'Verified Farmer',
       farmName: productData.farmer?.farmName || productData.farmName || productData.farmerName || 'Verified Farm',
-      farmerLocation: productData.distanceDisplay
-        ? `${productData.distanceDisplay} away`
-        : productData.originCity || 'Ethiopia',
+      farmerLocation: formatProductLocationRange({
+        originCity: productData.originCity || productData.farmer?.locationName,
+        distanceKm: productData.distanceKm,
+        distanceRangeDisplay: productData.distanceRangeDisplay,
+      }),
       price: Number(productData.pricePerUnit ?? productData.price ?? 0),
       unit: productData.unit || 'kg',
       availableQty: Number(productData.availableStock ?? productData.stockQuantity ?? 0),
@@ -285,7 +288,13 @@ export default function ProductDetailPage() {
                   <span>•</span>
                   <div className="flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-[#2E7D32] dark:text-[#34D399]" />
-                    <span>{productData.distanceDisplay}</span>
+                    <span>
+                      {formatProductLocationRange({
+                        originCity: productData.originCity,
+                        distanceKm: productData.distanceKm,
+                        distanceRangeDisplay: productData.distanceRangeDisplay,
+                      })}
+                    </span>
                   </div>
                 </div>
               </div>

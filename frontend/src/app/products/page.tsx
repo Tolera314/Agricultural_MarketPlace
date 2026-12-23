@@ -4,13 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search,
-  MapPin,
-  Star,
-  ShoppingBag,
-  Zap,
   ArrowUpDown,
   Check,
-  Tractor,
   RefreshCw,
   Sparkles,
   ShieldCheck,
@@ -20,7 +15,9 @@ import {
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
+import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
+import { formatDistanceRangeKm } from '@/lib/distance';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
@@ -47,10 +44,12 @@ interface DisplayListing {
   pricePerUnit: number;
   unit: string;
   stockQuantity: number;
+  minOrderQty?: number | null;
   qualityGrade?: string;
   harvestDate?: string | null;
   farmerVerified?: boolean;
   distanceKm: number;
+  distanceRangeDisplay?: string | null;
   distanceDisplay: string;
   rating: number;
   reviewsCount: number;
@@ -78,6 +77,7 @@ export default function ProductsCatalogPage() {
   const [categories, setCategories] = useState<DisplayCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<Record<string, boolean>>({});
 
   // Authentication Required Modal for Guest Purchases
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -156,35 +156,39 @@ export default function ProductsCatalogPage() {
       });
 
       if (res?.data && Array.isArray(res.data)) {
-        const mapped: DisplayListing[] = res.data.map((item: any) => ({
-          id: item.id,
-          name: item.name || item.cropName || 'Farm Harvest',
-          farmerId: item.farmerId,
-          farmerName: item.farmerName || 'Verified Farmer',
-          farmName: item.farmName || item.farmerName || 'Verified Farm',
-          categoryId: item.categoryId || '',
-          categoryName: item.categoryName || 'Produce',
-          categorySlug: item.categorySlug ?? null,
-          description: item.description || '',
-          pricePerUnit: Number(item.pricePerUnit ?? item.price ?? 0),
-          unit: item.unit || 'kg',
-          stockQuantity: Number(item.availableStock ?? item.stockQuantity ?? 0),
-          qualityGrade: item.qualityGrade || 'A',
-          harvestDate: item.harvestDate ?? null,
-          farmerVerified: Boolean(item.farmerVerified),
-          distanceKm: Number(item.distanceKm ?? 0),
-          distanceDisplay: item.originCity
-            ? `${item.originCity} (${item.distanceDisplay || `${item.distanceKm ?? 0} km`})`
-            : item.distanceDisplay || `${item.distanceKm ?? 0} km`,
-          rating: typeof item.rating === 'number' ? item.rating : 0,
-          reviewsCount: Number(item.reviewsCount ?? 0),
-          imageUrl:
-            item.imageUrl ||
-            (item.images && item.images[0]?.url) ||
-            '/images/cat_vegetables.jpg',
-          intercityEligible: !!item.intercityEligible,
-          originCity: item.originCity,
-        }));
+        const mapped: DisplayListing[] = res.data.map((item: any) => {
+          const dist = Number(item.distanceKm ?? 0);
+          const rangeLabel = formatDistanceRangeKm(dist, item.distanceRangeDisplay);
+          return {
+            id: item.id,
+            name: item.name || item.cropName || 'Farm Harvest',
+            farmerId: item.farmerId,
+            farmerName: item.farmerName || 'Verified Farmer',
+            farmName: item.farmName || item.farmerName || 'Verified Farm',
+            categoryId: item.categoryId || '',
+            categoryName: item.categoryName || 'Produce',
+            categorySlug: item.categorySlug ?? null,
+            description: item.description || '',
+            pricePerUnit: Number(item.pricePerUnit ?? item.price ?? 0),
+            unit: item.unit || 'kg',
+            stockQuantity: Number(item.availableStock ?? item.stockQuantity ?? 0),
+            minOrderQty: typeof item.minOrderQty === 'number' ? item.minOrderQty : Number(item.minOrderQty || 1),
+            qualityGrade: item.qualityGrade || 'A',
+            harvestDate: item.harvestDate ?? null,
+            farmerVerified: typeof item.farmerVerified === 'boolean' ? item.farmerVerified : true,
+            distanceKm: dist,
+            distanceRangeDisplay: rangeLabel,
+            distanceDisplay: item.originCity ? `${item.originCity} (${rangeLabel})` : rangeLabel,
+            rating: typeof item.rating === 'number' ? item.rating : 0,
+            reviewsCount: Number(item.reviewsCount ?? 0),
+            imageUrl:
+              item.imageUrl ||
+              (item.images && item.images[0]?.url) ||
+              '/images/cat_vegetables.jpg',
+            intercityEligible: !!item.intercityEligible,
+            originCity: item.originCity,
+          };
+        });
         setProducts(mapped);
       } else {
         setProducts([]);
@@ -218,6 +222,47 @@ export default function ProductsCatalogPage() {
   useEffect(() => {
     loadProducts();
   }, [loadProducts]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user || (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN')) {
+      setFavorites({});
+      return;
+    }
+    buyerApi
+      .getFavorites()
+      .then((res) => {
+        const list = Array.isArray(res?.data) ? res.data : [];
+        const map: Record<string, boolean> = {};
+        list.forEach((fav: any) => {
+          const fid = fav.listingId || fav.id || fav.listing?.id;
+          if (fid) map[fid] = true;
+        });
+        setFavorites(map);
+      })
+      .catch(() => {});
+  }, [isAuthenticated, user]);
+
+  const toggleFavorite = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!isAuthenticated || !user) {
+      setAuthRedirectUrl('/dashboard/buyer?tab=favorites');
+      setShowAuthModal(true);
+      return;
+    }
+    if (user.role !== 'BUYER' && user.role !== 'ADMIN' && user.role !== 'SUPERADMIN') {
+      return;
+    }
+    const prevVal = Boolean(favorites[id]);
+    setFavorites((prev) => ({ ...prev, [id]: !prevVal }));
+    try {
+      const res = await buyerApi.toggleFavorite(id);
+      if (typeof res?.data?.isFavorited === 'boolean') {
+        setFavorites((prev) => ({ ...prev, [id]: res.data.isFavorited }));
+      }
+    } catch {
+      setFavorites((prev) => ({ ...prev, [id]: prevVal }));
+    }
+  };
 
   // Convert DisplayListing to Product type for Cart
   const toProduct = (item: DisplayListing): Product => ({
@@ -675,109 +720,40 @@ export default function ProductsCatalogPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
             {products.map((item) => (
-              <div
+              <ProductShowcaseCard
                 key={item.id}
-                onClick={() => router.push(`/products/${item.id}`)}
-                className="group bg-white dark:bg-[#11221C] rounded-2xl overflow-hidden border border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#2E7D32]/50 dark:hover:border-[#34D399]/50 hover:shadow-lg transition-all duration-200 cursor-pointer flex flex-col justify-between"
-              >
-                <div>
-                  {/* Image Container */}
-                  <div className="relative w-full h-48 bg-slate-100 dark:bg-slate-900 overflow-hidden">
-                    <img
-                      src={item.imageUrl}
-                      alt={item.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      loading="lazy"
-                    />
-                    <div className="absolute top-3 left-3 bg-[#11382B]/85 text-white backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider">
-                      {item.categoryName}
-                    </div>
-                    {item.qualityGrade && (
-                      <div className="absolute top-3 right-3 bg-amber-500 text-white px-2 py-0.5 rounded-md text-[10px] font-bold">
-                        Grade {item.qualityGrade}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Body Content */}
-                  <div className="p-4 space-y-2">
-                    <h3 className="font-bold text-base text-[#11382B] dark:text-[#EDF7F1] group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399] transition-colors line-clamp-1">
-                      {item.name}
-                    </h3>
-
-                    {/* Farmer link */}
-                    <div
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        router.push(`/farmers/${item.farmerId}`);
-                      }}
-                      className="flex items-center gap-1.5 text-xs text-[#2E7D32] dark:text-[#34D399] hover:underline cursor-pointer"
-                    >
-                      <Tractor className="w-3.5 h-3.5 shrink-0" />
-                      <span className="font-medium truncate">{item.farmName}</span>
-                    </div>
-
-                    <p className="text-xs text-[#638275] dark:text-[#7A9C8D] line-clamp-2">
-                      {item.description}
-                    </p>
-
-                    {/* Price & Stock */}
-                    <div className="pt-2 border-t border-[#F0F5F2] dark:border-[#1E3A2F] flex items-baseline justify-between">
-                      <div>
-                        <span className="text-lg font-extrabold text-[#11382B] dark:text-[#F3FAF6]">
-                          ETB {item.pricePerUnit}
-                        </span>
-                        <span className="text-xs text-[#638275] dark:text-[#7A9C8D]"> / {item.unit}</span>
-                      </div>
-                      <div className="text-[11px] text-[#638275] dark:text-[#7A9C8D]">
-                        Stock: <span className="font-semibold text-[#11382B] dark:text-[#EDF7F1]">{item.stockQuantity} {item.unit}</span>
-                      </div>
-                    </div>
-
-                    {/* Distance & Rating */}
-                    <div className="flex items-center justify-between text-xs text-[#638275] dark:text-[#7A9C8D] pt-1">
-                      <div className="flex items-center gap-1 truncate">
-                        <MapPin className="w-3.5 h-3.5 text-[#2E7D32] dark:text-[#34D399] shrink-0" />
-                        <span>{item.distanceDisplay}</span>
-                      </div>
-                      <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-semibold">
-                        <Star className={`w-3.5 h-3.5 ${item.reviewsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-300 dark:text-zinc-600'}`} />
-                        {item.reviewsCount > 0 ? (
-                          <>
-                            <span>{item.rating}</span>
-                            <span className="text-[#89A398] dark:text-[#5F8372] font-normal">({item.reviewsCount})</span>
-                          </>
-                        ) : (
-                          <span className="text-[#89A398] dark:text-[#5F8372] font-normal">No ratings yet</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Purchase Action Buttons */}
-                <div className="p-4 pt-0 grid grid-cols-2 gap-2 mt-2">
-                  <button
-                    type="button"
-                    onClick={(e) => handleAddToCart(item, e)}
-                    className="w-full py-2 px-3 rounded-xl border border-[#075C3B] dark:border-[#10B981] text-[#075C3B] dark:text-[#10B981] hover:bg-[#E8F5E9] dark:hover:bg-[#163327] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Add to Cart</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => handleBuyNow(item, e)}
-                    className="w-full py-2 px-3 rounded-xl bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5 fill-current" />
-                    <span>Buy Now</span>
-                  </button>
-                </div>
-              </div>
+                product={{
+                  id: item.id,
+                  name: item.name,
+                  farmerId: item.farmerId,
+                  farmerName: item.farmerName,
+                  farmName: item.farmName,
+                  categoryName: item.categoryName,
+                  categorySlug: item.categorySlug,
+                  description: item.description,
+                  pricePerUnit: item.pricePerUnit,
+                  unit: item.unit,
+                  stockQuantity: item.stockQuantity,
+                  qualityGrade: item.qualityGrade,
+                  harvestDate: item.harvestDate,
+                  minOrderQty: item.minOrderQty,
+                  farmerVerified: item.farmerVerified,
+                  distanceKm: item.distanceKm,
+                  distanceRangeDisplay: item.distanceRangeDisplay,
+                  rating: item.rating,
+                  reviewsCount: item.reviewsCount,
+                  imageUrl: item.imageUrl,
+                  intercityEligible: item.intercityEligible,
+                  originCity: item.originCity,
+                }}
+                isFavorite={!!favorites[item.id]}
+                onCardClick={() => router.push(`/products/${item.id}`)}
+                onAddToCart={(_, e) => handleAddToCart(item, e)}
+                onBuyNow={(_, e) => handleBuyNow(item, e)}
+                onToggleFavorite={toggleFavorite}
+              />
             ))}
           </div>
         )}

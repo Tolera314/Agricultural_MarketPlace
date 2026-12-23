@@ -1,10 +1,26 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
 import { FarmerSummary, Order, ProductListing } from '../types';
 import { Avatar, StatusBadge } from './ui';
+
+function formatMobileDistanceRange(distanceKm?: number | null, explicitRange?: string | null): string {
+  if (explicitRange && /\d+\s*[–-]\s*\d+\s*km/i.test(explicitRange)) return explicitRange;
+  if (typeof distanceKm !== 'number' || !Number.isFinite(distanceKm) || distanceKm < 0) {
+    return 'Regional';
+  }
+  if (distanceKm < 1) return '0–1 km';
+  if (distanceKm < 2) return '1–2 km';
+  if (distanceKm < 5) return '2–5 km';
+  if (distanceKm < 10) return '5–10 km';
+  if (distanceKm < 25) return '10–25 km';
+  if (distanceKm < 50) return '25–50 km';
+  if (distanceKm < 100) return '50–100 km';
+  const bandStart = Math.floor(distanceKm / 50) * 50;
+  return `${bandStart}–${bandStart + 50} km`;
+}
 
 function productImage(p: ProductListing): string | null {
   const imgs = p.images;
@@ -28,9 +44,24 @@ export function ProductCard({
   onAddToCart?: () => void;
   showFarmer?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const img = productImage(product);
   const price = product.pricePerUnit;
   const unit = product.unit || 'unit';
+  const rangeText = formatMobileDistanceRange(product.distanceKm, product.distanceRangeDisplay);
+  const locationLabel = product.originCity
+    ? `${product.originCity} (${rangeText})`
+    : product.locationName
+    ? `${product.locationName} (${rangeText})`
+    : rangeText;
+  const formattedHarvest =
+    product.harvestDate && !Number.isNaN(Date.parse(product.harvestDate))
+      ? new Date(product.harvestDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        })
+      : null;
+
   return (
     <TouchableOpacity style={styles.productCard} onPress={onPress} activeOpacity={0.85}>
       <View style={styles.productImageWrap}>
@@ -53,12 +84,9 @@ export function ProductCard({
       </View>
       <View style={{ padding: Spacing.md }}>
         <Text style={styles.productName} numberOfLines={1}>{product.name}</Text>
-        {showFarmer && (product.farmName || product.farmerName) ? (
-          <Text style={styles.productMeta} numberOfLines={1}>
-            {product.farmName || product.farmerName}
-            {product.locationName ? ` · ${product.locationName}` : ''}
-          </Text>
-        ) : null}
+        <Text style={styles.productMeta} numberOfLines={1}>
+          {locationLabel}
+        </Text>
         <View style={styles.productFooter}>
           <Text style={styles.productPrice}>
             ETB {typeof price === 'number' ? price.toLocaleString() : price}
@@ -70,6 +98,39 @@ export function ProductCard({
             </Text>
           ) : null}
         </View>
+        <TouchableOpacity
+          style={styles.expandToggle}
+          onPress={() => setExpanded((prev) => !prev)}
+          hitSlop={6}
+        >
+          <Text style={styles.expandToggleText}>{expanded ? 'Hide info' : 'More info'}</Text>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={13}
+            color={Colors.primary}
+          />
+        </TouchableOpacity>
+        {expanded ? (
+          <View style={styles.expandedBox}>
+            {(showFarmer || product.farmName || product.farmerName) ? (
+              <Text style={styles.expandedLine} numberOfLines={1}>
+                Farm: {product.farmName || product.farmerName}
+              </Text>
+            ) : null}
+            {product.qualityGrade ? (
+              <Text style={styles.expandedLine}>Grade: {product.qualityGrade}</Text>
+            ) : null}
+            {formattedHarvest ? (
+              <Text style={styles.expandedLine}>Harvested: {formattedHarvest}</Text>
+            ) : null}
+            {product.minOrderQty != null && product.minOrderQty > 0 ? (
+              <Text style={styles.expandedLine}>Min order: {product.minOrderQty} {unit}</Text>
+            ) : null}
+            {product.description ? (
+              <Text style={styles.expandedLine} numberOfLines={2}>{product.description}</Text>
+            ) : null}
+          </View>
+        ) : null}
         {onAddToCart ? (
           <TouchableOpacity
             style={{
@@ -125,8 +186,11 @@ export function FarmerCard({
                 ? `${Number(effectiveRating).toFixed(1)}${farmer.reviewsCount != null ? ` (${farmer.reviewsCount})` : ''}`
                 : 'No ratings yet'}
             </Text>
-            {farmer.distanceDisplay || farmer.distanceKm != null ? (
-              <Text style={styles.productMeta}> · {farmer.distanceDisplay || `${farmer.distanceKm} km`}</Text>
+            {farmer.distanceRangeDisplay || farmer.distanceKm != null || farmer.distanceDisplay ? (
+              <Text style={styles.productMeta}>
+                {' '}
+                · {formatMobileDistanceRange(farmer.distanceKm, farmer.distanceRangeDisplay)}
+              </Text>
             ) : null}
           </View>
         </View>
@@ -247,6 +311,22 @@ const styles = StyleSheet.create({
   productPrice: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.primary },
   productUnit: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textMuted },
   stockText: { fontSize: FontSize.xs, color: Colors.textMuted },
+  expandToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingVertical: 3,
+  },
+  expandToggleText: { fontSize: 11, fontWeight: '700', color: Colors.primary },
+  expandedBox: {
+    marginTop: 4,
+    padding: 8,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surfaceAlt,
+    gap: 2,
+  },
+  expandedLine: { fontSize: 10, color: Colors.textSecondary },
   farmerCard: {
     backgroundColor: Colors.surface,
     borderRadius: Radius.xl,

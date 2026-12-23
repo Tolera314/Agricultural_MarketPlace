@@ -6,6 +6,7 @@ import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import {
   Hero,
+  VerifiedFarmers,
   ShopByCategory,
   HowItWorks,
   FreshAndSeasonalProducts,
@@ -155,7 +156,10 @@ export default function Home() {
           onStartSellingClick={() => handleScrollTo('cta')}
         />
 
-        {/* 3. Shop by Category */}
+        {/* 3. Verified Farmers Directory Preview + Search / Near Me */}
+        <VerifiedFarmers cities={overview?.cities ?? []} />
+
+        {/* 4. Shop by Category */}
         <ShopByCategory
           selectedCategory={selectedCategory}
           onSelectCategory={(cat) => {

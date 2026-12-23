@@ -470,3 +470,138 @@ test('CategoryManagementPanel, ShopByCategory, and Header render category govern
   assert.match(loginSplitHtml, /lg:order-1/);
   assert.match(loginSplitHtml, /object-contain/);
 });
+
+test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance range helpers render real data cleanly', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime.js');
+  const { formatDistanceRangeKm, formatProductLocationRange } = await import('../lib/distance.ts');
+  const { VerifiedFarmers } = await import('../components/landing/VerifiedFarmers.tsx');
+  const { ProductShowcaseCard } = await import('../components/marketplace/ProductShowcaseCard.tsx');
+  const { AuthProvider } = await import('../context/AuthContext.tsx');
+  const { LanguageProvider } = await import('../context/LanguageContext.tsx');
+
+  const mockRouter = {
+    back: () => {},
+    forward: () => {},
+    refresh: () => {},
+    push: () => {},
+    replace: () => {},
+    prefetch: () => Promise.resolve(),
+  };
+
+  assert.equal(formatDistanceRangeKm(0.9), '0–1 km');
+  assert.equal(formatDistanceRangeKm(1.7), '1–2 km');
+  assert.equal(formatDistanceRangeKm(2.1), '2–5 km');
+  assert.equal(formatDistanceRangeKm(12.4), '10–25 km');
+  assert.equal(
+    formatProductLocationRange({ originCity: 'Addis Ababa', distanceKm: 0.9 }),
+    'Addis Ababa (0–1 km)'
+  );
+
+  const farmersHtml = renderToStaticMarkup(
+    React.createElement(
+      AppRouterContext.Provider,
+      { value: mockRouter },
+      React.createElement(
+        AuthProvider,
+        null,
+        React.createElement(
+          LanguageProvider,
+          null,
+          React.createElement(VerifiedFarmers, {
+            cities: [{ id: 'c1', name: 'Addis Ababa', latitude: 9.0125, longitude: 38.7636 }],
+            initialFarmers: [
+              {
+                id: 'f1',
+                name: 'Abebe Kebede',
+                farmName: 'Sheger Fresh Valley Farm',
+                isVerified: true,
+                locationName: 'Addis Ababa',
+                distanceKm: 1.7,
+                distanceRangeDisplay: '1–2 km',
+                rating: 4.8,
+                reviewsCount: 124,
+                productsList: ['Tomatoes', 'Potatoes', 'Cabbage', 'Spinach'],
+                productThumbnails: [
+                  { id: 'p1', name: 'Tomatoes', imageUrl: '/images/prod_tomatoes.jpg' },
+                  { id: 'p2', name: 'Potatoes', imageUrl: '/images/prod_potatoes.jpg' },
+                  { id: 'p3', name: 'Cabbage', imageUrl: '/images/cat_vegetables.jpg' },
+                ],
+                activeProductsCount: 4,
+                priceRangeDisplay: 'ETB 35 - 60/kg',
+                avatarUrl: null,
+              },
+              {
+                id: 'f2',
+                name: 'Zero Rating Farm',
+                farmName: 'Mojo Highland Growers',
+                isVerified: true,
+                locationName: 'Ethiopia',
+                distanceKm: 2.1,
+                distanceRangeDisplay: '2–5 km',
+                rating: 0,
+                reviewsCount: 0,
+                productsList: [],
+                productThumbnails: [],
+                activeProductsCount: 0,
+                priceRangeDisplay: 'Price unavailable',
+                avatarUrl: null,
+              },
+            ],
+          })
+        )
+      )
+    )
+  );
+  assert.match(farmersHtml, /Verified Farmers/);
+  assert.match(farmersHtml, /Sheger Fresh Valley Farm/);
+  assert.match(farmersHtml, /1–2 km · Addis Ababa/);
+  assert.match(farmersHtml, /\+1/);
+  assert.match(farmersHtml, /ETB 35 - 60\/kg/);
+  assert.match(farmersHtml, /Talk with Farmer/);
+  assert.match(farmersHtml, /Near Me/);
+  assert.match(farmersHtml, /No ratings yet/);
+  assert.match(farmersHtml, /Price unavailable/);
+
+  const productHtml = renderToStaticMarkup(
+    React.createElement(ProductShowcaseCard, {
+      product: {
+        id: 'prod-100',
+        name: 'Fresh Red Tomatoes',
+        farmerId: 'f1',
+        farmerName: 'Abebe Kebede',
+        farmName: 'Sheger Fresh Valley Farm',
+        categoryName: 'Vegetables',
+        description: 'Sun-ripened organic highland tomatoes.',
+        pricePerUnit: 120,
+        unit: 'box',
+        stockQuantity: 100,
+        minOrderQty: 2,
+        qualityGrade: 'A',
+        farmerVerified: true,
+        distanceKm: 0.9,
+        rating: 4.8,
+        reviewsCount: 124,
+        imageUrl: '/images/prod_tomatoes.jpg',
+        intercityEligible: true,
+        originCity: 'Addis Ababa',
+      },
+      onCardClick: () => {},
+      onAddToCart: () => {},
+      onBuyNow: () => {},
+    })
+  );
+  assert.match(productHtml, /Fresh Red Tomatoes/);
+  assert.match(productHtml, /Vegetables/);
+  assert.match(productHtml, /Verified/);
+  assert.match(productHtml, /ETB 120/);
+  assert.match(productHtml, /\/box/);
+  assert.match(productHtml, /Addis Ababa \(0–1 km\)/);
+  assert.match(productHtml, /Stock:/);
+  assert.match(productHtml, /100 box/);
+  assert.match(productHtml, /More product info/);
+  assert.match(productHtml, /aria-expanded="false"/);
+  assert.match(productHtml, /Add to Cart/);
+  assert.match(productHtml, /Buy Now/);
+});

@@ -27,6 +27,23 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return Number((haversineMeters(lat1, lon1, lat2, lon2) / 1000).toFixed(1));
 }
 
+/**
+ * Formats an exact kilometer measurement as an approximate range between two bounds
+ * so public product and farmer discovery communicates proximity without exposing exact GPS locations.
+ */
+export function formatDistanceRangeKm(distanceKm: number): string {
+  if (!Number.isFinite(distanceKm) || distanceKm < 0) return 'Distance unavailable';
+  if (distanceKm < 1) return '0–1 km';
+  if (distanceKm < 2) return '1–2 km';
+  if (distanceKm < 5) return '2–5 km';
+  if (distanceKm < 10) return '5–10 km';
+  if (distanceKm < 25) return '10–25 km';
+  if (distanceKm < 50) return '25–50 km';
+  if (distanceKm < 100) return '50–100 km';
+  const bandStart = Math.floor(distanceKm / 50) * 50;
+  return `${bandStart}–${bandStart + 50} km`;
+}
+
 export interface BuyerAddressInput {
   label: string;
   streetAddress: string;
@@ -185,7 +202,19 @@ export async function getNearbyFarmers(
       user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       productListings: {
         where: { status: 'ACTIVE', stockQuantity: { gt: 0 }, category: { isActive: true } },
-        select: { id: true, name: true, pricePerUnit: true, unit: true },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          pricePerUnit: true,
+          unit: true,
+          images: {
+            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+            take: 1,
+            select: { url: true },
+          },
+          category: { select: { slug: true, iconUrl: true } },
+        },
       },
       market: { include: { city: true } },
     },
@@ -211,14 +240,20 @@ export async function getNearbyFarmers(
       const f = profileMap.get(match.farmerProfileId);
       if (!f) return null;
       const dist = Number(match.straightLineDistanceKm.toFixed(1));
+      const distanceRange = formatDistanceRangeKm(dist);
       const prices = f.productListings.map((p) => Number(p.pricePerUnit));
       const units = Array.from(
         new Set(f.productListings.map((p) => (p.unit || '').trim()).filter(Boolean))
       );
-      const unitSuffix = units.length === 1 ? ` /${units[0]}` : '';
+      const unitSuffix = units.length === 1 ? `/${units[0]}` : '';
       const minPrice = prices.length ? Math.min(...prices) : 0;
       const maxPrice = prices.length ? Math.max(...prices) : 0;
       const productsList = f.productListings.map((p) => p.name);
+      const productThumbnails = f.productListings.slice(0, 6).map((p) => ({
+        id: p.id,
+        name: p.name,
+        imageUrl: p.images[0]?.url || resolveCategoryImage(p.category?.slug || '', p.category?.iconUrl),
+      }));
       const cityLabel = f.market?.city?.name || f.region || 'Ethiopia';
       const ratingStats = ratingMap.get(f.userId);
       const reviewsCount = ratingStats?.totalReviews || 0;
@@ -229,14 +264,18 @@ export async function getNearbyFarmers(
         profileId: f.id,
         name: f.user.fullName,
         farmName: f.farmName || f.user.fullName,
+        isVerified: f.verificationStatus === 'VERIFIED',
         locationName: cityLabel,
         distanceKm: dist,
         distanceDisplay: `${dist} km`,
-        locationSubtitle: `${dist} km • ${cityLabel}`,
+        distanceRangeDisplay: distanceRange,
+        locationSubtitle: `${distanceRange} · ${cityLabel}`,
         rating,
         averageRating: ratingStats?.averageRating ?? null,
         reviewsCount,
         productsList,
+        productThumbnails,
+        activeProductsCount: f.productListings.length,
         productsSummary: productsList.length ? productsList.join(', ') : 'No active produce listings',
         minPrice,
         maxPrice,
@@ -321,6 +360,7 @@ export async function searchProducts(options: {
   const mapped = await Promise.all(
     dbListings.map(async (l) => {
       const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
+      const distanceRange = formatDistanceRangeKm(dist);
       const geo = await resolveCityByCoordinatesOrName({
         cityName: l.farmerProfile?.market?.city?.name,
         latitude: l.pickupLatitude,
@@ -355,13 +395,13 @@ export async function searchProducts(options: {
         cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
         handlingRequirement: l.handlingRequirement,
         originCity: geo.cityName,
-        pickupLatitude: l.pickupLatitude,
-        pickupLongitude: l.pickupLongitude,
         qualityGrade: l.qualityGrade,
         harvestDate: l.harvestDate ? l.harvestDate.toISOString() : null,
         farmerVerified: l.farmerProfile?.verificationStatus === 'VERIFIED',
         distanceKm: dist,
-        distanceDisplay: `${dist} km`,
+        distanceDisplay: distanceRange,
+        distanceRangeDisplay: distanceRange,
+        locationRangeDisplay: `${geo.cityName} (${distanceRange})`,
         rating: ratingStats.rating,
         averageRating: rSummary?.averageRating ?? null,
         reviewsCount: ratingStats.reviewsCount,
@@ -423,6 +463,7 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
   ]);
 
   const dist = haversineKm(safeLat, safeLng, listing.pickupLatitude, listing.pickupLongitude);
+  const distanceRange = formatDistanceRangeKm(dist);
   const stockQty = Number(listing.stockQuantity);
   const reservedQty = Number(listing.reservedQuantity || 0);
 
@@ -456,10 +497,10 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
     harvestDate: listing.harvestDate ? listing.harvestDate.toISOString() : null,
     farmerVerified: listing.farmerProfile?.verificationStatus === 'VERIFIED',
     originCity: geo.cityName,
-    pickupLatitude: listing.pickupLatitude,
-    pickupLongitude: listing.pickupLongitude,
     distanceKm: dist,
-    distanceDisplay: `${dist} km`,
+    distanceDisplay: distanceRange,
+    distanceRangeDisplay: distanceRange,
+    locationRangeDisplay: `${geo.cityName} (${distanceRange})`,
     rating: ratingSummary.averageRating ?? 0,
     averageRating: ratingSummary.averageRating,
     reviewsCount: ratingSummary.totalReviews,
@@ -512,17 +553,32 @@ export async function getFarmerProfile(
   ]);
 
   const dist = haversineKm(safeLat, safeLng, profile.farmLatitude, profile.farmLongitude);
-  const products = profile.productListings.map((l) => ({
-    id: l.id,
-    name: l.name,
-    pricePerUnit: Number(l.pricePerUnit),
-    unit: l.unit,
-    stockQuantity: Number(l.stockQuantity),
-    imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
-    categoryName: l.category?.name || 'Produce',
-    distanceKm: dist,
-    distanceDisplay: `${dist} km`,
-  }));
+  const distRange = formatDistanceRangeKm(dist);
+  const originCityName = profile.market?.city?.name || profile.region || 'Ethiopia';
+  const products = profile.productListings.map((l) => {
+    const stockQty = Number(l.stockQuantity);
+    const reservedQty = Number(l.reservedQuantity || 0);
+    return {
+      id: l.id,
+      name: l.name,
+      pricePerUnit: Number(l.pricePerUnit),
+      unit: l.unit,
+      stockQuantity: stockQty,
+      availableStock: Math.max(0, stockQty - reservedQty),
+      minOrderQty: Number(l.minOrderQty),
+      qualityGrade: l.qualityGrade,
+      harvestDate: l.harvestDate ? l.harvestDate.toISOString() : null,
+      description: l.description || '',
+      intercityEligible: l.intercityEligible,
+      originCity: originCityName,
+      farmerVerified: profile.verificationStatus === 'VERIFIED',
+      imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
+      categoryName: l.category?.name || 'Produce',
+      distanceKm: dist,
+      distanceDisplay: distRange,
+      distanceRangeDisplay: distRange,
+    };
+  });
 
   return {
     id: profile.userId,
@@ -537,6 +593,7 @@ export async function getFarmerProfile(
     verificationStatus: profile.verificationStatus,
     distanceKm: dist,
     distanceDisplay: `${dist} km`,
+    distanceRangeDisplay: distRange,
     rating: ratingSummary.averageRating ?? 0,
     averageRating: ratingSummary.averageRating,
     reviewsCount: ratingSummary.totalReviews,

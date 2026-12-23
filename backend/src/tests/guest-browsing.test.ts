@@ -200,7 +200,14 @@ async function runGuestBrowsingUnitTests() {
       const firstProduct = res.data?.data?.[0];
       assert(firstProduct && !('farmerPhone' in firstProduct), 'Sanitizes farmerPhone from product list');
       assert(firstProduct && !('phone' in firstProduct), 'Sanitizes private phone from product list');
+      assert(firstProduct && !('pickupLatitude' in firstProduct), 'Omits exact pickupLatitude from public product list');
+      assert(firstProduct && !('pickupLongitude' in firstProduct), 'Omits exact pickupLongitude from public product list');
       assert(firstProduct?.distanceKm !== undefined, 'Includes location-based distance');
+      assert(
+        typeof firstProduct?.distanceRangeDisplay === 'string' &&
+          /\d+[–-]\d+\s*km/i.test(firstProduct.distanceRangeDisplay),
+        'Includes approximate distanceRangeDisplay range between bounds on product card payload'
+      );
     }
 
     // =========================================================================
@@ -239,6 +246,21 @@ async function runGuestBrowsingUnitTests() {
       assert(firstFarmer && !('phone' in firstFarmer), 'Sanitizes private phone from farmer directory');
       assert(firstFarmer?.farmName, 'Returns public farm name');
       assert(firstFarmer?.distanceDisplay, 'Returns public distance display');
+      assert(
+        typeof firstFarmer?.distanceRangeDisplay === 'string' &&
+          /\d+[–-]\d+\s*km/i.test(firstFarmer.distanceRangeDisplay),
+        'Includes approximate distanceRangeDisplay on farmer directory'
+      );
+      const testFarmerEntry = res.data?.data?.find((f: any) => f.id === testFarmerId);
+      assert(
+        Boolean(
+          testFarmerEntry &&
+            Array.isArray(testFarmerEntry.productThumbnails) &&
+            testFarmerEntry.productThumbnails.length >= 2 &&
+            typeof testFarmerEntry.activeProductsCount === 'number'
+        ),
+        'Returns real productThumbnails and activeProductsCount for farmer showcase cards'
+      );
 
       // Query from Bahir Dar (~320km north) without radius clamp -> still finds verified farmers across Ethiopia sorted nearest-first
       const regionalReq = createMockReq({ query: { lat: '11.5936', lng: '37.3908' } });
