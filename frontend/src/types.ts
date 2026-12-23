@@ -56,6 +56,20 @@ export interface CartItem {
 
 export type UserRole = 'buyer' | 'farmer' | 'retailer' | 'wholesaler' | 'delivery' | 'admin';
 
+export interface PublicTrendingProduct {
+  listingId: string;
+  productName: string;
+  categoryName: string;
+  unit: string;
+  minPrice: number;
+  maxPrice: number;
+  listingsCount: number;
+  orderCount?: number;
+  cityName: string;
+  qualityGrade: string;
+  imageUrl?: string | null;
+}
+
 export interface PublicMarketplaceOverview {
   stats: {
     verifiedFarmersCount: number;
@@ -73,17 +87,8 @@ export interface PublicMarketplaceOverview {
     longitude: number;
     activeFarmersCount: number;
   }>;
-  featuredMarketPrice: {
-    listingId: string;
-    productName: string;
-    categoryName: string;
-    unit: string;
-    minPrice: number;
-    maxPrice: number;
-    listingsCount: number;
-    cityName: string;
-    qualityGrade: string;
-  } | null;
+  featuredMarketPrice: PublicTrendingProduct | null;
+  trendingProducts?: PublicTrendingProduct[];
   testimonials: Array<{
     id: string;
     name: string;

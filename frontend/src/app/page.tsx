@@ -94,6 +94,7 @@ export default function Home() {
         <Hero
           currentLocation={currentLocation}
           featuredMarketPrice={overview?.featuredMarketPrice ?? null}
+          trendingProducts={overview?.trendingProducts ?? []}
           overviewLoading={overviewLoading}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -133,13 +134,14 @@ export default function Home() {
         {/* 6. Community Impact: Real database platform counts */}
         <CommunityImpact
           stats={overview?.stats ?? null}
+          cities={overview?.cities ?? []}
           loading={overviewLoading}
-          onLearnMore={() => handleScrollTo('how-it-works')}
+          onLearnMore={() => router.push('/about')}
         />
 
         {/* 7. Connect Across Cities (Intercity Trade & Bulk Logistics) */}
         <ConnectAcrossCities
-          onLearnMore={() => handleScrollTo('cta')}
+          onLearnMore={() => router.push('/about#trust')}
           onBrowseBulk={() => router.push('/products')}
           onJoinTransport={() => router.push('/dashboard/worker')}
         />
@@ -153,7 +155,7 @@ export default function Home() {
         {/* 9. Call to Action Banner */}
         <CtaBanner
           onGetStarted={() => router.push('/signup')}
-          onLearnMore={() => handleScrollTo('how-it-works')}
+          onLearnMore={() => router.push('/about')}
         />
       </main>
 

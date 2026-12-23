@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Sparkles, ArrowRight } from 'lucide-react';
 
 const ctaFarmerWoman = '/images/cta_farmer_woman_hd.png';
@@ -38,18 +39,32 @@ export const CtaBanner: React.FC<CtaBannerProps> = ({ onGetStarted, onLearnMore 
             {/* Action Buttons */}
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
+                type="button"
                 onClick={onGetStarted}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#16A34A] hover:bg-[#15803D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-bold transition-all shadow-sm hover:shadow cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] border border-emerald-400/30 text-white text-xs sm:text-sm font-bold transition-all shadow-sm hover:shadow cursor-pointer"
               >
                 <span>Get Started</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
-              <button
-                onClick={onLearnMore}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-white/30 hover:border-white text-white text-xs sm:text-sm font-semibold hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <span>Learn More</span>
-              </button>
+              {onLearnMore ? (
+                <button
+                  type="button"
+                  onClick={onLearnMore}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-white/35 hover:border-white text-white text-xs sm:text-sm font-semibold hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <span>Learn More</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <Link
+                  href="/about"
+                  prefetch={false}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-white/35 hover:border-white text-white text-xs sm:text-sm font-semibold hover:bg-white/10 transition-colors"
+                >
+                  <span>Learn More</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
             </div>
           </div>
 

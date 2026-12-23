@@ -1,13 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Sparkles, TrendingUp, Sprout } from 'lucide-react';
-import { MarketLocation, PublicMarketplaceOverview } from '@/types';
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Sparkles,
+  Sprout,
+  TrendingUp,
+} from 'lucide-react';
+import { MarketLocation, PublicTrendingProduct } from '@/types';
 
 interface HeroProps {
   currentLocation?: MarketLocation | null;
-  featuredMarketPrice?: PublicMarketplaceOverview['featuredMarketPrice'] | null;
+  featuredMarketPrice?: PublicTrendingProduct | null;
+  trendingProducts?: PublicTrendingProduct[];
   overviewLoading?: boolean;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
@@ -16,34 +25,265 @@ interface HeroProps {
   onStartSellingClick: () => void;
 }
 
+function formatTrendPrice(trend: PublicTrendingProduct): string {
+  return trend.minPrice === trend.maxPrice
+    ? `ETB ${trend.minPrice.toLocaleString()}`
+    : `ETB ${trend.minPrice.toLocaleString()} – ${trend.maxPrice.toLocaleString()}`;
+}
+
+interface HeroTrendCardProps {
+  trends: PublicTrendingProduct[];
+  activeIndex: number;
+  fallbackCity: string;
+  overviewLoading: boolean;
+  compact?: boolean;
+  onSelectIndex: (idx: number) => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onHoverChange: (hovered: boolean) => void;
+  onExploreTrend: (trend: PublicTrendingProduct | null) => void;
+}
+
+const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
+  trends,
+  activeIndex,
+  fallbackCity,
+  overviewLoading,
+  compact = false,
+  onSelectIndex,
+  onPrev,
+  onNext,
+  onHoverChange,
+  onExploreTrend,
+}) => {
+  const safeIndex = trends.length > 0 ? activeIndex % trends.length : 0;
+  const active = trends.length > 0 ? trends[safeIndex] : null;
+  const displayCity = active?.cityName || fallbackCity;
+
+  return (
+    <div
+      className={`market-price-card ${compact ? 'p-4 mx-auto max-w-sm' : 'p-4 sm:p-5 w-80 xl:w-[340px]'}`}
+      onMouseEnter={() => onHoverChange(true)}
+      onMouseLeave={() => onHoverChange(false)}
+      onFocus={() => onHoverChange(true)}
+      onBlur={() => onHoverChange(false)}
+      role="region"
+      aria-label="Live agricultural market price trends"
+    >
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-end gap-0.5 h-3.5 shrink-0" aria-hidden="true">
+            <span className="signal-bar h-1.5" />
+            <span className="signal-bar h-2.5" />
+            <span className="signal-bar h-3.5" />
+          </div>
+          <span className="text-[11px] sm:text-xs font-semibold text-gray-600 dark:text-gray-300 truncate">
+            {trends.length > 1
+              ? 'Live Market Trends'
+              : active
+              ? 'Market Price (Live)'
+              : 'Direct Harvest Catalog'}
+          </span>
+        </div>
+
+        {trends.length > 1 ? (
+          <div className="flex items-center gap-1 shrink-0">
+            <span className="text-[10px] font-bold text-gray-500 dark:text-gray-400 mr-0.5 tabular-nums">
+              {safeIndex + 1}/{trends.length}
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPrev();
+              }}
+              className="w-6 h-6 rounded-full border border-gray-200 dark:border-white/10 hover:bg-emerald-50 dark:hover:bg-white/10 flex items-center justify-center text-gray-600 dark:text-gray-300 transition-colors cursor-pointer"
+              aria-label="Previous trending product"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onNext();
+              }}
+              className="w-6 h-6 rounded-full border border-gray-200 dark:border-white/10 hover:bg-emerald-50 dark:hover:bg-white/10 flex items-center justify-center text-gray-600 dark:text-gray-300 transition-colors cursor-pointer"
+              aria-label="Next trending product"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Active Spotlight */}
+      <button
+        type="button"
+        onClick={() => onExploreTrend(active)}
+        className="w-full text-left flex items-center justify-between gap-3 rounded-xl p-1 -m-1 hover:bg-emerald-50/50 dark:hover:bg-white/5 transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          {active?.imageUrl ? (
+            <img
+              src={active.imageUrl}
+              alt={active.productName}
+              className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full object-cover border-2 border-emerald-500/30 shadow-xs shrink-0`}
+            />
+          ) : (
+            <div
+              className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-white shadow-sm shrink-0`}
+            >
+              <Sprout className="w-5 h-5" />
+            </div>
+          )}
+
+          <div className="min-w-0">
+            {overviewLoading && !active ? (
+              <div className="space-y-1.5 animate-pulse">
+                <div className="h-3 w-24 bg-gray-200 dark:bg-gray-700 rounded" />
+                <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded" />
+              </div>
+            ) : active ? (
+              <>
+                <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 font-semibold truncate">
+                  <span className="truncate text-[#075C3B] dark:text-[#34D399] font-bold">
+                    {active.productName}
+                  </span>
+                  {active.categoryName ? (
+                    <span className="text-gray-400 dark:text-gray-500 truncate">· {active.categoryName}</span>
+                  ) : null}
+                </div>
+                <div className={`${compact ? 'text-sm sm:text-base' : 'text-base'} font-extrabold text-[#111827] dark:text-white whitespace-nowrap`}>
+                  {formatTrendPrice(active)}{' '}
+                  <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
+                    /{active.unit}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
+                <div className="text-sm font-extrabold text-[#111827] dark:text-white">
+                  Explore Farm Listings
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {active && (
+          <div className="flex flex-col items-end gap-0.5 shrink-0">
+            <div className="flex items-center gap-0.5 text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/70 px-2 py-1 rounded-md border border-emerald-200/60 dark:border-emerald-800/40">
+              <TrendingUp className="w-3 h-3 mr-0.5" />
+              <span>{active.listingsCount} live</span>
+            </div>
+            {typeof active.orderCount === 'number' && active.orderCount > 0 ? (
+              <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">
+                {active.orderCount} {active.orderCount === 1 ? 'order' : 'orders'}
+              </span>
+            ) : null}
+          </div>
+        )}
+      </button>
+
+      {/* Multi-Product Strip when 2+ trending products exist */}
+      {trends.length > 1 && (
+        <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {trends.slice(0, 5).map((item, idx) => {
+            const isSelected = idx === safeIndex;
+            return (
+              <button
+                key={`${item.listingId}-${idx}`}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectIndex(idx);
+                }}
+                className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap transition-all cursor-pointer border ${
+                  isSelected
+                    ? 'bg-[#075C3B] text-white border-[#075C3B] dark:bg-[#10B981] dark:text-[#042419] dark:border-[#10B981]'
+                    : 'bg-gray-50 dark:bg-[#0D1E17] text-gray-700 dark:text-gray-300 border-gray-200/80 dark:border-white/10 hover:border-emerald-400'
+                }`}
+              >
+                {item.productName} · {item.minPrice.toLocaleString()}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Footer Info & Deep Link */}
+      <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 gap-2">
+        <span className="truncate">{displayCity}</span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          {active ? (
+            <Link
+              href={`/products/${active.listingId}`}
+              prefetch={false}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 font-semibold text-gray-600 dark:text-gray-300 hover:text-[#075C3B] dark:hover:text-[#34D399]"
+            >
+              <span>Listing</span>
+              <ExternalLink className="w-3 h-3" />
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onExploreTrend(active)}
+            className="text-[#075C3B] dark:text-[#34D399] font-bold hover:underline cursor-pointer"
+          >
+            Explore →
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const Hero: React.FC<HeroProps> = ({
   currentLocation,
   featuredMarketPrice,
+  trendingProducts,
   overviewLoading = false,
   onSelectSuggestion,
   onExploreClick,
-  onStartSellingClick,
 }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  const trends = useMemo<PublicTrendingProduct[]>(() => {
+    if (Array.isArray(trendingProducts) && trendingProducts.length > 0) {
+      return trendingProducts;
+    }
+    return featuredMarketPrice ? [featuredMarketPrice] : [];
+  }, [trendingProducts, featuredMarketPrice]);
+
+  useEffect(() => {
+    if (trends.length <= 1 || paused) return;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) => (prev + 1) % trends.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [trends.length, paused]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const displayCity = featuredMarketPrice?.cityName || currentLocation?.name || 'Ethiopia Marketplace';
-  const formattedPriceRange = featuredMarketPrice
-    ? featuredMarketPrice.minPrice === featuredMarketPrice.maxPrice
-      ? `ETB ${featuredMarketPrice.minPrice.toLocaleString()}`
-      : `ETB ${featuredMarketPrice.minPrice.toLocaleString()} – ${featuredMarketPrice.maxPrice.toLocaleString()}`
-    : null;
+  const fallbackCity = currentLocation?.name || 'Ethiopia Marketplace';
 
-  const handleMarketCardClick = () => {
-    if (featuredMarketPrice) {
-      showToast(`${featuredMarketPrice.productName} · ${formattedPriceRange}/${featuredMarketPrice.unit} in ${displayCity}`);
-      onSelectSuggestion(featuredMarketPrice.productName);
+  const handleMarketCardClick = (trend: PublicTrendingProduct | null) => {
+    if (trend) {
+      showToast(
+        `${trend.productName} · ${formatTrendPrice(trend)}/${trend.unit} in ${trend.cityName || fallbackCity}`
+      );
+      onSelectSuggestion(trend.productName);
     } else {
-      showToast(`Live marketplace · ${displayCity}`);
+      showToast(`Live marketplace · ${fallbackCity}`);
     }
     onExploreClick();
   };
@@ -243,136 +483,36 @@ export const Hero: React.FC<HeroProps> = ({
               </button>
             </div>
 
-            {/* Mobile Floating Market Price Card */}
+            {/* Mobile Floating Market Trend Card */}
             <div className="block lg:hidden w-full mt-5 mb-2">
-              <div
-                className="market-price-card p-4 mx-auto max-w-xs"
-                role="button"
-                tabIndex={0}
-                onClick={handleMarketCardClick}
-                onKeyDown={(e) => e.key === 'Enter' && handleMarketCardClick()}
-                aria-label="Tomato market price details"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">Market Price (Today)</span>
-                  <div className="flex items-end gap-1 h-3.5" aria-hidden="true">
-                    <span className="signal-bar h-1.5" />
-                    <span className="signal-bar h-2.5" />
-                    <span className="signal-bar h-3.5" />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                      <Sprout className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      {overviewLoading && !featuredMarketPrice ? (
-                        <div className="space-y-1.5 animate-pulse">
-                          <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded" />
-                          <div className="h-4 w-28 bg-gray-200 dark:bg-gray-700 rounded" />
-                        </div>
-                      ) : featuredMarketPrice ? (
-                        <>
-                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium truncate">
-                            {featuredMarketPrice.productName}
-                          </div>
-                          <div className="text-sm sm:text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
-                            {formattedPriceRange}{' '}
-                            <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
-                              /{featuredMarketPrice.unit}
-                            </span>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
-                          <div className="text-sm font-extrabold text-[#111827] dark:text-white">
-                            Farm Gate Pricing
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  {featuredMarketPrice && (
-                    <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md shrink-0">
-                      <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                      <span>{featuredMarketPrice.listingsCount} live</span>
-                    </div>
-                  )}
-                </div>
-              </div>
+              <HeroTrendCard
+                trends={trends}
+                activeIndex={activeIndex}
+                fallbackCity={fallbackCity}
+                overviewLoading={overviewLoading}
+                compact
+                onSelectIndex={setActiveIndex}
+                onPrev={() => setActiveIndex((prev) => (prev === 0 ? Math.max(0, trends.length - 1) : prev - 1))}
+                onNext={() => setActiveIndex((prev) => (trends.length > 0 ? (prev + 1) % trends.length : 0))}
+                onHoverChange={setPaused}
+                onExploreTrend={handleMarketCardClick}
+              />
             </div>
           </div>
 
-          {/* Right Column (Desktop): Floating Market Price Card */}
+          {/* Right Column (Desktop): Floating Multi-Product Market Trend Card */}
           <div className="hidden lg:flex w-[44%] relative items-center justify-start pointer-events-none pl-4 xl:pl-10">
-            <div
-              className="market-price-card p-4 sm:p-5 w-72"
-              role="button"
-              tabIndex={0}
-              onClick={handleMarketCardClick}
-              onKeyDown={(e) => e.key === 'Enter' && handleMarketCardClick()}
-              aria-label="Live market price details"
-            >
-              <div className="flex items-center justify-between mb-2.5">
-                <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                  {featuredMarketPrice ? 'Market Price (Live)' : 'Direct Harvest Catalog'}
-                </span>
-                <div className="flex items-end gap-1 h-3.5" aria-hidden="true">
-                  <span className="signal-bar h-1.5" />
-                  <span className="signal-bar h-2.5" />
-                  <span className="signal-bar h-3.5" />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-full bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-white shadow-sm flex-shrink-0">
-                    <Sprout className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    {overviewLoading && !featuredMarketPrice ? (
-                      <div className="space-y-1.5 animate-pulse">
-                        <div className="h-3 w-20 bg-gray-200 dark:bg-gray-700 rounded" />
-                        <div className="h-4 w-28 bg-gray-200 dark:bg-gray-700 rounded" />
-                      </div>
-                    ) : featuredMarketPrice ? (
-                      <>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 font-medium truncate">
-                          {featuredMarketPrice.productName}
-                        </div>
-                        <div className="text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
-                          {formattedPriceRange}{' '}
-                          <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
-                            /{featuredMarketPrice.unit}
-                          </span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
-                        <div className="text-sm font-extrabold text-[#111827] dark:text-white">
-                          Explore Farm Listings
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {featuredMarketPrice && (
-                  <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md shrink-0">
-                    <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                    <span>{featuredMarketPrice.listingsCount} live</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
-                <span>{displayCity}</span>
-                <span className="text-[#0F7638] dark:text-[#34D399] font-semibold hover:underline">Explore →</span>
-              </div>
-            </div>
+            <HeroTrendCard
+              trends={trends}
+              activeIndex={activeIndex}
+              fallbackCity={fallbackCity}
+              overviewLoading={overviewLoading}
+              onSelectIndex={setActiveIndex}
+              onPrev={() => setActiveIndex((prev) => (prev === 0 ? Math.max(0, trends.length - 1) : prev - 1))}
+              onNext={() => setActiveIndex((prev) => (trends.length > 0 ? (prev + 1) % trends.length : 0))}
+              onHoverChange={setPaused}
+              onExploreTrend={handleMarketCardClick}
+            />
           </div>
 
         </div>

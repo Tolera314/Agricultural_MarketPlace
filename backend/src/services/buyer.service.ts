@@ -1989,14 +1989,23 @@ export async function getPublicMarketplaceOverview() {
     prisma.productListing.findMany({
       where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: 60,
       select: {
         id: true,
         name: true,
         pricePerUnit: true,
         unit: true,
         qualityGrade: true,
+        createdAt: true,
         category: { select: { name: true } },
+        images: {
+          orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+          take: 1,
+          select: { url: true },
+        },
+        _count: {
+          select: { orderItems: true },
+        },
         farmerProfile: {
           select: {
             region: true,
@@ -2037,36 +2046,78 @@ export async function getPublicMarketplaceOverview() {
     activeFarmersCount: c.markets.reduce((sum, m) => sum + m._count.farmerProfiles, 0),
   }));
 
-  let featuredMarketPrice: {
+  interface TrendingBucket {
     listingId: string;
     productName: string;
     categoryName: string;
     unit: string;
-    minPrice: number;
-    maxPrice: number;
+    prices: number[];
     listingsCount: number;
+    orderCount: number;
     cityName: string;
     qualityGrade: string;
-  } | null = null;
-
-  const primary = activeListings[0];
-  if (primary) {
-    const comparable = activeListings.filter(
-      (l) => l.unit === primary.unit && l.category?.name === primary.category?.name
-    );
-    const prices = (comparable.length > 0 ? comparable : [primary]).map((item) => Number(item.pricePerUnit));
-    featuredMarketPrice = {
-      listingId: primary.id,
-      productName: primary.name,
-      categoryName: primary.category?.name || 'Produce',
-      unit: primary.unit,
-      minPrice: Math.min(...prices),
-      maxPrice: Math.max(...prices),
-      listingsCount: comparable.length || 1,
-      cityName: primary.farmerProfile?.market?.city?.name || primary.farmerProfile?.region || 'Ethiopia',
-      qualityGrade: primary.qualityGrade,
-    };
+    imageUrl: string | null;
+    latestAtMs: number;
   }
+
+  const buckets = new Map<string, TrendingBucket>();
+  for (const item of activeListings) {
+    const cleanName = item.name.trim();
+    if (!cleanName) continue;
+    const key = `${cleanName.toLowerCase()}__${item.unit.trim().toLowerCase()}`;
+    const price = Number(item.pricePerUnit);
+    const cityName = item.farmerProfile?.market?.city?.name || item.farmerProfile?.region || 'Ethiopia';
+    const imageUrl = item.images?.[0]?.url ?? null;
+    const orders = item._count?.orderItems ?? 0;
+    const createdAtMs = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, {
+        listingId: item.id,
+        productName: cleanName,
+        categoryName: item.category?.name || 'Produce',
+        unit: item.unit,
+        prices: Number.isFinite(price) ? [price] : [],
+        listingsCount: 1,
+        orderCount: orders,
+        cityName,
+        qualityGrade: item.qualityGrade,
+        imageUrl,
+        latestAtMs: createdAtMs,
+      });
+    } else {
+      if (Number.isFinite(price)) existing.prices.push(price);
+      existing.listingsCount += 1;
+      existing.orderCount += orders;
+      if (!existing.imageUrl && imageUrl) existing.imageUrl = imageUrl;
+      if (createdAtMs > existing.latestAtMs) existing.latestAtMs = createdAtMs;
+    }
+  }
+
+  const trendingProducts = Array.from(buckets.values())
+    .filter((b) => b.prices.length > 0)
+    .sort((a, b) => {
+      const scoreDiff = (b.orderCount * 3 + b.listingsCount * 2) - (a.orderCount * 3 + a.listingsCount * 2);
+      if (scoreDiff !== 0) return scoreDiff;
+      return b.latestAtMs - a.latestAtMs;
+    })
+    .slice(0, 6)
+    .map((b) => ({
+      listingId: b.listingId,
+      productName: b.productName,
+      categoryName: b.categoryName,
+      unit: b.unit,
+      minPrice: Math.min(...b.prices),
+      maxPrice: Math.max(...b.prices),
+      listingsCount: b.listingsCount,
+      orderCount: b.orderCount,
+      cityName: b.cityName,
+      qualityGrade: b.qualityGrade,
+      imageUrl: b.imageUrl,
+    }));
+
+  const featuredMarketPrice = trendingProducts[0] ?? null;
 
   const testimonials = rawReviews
     .filter((r) => typeof r.comment === 'string' && r.comment.trim().length > 0)
@@ -2105,6 +2156,7 @@ export async function getPublicMarketplaceOverview() {
     },
     cities,
     featuredMarketPrice,
+    trendingProducts,
     testimonials,
   };
 }
