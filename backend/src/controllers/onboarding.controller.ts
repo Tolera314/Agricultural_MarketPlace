@@ -136,6 +136,18 @@ export async function selectRole(req: Request, res: Response, next: NextFunction
       });
     }
 
+    // Privileged roles can never be changed through self-service onboarding;
+    // role changes for ADMIN/SUPERADMIN require the authorized superadmin workflow.
+    if (user.role === 'ADMIN' || user.role === 'SUPERADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: {
+          field: 'role',
+          message: 'Administrator accounts cannot change roles through self-service onboarding.',
+        },
+      });
+    }
+
     // Protection: Prevent arbitrary role switching if already verified (except Buyer -> any)
     if (
       (user as any).onboardingStatus === 'COMPLETED' &&
@@ -553,6 +565,37 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
       });
     }
 
+    // Privileged accounts must never be demoted through self-service applications.
+    const applicant = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (applicant?.role === 'ADMIN' || applicant?.role === 'SUPERADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: {
+          field: 'role',
+          message: 'Administrator accounts cannot submit role applications through self-service onboarding.',
+        },
+      });
+    }
+
+    // A verified farmer must not silently lose VERIFIED status by resubmitting;
+    // profile/verification changes require the authorized admin review process.
+    const existingFarmerProfile = await prisma.farmerProfile.findUnique({
+      where: { userId },
+      select: { verificationStatus: true },
+    });
+    if (existingFarmerProfile?.verificationStatus === VerificationStatus.VERIFIED) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          field: 'verification',
+          message: 'Your farmer account is already verified. To update verification details, please contact AgriMarket support.',
+        },
+      });
+    }
+
     const lat = typeof farmLatitude === 'number' && !isNaN(farmLatitude) ? farmLatitude : 9.0222;
     const lon = typeof farmLongitude === 'number' && !isNaN(farmLongitude) ? farmLongitude : 38.7468;
     const parsedSize = typeof farmSizeHectares === 'number' ? farmSizeHectares : parseFloat(String(farmSizeHectares || '1.0'));
@@ -814,6 +857,37 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
       return res.status(400).json({
         success: false,
         error: { field: 'consent', message: 'Please confirm that your courier details are accurate and agree to the delivery partner terms.' },
+      });
+    }
+
+    // Privileged accounts must never be demoted through self-service applications.
+    const applicant = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true },
+    });
+    if (applicant?.role === 'ADMIN' || applicant?.role === 'SUPERADMIN') {
+      return res.status(403).json({
+        success: false,
+        error: {
+          field: 'role',
+          message: 'Administrator accounts cannot submit role applications through self-service onboarding.',
+        },
+      });
+    }
+
+    // A verified worker must not silently lose VERIFIED status by resubmitting;
+    // verification changes require the authorized admin review process.
+    const existingWorkerProfile = await prisma.deliveryWorkerProfile.findUnique({
+      where: { userId },
+      select: { verificationStatus: true },
+    });
+    if (existingWorkerProfile?.verificationStatus === VerificationStatus.VERIFIED) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          field: 'verification',
+          message: 'Your delivery worker account is already verified. To update verification details, please contact AgriMarket support.',
+        },
       });
     }
 
