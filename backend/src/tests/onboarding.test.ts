@@ -428,6 +428,198 @@ async function runOnboardingTests() {
         '12c. Returns clear guidance instructing user to enter at least 2 characters'
       );
 
+      // =========================================================================
+      // 13. Privileged-role protection: ADMIN/SUPERADMIN cannot self-onboard
+      // =========================================================================
+      const adminSecPhone = `+25191400${Math.floor(1000 + Math.random() * 9000)}`;
+      const adminSecUser = await prisma.user.create({
+        data: {
+          fullName: 'Security Admin Test',
+          phone: adminSecPhone,
+          role: 'ADMIN',
+          onboardingStatus: 'COMPLETED',
+          isActive: true,
+        },
+      });
+      const adminSecToken = makeToken(adminSecUser.id, 'ADMIN');
+
+      const superSecPhone = `+25191401${Math.floor(1000 + Math.random() * 9000)}`;
+      const superSecUser = await prisma.user.create({
+        data: {
+          fullName: 'Security Superadmin Test',
+          phone: superSecPhone,
+          role: 'SUPERADMIN',
+          onboardingStatus: 'COMPLETED',
+          isActive: true,
+        },
+      });
+      const superSecToken = makeToken(superSecUser.id, 'SUPERADMIN');
+
+      const adminSelectRes = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/select-role',
+        { Authorization: `Bearer ${adminSecToken}` },
+        { role: 'BUYER' }
+      );
+      assert(adminSelectRes.status === 403, '13a. ADMIN cannot self-select a different role (403)');
+
+      const superSelectRes = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/select-role',
+        { Authorization: `Bearer ${superSecToken}` },
+        { role: 'FARMER' }
+      );
+      assert(superSelectRes.status === 403, '13b. SUPERADMIN cannot self-select a different role (403)');
+
+      const adminFarmerRes = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/submit-farmer',
+        { Authorization: `Bearer ${adminSecToken}` },
+        {
+          farmName: 'Admin Farm Attempt',
+          identityType: 'Kebele ID',
+          identityNumber: 'KB-ADMIN-1',
+          consentedToTerms: true,
+        }
+      );
+      assert(adminFarmerRes.status === 403, '13c. ADMIN cannot submit farmer application to demote role (403)');
+
+      const superWorkerRes = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/submit-worker',
+        { Authorization: `Bearer ${superSecToken}` },
+        {
+          vehicleType: 'BICYCLE',
+          identityType: 'Kebele ID',
+          identityNumber: 'KB-SUPER-1',
+          locationConsent: true,
+          consentedToTerms: true,
+        }
+      );
+      assert(superWorkerRes.status === 403, '13d. SUPERADMIN cannot submit worker application to demote role (403)');
+
+      const adminAfter = await prisma.user.findUnique({ where: { id: adminSecUser.id } });
+      const superAfter = await prisma.user.findUnique({ where: { id: superSecUser.id } });
+      assert(
+        adminAfter?.role === 'ADMIN' && superAfter?.role === 'SUPERADMIN',
+        '13e. Privileged roles remain unchanged after rejected self-service attempts'
+      );
+
+      // =========================================================================
+      // 14. Verified farmer cannot silently downgrade to PENDING via resubmission
+      // =========================================================================
+      const verifiedFarmerPhone = `+25191402${Math.floor(1000 + Math.random() * 9000)}`;
+      const verifiedFarmer = await prisma.user.create({
+        data: {
+          fullName: 'Verified Farmer Test',
+          phone: verifiedFarmerPhone,
+          role: 'FARMER',
+          onboardingStatus: 'COMPLETED',
+          isVerified: true,
+          isActive: true,
+        },
+      });
+      await prisma.farmerProfile.create({
+        data: {
+          userId: verifiedFarmer.id,
+          farmName: 'Already Verified Farm',
+          farmLatitude: 9.0,
+          farmLongitude: 38.7,
+          verificationStatus: VerificationStatus.VERIFIED,
+        },
+      });
+      const verifiedFarmerToken = makeToken(verifiedFarmer.id, 'FARMER');
+
+      const verifiedResubmit = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/submit-farmer',
+        { Authorization: `Bearer ${verifiedFarmerToken}` },
+        {
+          farmName: 'Already Verified Farm',
+          identityType: 'Kebele ID',
+          identityNumber: 'KB-VERIFIED-1',
+          consentedToTerms: true,
+        }
+      );
+      assert(verifiedResubmit.status === 409, '14a. Verified farmer resubmission rejected with 409');
+
+      const profileAfterResubmit = await prisma.farmerProfile.findUnique({
+        where: { userId: verifiedFarmer.id },
+      });
+      const userAfterResubmit = await prisma.user.findUnique({ where: { id: verifiedFarmer.id } });
+      assert(
+        profileAfterResubmit?.verificationStatus === VerificationStatus.VERIFIED &&
+          userAfterResubmit?.role === 'FARMER',
+        '14b. Verified farmer retains VERIFIED status and FARMER role after rejected resubmission'
+      );
+
+      // =========================================================================
+      // 15. Legitimate flows preserved: pending farmer resubmit + buyer role select
+      // =========================================================================
+      const pendingFarmerPhone = `+25191403${Math.floor(1000 + Math.random() * 9000)}`;
+      const pendingFarmer = await prisma.user.create({
+        data: {
+          fullName: 'Pending Farmer Test',
+          phone: pendingFarmerPhone,
+          role: 'FARMER',
+          onboardingStatus: 'PENDING_VERIFICATION',
+          isActive: true,
+        },
+      });
+      await prisma.farmerProfile.create({
+        data: {
+          userId: pendingFarmer.id,
+          farmName: 'Pending Review Farm',
+          farmLatitude: 9.0,
+          farmLongitude: 38.7,
+          verificationStatus: VerificationStatus.PENDING,
+        },
+      });
+      const pendingFarmerToken = makeToken(pendingFarmer.id, 'FARMER');
+
+      const pendingResubmit = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/submit-farmer',
+        { Authorization: `Bearer ${pendingFarmerToken}` },
+        {
+          farmName: 'Pending Review Farm Updated',
+          identityType: 'Kebele ID',
+          identityNumber: 'KB-PENDING-1',
+          consentedToTerms: true,
+        }
+      );
+      assert(pendingResubmit.status === 200, '15a. Pending farmer may still resubmit application (200)');
+
+      const legitBuyerPhone = `+25191404${Math.floor(1000 + Math.random() * 9000)}`;
+      const legitBuyer = await prisma.user.create({
+        data: {
+          fullName: 'Legit Buyer Onboard',
+          phone: legitBuyerPhone,
+          role: 'BUYER',
+          onboardingStatus: 'PENDING_ROLE',
+          isActive: true,
+        },
+      });
+      const legitBuyerToken = makeToken(legitBuyer.id, 'BUYER');
+      const buyerSelectRes = await makeRequest(
+        server,
+        'POST',
+        '/api/onboarding/select-role',
+        { Authorization: `Bearer ${legitBuyerToken}` },
+        { role: 'FARMER' }
+      );
+      assert(buyerSelectRes.status === 200, '15b. Legitimate buyer-to-farmer role selection still succeeds (200)');
+
+      // Cleanup privileged-protection test records
+      await prisma.farmerProfile.deleteMany({ where: { userId: { in: [verifiedFarmer.id, pendingFarmer.id] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [adminSecUser.id, superSecUser.id, verifiedFarmer.id, pendingFarmer.id, legitBuyer.id] } } });
+
       // Cleanup API test records
       await prisma.deliveryWorkerProfile.deleteMany({ where: { userId: workerApiUser.id } });
       await prisma.user.delete({ where: { id: workerApiUser.id } });
