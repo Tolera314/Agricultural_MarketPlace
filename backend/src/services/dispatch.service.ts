@@ -84,6 +84,19 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
     throw Object.assign(new Error(`Order is in terminal status: ${order.status}`), { status: 400 });
   }
 
+  // 2b. Payment readiness: digital payments (Chapa) must be settled before goods
+  // move. Cash-on-delivery orders legitimately dispatch with paymentStatus PENDING
+  // because the buyer pays the courier at handover.
+  const isCashOnDelivery = order.paymentMethod === 'CASH_ON_DELIVERY';
+  if (!isCashOnDelivery && order.paymentStatus !== 'COMPLETED') {
+    throw Object.assign(
+      new Error(
+        `Order payment has not been completed (paymentStatus=${order.paymentStatus}). Only fully paid orders or cash-on-delivery orders can be dispatched.`
+      ),
+      { status: 409 }
+    );
+  }
+
   // 3. For Cross-City orders (INTERCITY), enforce administrative approval and route status
   if (order.tradeType === 'INTERCITY') {
     if (order.intercityRoute && order.intercityRoute.status !== 'ACTIVE') {
