@@ -268,9 +268,11 @@ test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), 
   assert.match(heroHtml, /Red Tomatoes/);
   assert.match(heroHtml, /4 live/);
   assert.match(heroHtml, /hero_farm_bg\.jpg/);
+  assert.match(heroHtml, /stats_farm_bg_clean\.jpg/);
   assert.ok(!heroHtml.includes('Previous trending product'), 'Chevrons should be removed from auto-sliding trend card');
   assert.ok(!heroHtml.includes('animate-pulse'), 'Animated dot should be removed from Live badge');
   assert.ok(!heroHtml.includes('>Listing<'), 'Listing link button should be removed from trend card');
+  assert.ok(!heroHtml.includes('>EN<'), 'Extra language selector must not be added inside Hero visual');
 
   const noDemandTrendsHtml = renderToStaticMarkup(
     React.createElement(Hero, {
