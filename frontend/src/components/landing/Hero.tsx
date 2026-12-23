@@ -561,7 +561,7 @@ export const Hero: React.FC<HeroProps> = ({
                   }}
                 >
                   <img
-                    src="/images/hero_farm_bg.jpg"
+                    src="/images/hero_farm_bg2.png"
                     alt="Ethiopian farmer smiling with fresh agricultural produce"
                     className="absolute left-1/2 -translate-x-1/2 -top-[21%] h-[130%] w-auto max-w-none select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.28)]"
                   />
