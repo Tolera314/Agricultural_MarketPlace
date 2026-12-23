@@ -65,9 +65,9 @@ export function AuthSplitLayout({
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#08150F] text-[#113123] dark:text-[#E6F4ED] grid grid-cols-1 lg:grid-cols-2 font-sans transition-colors duration-200">
-      {/* DESKTOP HERO IMAGE PANEL */}
+      {/* DESKTOP HERO IMAGE PANEL: Sticky viewport-height framing with clear transparent photography */}
       <aside
-        className={`hidden lg:flex ${imageOrderClass} relative overflow-hidden flex-col justify-between bg-[#064A2C] min-h-screen`}
+        className={`hidden lg:flex ${imageOrderClass} relative overflow-hidden flex-col justify-between bg-[#EEF6F1] dark:bg-[#062E1D] lg:sticky lg:top-0 lg:h-screen`}
       >
         <Image
           src="/images/signup_landscape_hero.jpg"
@@ -75,40 +75,42 @@ export function AuthSplitLayout({
           fill
           priority
           sizes="50vw"
-          className="object-cover object-[24%_center]"
+          className="object-cover object-[22%_32%] opacity-95"
         />
 
-        {/* Soft top highlight so dark-green brand stays crisp against sky */}
+        {/* Light top feather strictly behind brand logo */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-white/75 via-white/30 to-transparent"
+          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/55 via-white/20 to-transparent"
         />
 
-        {/* Deep emerald lower vignette for white/gold copy readability */}
+        {/* Compact lower translucent gradient strictly behind white copy (keeps farmer & hills crisp) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] bg-gradient-to-t from-[#03321D] via-[#064A2C]/90 via-45% to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-t from-[#032D1B]/90 via-[#054026]/55 to-transparent"
         />
 
         {/* Top-left Brand */}
         <div className="relative z-10 px-10 xl:px-12 pt-8">
-          <AgriMarketBrandMark />
+          <div className="inline-flex items-center px-3.5 py-2 rounded-full bg-white/80 dark:bg-[#0A2218]/85 backdrop-blur-md shadow-xs border border-white/60 dark:border-emerald-900/40">
+            <AgriMarketBrandMark />
+          </div>
         </div>
 
         {/* Bottom Editorial Messaging + Value Triad */}
-        <div className="relative z-10 px-10 xl:px-12 pb-16 pt-12 max-w-xl">
-          <h2 className="text-[36px] xl:text-[44px] font-extrabold text-white tracking-tight leading-[1.12] drop-shadow-xs">
+        <div className="relative z-10 px-10 xl:px-12 pb-14 pt-8 max-w-xl">
+          <h2 className="text-[34px] xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] drop-shadow-sm">
             {headlineTop}
             <br />
             {headlineBottomPrefix}
             <span className="text-[#F5C531]">{headlineHighlight}</span>
           </h2>
 
-          <p className="mt-3 text-sm xl:text-[15px] text-white/90 font-medium leading-relaxed">
+          <p className="mt-2.5 text-sm xl:text-[15px] text-white/95 font-medium leading-relaxed drop-shadow-xs">
             {tagline}
           </p>
 
-          <div className="w-12 h-1 rounded-full bg-[#F5C531] my-5" />
+          <div className="w-12 h-1 rounded-full bg-[#F5C531] my-4" />
 
           <div className="grid grid-cols-3 divide-x divide-white/25 pt-1">
             {PILLARS.map((pillar) => {
@@ -116,9 +118,9 @@ export function AuthSplitLayout({
               return (
                 <div
                   key={pillar.labelKey}
-                  className="flex flex-col items-center text-center px-3 first:pl-0 last:pr-0 gap-2"
+                  className="flex flex-col items-center text-center px-3 first:pl-0 last:pr-0 gap-1.5"
                 >
-                  <Icon className="w-6 h-6 text-[#C5E8A6]" strokeWidth={1.75} />
+                  <Icon className="w-5 h-5 text-[#C5E8A6]" strokeWidth={1.85} />
                   <span className="text-xs font-semibold text-white/95 tracking-wide">
                     {t(pillar.labelKey)}
                   </span>
@@ -133,7 +135,7 @@ export function AuthSplitLayout({
           aria-hidden="true"
           viewBox="0 0 1440 120"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute bottom-0 inset-x-0 w-full h-11 xl:h-12 z-10"
+          className="pointer-events-none absolute bottom-0 inset-x-0 w-full h-10 xl:h-11 z-10"
         >
           <path
             d="M0,78 C360,122 960,16 1440,56 L1440,120 L0,120 Z"
@@ -149,7 +151,7 @@ export function AuthSplitLayout({
 
       {/* FORM PANEL */}
       <div className={`${formOrderClass} flex flex-col min-h-screen bg-white dark:bg-[#08150F]`}>
-        {/* Mobile Header & Compact Scenic Banner */}
+        {/* Mobile Header */}
         <header className="lg:hidden sticky top-0 z-40 w-full bg-white/95 dark:bg-[#08150F]/95 backdrop-blur-md border-b border-[#E8EFEA] dark:border-[#1A3326] px-4 h-14 flex items-center justify-between">
           <Link
             href="/"
@@ -165,16 +167,17 @@ export function AuthSplitLayout({
           </div>
         </header>
 
-        <div className="lg:hidden relative w-full h-36 sm:h-44 overflow-hidden shrink-0 pointer-events-none">
+        {/* Mobile/Tablet Proportional Transparent Scenic Banner */}
+        <div className="lg:hidden relative w-full h-44 sm:h-56 overflow-hidden shrink-0 pointer-events-none">
           <Image
             src="/images/signup_landscape_hero.jpg"
             alt={t('auth.imageAltShort')}
             fill
             priority
             sizes="100vw"
-            className="object-cover object-[24%_center]"
+            className="object-cover object-[22%_28%] opacity-90"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-white/40 to-white dark:via-[#08150F]/60 dark:to-[#08150F]" />
+          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white via-white/45 to-transparent dark:from-[#08150F] dark:via-[#08150F]/55 dark:to-transparent" />
         </div>
 
         {/* Desktop Top-Right Language & Theme Controls */}

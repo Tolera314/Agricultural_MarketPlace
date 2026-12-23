@@ -270,7 +270,7 @@ test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), 
   assert.match(heroHtml, /Red Onions/);
   assert.match(heroHtml, /White Teff/);
   assert.match(heroHtml, /4 live/);
-  assert.match(heroHtml, /hero_farm_bg1\.jpg/);
+  assert.match(heroHtml, /hero_farm_bg\.jpg/);
   assert.ok(!heroHtml.includes('>Listing<'), 'Listing link button should be removed from trend card');
 
   const noDemandTrendsHtml = renderToStaticMarkup(

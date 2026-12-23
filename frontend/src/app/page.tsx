@@ -135,8 +135,8 @@ export default function Home() {
         onScrollTo={handleScrollTo}
       />
 
-      {/* Spacer to offset fixed navbar height */}
-      <div className="h-16 sm:h-20 shrink-0" aria-hidden="true" />
+      {/* Spacer + subtle breathing gap between fixed navbar and Hero section */}
+      <div className="h-20 sm:h-24 shrink-0" aria-hidden="true" />
 
       <main className="flex-1">
         {/* 2. Hero Section */}
