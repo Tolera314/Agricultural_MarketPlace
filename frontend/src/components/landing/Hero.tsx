@@ -211,7 +211,7 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
 
   return (
     <div
-      className="relative w-full max-w-[330px] sm:max-w-[370px] mx-auto -rotate-[1.5deg] hover:rotate-0 transition-transform duration-300 ease-out"
+      className="relative w-full max-w-[360px] sm:max-w-[405px] mx-auto hero-trend-stage"
       onMouseEnter={() => onHoverChange(true)}
       onMouseLeave={() => onHoverChange(false)}
       onFocus={() => onHoverChange(true)}
@@ -327,52 +327,71 @@ export const Hero: React.FC<HeroProps> = ({
   return (
     <>
       <style>{`
-        /* ── Full Card Slide In / Out Animations ── */
+        /* ── Full Card Slide & Scale Transformation Animations ── */
         @keyframes trendCardSlideInRight {
-          from {
+          0% {
             opacity: 0;
-            transform: translateX(48px);
+            transform: translateX(56px) scale(0.94);
           }
-          to {
+          72% {
             opacity: 1;
-            transform: translateX(0);
+            transform: translateX(-4px) scale(1.01);
+          }
+          100% {
+            opacity: 1;
+            transform: translateX(0) scale(1);
           }
         }
         @keyframes trendCardSlideOutLeft {
-          from {
+          0% {
             opacity: 1;
-            transform: translateX(0);
+            transform: translateX(0) scale(1);
           }
-          to {
+          100% {
             opacity: 0;
-            transform: translateX(-48px);
+            transform: translateX(-54px) scale(0.94);
           }
+        }
+        @keyframes trendCardAmbientFloat {
+          0%, 100% {
+            transform: translateY(0px);
+          }
+          50% {
+            transform: translateY(-4px);
+          }
+        }
+        .hero-trend-stage {
+          animation: trendCardAmbientFloat 5.5s ease-in-out infinite;
+        }
+        .hero-trend-stage:hover,
+        .hero-trend-stage:focus-within {
+          animation-play-state: paused;
         }
         .trend-card-slide-in-right {
-          animation: trendCardSlideInRight 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+          animation: trendCardSlideInRight 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
         .trend-card-slide-out-left {
-          animation: trendCardSlideOutLeft 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+          animation: trendCardSlideOutLeft 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
 
         /* ── Floating Frosted Glass Market Trends Container ── */
         .market-price-card {
           backdrop-filter: blur(16px);
           -webkit-backdrop-filter: blur(16px);
-          background: rgba(248, 250, 246, 0.95);
-          border: 1px solid rgba(255, 255, 255, 0.96);
-          box-shadow: 0 22px 46px -12px rgba(4, 38, 22, 0.32), 0 8px 20px -6px rgba(0, 0, 0, 0.14);
+          background: rgba(255, 255, 255, 0.94);
+          border: 1px solid rgba(226, 234, 229, 0.95);
+          box-shadow: 0 22px 46px -12px rgba(4, 38, 22, 0.24), 0 8px 20px -6px rgba(0, 0, 0, 0.10);
           border-radius: 22px;
           pointer-events: auto;
-          transition: transform 0.25s ease, box-shadow 0.25s ease;
+          transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
         }
         .dark .market-price-card {
-          background: rgba(13, 33, 24, 0.93);
+          background: rgba(11, 31, 22, 0.92);
           border: 1px solid rgba(16, 185, 129, 0.28);
-          box-shadow: 0 22px 46px -12px rgba(0, 0, 0, 0.56);
+          box-shadow: 0 22px 46px -12px rgba(0, 0, 0, 0.58);
         }
         .market-price-card:hover {
-          transform: translateY(-2px);
+          transform: translateY(-3px);
         }
       `}</style>
 
@@ -393,11 +412,6 @@ export const Hero: React.FC<HeroProps> = ({
         aria-label="AgriMarket Hero Section"
         className="relative w-full overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1512] pt-4 sm:pt-8 lg:pt-10 pb-10 sm:pb-12 lg:pb-14 transition-colors"
       >
-        {/* Soft Atmospheric Sunlit Hillside Glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_78%_35%,rgba(16,185,129,0.18),rgba(232,245,233,0.42)_48%,transparent_78%)] dark:bg-[radial-gradient(ellipse_at_78%_35%,rgba(16,185,129,0.16),rgba(7,92,59,0.22)_46%,transparent_76%)]"
-        />
 
         {/* Delicate Floating Leaf Accents */}
         <svg
@@ -500,75 +514,18 @@ export const Hero: React.FC<HeroProps> = ({
               </div>
             </div>
 
-            {/* Right Column: Farmer Visual Stage & Lower-Chest Floating Auto-Sliding Trends Card */}
+            {/* Right Column: Crisp Transparent Farmer Cutout & Cleanly Floating Auto-Sliding Trends Card */}
             <div className="lg:col-span-6 xl:col-span-7 flex justify-center lg:justify-end">
-              <div className="relative w-full max-w-[580px] xl:max-w-[650px] h-[380px] sm:h-[430px] lg:h-[465px] xl:h-[495px]">
-                {/* Soft-Edge Scenic Valley Backdrop & Continuous Sweeping Green/Gold Curve */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-[28px]"
-                  style={{
-                    maskImage:
-                      'linear-gradient(to right, transparent 0%, black 16%, black 92%, transparent 100%)',
-                    WebkitMaskImage:
-                      'linear-gradient(to right, transparent 0%, black 16%, black 92%, transparent 100%)',
-                  }}
-                >
-                  <img
-                    src="/images/stats_farm_bg_clean.jpg"
-                    alt=""
-                    className="w-full h-full object-cover object-center scale-105 blur-[2.5px] opacity-90 dark:opacity-60"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#075C3B]/45 via-emerald-950/15 to-sky-100/20 dark:from-[#04140E]/80 dark:via-[#075C3B]/30 dark:to-[#04140E]/40" />
+              <div className="relative w-full max-w-[580px] xl:max-w-[660px] flex flex-col items-center justify-end">
+                {/* Crisp Transparent PNG Farmer Standing Directly on Hero Canvas (No blurry box or extra backdrop colors) */}
+                <img
+                  src="/images/hero_farm_bg.jpg"
+                  alt="Ethiopian farmer smiling with fresh agricultural produce"
+                  className="w-[106%] sm:w-full max-w-[560px] xl:max-w-[620px] h-auto -mt-[16%] -mb-[5%] object-contain select-none pointer-events-none"
+                />
 
-                  {/* Signature Flowing Diagonal Emerald-to-Gold Harvest Swoop Behind Hat */}
-                  <svg
-                    viewBox="0 0 640 500"
-                    preserveAspectRatio="none"
-                    className="absolute inset-0 w-full h-full"
-                    fill="none"
-                  >
-                    <defs>
-                      <linearGradient id="heroRibbonGrad" x1="0%" y1="90%" x2="88%" y2="0%">
-                        <stop offset="0%" stopColor="#16A34A" stopOpacity="0.82" />
-                        <stop offset="56%" stopColor="#22C55E" stopOpacity="0.72" />
-                        <stop offset="76%" stopColor="#FACC15" stopOpacity="0.92" />
-                        <stop offset="100%" stopColor="#FDE047" stopOpacity="0.95" />
-                      </linearGradient>
-                    </defs>
-                    <path
-                      d="M -25 365 C 145 245, 290 120, 445 -20 L 535 -20 C 375 130, 215 265, 45 405 Z"
-                      fill="url(#heroRibbonGrad)"
-                    />
-                  </svg>
-
-                  {/* Single Floating Fresh Leaf Accent */}
-                  <svg
-                    viewBox="0 0 60 60"
-                    className="absolute top-[41%] right-[13%] w-8 h-8 text-[#4ADE80] drop-shadow-sm rotate-[22deg]"
-                    fill="currentColor"
-                  >
-                    <path d="M48 12C26 12 14 24 12 46C34 44 46 32 48 12ZM22 36C27 29 34 22 41 19C35 25 28 31 22 36Z" />
-                  </svg>
-                </div>
-
-                {/* Cropped-Top Transparent Cutout Farmer: Face & Hat Clear Upper Half, Basket Grounds Lower Edges */}
-                <div
-                  className="pointer-events-none absolute inset-0 overflow-hidden z-10"
-                  style={{
-                    maskImage: 'linear-gradient(to bottom, black 82%, transparent 98%)',
-                    WebkitMaskImage: 'linear-gradient(to bottom, black 82%, transparent 98%)',
-                  }}
-                >
-                  <img
-                    src="/images/hero_farm_bg.jpg"
-                    alt="Ethiopian farmer smiling with fresh agricultural produce"
-                    className="absolute left-1/2 -translate-x-1/2 -top-[21%] h-[130%] w-auto max-w-none select-none drop-shadow-[0_18px_36px_rgba(0,0,0,0.28)]"
-                  />
-                </div>
-
-                {/* Floating Auto-Sliding Market Trends Card Anchored in Lower Chest Zone (Below Smile & Collar) */}
-                <div className="absolute bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 w-[90%] max-w-[330px] sm:max-w-[370px] z-20">
+                {/* Full-Card Auto-Sliding Market Trends Card Anchored Cleanly Below Face */}
+                <div className="relative -mt-6 sm:mt-0 sm:absolute sm:bottom-3 lg:bottom-4 sm:left-1/2 sm:-translate-x-1/2 w-[92%] max-w-[360px] sm:max-w-[405px] z-20">
                   <HeroTrendCard
                     trends={trends}
                     activeIndex={activeIndex}
