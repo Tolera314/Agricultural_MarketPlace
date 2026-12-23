@@ -84,7 +84,8 @@ export const workerApi = {
     if (otpCode) form.append('otpCode', otpCode);
     return apiFetch<Envelope<{ url?: string; secureUrl?: string }>>(
       '/api/worker/deliveries/upload-proof',
-      { method: 'POST', body: form }
+      { method: 'POST', body: form },
+      { timeoutMs: 45_000 }
     );
   },
 

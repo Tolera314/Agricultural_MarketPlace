@@ -3,29 +3,40 @@ import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } 
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
+import { useAuth } from '../../../contexts/AuthContext';
+import { useToast } from '../../../contexts/ToastContext';
 import { DeliveryStatusUpdateExtra, workerApi } from '../../../services/workerApi';
 import { locationApi } from '../../../services/locationApi';
 import { useDriverLocationTracker } from '../../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
-import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
+import { executeOrQueueOffline } from '../../../utils/offlineDispatch';
+import { Button, Card, Divider, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
 import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
 import { LocationStatusBadge } from '../../../components/map/LocationStatusBadge';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
+import { OfflineQueueBanner } from '../../../components/driver/OfflineQueueBanner';
+import { PickupChecklistModal } from '../../../components/driver/PickupChecklistModal';
+import { ProofOfDeliveryModal } from '../../../components/driver/ProofOfDeliveryModal';
+import { ReportIncidentModal } from '../../../components/driver/ReportIncidentModal';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
 import { DeliveryJob } from '../../../types';
 
 const NEXT: Record<string, { status: string; label: string }[]> = {
   ASSIGNED: [{ status: 'HEADING_TO_PICKUP', label: 'Head to Pickup' }],
-  HEADING_TO_PICKUP: [{ status: 'PICKED_UP', label: 'Picked Up' }],
-  PICKED_UP: [{ status: 'EN_ROUTE', label: 'Start Delivery' }],
-  EN_ROUTE: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
+  HEADING_TO_PICKUP: [{ status: 'PICKED_UP', label: 'Confirm Pickup Handover' }],
+  PICKED_UP: [{ status: 'EN_ROUTE', label: 'Depart for Buyer' }],
+  EN_ROUTE: [{ status: 'DELIVERED', label: 'Verify Recipient & Complete' }],
 };
 
 export default function DeliveryDetailScreen() {
   const theme = useThemeColors();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [busy, setBusy] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [podOpen, setPodOpen] = useState(false);
+  const [incidentOpen, setIncidentOpen] = useState(false);
 
   const fetchJob = useCallback(async (): Promise<DeliveryJob | null> => {
     const res = await workerApi.deliveries();
@@ -60,6 +71,9 @@ export default function DeliveryDetailScreen() {
 
   const status = upperStatus;
   const next = NEXT[status] || [];
+  const buyerPhone = job.buyerPhone || job.customerPhone || job.recipientPhone || '';
+  const items = job.items || job.orderItems || [];
+  const events = job.events ?? [];
 
   const captureCoords = async (): Promise<{ latitude?: number; longitude?: number }> => {
     try {
@@ -72,37 +86,49 @@ export default function DeliveryDetailScreen() {
     }
   };
 
-  const setStatus = (s: string, label: string) => {
-    if (s === 'DELIVERED' && !otpCode.trim()) {
-      Alert.alert('Delivery code required', 'Enter the delivery verification code provided by the buyer.');
+  const runTransition = async (nextStatus: string, label: string, notes?: string) => {
+    setBusy(true);
+    try {
+      const coords = await captureCoords();
+      const extra: DeliveryStatusUpdateExtra = {
+        ...coords,
+        ...(notes ? { notes } : {}),
+      };
+      const outcome = await executeOrQueueOffline({
+        userId: user?.id,
+        actionType: 'DELIVERY_STATUS',
+        endpoint: `/api/worker/deliveries/${encodeURIComponent(job.id)}/status`,
+        method: 'PATCH',
+        payload: { status: nextStatus, ...extra },
+        label: `${label} (${job.product || String(job.id).slice(0, 8)})`,
+        execute: () => workerApi.updateDeliveryStatus(job.id, nextStatus, extra),
+      });
+      setChecklistOpen(false);
+      if (outcome.mode === 'queued') {
+        showToast(`Offline — "${label}" queued for automatic sync.`, 'warning');
+      } else {
+        showToast(`Delivery updated to ${nextStatus.replace(/_/g, ' ')}.`, 'success');
+        reload();
+      }
+    } catch (e: unknown) {
+      Alert.alert('Update failed', getErrorMessage(e, 'Could not update delivery status.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleActionPress = (nextStatus: string, label: string) => {
+    if (nextStatus === 'DELIVERED') {
+      setPodOpen(true);
       return;
     }
-    Alert.alert(label, `Update to ${s.replace(/_/g, ' ')}?`, [
+    if (nextStatus === 'PICKED_UP') {
+      setChecklistOpen(true);
+      return;
+    }
+    Alert.alert(label, `Update delivery to ${nextStatus.replace(/_/g, ' ')}?`, [
       { text: 'Cancel', style: 'cancel' },
-      {
-        text: label,
-        onPress: async () => {
-          setBusy(true);
-          try {
-            const coords = await captureCoords();
-            const extra: DeliveryStatusUpdateExtra = {
-              ...coords,
-              ...(s === 'DELIVERED' ? { proofOfDeliveryCode: otpCode.trim() } : {}),
-            };
-            await workerApi.updateDeliveryStatus(job.id, s, extra);
-            if (s === 'DELIVERED') {
-              await locationApi.stopDeliveryTracking(job.id, coords as { latitude: number; longitude: number }).catch(() => {});
-              await tracker.stopStreaming();
-            }
-            setOtpCode('');
-            reload();
-          } catch (e: unknown) {
-            Alert.alert('Error', getErrorMessage(e, 'Update failed.'));
-          } finally {
-            setBusy(false);
-          }
-        },
-      },
+      { text: label, onPress: () => void runTransition(nextStatus, label) },
     ]);
   };
 
@@ -128,42 +154,67 @@ export default function DeliveryDetailScreen() {
     }
   };
 
-  const items = job.items || job.orderItems || [];
-
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={styles.content}
+    >
       <ScreenHeader
         title={job.product || job.orderNumber || `Delivery ${String(job.id).slice(0, 8)}`}
         subtitle={job.createdAt ? new Date(job.createdAt).toLocaleString() : undefined}
         right={<StatusBadge status={job.status} />}
       />
 
+      <OfflineQueueBanner onFlushed={reload} />
+
       <Card>
-        <Text style={styles.sectionTitle}>Recipient</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Recipient</Text>
         <Divider />
-        <Info icon="person-outline" label="Name" value={job.recipientName || job.buyerName || job.customerName || '—'} />
-        <Info icon="call-outline" label="Phone" value={job.buyerPhone || job.customerPhone || job.recipientPhone || '—'} />
+        <Info
+          icon="person-outline"
+          label="Name"
+          value={job.recipientName || job.buyerName || job.customerName || '—'}
+        />
+        <Info icon="call-outline" label="Phone" value={buyerPhone || '—'} />
+        {buyerPhone ? (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => void Linking.openURL(`tel:${buyerPhone}`)}
+            style={[styles.callBtn, { backgroundColor: theme.primaryTint, borderColor: theme.primary }]}
+          >
+            <Ionicons name="call" size={14} color={theme.primary} />
+            <Text style={[styles.callBtnText, { color: theme.primary }]}>Call Buyer ({buyerPhone})</Text>
+          </TouchableOpacity>
+        ) : null}
       </Card>
 
       <Card style={{ marginVertical: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Route</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Route</Text>
         <Divider />
         <View style={styles.addrRow}>
-          <Ionicons name="cube-outline" size={16} color={Colors.textMuted} />
+          <Ionicons name="cube-outline" size={16} color={theme.textMuted} />
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-            <Text style={styles.addrLabel}>Pickup</Text>
-            <Text style={styles.addrValue}>{formatAddress(job.pickupAddress || job.pickup)}</Text>
+            <Text style={[styles.addrLabel, { color: theme.textMuted }]}>Pickup</Text>
+            <Text style={[styles.addrValue, { color: theme.text }]}>
+              {formatAddress(job.pickupAddress || job.pickup)}
+            </Text>
           </View>
         </View>
         <View style={styles.addrRow}>
-          <Ionicons name="flag-outline" size={16} color={Colors.primary} />
+          <Ionicons name="flag-outline" size={16} color={theme.primary} />
           <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-            <Text style={styles.addrLabel}>Drop-off</Text>
-            <Text style={styles.addrValue}>{formatAddress(job.dropoffAddress || job.deliveryAddress || job.dropoff)}</Text>
+            <Text style={[styles.addrLabel, { color: theme.textMuted }]}>Drop-off</Text>
+            <Text style={[styles.addrValue, { color: theme.text }]}>
+              {formatAddress(job.dropoffAddress || job.deliveryAddress || job.dropoff)}
+            </Text>
           </View>
         </View>
         {job.distanceKm != null || job.estimatedDistanceKm != null ? (
-          <Info icon="navigate-outline" label="Distance" value={`${job.distanceKm ?? job.estimatedDistanceKm} km`} />
+          <Info
+            icon="navigate-outline"
+            label="Distance"
+            value={`${job.distanceKm ?? job.estimatedDistanceKm} km`}
+          />
         ) : null}
       </Card>
 
@@ -171,7 +222,7 @@ export default function DeliveryDetailScreen() {
 
       {!['DELIVERED', 'CANCELLED', 'FAILED'].includes(status) && (
         <Card style={{ marginBottom: Spacing.md }}>
-          <Text style={styles.sectionTitle}>GPS Broadcast Telemetry</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>GPS Broadcast Telemetry</Text>
           <View style={{ marginVertical: Spacing.sm }}>
             <LocationStatusBadge
               freshness={
@@ -187,10 +238,14 @@ export default function DeliveryDetailScreen() {
               backgroundActive={tracker.backgroundEnabled}
             />
           </View>
-          {tracker.error ? <Text style={{ color: Colors.danger, fontSize: FontSize.xs, marginBottom: Spacing.sm }}>{tracker.error}</Text> : null}
+          {tracker.error ? (
+            <Text style={{ color: theme.danger, fontSize: FontSize.xs, marginBottom: Spacing.sm }}>
+              {tracker.error}
+            </Text>
+          ) : null}
           {tracker.permissionStatus === 'denied' && (
-            <View style={styles.permBanner}>
-              <Text style={styles.permText}>
+            <View style={[styles.permBanner, { backgroundColor: theme.warningBg, borderColor: theme.warning }]}>
+              <Text style={[styles.permText, { color: theme.warning }]}>
                 GPS access denied. Enable location permission in system settings to share live tracking.
               </Text>
               <TouchableOpacity
@@ -205,18 +260,20 @@ export default function DeliveryDetailScreen() {
             title={tracker.isStreaming ? 'Pause GPS Broadcast' : 'Start Live GPS Tracking'}
             variant={tracker.isStreaming ? 'outline' : 'secondary'}
             loading={busy}
-            onPress={toggleLiveTracking}
+            onPress={() => void toggleLiveTracking()}
           />
         </Card>
       )}
 
       {items.length > 0 && (
         <Card style={{ marginBottom: Spacing.md }}>
-          <Text style={styles.sectionTitle}>Items</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Items</Text>
           <Divider />
           {items.map((it, i) => (
             <View key={it.id || `item-${i}`} style={styles.itemRow}>
-              <Text style={styles.itemName}>{it.productName || it.name || 'Item'} ×{it.quantity ?? 1}</Text>
+              <Text style={[styles.itemName, { color: theme.text }]}>
+                {it.productName || it.name || 'Item'} ×{it.quantity ?? 1}
+              </Text>
             </View>
           ))}
         </Card>
@@ -225,79 +282,169 @@ export default function DeliveryDetailScreen() {
       {(job.codAmount != null || job.totalAmount != null || job.deliveryFee != null) && (
         <Card style={{ marginBottom: Spacing.md }}>
           <View style={styles.codRow}>
-            <Text style={styles.codLabel}>{job.codAmount != null ? 'Cash on Delivery' : 'Delivery Fee'}</Text>
-            <Text style={styles.codValue}>
-              ETB {Number(job.codAmount ?? job.deliveryFee ?? job.totalAmount ?? 0).toLocaleString()}
+            <Text style={[styles.codLabel, { color: theme.text }]}>
+              {job.paymentMethod === 'CASH_ON_DELIVERY'
+                ? 'Cash to Collect (COD)'
+                : job.codAmount != null
+                ? 'Cash on Delivery'
+                : 'Delivery Compensation'}
+            </Text>
+            <Text style={[styles.codValue, { color: theme.primary }]}>
+              ETB{' '}
+              {Number(
+                job.paymentMethod === 'CASH_ON_DELIVERY'
+                  ? job.totalAmount ?? job.codAmount ?? 0
+                  : job.codAmount ?? job.deliveryFee ?? job.totalAmount ?? 0
+              ).toLocaleString()}
             </Text>
           </View>
+          {job.paymentMethod ? (
+            <Text style={[styles.payMethod, { color: theme.textSecondary }]}>
+              Payment method: {job.paymentMethod.replace(/_/g, ' ')}
+              {job.deliveryFee != null && job.paymentMethod === 'CASH_ON_DELIVERY'
+                ? ` · Your delivery fee: ETB ${Number(job.deliveryFee).toLocaleString()}`
+                : ''}
+            </Text>
+          ) : null}
         </Card>
       )}
 
       {next.length > 0 && (
         <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
-          {status === 'EN_ROUTE' && (
-            <Input
-              label="Delivery verification OTP *"
-              value={otpCode}
-              onChangeText={setOtpCode}
-              placeholder="Enter buyer OTP code"
-              keyboardType="number-pad"
-            />
-          )}
           {next.map((a) => (
-            <Button key={a.status} title={busy ? 'Updating…' : a.label} loading={busy} onPress={() => setStatus(a.status, a.label)} />
+            <Button
+              key={a.status}
+              title={busy ? 'Updating…' : a.label}
+              loading={busy}
+              onPress={() => handleActionPress(a.status, a.label)}
+            />
           ))}
         </View>
       )}
 
-      <Button
-        title="Report Incident"
-        variant="outline"
-        onPress={() => Alert.alert('Report incident', 'Contact operations support if there is a delivery issue.')}
-        style={{ marginTop: Spacing.lg }}
+      {!['DELIVERED', 'CANCELLED', 'FAILED'].includes(status) && (
+        <Button
+          title="Report Delivery Issue / Incident"
+          variant="outline"
+          icon="warning-outline"
+          onPress={() => setIncidentOpen(true)}
+          style={{ marginTop: Spacing.md }}
+        />
+      )}
+
+      {events.length > 0 && (
+        <Card style={{ marginTop: Spacing.md }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Delivery Timeline</Text>
+          <Divider />
+          {events.map((ev) => (
+            <View key={ev.id} style={[styles.eventRow, { borderTopColor: theme.border }]}>
+              <View style={styles.eventHead}>
+                <Text style={[styles.eventStatus, { color: theme.primary }]}>
+                  {ev.status.replace(/_/g, ' ')}
+                </Text>
+                <Text style={[styles.eventTime, { color: theme.textMuted }]}>
+                  {new Date(ev.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </Text>
+              </View>
+              {ev.notes ? (
+                <Text style={[styles.eventNote, { color: theme.textSecondary }]}>{ev.notes}</Text>
+              ) : null}
+            </View>
+          ))}
+        </Card>
+      )}
+
+      <PickupChecklistModal
+        visible={checklistOpen}
+        job={job}
+        busy={busy}
+        onClose={() => setChecklistOpen(false)}
+        onConfirm={() =>
+          void runTransition(
+            'PICKED_UP',
+            'Pickup Handover',
+            'Handover verified with farmer. Produce, weight, and packaging confirmed.'
+          )
+        }
       />
-      <View style={{ height: 40 }} />
+
+      <ProofOfDeliveryModal
+        visible={podOpen}
+        job={job}
+        onClose={() => setPodOpen(false)}
+        onCompleted={() => {
+          void tracker.stopStreaming();
+          reload();
+        }}
+      />
+
+      <ReportIncidentModal
+        visible={incidentOpen}
+        jobId={job.id}
+        orderId={job.orderId}
+        onClose={() => setIncidentOpen(false)}
+        onReported={reload}
+      />
+
+      <View style={{ height: 48 }} />
     </ScrollView>
   );
 }
 
 function Info({ icon, label, value }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.infoRow}>
-      <Ionicons name={icon} size={15} color={Colors.primary} />
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value}</Text>
+      <Ionicons name={icon} size={15} color={theme.primary} />
+      <Text style={[styles.infoLabel, { color: theme.textSecondary }]}>{label}</Text>
+      <Text style={[styles.infoValue, { color: theme.text }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800' },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingVertical: 6 },
-  infoLabel: { flex: 1, fontSize: FontSize.sm, color: Colors.textSecondary },
-  infoValue: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
+  infoLabel: { flex: 1, fontSize: FontSize.sm },
+  infoValue: { fontSize: FontSize.sm, fontWeight: '700' },
+  callBtn: {
+    marginTop: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    paddingVertical: 10,
+    minHeight: 42,
+  },
+  callBtnText: { fontSize: FontSize.xs, fontWeight: '800' },
   addrRow: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: Spacing.sm },
-  addrLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textMuted, textTransform: 'uppercase' },
-  addrValue: { fontSize: FontSize.sm, color: Colors.text, marginTop: 2 },
+  addrLabel: { fontSize: FontSize.xs, fontWeight: '700', textTransform: 'uppercase' },
+  addrValue: { fontSize: FontSize.sm, marginTop: 2 },
   itemRow: { paddingVertical: 6 },
-  itemName: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
+  itemName: { fontSize: FontSize.sm, fontWeight: '600' },
   codRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  codLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
-  codValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.primary },
+  codLabel: { fontSize: FontSize.sm, fontWeight: '700' },
+  codValue: { fontSize: FontSize.lg, fontWeight: '800' },
+  payMethod: { fontSize: FontSize.xs, marginTop: 4 },
   permBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
     borderWidth: 1,
     borderRadius: Radius.md,
     padding: Spacing.sm,
     marginBottom: Spacing.sm,
   },
-  permText: { flex: 1, fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' },
+  permText: { flex: 1, fontSize: FontSize.xs, fontWeight: '600' },
   permBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.full },
   permBtnText: { fontSize: 11, fontWeight: '800' },
+  eventRow: { paddingVertical: Spacing.sm, borderTopWidth: 1 },
+  eventHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  eventStatus: { fontSize: FontSize.xs, fontWeight: '800' },
+  eventTime: { fontSize: 10 },
+  eventNote: { fontSize: FontSize.xs, marginTop: 2 },
 });

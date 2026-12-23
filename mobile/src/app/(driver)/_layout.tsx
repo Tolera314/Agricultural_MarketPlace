@@ -66,6 +66,8 @@ export default function DriverLayout() {
           tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color as string} />,
         }}
       />
+      <Tabs.Screen name="intercity" options={{ href: null }} />
+      <Tabs.Screen name="incidents" options={{ href: null }} />
     </Tabs>
   );
 }

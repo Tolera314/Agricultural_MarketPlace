@@ -102,6 +102,9 @@ export const logisticsApi = {
       severity?: string;
       title: string;
       description?: string;
+      estimatedDelayHours?: number;
+      latitude?: number;
+      longitude?: number;
       photoEvidenceUrl?: string;
     }
   ) =>

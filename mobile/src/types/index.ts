@@ -688,30 +688,49 @@ export type DeliveryStatusFilter =
   | 'EN_ROUTE'
   | 'DELIVERED';
 
+export interface DeliveryEventSummary {
+  id: string;
+  status: string;
+  notes?: string | null;
+  imageUrl?: string | null;
+  occurredAt: string;
+}
+
 export interface DeliveryJob {
   id: string;
   orderId?: string;
   orderNumber?: string;
+  tradeType?: string;
   status?: string;
+  paymentMethod?: string;
   pickupAddress?: AddressLike | string | null;
   dropoffAddress?: AddressLike | string | null;
   deliveryAddress?: AddressLike | string | null;
   pickup?: AddressLike | string | null;
   dropoff?: AddressLike | string | null;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  dropoffLatitude?: number | null;
+  dropoffLongitude?: number | null;
   customerName?: string;
   buyerName?: string;
   recipientName?: string;
+  farmerName?: string;
   customerPhone?: string;
   buyerPhone?: string;
   recipientPhone?: string;
   product?: string;
+  quantityKg?: number | null;
   items?: OrderItem[];
   orderItems?: OrderItem[];
   codAmount?: number;
+  cashCollected?: number | null;
   totalAmount?: number;
   deliveryFee?: number;
   distanceKm?: number;
   estimatedDistanceKm?: number | null;
+  proofOfDeliveryUrl?: string | null;
+  events?: DeliveryEventSummary[];
   createdAt?: string;
   updatedAt?: string;
   acceptedAt?: string | null;
@@ -1116,13 +1135,27 @@ export interface IntercityShipment {
   status: string;
   originCityName?: string;
   destinationCityName?: string;
+  requiredCategory?: string;
   totalCargoWeightKg?: number;
   totalCargoVolumeM3?: number;
   totalTransportCost?: number;
   requiresColdChain?: boolean;
   isCompatibleWithVehicle?: boolean;
   vehicleCompatibilityHint?: string | null;
+  scheduledPickupDate?: string | null;
+  estimatedArrivalDate?: string | null;
   pickups?: IntercityShipmentPickup[];
+  events?: { id?: string; status: string; title?: string; description?: string | null; occurredAt: string }[];
+  incidents?: {
+    id: string;
+    type?: string;
+    severity?: string;
+    title?: string;
+    description?: string | null;
+    estimatedDelayHours?: number | null;
+    status?: string;
+    createdAt?: string;
+  }[];
 }
 
 export interface WorkerFreightEarnings {

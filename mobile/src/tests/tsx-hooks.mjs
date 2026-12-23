@@ -42,6 +42,7 @@ const MOCK_MODULES = {
     export const ActivityIndicator = () => React.createElement('span', { 'data-loading': 'true' });
     export const TextInput = (p) => React.createElement('input', p);
     export const Switch = (p) => React.createElement('input', { type: 'checkbox', checked: Boolean(p.value) });
+    export const RefreshControl = (p) => React.createElement('div', p);
     export const Alert = { alert: () => {} };
     class AnimVal {
       constructor(v) { this.val = v; }
@@ -131,7 +132,9 @@ const MOCK_MODULES = {
   `,
   'expo-image-picker': `
     export const requestMediaLibraryPermissionsAsync = async () => ({ granted: true });
+    export const requestCameraPermissionsAsync = async () => ({ granted: true });
     export const launchImageLibraryAsync = async () => ({ canceled: true, assets: [] });
+    export const launchCameraAsync = async () => ({ canceled: true, assets: [] });
   `,
   'expo-web-browser': `
     export const maybeCompleteAuthSession = () => {};

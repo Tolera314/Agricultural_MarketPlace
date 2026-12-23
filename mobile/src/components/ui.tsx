@@ -160,7 +160,17 @@ export function ScreenHeader({
 export function StatusBadge({ status }: { status?: string | null }) {
   const theme = useThemeColors();
   const key = (status || 'UNKNOWN').toUpperCase();
-  const successSet = new Set(['ACTIVE', 'VERIFIED', 'APPROVED', 'DELIVERED', 'COMPLETED', 'PAID', 'TRANSFERRED']);
+  const successSet = new Set([
+    'ACTIVE',
+    'VERIFIED',
+    'APPROVED',
+    'DELIVERED',
+    'COMPLETED',
+    'PAID',
+    'TRANSFERRED',
+    'SETTLED',
+    'ELIGIBLE_FOR_PAYOUT',
+  ]);
   const warningSet = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'PARTIALLY_DELIVERED', 'SUBMITTED']);
   const infoSet = new Set([
     'PREPARING',
@@ -172,13 +182,15 @@ export function StatusBadge({ status }: { status?: string | null }) {
     'ASSIGNED',
     'OUT_FOR_DELIVERY',
     'PICKED_UP',
+    'REQUESTED',
     'SCHEDULED',
+    'PICKUP_IN_PROGRESS',
     'LOADING',
     'READY_FOR_DISPATCH',
     'ARRIVED',
     'UNLOADING',
   ]);
-  const dangerSet = new Set(['DISPUTED', 'CANCELLED', 'FAILED', 'REJECTED', 'SUSPENDED']);
+  const dangerSet = new Set(['DISPUTED', 'ON_HOLD_DISPUTE', 'CANCELLED', 'FAILED', 'REJECTED', 'SUSPENDED']);
 
   const badgeColors = successSet.has(key)
     ? { bg: theme.successBg, fg: theme.success }
