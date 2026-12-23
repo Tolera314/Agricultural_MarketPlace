@@ -32,9 +32,11 @@ import { useGeolocation } from '@/hooks/useGeolocation';
 import { compressDocumentImage } from '@/lib/imageCompressor';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { getCurrentUser, setCurrentUser } from '@/lib/auth';
+import { useT } from '@/context/LanguageContext';
 
 export function FarmerOnboardingForm() {
   const router = useRouter();
+  const t = useT();
 
   // Multi-step: 1: Personal, 2: Identity, 3: Farm & Location, 4: Selling, 5: Docs & Consent, 6: Review
   const [currentStep, setCurrentStep] = useState(1);
@@ -121,9 +123,9 @@ export function FarmerOnboardingForm() {
           if (status.onboardingDraft.farmLatitude && status.onboardingDraft.farmLongitude) {
             setGpsStatus('acquired');
             setGpsSource('draft_restored');
-            setGpsTimestamp('Restored from draft');
+            setGpsTimestamp(t('onboarding.restoredDraft'));
           }
-          setDraftNotice('Resumed your previously saved application draft.');
+          setDraftNotice(t('onboarding.draftResumed'));
           setTimeout(() => setDraftNotice(null), 4000);
         }
       } catch (err) {
@@ -142,7 +144,7 @@ export function FarmerOnboardingForm() {
     setDraftNotice(null);
     try {
       await onboardingApi.saveDraft(formData);
-      setDraftNotice('Draft saved successfully. You can safely return anytime.');
+      setDraftNotice(t('onboarding.draftSavedFarmer'));
       setTimeout(() => setDraftNotice(null), 3500);
     } catch (err: any) {
       setDraftNotice(getHumanReadableErrorMessage(err));
@@ -167,7 +169,7 @@ export function FarmerOnboardingForm() {
       }
 
       if (processedFile.size > 5 * 1024 * 1024) {
-        setErrors((prev) => ({ ...prev, [fieldName]: 'Document exceeds 5MB after compression. Please select a smaller file.' }));
+        setErrors((prev) => ({ ...prev, [fieldName]: t('onboarding.errDocSize') }));
         setUploadingField(null);
         return;
       }
@@ -254,13 +256,13 @@ export function FarmerOnboardingForm() {
         setGpsStatus('denied');
         setErrors((prev) => ({
           ...prev,
-          gps: 'Location permission was denied. Please allow location access in your browser to automatically capture real farm coordinates.',
+          gps: t('onboarding.gpsDenied'),
         }));
       } else {
         setGpsStatus('error');
         setErrors((prev) => ({
           ...prev,
-          gps: err?.userFriendlyMessage || 'Unable to acquire real GPS location fix.',
+          gps: err?.userFriendlyMessage || t('onboarding.gpsFail'),
         }));
       }
     }
@@ -287,7 +289,7 @@ export function FarmerOnboardingForm() {
     setGpsStatus('acquired');
     setGpsSource('preset');
     setGpsAccuracy(50);
-    setGpsTimestamp('Calibrated Regional Hub');
+    setGpsTimestamp(t('onboarding.calibratedHub'));
     setDetectedAddress(`${preset.label} (${preset.region})`);
     setErrors((prev) => {
       const copy = { ...prev };
@@ -302,35 +304,35 @@ export function FarmerOnboardingForm() {
 
     if (currentStep === 1) {
       if (!formData.fullName.trim() || formData.fullName.trim().length < 2) {
-        newErrors.fullName = 'Full legal name is required (at least 2 characters).';
+        newErrors.fullName = t('onboarding.errName');
       }
       if (!formData.phone.trim()) {
-        newErrors.phone = 'Phone number is required.';
+        newErrors.phone = t('onboarding.errPhone');
       }
     } else if (currentStep === 2) {
       if (!formData.identityType) {
-        newErrors.identityType = 'Please select an identification type.';
+        newErrors.identityType = t('onboarding.errIdType');
       }
       if (!formData.identityNumber.trim()) {
-        newErrors.identityNumber = 'Identification number is required.';
+        newErrors.identityNumber = t('onboarding.errIdNumber');
       }
     } else if (currentStep === 3) {
       if (!formData.farmName.trim() || formData.farmName.trim().length < 2) {
-        newErrors.farmName = 'Farm or producer business name is required.';
+        newErrors.farmName = t('onboarding.farmer.errFarmName');
       }
       if (!formData.region) {
-        newErrors.region = 'Please select your farm region.';
+        newErrors.region = t('onboarding.farmer.errRegion');
       }
       if (!formData.woreda.trim()) {
-        newErrors.woreda = 'Woreda / District is required.';
+        newErrors.woreda = t('onboarding.farmer.errWoreda');
       }
     } else if (currentStep === 4) {
       if (formData.categories.length === 0) {
-        newErrors.categories = 'Please select at least one produce category.';
+        newErrors.categories = t('onboarding.farmer.errCategories');
       }
     } else if (currentStep === 5) {
       if (!formData.consentedToTerms) {
-        newErrors.consentedToTerms = 'You must confirm statement accuracy and agree to terms.';
+        newErrors.consentedToTerms = t('onboarding.errTerms');
       }
     }
 
@@ -354,17 +356,17 @@ export function FarmerOnboardingForm() {
   const handleSubmitApplication = async () => {
     // Comprehensive prerequisite validation
     if (!formData.farmName.trim() || formData.farmName.trim().length < 2) {
-      setErrors({ farmName: 'Farm name is required (at least 2 characters).', submit: 'Farm name is required (at least 2 characters). Please review Step 3.' });
+      setErrors({ farmName: t('onboarding.farmer.errFarmName'), submit: t('onboarding.farmer.errSubmitFarm') });
       setCurrentStep(3);
       return;
     }
     if (!formData.identityType || !formData.identityNumber.trim()) {
-      setErrors({ identityNumber: 'Identification number is required.', submit: 'Identification number is required. Please review Step 2.' });
+      setErrors({ identityNumber: t('onboarding.errIdNumber'), submit: t('onboarding.farmer.errSubmitId') });
       setCurrentStep(2);
       return;
     }
     if (!formData.consentedToTerms) {
-      setErrors({ consentedToTerms: 'You must confirm accuracy and agree to terms.', submit: 'Declaration consent is required. Please review Step 5.' });
+      setErrors({ consentedToTerms: t('onboarding.errTerms'), submit: t('onboarding.farmer.errSubmitConsent') });
       setCurrentStep(5);
       return;
     }
@@ -424,18 +426,18 @@ export function FarmerOnboardingForm() {
     return (
       <div className="min-h-[400px] flex flex-col items-center justify-center space-y-3">
         <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-        <p className="text-sm font-semibold text-gray-500">Loading farmer onboarding wizard...</p>
+        <p className="text-sm font-semibold text-gray-500">{t('onboarding.loadingFarmer')}</p>
       </div>
     );
   }
 
   const stepTitles = [
-    'Personal Information',
-    'Identity Verification',
-    'Farm & Location',
-    'Agricultural Details',
-    'Documents & Consent',
-    'Review & Submit',
+    t('onboarding.farmer.step1'),
+    t('onboarding.farmer.step2'),
+    t('onboarding.farmer.step3'),
+    t('onboarding.farmer.step4'),
+    t('onboarding.farmer.step5'),
+    t('onboarding.farmer.step6'),
   ];
 
   return (
@@ -449,7 +451,7 @@ export function FarmerOnboardingForm() {
             </div>
             <div>
               <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                Farmer Verification Wizard
+                {t('onboarding.farmer.wizardTitle')}
               </span>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#11261D] dark:text-[#E8F5EF] tracking-tight">
                 {stepTitles[currentStep - 1]}
@@ -463,7 +465,7 @@ export function FarmerOnboardingForm() {
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 transition-colors self-start sm:self-auto"
           >
             {isSavingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{isSavingDraft ? 'Saving...' : 'Save Draft'}</span>
+            <span>{isSavingDraft ? t('onboarding.saving') : t('onboarding.saveDraft')}</span>
           </button>
         </div>
 
@@ -471,9 +473,9 @@ export function FarmerOnboardingForm() {
         <div className="space-y-2 pt-2">
           <div className="flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400">
             <span>
-              Step {currentStep} of {totalSteps}
+              {t('onboarding.stepOf', { current: currentStep, total: totalSteps })}
             </span>
-            <span>{Math.round((currentStep / totalSteps) * 100)}% Completed</span>
+            <span>{t('onboarding.pctCompleted', { pct: Math.round((currentStep / totalSteps) * 100) })}</span>
           </div>
           <div className="w-full h-2.5 bg-gray-100 dark:bg-white/10 rounded-full overflow-hidden">
             <div
@@ -507,23 +509,23 @@ export function FarmerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Contact & Profile Identity
+                {t('onboarding.farmer.step1Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Ensure your legal name and contact details match your government identification.
+                {t('onboarding.farmer.step1Desc')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Full Legal Name <span className="text-rose-500">*</span>
+                  {t('onboarding.farmer.fullName')} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="e.g. Abebe Bekele Tadesse"
+                  placeholder={t('onboarding.farmer.namePlaceholder')}
                   className={`w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] focus:outline-none focus:ring-2 focus:ring-emerald-500/20 ${
                     errors.fullName ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                   }`}
@@ -534,7 +536,7 @@ export function FarmerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Phone Number <span className="text-rose-500">*</span>
+                    {t('onboarding.farmer.phone')} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -542,12 +544,12 @@ export function FarmerOnboardingForm() {
                     disabled
                     className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-white/5 text-gray-500 cursor-not-allowed"
                   />
-                  <p className="text-[10px] text-gray-400 mt-1">Verified account contact number</p>
+                  <p className="text-[10px] text-gray-400 mt-1">{t('onboarding.verifiedContact')}</p>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Email Address (Optional)
+                    {t('onboarding.emailOptional')}
                   </label>
                   <input
                     type="email"
@@ -561,7 +563,7 @@ export function FarmerOnboardingForm() {
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Preferred Language for SMS & Notifications
+                  {t('onboarding.preferredLanguageSms')}
                 </label>
                 <select
                   value={formData.language}
@@ -582,10 +584,10 @@ export function FarmerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Identity Verification & Fayda Support
+                {t('onboarding.farmer.step2Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Marketplace compliance requires government-issued identification to prevent fraud and protect buyer payments.
+                {t('onboarding.farmer.step2Desc')}
               </p>
             </div>
 
@@ -593,23 +595,23 @@ export function FarmerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Identity Document Type <span className="text-rose-500">*</span>
+                    {t('onboarding.farmer.idDocType')} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formData.identityType}
                     onChange={(e) => setFormData({ ...formData, identityType: e.target.value })}
                     className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   >
-                    <option value="Kebele ID">Kebele Identification Card</option>
-                    <option value="National Fayda ID">National Fayda Digital ID</option>
-                    <option value="Ethiopian Passport">Ethiopian Passport</option>
-                    <option value="Driver License">Driver's License</option>
+                    <option value="Kebele ID">{t('onboarding.idTypeKebele')}</option>
+                    <option value="National Fayda ID">{t('onboarding.idTypeFayda')}</option>
+                    <option value="Ethiopian Passport">{t('onboarding.idTypePassport')}</option>
+                    <option value="Driver License">{t('onboarding.idTypeLicense')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    ID / Document Number <span className="text-rose-500">*</span>
+                    {t('onboarding.idNumberLabel')} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -631,21 +633,21 @@ export function FarmerOnboardingForm() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300">
-                    National Fayda Digital ID (Recommended)
+                    {t('onboarding.faydaTitle')}
                   </span>
                 </div>
                 <p className="text-xs text-gray-600 dark:text-gray-300">
-                  Fayda-verified accounts receive expedited verification and a trusted seller badge on produce listings.
+                  {t('onboarding.faydaDesc')}
                 </p>
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                    Fayda Identification Number (FIN)
+                    {t('onboarding.faydaFinLabel')}
                   </label>
                   <input
                     type="text"
                     value={formData.faydaNumber}
                     onChange={(e) => setFormData({ ...formData, faydaNumber: e.target.value })}
-                    placeholder="16-digit Fayda Number (Optional)"
+                    placeholder={t('onboarding.faydaPlaceholder')}
                     className="w-full px-4 py-2 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#07130D] text-[#11261D] dark:text-[#E8F5EF]"
                   />
                 </div>
@@ -654,13 +656,13 @@ export function FarmerOnboardingForm() {
               {/* Document upload */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Upload Identity Document Image or PDF (Max 5MB)
+                  {t('onboarding.uploadIdTitle')}
                 </label>
                 <div className="border-2 border-dashed border-gray-300 dark:border-white/10 rounded-2xl p-5 text-center bg-gray-50/50 dark:bg-white/5 space-y-2">
                   <Upload className="w-6 h-6 text-gray-400 mx-auto" />
                   <div className="text-xs text-gray-600 dark:text-gray-300">
                     <label className="font-bold text-emerald-600 hover:underline cursor-pointer">
-                      <span>Click to upload file</span>
+                      <span>{t('onboarding.clickUploadFile')}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -668,18 +670,18 @@ export function FarmerOnboardingForm() {
                         className="hidden"
                       />
                     </label>
-                    <span className="text-gray-400"> (PNG, JPG, or PDF)</span>
+                    <span className="text-gray-400"> {t('onboarding.fileTypesHint')}</span>
                   </div>
                   {uploadingField === 'identityDocUrl' && (
                     <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-600 font-semibold">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Uploading document...</span>
+                      <span>{t('onboarding.uploading')}</span>
                     </div>
                   )}
                   {formData.identityDocUrl && (
                     <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-700 font-bold">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Identity document attached</span>
+                      <span>{t('onboarding.idAttached')}</span>
                     </div>
                   )}
                   {errors.identityDocUrl && (
@@ -696,23 +698,23 @@ export function FarmerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Farm Location & Cultivation Details
+                {t('onboarding.farmer.step3Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Buyers and delivery workers use your farm location to calculate distance and schedule local pickups.
+                {t('onboarding.farmer.step3Desc')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Farm or Producer Name <span className="text-rose-500">*</span>
+                  {t('onboarding.farmer.farmName')} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   value={formData.farmName}
                   onChange={(e) => setFormData({ ...formData, farmName: e.target.value })}
-                  placeholder="e.g. Mojo Valley Fresh Agro"
+                  placeholder={t('onboarding.farmer.farmNamePlaceholder')}
                   className={`w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] focus:outline-none focus:ring-2 focus:ring-emerald-500/20 ${
                     errors.farmName ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                   }`}
@@ -723,7 +725,7 @@ export function FarmerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Region <span className="text-rose-500">*</span>
+                    {t('onboarding.farmer.region')} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formData.region}
@@ -734,7 +736,7 @@ export function FarmerOnboardingForm() {
                     <option value="Amhara">Amhara</option>
                     <option value="Addis Ababa">Addis Ababa</option>
                     <option value="Sidama">Sidama</option>
-                    <option value="SNNPR">Central Ethiopia / SNNPR</option>
+                    <option value="SNNPR">{t('onboarding.farmer.regionSNNPR')}</option>
                     <option value="Tigray">Tigray</option>
                     <option value="Somali">Somali</option>
                     <option value="Benishangul-Gumuz">Benishangul-Gumuz</option>
@@ -743,13 +745,13 @@ export function FarmerOnboardingForm() {
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Woreda / District <span className="text-rose-500">*</span>
+                    {t('onboarding.farmer.woreda')} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={formData.woreda}
                     onChange={(e) => setFormData({ ...formData, woreda: e.target.value })}
-                    placeholder="e.g. Mojo / Lume"
+                    placeholder={t('onboarding.farmer.woredaPlaceholder')}
                     className={`w-full px-4 py-2.5 text-xs rounded-xl border bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] ${
                       errors.woreda ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                     }`}
@@ -759,13 +761,13 @@ export function FarmerOnboardingForm() {
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Kebele / Locality
+                    {t('onboarding.farmer.kebele')}
                   </label>
                   <input
                     type="text"
                     value={formData.kebele}
                     onChange={(e) => setFormData({ ...formData, kebele: e.target.value })}
-                    placeholder="e.g. 02 Kebele"
+                    placeholder={t('onboarding.farmer.kebelePlaceholder')}
                     className="w-full px-4 py-2.5 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                   />
                 </div>
@@ -781,17 +783,17 @@ export function FarmerOnboardingForm() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                          Automated Farm Coordinates (Real GPS)
+                          {t('onboarding.farmer.gpsTitle')}
                         </span>
                         {gpsStatus === 'acquired' && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                             <Check className="w-2.5 h-2.5" />
-                            <span>Auto-Acquired</span>
+                            <span>{t('onboarding.farmer.autoAcquired')}</span>
                           </span>
                         )}
                       </div>
                       <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                        Acquired directly from device satellite telemetry for courier pickup routing.
+                        {t('onboarding.farmer.gpsDesc')}
                       </p>
                     </div>
                   </div>
@@ -803,7 +805,7 @@ export function FarmerOnboardingForm() {
                     className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-all shadow-sm shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${gpsStatus === 'detecting' ? 'animate-spin' : ''}`} />
-                    <span>{gpsStatus === 'detecting' ? 'Acquiring GPS...' : 'Re-sync Live GPS'}</span>
+                    <span>{gpsStatus === 'detecting' ? t('onboarding.gpsAcquiring') : t('onboarding.resyncGps')}</span>
                   </button>
                 </div>
 
@@ -811,7 +813,7 @@ export function FarmerOnboardingForm() {
                 {gpsStatus === 'detecting' && (
                   <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-xl text-xs flex items-center gap-2.5 text-amber-800 dark:text-amber-200">
                     <Loader2 className="w-4 h-4 animate-spin shrink-0 text-amber-600" />
-                    <span>Detecting real-world coordinates via device satellite fix. No manual typing needed...</span>
+                    <span>{t('onboarding.farmer.gpsDetecting')}</span>
                   </div>
                 )}
 
@@ -828,9 +830,9 @@ export function FarmerOnboardingForm() {
                         onClick={() => detectRealCoordinates(true)}
                         className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 transition-colors"
                       >
-                        Retry GPS Detection
+                        {t('onboarding.retryGps')}
                       </button>
-                      <span className="text-[11px] text-gray-500">or pick an agricultural zone below:</span>
+                      <span className="text-[11px] text-gray-500">{t('onboarding.farmer.orPickZone')}</span>
                     </div>
                   </div>
                 )}
@@ -839,7 +841,7 @@ export function FarmerOnboardingForm() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-3 bg-white dark:bg-[#07130D] rounded-xl border border-gray-200 dark:border-white/10 shadow-inner flex items-center justify-between">
                     <div>
-                      <span className="block text-[10px] uppercase font-bold text-gray-400">Real Latitude</span>
+                      <span className="block text-[10px] uppercase font-bold text-gray-400">{t('onboarding.farmer.latitude')}</span>
                       <span className="text-sm font-mono font-bold text-[#11261D] dark:text-[#E8F5EF]">
                         {formData.farmLatitude.toFixed(6)}° N
                       </span>
@@ -849,7 +851,7 @@ export function FarmerOnboardingForm() {
 
                   <div className="p-3 bg-white dark:bg-[#07130D] rounded-xl border border-gray-200 dark:border-white/10 shadow-inner flex items-center justify-between">
                     <div>
-                      <span className="block text-[10px] uppercase font-bold text-gray-400">Real Longitude</span>
+                      <span className="block text-[10px] uppercase font-bold text-gray-400">{t('onboarding.farmer.longitude')}</span>
                       <span className="text-sm font-mono font-bold text-[#11261D] dark:text-[#E8F5EF]">
                         {formData.farmLongitude.toFixed(6)}° E
                       </span>
@@ -863,7 +865,7 @@ export function FarmerOnboardingForm() {
                     center={{ latitude: formData.farmLatitude, longitude: formData.farmLongitude }}
                     zoom={13}
                     heightClassName="h-52"
-                    searchPlaceholder="Search town, woreda, or agricultural zone..."
+                    searchPlaceholder={t('map.searchPlaceholder')}
                     onSearchPlaceSelect={(place) => {
                       setDetectedAddress(place.label);
                       setFormData((prev) => ({
@@ -886,12 +888,12 @@ export function FarmerOnboardingForm() {
                       setGpsSource('manual_refresh');
                       setGpsTimestamp(new Date().toLocaleTimeString());
                     }}
-                    caption="Click anywhere on map to adjust registered farm pickup pin"
+                    caption={t('onboarding.farmer.mapCaption')}
                   >
                     <FarmerMapMarker
                       latitude={formData.farmLatitude}
                       longitude={formData.farmLongitude}
-                      farmName={formData.farmName || 'My Farm Pickup Location'}
+                      farmName={formData.farmName || t('onboarding.farmer.myFarmPickup')}
                     />
                   </LocationMap>
                 </div>
@@ -902,10 +904,10 @@ export function FarmerOnboardingForm() {
                     {gpsAccuracy !== null && (
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        Accurate to ±{gpsAccuracy}m
+                        {t('onboarding.farmer.accurateTo', { m: gpsAccuracy })}
                       </span>
                     )}
-                    {gpsTimestamp && <span>· Fix: {gpsTimestamp}</span>}
+                    {gpsTimestamp && <span>{t('onboarding.farmer.fixAt', { time: gpsTimestamp })}</span>}
                     {detectedAddress && (
                       <span className="text-gray-600 dark:text-gray-300 truncate max-w-xs font-medium">
                         · {detectedAddress}
@@ -919,7 +921,7 @@ export function FarmerOnboardingForm() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-bold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 hover:underline"
                   >
-                    <span>Preview on Map</span>
+                    <span>{t('onboarding.farmer.previewMap')}</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
@@ -928,9 +930,9 @@ export function FarmerOnboardingForm() {
                 <div className="pt-2 border-t border-gray-200/70 dark:border-white/10 space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                      Quick Agricultural Zone Select (Zero Manual Input)
+                      {t('onboarding.farmer.zoneSelect')}
                     </span>
-                    <span className="text-[10px] text-gray-400">Tap to calibrate farm zone</span>
+                    <span className="text-[10px] text-gray-400">{t('onboarding.farmer.tapCalibrate')}</span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {REGIONAL_PRESETS.map((p) => {
@@ -961,7 +963,7 @@ export function FarmerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Approximate Cultivated Area (Hectares)
+                    {t('onboarding.farmer.areaTitle')}
                   </label>
                   <input
                     type="number"
@@ -981,7 +983,7 @@ export function FarmerOnboardingForm() {
                       onChange={(e) => setFormData({ ...formData, isOrganic: e.target.checked })}
                       className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500"
                     />
-                    <span>Farm is Organic / Chemical-Free Certified</span>
+                    <span>{t('onboarding.farmer.isOrganic')}</span>
                   </label>
                 </div>
               </div>
@@ -994,26 +996,26 @@ export function FarmerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Produce Categories & Expected Harvest
+                {t('onboarding.farmer.step4Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Tell buyers what crops you produce. You do not need to list individual products yet.
+                {t('onboarding.farmer.step4Desc')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-2">
-                  Main Agricultural Categories <span className="text-rose-500">*</span>
+                  {t('onboarding.farmer.mainCategories')} <span className="text-rose-500">*</span>
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {[
-                    { id: 'vegetables', label: 'Vegetables & Greens' },
-                    { id: 'grains', label: 'Grains & Pulses' },
-                    { id: 'fruits', label: 'Fresh Fruits' },
-                    { id: 'coffee_spices', label: 'Coffee & Spices' },
-                    { id: 'oilseeds', label: 'Oilseeds' },
-                    { id: 'dairy_eggs', label: 'Dairy & Poultry' },
+                    { id: 'vegetables', labelKey: 'onboarding.farmer.catVegetables' },
+                    { id: 'grains', labelKey: 'onboarding.farmer.catGrains' },
+                    { id: 'fruits', labelKey: 'onboarding.farmer.catFruits' },
+                    { id: 'coffee_spices', labelKey: 'onboarding.farmer.catCoffee' },
+                    { id: 'oilseeds', labelKey: 'onboarding.farmer.catOilseeds' },
+                    { id: 'dairy_eggs', labelKey: 'onboarding.farmer.catDairy' },
                   ].map((cat) => {
                     const isChecked = formData.categories.includes(cat.id);
                     return (
@@ -1040,7 +1042,7 @@ export function FarmerOnboardingForm() {
                           }}
                           className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500"
                         />
-                        <span>{cat.label}</span>
+                        <span>{t(cat.labelKey)}</span>
                       </label>
                     );
                   })}
@@ -1052,30 +1054,30 @@ export function FarmerOnboardingForm() {
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Expected Products to Sell
+                  {t('onboarding.farmer.expectedProducts')}
                 </label>
                 <textarea
                   rows={3}
                   value={formData.expectedProducts}
                   onChange={(e) => setFormData({ ...formData, expectedProducts: e.target.value })}
-                  placeholder="e.g. Red onions, Roma tomatoes, green peppers, highland potatoes..."
+                  placeholder={t('onboarding.farmer.expectedPlaceholder')}
                   className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Primary Market Hub Destination
+                  {t('onboarding.farmer.marketHub')}
                 </label>
                 <select
                   value={formData.marketId}
                   onChange={(e) => setFormData({ ...formData, marketId: e.target.value })}
                   className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                 >
-                  <option value="addis-central-hub">Addis Ababa Central Agro Hub</option>
-                  <option value="adama-hub">Adama Regional Market</option>
-                  <option value="hawassa-hub">Hawassa Agro Logistics Center</option>
-                  <option value="bahir-dar-hub">Bahir Dar Agricultural Hub</option>
+                  <option value="addis-central-hub">{t('onboarding.farmer.mktAddis')}</option>
+                  <option value="adama-hub">{t('onboarding.farmer.mktAdama')}</option>
+                  <option value="hawassa-hub">{t('onboarding.farmer.mktHawassa')}</option>
+                  <option value="bahir-dar-hub">{t('onboarding.farmer.mktBahirDar')}</option>
                 </select>
               </div>
             </div>
@@ -1087,23 +1089,23 @@ export function FarmerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Supporting Documents & Declaration
+                {t('onboarding.farmer.step5Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Attach land ownership papers or cooperative membership if available to expedite seller approval.
+                {t('onboarding.farmer.step5Desc')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Land Ownership Certificate or Agricultural Cooperative ID (Optional)
+                  {t('onboarding.uploadCertTitle')}
                 </label>
                 <div className="border-2 border-dashed border-gray-300 dark:border-white/10 rounded-2xl p-5 text-center bg-gray-50/50 dark:bg-white/5 space-y-2">
                   <FileText className="w-6 h-6 text-gray-400 mx-auto" />
                   <div className="text-xs text-gray-600 dark:text-gray-300">
                     <label className="font-bold text-emerald-600 hover:underline cursor-pointer">
-                      <span>Click to upload supporting certificate</span>
+                      <span>{t('onboarding.clickUploadCert')}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -1115,13 +1117,13 @@ export function FarmerOnboardingForm() {
                   {uploadingField === 'landCertificateUrl' && (
                     <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-600 font-semibold">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Uploading document...</span>
+                      <span>{t('onboarding.uploading')}</span>
                     </div>
                   )}
                   {formData.landCertificateUrl && (
                     <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-700 font-bold">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Certificate attached</span>
+                      <span>{t('onboarding.certAttached')}</span>
                     </div>
                   )}
                 </div>
@@ -1138,10 +1140,10 @@ export function FarmerOnboardingForm() {
                   />
                   <div className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
                     <span className="font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                      Declaration & Terms Confirmation <span className="text-rose-500">*</span>
+                      {t('onboarding.farmer.consentTitle')} <span className="text-rose-500">*</span>
                     </span>
                     <p className="mt-0.5 text-gray-500 dark:text-gray-400">
-                      I hereby certify that all information submitted is true and accurate. I agree to comply with AgriMarket quality standards, fair pricing rules, and seller policies.
+                      {t('onboarding.farmer.consentBody')}
                     </p>
                   </div>
                 </label>
@@ -1158,10 +1160,10 @@ export function FarmerOnboardingForm() {
           <div className="space-y-6 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Review Your Application
+                {t('onboarding.farmer.step6Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Please double check all information before submitting to administrative review.
+                {t('onboarding.farmer.step6Desc')}
               </p>
             </div>
 
@@ -1169,26 +1171,26 @@ export function FarmerOnboardingForm() {
               {/* Personal Info Box */}
               <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-100 dark:border-white/5 flex items-start justify-between">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-gray-400 uppercase">Personal & Contact</span>
+                  <span className="text-[11px] font-bold text-gray-400 uppercase">{t('onboarding.farmer.reviewPersonal')}</span>
                   <div className="font-bold text-[#11261D] dark:text-[#E8F5EF]">{formData.fullName}</div>
                   <div className="text-gray-600 dark:text-gray-400">
-                    {formData.phone} · {formData.email || 'No email provided'}
+                    {formData.phone} · {formData.email || t('onboarding.noEmail')}
                   </div>
-                  <div className="text-gray-500 text-[11px]">Language: {formData.language}</div>
+                  <div className="text-gray-500 text-[11px]">{t('onboarding.farmer.languageLabel')} {formData.language}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setCurrentStep(1)}
                   className="text-xs font-bold text-emerald-600 hover:underline"
                 >
-                  Edit
+                  {t('onboarding.edit')}
                 </button>
               </div>
 
               {/* Identity Box */}
               <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-100 dark:border-white/5 flex items-start justify-between">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-gray-400 uppercase">Identity Verification</span>
+                  <span className="text-[11px] font-bold text-gray-400 uppercase">{t('onboarding.farmer.reviewIdentity')}</span>
                   <div className="font-bold text-[#11261D] dark:text-[#E8F5EF]">
                     {formData.identityType}: {formData.identityNumber}
                   </div>
@@ -1198,7 +1200,7 @@ export function FarmerOnboardingForm() {
                     </div>
                   )}
                   <div className="text-gray-500 text-[11px]">
-                    Document: {formData.identityDocUrl ? 'Attached' : 'Pending upload'}
+                    {t('onboarding.documentLabel')} {formData.identityDocUrl ? t('onboarding.attached') : t('onboarding.pendingUpload')}
                   </div>
                 </div>
                 <button
@@ -1206,23 +1208,23 @@ export function FarmerOnboardingForm() {
                   onClick={() => setCurrentStep(2)}
                   className="text-xs font-bold text-emerald-600 hover:underline"
                 >
-                  Edit
+                  {t('onboarding.edit')}
                 </button>
               </div>
 
               {/* Farm Details Box */}
               <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-100 dark:border-white/5 flex items-start justify-between">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-gray-400 uppercase">Farm & Location</span>
+                  <span className="text-[11px] font-bold text-gray-400 uppercase">{t('onboarding.farmer.reviewFarm')}</span>
                   <div className="font-bold text-[#11261D] dark:text-[#E8F5EF]">{formData.farmName}</div>
                   <div className="text-gray-600 dark:text-gray-400">
                     {formData.region}, {formData.woreda} {formData.kebele ? `(${formData.kebele})` : ''}
                   </div>
                   <div className="text-gray-500 text-[11px] flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span>GPS Telemetry: {formData.farmLatitude.toFixed(5)}° N, {formData.farmLongitude.toFixed(5)}° E</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">(Auto-Acquired)</span>
-                    <span>· {formData.farmSizeHectares} Hectares</span>
-                    {formData.isOrganic && <span className="text-emerald-700 font-bold">· Organic</span>}
+                    <span>{t('onboarding.farmer.gpsTelemetry', { lat: formData.farmLatitude.toFixed(5), lng: formData.farmLongitude.toFixed(5) })}</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{t('onboarding.farmer.autoAcquired')}</span>
+                    <span>{t('onboarding.farmer.hectares', { n: formData.farmSizeHectares })}</span>
+                    {formData.isOrganic && <span className="text-emerald-700 font-bold">{t('onboarding.farmer.organic')}</span>}
                   </div>
                 </div>
                 <button
@@ -1230,7 +1232,7 @@ export function FarmerOnboardingForm() {
                   onClick={() => setCurrentStep(3)}
                   className="text-xs font-bold text-emerald-600 hover:underline"
                 >
-                  Edit
+                  {t('onboarding.edit')}
                 </button>
               </div>
             </div>
@@ -1247,7 +1249,7 @@ export function FarmerOnboardingForm() {
               className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-white/10 hover:bg-gray-200 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Previous</span>
+              <span>{t('onboarding.previous')}</span>
             </button>
           ) : (
             <div />
@@ -1259,7 +1261,7 @@ export function FarmerOnboardingForm() {
               onClick={handleNext}
               className="flex items-center gap-1.5 px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
             >
-              <span>Next Step</span>
+              <span>{t('onboarding.nextStep')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -1272,11 +1274,11 @@ export function FarmerOnboardingForm() {
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Submitting Application...</span>
+                  <span>{t('onboarding.submitting')}</span>
                 </>
               ) : (
                 <>
-                  <span>Submit Application</span>
+                  <span>{t('onboarding.submit')}</span>
                   <CheckCircle2 className="w-4 h-4" />
                 </>
               )}

@@ -20,9 +20,11 @@ import { onboardingApi } from '@/lib/onboardingApi';
 import { compressDocumentImage } from '@/lib/imageCompressor';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { getCurrentUser, setCurrentUser } from '@/lib/auth';
+import { useT } from '@/context/LanguageContext';
 
 export function WorkerOnboardingForm() {
   const router = useRouter();
+  const t = useT();
 
   // Multi-step: 1: Personal, 2: Identity, 3: Vehicle & License, 4: Coverage & Dispatch, 5: Review & Submit
   const [currentStep, setCurrentStep] = useState(1);
@@ -92,7 +94,7 @@ export function WorkerOnboardingForm() {
             ...prev,
             ...status.onboardingDraft,
           }));
-          setDraftNotice('Resumed your previously saved application draft.');
+          setDraftNotice(t('onboarding.draftResumed'));
           setTimeout(() => setDraftNotice(null), 4000);
         }
       } catch (err) {
@@ -110,7 +112,7 @@ export function WorkerOnboardingForm() {
     setDraftNotice(null);
     try {
       await onboardingApi.saveDraft(formData);
-      setDraftNotice('Draft saved successfully. You can return and complete this anytime.');
+      setDraftNotice(t('onboarding.draftSavedWorker'));
       setTimeout(() => setDraftNotice(null), 3500);
     } catch (err: any) {
       setDraftNotice(getHumanReadableErrorMessage(err));
@@ -134,7 +136,7 @@ export function WorkerOnboardingForm() {
       }
 
       if (processedFile.size > 5 * 1024 * 1024) {
-        setErrors((prev) => ({ ...prev, [fieldName]: 'Document exceeds 5MB after compression. Please select a smaller file.' }));
+        setErrors((prev) => ({ ...prev, [fieldName]: t('onboarding.errDocSize') }));
         setUploadingField(null);
         return;
       }
@@ -158,40 +160,40 @@ export function WorkerOnboardingForm() {
 
     if (currentStep === 1) {
       if (!formData.fullName.trim() || formData.fullName.trim().length < 2) {
-        newErrors.fullName = 'Full legal name is required (at least 2 characters).';
+        newErrors.fullName = t('onboarding.errName');
       }
       if (!formData.phone.trim()) {
-        newErrors.phone = 'Phone number is required.';
+        newErrors.phone = t('onboarding.errPhone');
       }
     } else if (currentStep === 2) {
       if (!formData.identityType) {
-        newErrors.identityType = 'Please select an identification document type.';
+        newErrors.identityType = t('onboarding.errIdTypeDoc');
       }
       if (!formData.identityNumber.trim()) {
-        newErrors.identityNumber = 'Identification number is required.';
+        newErrors.identityNumber = t('onboarding.errIdNumber');
       }
     } else if (currentStep === 3) {
       if (!formData.vehicleType) {
-        newErrors.vehicleType = 'Please select a delivery vehicle method.';
+        newErrors.vehicleType = t('onboarding.worker.errVehicleType');
       }
       if (isMotorized) {
         if (!formData.vehiclePlate.trim() || formData.vehiclePlate.trim().length < 3) {
-          newErrors.vehiclePlate = 'Vehicle license plate number is required for motorized transport.';
+          newErrors.vehiclePlate = t('onboarding.worker.errPlate');
         }
         if (!formData.driverLicenseNumber.trim()) {
-          newErrors.driverLicenseNumber = 'Valid driver license number is required for motorized transport.';
+          newErrors.driverLicenseNumber = t('onboarding.worker.errLicenseNum');
         }
       }
     } else if (currentStep === 4) {
       if (!formData.operatingCity) {
-        newErrors.operatingCity = 'Operating city is required.';
+        newErrors.operatingCity = t('onboarding.worker.errCity');
       }
       if (!formData.locationConsent) {
-        newErrors.locationConsent = 'Location consent while on active duty is required for dispatch eligibility.';
+        newErrors.locationConsent = t('onboarding.worker.errLocationConsent');
       }
     } else if (currentStep === 5) {
       if (!formData.consentedToTerms) {
-        newErrors.consentedToTerms = 'You must confirm statement accuracy and agree to terms.';
+        newErrors.consentedToTerms = t('onboarding.errTerms');
       }
     }
 
@@ -214,28 +216,28 @@ export function WorkerOnboardingForm() {
   const handleSubmitApplication = async () => {
     // Comprehensive prerequisite validation
     if (!formData.identityType || !formData.identityNumber.trim()) {
-      setErrors({ identityNumber: 'Identification number is required.', submit: 'Identification number is required. Please review Step 2.' });
+      setErrors({ identityNumber: t('onboarding.errIdNumber'), submit: t('onboarding.farmer.errSubmitId') });
       setCurrentStep(2);
       return;
     }
     const isMotorizedVehicle = ['MOTORCYCLE', 'THREE_WHEELER', 'PICKUP_TRUCK', 'TRUCK'].includes(formData.vehicleType);
     if (isMotorizedVehicle && (!formData.vehiclePlate.trim() || formData.vehiclePlate.trim().length < 3)) {
-      setErrors({ vehiclePlate: 'Vehicle plate number is required for motorized vehicles.', submit: 'Vehicle plate number is required. Please review Step 3.' });
+      setErrors({ vehiclePlate: t('onboarding.worker.errSubmitPlate'), submit: t('onboarding.worker.errSubmitPlateReview') });
       setCurrentStep(3);
       return;
     }
     if (isMotorizedVehicle && !formData.driverLicenseNumber.trim()) {
-      setErrors({ driverLicenseNumber: 'Driver license number is required for motorized vehicles.', submit: 'Driver license number is required. Please review Step 3.' });
+      setErrors({ driverLicenseNumber: t('onboarding.worker.errSubmitLicense'), submit: t('onboarding.worker.errSubmitLicenseReview') });
       setCurrentStep(3);
       return;
     }
     if (!formData.locationConsent) {
-      setErrors({ locationConsent: 'Duty location consent is required.', submit: 'Location consent is required. Please review Step 4.' });
+      setErrors({ locationConsent: t('onboarding.worker.errSubmitConsent'), submit: t('onboarding.worker.errSubmitConsentReview') });
       setCurrentStep(4);
       return;
     }
     if (!formData.consentedToTerms) {
-      setErrors({ consentedToTerms: 'You must agree to courier partner terms.', submit: 'Please confirm agreement to courier partner terms.' });
+      setErrors({ consentedToTerms: t('onboarding.worker.errTerms'), submit: t('onboarding.worker.errTermsReview') });
       return;
     }
 
@@ -294,17 +296,17 @@ export function WorkerOnboardingForm() {
     return (
       <div className="min-h-[400px] flex flex-col items-center justify-center space-y-3">
         <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
-        <p className="text-sm font-semibold text-gray-500">Loading delivery worker wizard...</p>
+        <p className="text-sm font-semibold text-gray-500">{t('onboarding.loadingWorker')}</p>
       </div>
     );
   }
 
   const stepTitles = [
-    'Personal Information',
-    'Identity Verification',
-    'Vehicle & Transport Details',
-    'Coverage & Dispatch Consent',
-    'Review & Submit Application',
+    t('onboarding.worker.step1'),
+    t('onboarding.worker.step2'),
+    t('onboarding.worker.step3'),
+    t('onboarding.worker.step4'),
+    t('onboarding.worker.step5'),
   ];
 
   return (
@@ -318,7 +320,7 @@ export function WorkerOnboardingForm() {
             </div>
             <div>
               <span className="text-xs font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                Delivery Worker Registration
+                {t('onboarding.worker.wizardTitle')}
               </span>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#11261D] dark:text-[#E8F5EF] tracking-tight">
                 {stepTitles[currentStep - 1]}
@@ -332,7 +334,7 @@ export function WorkerOnboardingForm() {
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-gray-50 dark:bg-white/5 border border-gray-200 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 transition-colors self-start sm:self-auto"
           >
             {isSavingDraft ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{isSavingDraft ? 'Saving...' : 'Save Draft'}</span>
+            <span>{isSavingDraft ? t('onboarding.saving') : t('onboarding.saveDraft')}</span>
           </button>
         </div>
 
@@ -340,9 +342,9 @@ export function WorkerOnboardingForm() {
         <div className="space-y-2 pt-2">
           <div className="flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400">
             <span>
-              Step {currentStep} of {totalSteps}
+              {t('onboarding.stepOf', { current: currentStep, total: totalSteps })}
             </span>
-            <span>{Math.round((currentStep / totalSteps) * 100)}% Completed</span>
+            <span>{t('onboarding.pctCompleted', { pct: Math.round((currentStep / totalSteps) * 100) })}</span>
           </div>
           <div className="w-full h-2.5 bg-gray-100 dark:bg-white/10 rounded-full overflow-hidden">
             <div
@@ -374,23 +376,23 @@ export function WorkerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Courier Contact Information
+                {t('onboarding.worker.step1Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Ensure your details are accurate so dispatch and customers can reach you during deliveries.
+                {t('onboarding.worker.step1Desc')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Full Legal Name <span className="text-rose-500">*</span>
+                  {t('onboarding.farmer.fullName')} <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
                   value={formData.fullName}
                   onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="e.g. Dawit Haile Gebrselassie"
+                  placeholder={t('onboarding.worker.namePlaceholder')}
                   className={`w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] focus:outline-none focus:ring-2 focus:ring-teal-500/20 ${
                     errors.fullName ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                   }`}
@@ -401,7 +403,7 @@ export function WorkerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Phone Number <span className="text-rose-500">*</span>
+                    {t('onboarding.farmer.phone')} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -409,12 +411,12 @@ export function WorkerOnboardingForm() {
                     disabled
                     className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-white/5 text-gray-500 cursor-not-allowed"
                   />
-                  <p className="text-[10px] text-gray-400 mt-1">Verified account contact number</p>
+                  <p className="text-[10px] text-gray-400 mt-1">{t('onboarding.verifiedContact')}</p>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Email Address (Optional)
+                    {t('onboarding.emailOptional')}
                   </label>
                   <input
                     type="email"
@@ -428,7 +430,7 @@ export function WorkerOnboardingForm() {
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Preferred Language
+                  {t('onboarding.preferredLanguage')}
                 </label>
                 <select
                   value={formData.language}
@@ -449,10 +451,10 @@ export function WorkerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Identity Verification & Fayda Support
+                {t('onboarding.worker.step2Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Delivery workers handle cash-on-delivery and produce shipments, requiring strict identity verification.
+                {t('onboarding.worker.step2Desc')}
               </p>
             </div>
 
@@ -460,29 +462,29 @@ export function WorkerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Identity Document Type <span className="text-rose-500">*</span>
+                    {t('onboarding.farmer.idDocType')} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formData.identityType}
                     onChange={(e) => setFormData({ ...formData, identityType: e.target.value })}
                     className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                   >
-                    <option value="Kebele ID">Kebele Identification Card</option>
-                    <option value="National Fayda ID">National Fayda Digital ID</option>
-                    <option value="Ethiopian Passport">Ethiopian Passport</option>
-                    <option value="Driver License">Driver's License</option>
+                    <option value="Kebele ID">{t('onboarding.idTypeKebele')}</option>
+                    <option value="National Fayda ID">{t('onboarding.idTypeFayda')}</option>
+                    <option value="Ethiopian Passport">{t('onboarding.idTypePassport')}</option>
+                    <option value="Driver License">{t('onboarding.idTypeLicense')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    ID / Document Number <span className="text-rose-500">*</span>
+                    {t('onboarding.idNumberLabel')} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
                     value={formData.identityNumber}
                     onChange={(e) => setFormData({ ...formData, identityNumber: e.target.value })}
-                    placeholder="e.g. KB-102945"
+                    placeholder={t('onboarding.worker.idPlaceholder')}
                     className={`w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF] ${
                       errors.identityNumber ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                     }`}
@@ -498,18 +500,18 @@ export function WorkerOnboardingForm() {
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-teal-600" />
                   <span className="text-xs font-bold text-teal-900 dark:text-teal-300">
-                    National Fayda Digital ID (Recommended)
+                    {t('onboarding.faydaTitle')}
                   </span>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
-                    Fayda Identification Number (FIN)
+                    {t('onboarding.faydaFinLabel')}
                   </label>
                   <input
                     type="text"
                     value={formData.faydaNumber}
                     onChange={(e) => setFormData({ ...formData, faydaNumber: e.target.value })}
-                    placeholder="16-digit Fayda Number (Optional)"
+                    placeholder={t('onboarding.faydaPlaceholder')}
                     className="w-full px-4 py-2 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#07130D]"
                   />
                 </div>
@@ -518,13 +520,13 @@ export function WorkerOnboardingForm() {
               {/* Upload ID */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Upload Identity Document Image or PDF (Max 5MB)
+                  {t('onboarding.uploadIdTitle')}
                 </label>
                 <div className="border-2 border-dashed border-gray-300 dark:border-white/10 rounded-2xl p-5 text-center bg-gray-50/50 dark:bg-white/5 space-y-2">
                   <Upload className="w-6 h-6 text-gray-400 mx-auto" />
                   <div className="text-xs text-gray-600 dark:text-gray-300">
                     <label className="font-bold text-teal-600 hover:underline cursor-pointer">
-                      <span>Click to upload identity document</span>
+                      <span>{t('onboarding.clickUploadId')}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -536,13 +538,13 @@ export function WorkerOnboardingForm() {
                   {uploadingField === 'identityDocUrl' && (
                     <div className="flex items-center justify-center gap-1.5 text-xs text-teal-600 font-semibold">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Uploading document...</span>
+                      <span>{t('onboarding.uploading')}</span>
                     </div>
                   )}
                   {formData.identityDocUrl && (
                     <div className="flex items-center justify-center gap-1.5 text-xs text-teal-700 font-bold">
                       <CheckCircle2 className="w-4 h-4 text-teal-600" />
-                      <span>Identity document attached</span>
+                      <span>{t('onboarding.idAttached')}</span>
                     </div>
                   )}
                 </div>
@@ -556,17 +558,17 @@ export function WorkerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Transport Method & Commercial Fleet Compliance
+                {t('onboarding.worker.step3Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Select your delivery transport method. Motorized vehicles require valid license and registration plate.
+                {t('onboarding.worker.step3Desc')}
               </p>
             </div>
 
             <div className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Delivery Vehicle Type <span className="text-rose-500">*</span>
+                  {t('onboarding.worker.vehicleType')} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={formData.vehicleType}
@@ -589,12 +591,12 @@ export function WorkerOnboardingForm() {
                   }}
                   className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                 >
-                  <option value="MOTORCYCLE">Motorcycle / Scooter (Fast Urban Delivery)</option>
-                  <option value="THREE_WHEELER">Three-Wheeler / Bajaj (Local Cargo)</option>
-                  <option value="PICKUP_TRUCK">Pickup Truck / Isuzu (Bulk Farm Produce)</option>
-                  <option value="TRUCK">Heavy Truck (Intercity Logistics)</option>
-                  <option value="BICYCLE">Bicycle (Eco Urban - Non-Motorized)</option>
-                  <option value="OTHER">Other Supported Transport</option>
+                  <option value="MOTORCYCLE">{t('onboarding.worker.vtMotorcycle')}</option>
+                  <option value="THREE_WHEELER">{t('onboarding.worker.vtThreeWheeler')}</option>
+                  <option value="PICKUP_TRUCK">{t('onboarding.worker.vtPickup')}</option>
+                  <option value="TRUCK">{t('onboarding.worker.vtTruck')}</option>
+                  <option value="BICYCLE">{t('onboarding.worker.vtBicycle')}</option>
+                  <option value="OTHER">{t('onboarding.worker.vtOther')}</option>
                 </select>
               </div>
 
@@ -604,20 +606,20 @@ export function WorkerOnboardingForm() {
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-teal-600" />
                     <span className="text-xs font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                      Motorized Transport Credentials
+                      {t('onboarding.worker.motorizedTitle')}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                        Vehicle Plate Number <span className="text-rose-500">*</span>
+                        {t('onboarding.worker.plateLabel')} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
                         value={formData.vehiclePlate}
                         onChange={(e) => setFormData({ ...formData, vehiclePlate: e.target.value.toUpperCase() })}
-                        placeholder="e.g. 3-AA-98124"
+                        placeholder={t('onboarding.worker.platePlaceholder')}
                         className={`w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-[#07130D] ${
                           errors.vehiclePlate ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                         }`}
@@ -629,13 +631,13 @@ export function WorkerOnboardingForm() {
 
                     <div>
                       <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                        Driving License Number <span className="text-rose-500">*</span>
+                        {t('onboarding.worker.licenseNumLabel')} <span className="text-rose-500">*</span>
                       </label>
                       <input
                         type="text"
                         value={formData.driverLicenseNumber}
                         onChange={(e) => setFormData({ ...formData, driverLicenseNumber: e.target.value })}
-                        placeholder="e.g. DL-871920"
+                        placeholder={t('onboarding.worker.licensePlaceholder')}
                         className={`w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-[#07130D] ${
                           errors.driverLicenseNumber ? 'border-rose-500' : 'border-gray-200 dark:border-white/10'
                         }`}
@@ -648,12 +650,12 @@ export function WorkerOnboardingForm() {
 
                   <div>
                     <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                      Upload Driver's License Document (Image or PDF)
+                      {t('onboarding.uploadLicenseTitle')}
                     </label>
                     <div className="border border-dashed border-gray-300 dark:border-white/10 rounded-xl p-3 text-center bg-white dark:bg-[#07130D] space-y-1">
                       <div className="text-xs text-gray-600 dark:text-gray-300">
                         <label className="font-bold text-teal-600 hover:underline cursor-pointer">
-                          <span>Click to upload license</span>
+                          <span>{t('onboarding.clickUploadLicense')}</span>
                           <input
                             type="file"
                             accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -665,13 +667,13 @@ export function WorkerOnboardingForm() {
                       {uploadingField === 'driverLicenseDocUrl' && (
                         <div className="flex items-center justify-center gap-1 text-xs text-teal-600 font-semibold">
                           <Loader2 className="w-3 h-3 animate-spin" />
-                          <span>Uploading...</span>
+                          <span>{t('onboarding.uploadingShort')}</span>
                         </div>
                       )}
                       {formData.driverLicenseDocUrl && (
                         <div className="flex items-center justify-center gap-1 text-xs text-teal-700 font-bold">
                           <CheckCircle2 className="w-3.5 h-3.5 text-teal-600" />
-                          <span>License attached</span>
+                          <span>{t('onboarding.licenseAttached')}</span>
                         </div>
                       )}
                     </div>
@@ -682,7 +684,7 @@ export function WorkerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Max Cargo Capacity (Kilograms)
+                    {t('onboarding.worker.maxCapacity')}
                   </label>
                   <input
                     type="number"
@@ -696,7 +698,7 @@ export function WorkerOnboardingForm() {
                 {['PICKUP_TRUCK', 'TRUCK'].includes(formData.vehicleType) && (
                   <div>
                     <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                      Usable Cargo Volume (m³) — Inter-City Freight
+                      {t('onboarding.worker.cargoVolume')}
                     </label>
                     <input
                       type="number"
@@ -704,7 +706,7 @@ export function WorkerOnboardingForm() {
                       step="0.5"
                       value={formData.usableCargoVolumeM3}
                       onChange={(e) => setFormData({ ...formData, usableCargoVolumeM3: e.target.value })}
-                      placeholder="e.g. 24"
+                      placeholder={t('onboarding.worker.capacityPlaceholder')}
                       className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                     />
                   </div>
@@ -714,10 +716,10 @@ export function WorkerOnboardingForm() {
               {['PICKUP_TRUCK', 'TRUCK'].includes(formData.vehicleType) && (
                 <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-3">
                   <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
-                    Inter-City Freight &amp; Bulk Haulage Unlocked
+                    {t('onboarding.worker.intercityTitle')}
                   </div>
                   <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300 leading-relaxed">
-                    Once verified by administrators, your Pickup Truck or Heavy Truck account can claim both local bulk deliveries and inter-city agricultural freight shipments matching your verified capacity ({formData.vehicleCapacityKg || 0} kg).
+                    {t('onboarding.worker.intercityDesc', { kg: formData.vehicleCapacityKg || 0 })}
                   </p>
                   <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-indigo-950 dark:text-indigo-100">
                     <input
@@ -726,7 +728,7 @@ export function WorkerOnboardingForm() {
                       onChange={(e) => setFormData({ ...formData, hasRefrigeration: e.target.checked })}
                       className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
                     />
-                    <span>Vehicle has active refrigerated cold-chain storage (eligible for perishable freight)</span>
+                    <span>{t('onboarding.worker.refrigerated')}</span>
                   </label>
                 </div>
               )}
@@ -739,10 +741,10 @@ export function WorkerOnboardingForm() {
           <div className="space-y-5 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Service Coverage & Dispatch Availability
+                {t('onboarding.worker.step4Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Configure your operating zone. You will receive delivery broadcast offers based on these preferences.
+                {t('onboarding.worker.step4Desc')}
               </p>
             </div>
 
@@ -750,35 +752,35 @@ export function WorkerOnboardingForm() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Operating City Hub <span className="text-rose-500">*</span>
+                    {t('onboarding.worker.operatingCity')} <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formData.operatingCity}
                     onChange={(e) => setFormData({ ...formData, operatingCity: e.target.value })}
                     className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                   >
-                    <option value="Addis Ababa">Addis Ababa Metropolitan</option>
-                    <option value="Adama">Adama / Nazareth</option>
-                    <option value="Hawassa">Hawassa</option>
-                    <option value="Bahir Dar">Bahir Dar</option>
-                    <option value="Dire Dawa">Dire Dawa</option>
-                    <option value="Jimma">Jimma</option>
+                    <option value="Addis Ababa">{t('onboarding.worker.cityAddis')}</option>
+                    <option value="Adama">{t('onboarding.worker.cityAdama')}</option>
+                    <option value="Hawassa">{t('onboarding.worker.cityHawassa')}</option>
+                    <option value="Bahir Dar">{t('onboarding.worker.cityBahirDar')}</option>
+                    <option value="Dire Dawa">{t('onboarding.worker.cityDireDawa')}</option>
+                    <option value="Jimma">{t('onboarding.worker.cityJimma')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
-                    Availability Preference
+                    {t('onboarding.worker.availability')}
                   </label>
                   <select
                     value={formData.availabilityPreference}
                     onChange={(e) => setFormData({ ...formData, availabilityPreference: e.target.value })}
                     className="w-full px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
                   >
-                    <option value="FULL_TIME">Full-Time Courier (Daily Active)</option>
-                    <option value="PART_TIME">Part-Time (Morning / Evening Peak)</option>
-                    <option value="WEEKEND">Weekend Dedicated</option>
-                    <option value="ON_DEMAND">Flexible On-Demand</option>
+                    <option value="FULL_TIME">{t('onboarding.worker.availFull')}</option>
+                    <option value="PART_TIME">{t('onboarding.worker.availPart')}</option>
+                    <option value="WEEKEND">{t('onboarding.worker.availWeekend')}</option>
+                    <option value="ON_DEMAND">{t('onboarding.worker.availOnDemand')}</option>
                   </select>
                 </div>
               </div>
@@ -794,10 +796,10 @@ export function WorkerOnboardingForm() {
                   />
                   <div className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
                     <span className="font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                      Duty Location & Dispatch Consent <span className="text-rose-500">*</span>
+                      {t('onboarding.worker.consentTitle')} <span className="text-rose-500">*</span>
                     </span>
                     <p className="mt-0.5 text-gray-500 dark:text-gray-400">
-                      I agree to grant location access when on active delivery duty. Live location is used strictly to match nearby farm pickup orders and route navigation, protected by strict privacy policies.
+                      {t('onboarding.worker.consentBody')}
                     </p>
                   </div>
                 </label>
@@ -814,17 +816,17 @@ export function WorkerOnboardingForm() {
           <div className="space-y-6 animate-in fade-in duration-150">
             <div>
               <h2 className="text-base font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                Review Delivery Courier Application
+                {t('onboarding.worker.step5Title')}
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Verify all information before sending to administrator review.
+                {t('onboarding.worker.step5Desc')}
               </p>
             </div>
 
             <div className="space-y-4 text-xs sm:text-sm">
               <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-100 dark:border-white/5 flex items-start justify-between">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-gray-400 uppercase">Courier Info</span>
+                  <span className="text-[11px] font-bold text-gray-400 uppercase">{t('onboarding.worker.reviewCourier')}</span>
                   <div className="font-bold text-[#11261D] dark:text-[#E8F5EF]">{formData.fullName}</div>
                   <div className="text-gray-600 dark:text-gray-400">{formData.phone}</div>
                 </div>
@@ -833,21 +835,21 @@ export function WorkerOnboardingForm() {
                   onClick={() => setCurrentStep(1)}
                   className="text-xs font-bold text-teal-600 hover:underline"
                 >
-                  Edit
+                  {t('onboarding.edit')}
                 </button>
               </div>
 
               <div className="p-4 rounded-2xl bg-gray-50 dark:bg-white/5 border border-gray-100 dark:border-white/5 flex items-start justify-between">
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-gray-400 uppercase">Vehicle & Fleet</span>
+                  <span className="text-[11px] font-bold text-gray-400 uppercase">{t('onboarding.worker.reviewVehicle')}</span>
                   <div className="font-bold text-[#11261D] dark:text-[#E8F5EF]">{formData.vehicleType}</div>
                   {isMotorized && (
                     <div className="text-gray-600 dark:text-gray-400">
-                      Plate: {formData.vehiclePlate} · License: {formData.driverLicenseNumber}
+                      {t('onboarding.worker.plateShort')} {formData.vehiclePlate} · {t('onboarding.worker.licenseShort')} {formData.driverLicenseNumber}
                     </div>
                   )}
                   <div className="text-gray-500 text-[11px]">
-                    Operating in: {formData.operatingCity} · Capacity: {formData.vehicleCapacityKg} kg
+                    {t('onboarding.worker.operatingIn')} {formData.operatingCity} · {t('onboarding.worker.capacityShort')} {formData.vehicleCapacityKg} kg
                   </div>
                 </div>
                 <button
@@ -855,7 +857,7 @@ export function WorkerOnboardingForm() {
                   onClick={() => setCurrentStep(3)}
                   className="text-xs font-bold text-teal-600 hover:underline"
                 >
-                  Edit
+                  {t('onboarding.edit')}
                 </button>
               </div>
 
@@ -870,10 +872,10 @@ export function WorkerOnboardingForm() {
                   />
                   <div className="text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
                     <span className="font-bold text-[#11261D] dark:text-[#E8F5EF]">
-                      Fleet Compliance Declaration <span className="text-rose-500">*</span>
+                      {t('onboarding.worker.fleetTitle')} <span className="text-rose-500">*</span>
                     </span>
                     <p className="mt-0.5 text-gray-500 dark:text-gray-400">
-                      I certify that all credentials provided are authentic and valid. I agree to adhere to AgriMarket delivery safety guidelines, timely order handoffs, and cash-on-delivery reconciliation rules.
+                      {t('onboarding.worker.fleetBody')}
                     </p>
                   </div>
                 </label>
@@ -895,7 +897,7 @@ export function WorkerOnboardingForm() {
               className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-white/10 hover:bg-gray-200 transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Previous</span>
+              <span>{t('onboarding.previous')}</span>
             </button>
           ) : (
             <div />
@@ -907,7 +909,7 @@ export function WorkerOnboardingForm() {
               onClick={handleNext}
               className="flex items-center gap-1.5 px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-teal-600 hover:bg-teal-700 transition-colors shadow-sm"
             >
-              <span>Next Step</span>
+              <span>{t('onboarding.nextStep')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
@@ -920,11 +922,11 @@ export function WorkerOnboardingForm() {
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Submitting Application...</span>
+                  <span>{t('onboarding.submitting')}</span>
                 </>
               ) : (
                 <>
-                  <span>Submit Application</span>
+                  <span>{t('onboarding.submit')}</span>
                   <CheckCircle2 className="w-4 h-4" />
                 </>
               )}
