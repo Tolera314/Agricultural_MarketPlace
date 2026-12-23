@@ -1,8 +1,8 @@
-'use client';
+"use client";
 
-import React, { useState, Suspense } from 'react';
-import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import React, { useState, Suspense } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   User,
   Phone,
@@ -15,31 +15,43 @@ import {
   AlertCircle,
   ShieldCheck,
   RefreshCw,
-} from 'lucide-react';
-import { RoleSelectionModal } from '@/components/onboarding/RoleSelectionModal';
-import { AuthSplitLayout } from '@/components/auth/AuthSplitLayout';
-import { getDashboardRouteForUser, setAccessToken, setCurrentUser, validatePasswordStrength } from '@/lib/auth';
-import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
-import { API_BASE_URL } from '@/lib/apiConfig';
-import { safeParseApiResponse, getHumanReadableErrorMessage } from '@/lib/errorHandler';
-import { AuthRedirectSkeleton } from '@/components/ui/Skeleton';
+} from "lucide-react";
+import { RoleSelectionModal } from "@/components/onboarding/RoleSelectionModal";
+import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
+import {
+  getDashboardRouteForUser,
+  setAccessToken,
+  setCurrentUser,
+  validatePasswordStrength,
+} from "@/lib/auth";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
+import { API_BASE_URL } from "@/lib/apiConfig";
+import {
+  safeParseApiResponse,
+  getHumanReadableErrorMessage,
+} from "@/lib/errorHandler";
+import { useT } from "@/context/LanguageContext";
+import { LEGAL_DOC_VERSION, LEGAL_EFFECTIVE_DATE } from "@/lib/legal/common";
+import { AuthRedirectSkeleton } from "@/components/ui/Skeleton";
 
 function SignupFormContent() {
   const router = useRouter();
+  const t = useT();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect');
+  const rawRedirect = searchParams.get("redirect");
 
   // Validate internal destination
-  const safeRedirect = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
-    ? rawRedirect
-    : null;
+  const safeRedirect =
+    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+      ? rawRedirect
+      : null;
 
   // Form State
   const [formData, setFormData] = useState({
-    fullName: '',
-    phone: '',
-    email: '',
-    password: '',
+    fullName: "",
+    phone: "",
+    email: "",
+    password: "",
     agreedToTerms: false,
   });
 
@@ -52,11 +64,18 @@ function SignupFormContent() {
   // OTP Verification state
   const [verificationState, setVerificationState] = useState<{
     required: boolean;
-    channel: 'email' | 'sms';
+    channel: "email" | "sms";
     recipient: string;
     identifier: string;
   } | null>(null);
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [otpDigits, setOtpDigits] = useState<string[]>([
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+  ]);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -89,10 +108,9 @@ function SignupFormContent() {
     general?: string;
   }>({});
 
-
   // Password strength calculation
   const getPasswordStrength = (pwd: string) => {
-    if (!pwd) return { score: 0, label: '', color: 'bg-transparent' };
+    if (!pwd) return { score: 0, label: "", color: "bg-transparent" };
     let score = 0;
     if (pwd.length >= 8) score += 1;
     if (/[A-Z]/.test(pwd)) score += 1;
@@ -101,15 +119,15 @@ function SignupFormContent() {
 
     switch (score) {
       case 1:
-        return { score: 25, label: 'Weak', color: 'bg-rose-500' };
+        return { score: 25, label: "Weak", color: "bg-rose-500" };
       case 2:
-        return { score: 50, label: 'Fair', color: 'bg-amber-500' };
+        return { score: 50, label: "Fair", color: "bg-amber-500" };
       case 3:
-        return { score: 75, label: 'Good', color: 'bg-emerald-500' };
+        return { score: 75, label: "Good", color: "bg-emerald-500" };
       case 4:
-        return { score: 100, label: 'Strong', color: 'bg-emerald-600' };
+        return { score: 100, label: "Strong", color: "bg-emerald-600" };
       default:
-        return { score: 0, label: '', color: 'bg-transparent' };
+        return { score: 0, label: "", color: "bg-transparent" };
     }
   };
 
@@ -120,7 +138,7 @@ function SignupFormContent() {
     const { name, value, type, checked } = e.target;
     setFormData((prev) => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value,
+      [name]: type === "checkbox" ? checked : value,
     }));
 
     if (errors[name as keyof typeof errors]) {
@@ -133,35 +151,38 @@ function SignupFormContent() {
     const newErrors: typeof errors = {};
 
     if (!formData.fullName.trim()) {
-      newErrors.fullName = 'Please enter your full legal name.';
+      newErrors.fullName = "Please enter your full legal name.";
     } else if (formData.fullName.trim().length < 2) {
-      newErrors.fullName = 'Full name must contain at least 2 characters.';
+      newErrors.fullName = "Full name must contain at least 2 characters.";
     }
 
-    const cleanPhone = formData.phone.replace(/[\s\-().]/g, '');
+    const cleanPhone = formData.phone.replace(/[\s\-().]/g, "");
     const ethioPhoneRegex = /^(\+251|251|0)?[97]\d{8}$/;
     if (!cleanPhone) {
-      newErrors.phone = 'Please enter your mobile phone number.';
+      newErrors.phone = "Please enter your mobile phone number.";
     } else if (!ethioPhoneRegex.test(cleanPhone)) {
-      newErrors.phone = 'Please enter a valid Ethiopian phone number (e.g. 0911 234 567).';
+      newErrors.phone =
+        "Please enter a valid Ethiopian phone number (e.g. 0911 234 567).";
     }
 
     if (formData.email.trim()) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(formData.email.trim())) {
-        newErrors.email = 'Enter a valid email address, such as name@example.com.';
+        newErrors.email =
+          "Enter a valid email address, such as name@example.com.";
       }
     }
 
     const passCheck = validatePasswordStrength(formData.password);
     if (!formData.password) {
-      newErrors.password = 'Please choose a secure account password.';
+      newErrors.password = "Please choose a secure account password.";
     } else if (!passCheck.valid) {
-      newErrors.password = 'Your password must contain at least 8 characters, including 1 uppercase letter, 1 digit, and 1 symbol.';
+      newErrors.password =
+        "Your password must contain at least 8 characters, including 1 uppercase letter, 1 digit, and 1 symbol.";
     }
 
     if (!formData.agreedToTerms) {
-      newErrors.terms = 'Please review and accept the Terms of Service and Privacy Policy before continuing.';
+      newErrors.terms = t("legal.errTermsAccept");
     }
 
     setErrors(newErrors);
@@ -179,11 +200,11 @@ function SignupFormContent() {
     try {
       const apiUrl = API_BASE_URL;
       const res = await fetch(`${apiUrl}/api/auth/register`, {
-        method: 'POST',
+        method: "POST",
         headers: {
-          'Content-Type': 'application/json',
+          "Content-Type": "application/json",
         },
-        credentials: 'include',
+        credentials: "include",
         body: JSON.stringify({
           fullName: formData.fullName.trim(),
           phone: formData.phone.trim(),
@@ -199,7 +220,11 @@ function SignupFormContent() {
         if (errorInfo?.field) {
           setErrors({ [errorInfo.field]: errorInfo.message });
         } else {
-          setErrors({ general: errorInfo?.message || 'Registration could not be completed. Please check your entries and try again.' });
+          setErrors({
+            general:
+              errorInfo?.message ||
+              "Registration could not be completed. Please check your entries and try again.",
+          });
         }
         setIsLoading(false);
         return;
@@ -214,8 +239,11 @@ function SignupFormContent() {
       if (payload?.requiresVerification) {
         setVerificationState({
           required: true,
-          channel: payload.verificationChannel || (formData.email.trim() ? 'email' : 'sms'),
-          recipient: payload.recipient || (formData.email.trim() || formData.phone.trim()),
+          channel:
+            payload.verificationChannel ||
+            (formData.email.trim() ? "email" : "sms"),
+          recipient:
+            payload.recipient || formData.email.trim() || formData.phone.trim(),
           identifier: payload.user?.phone || formData.phone.trim(),
         });
         setResendCooldown(30); // 30s initial resend cooldown
@@ -227,20 +255,23 @@ function SignupFormContent() {
         setCurrentUser(payload.user, { rememberMe: true, silent: true });
       }
       if (payload?.accessToken || payload?.token) {
-        setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
+        setAccessToken(payload.accessToken || payload.token, 15 * 60, {
+          rememberMe: true,
+        });
       }
 
       const nextUrl = payload?.user
         ? getDashboardRouteForUser(payload.user, safeRedirect)
         : safeRedirect
-        ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
-        : '/onboarding/select-role';
+          ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+          : "/onboarding/select-role";
       setRedirectTarget(nextUrl);
       router.replace(nextUrl);
     } catch (err: any) {
       setIsLoading(false);
       setErrors({
-        general: 'Could not connect to the server. Please check your internet connection and try again.',
+        general:
+          "Could not connect to the server. Please check your internet connection and try again.",
       });
     }
   };
@@ -260,7 +291,7 @@ function SignupFormContent() {
 
     // Auto-verify if all 6 digits entered
     if (val && index === 5) {
-      const fullCode = newDigits.join('');
+      const fullCode = newDigits.join("");
       if (fullCode.length === 6) {
         handleVerifyCode(fullCode);
       }
@@ -268,8 +299,11 @@ function SignupFormContent() {
   };
 
   // Handle Backspace navigation
-  const handleDigitKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+  const handleDigitKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (e.key === "Backspace" && !otpDigits[index] && index > 0) {
       otpInputRefs.current[index - 1]?.focus();
     }
   };
@@ -277,12 +311,15 @@ function SignupFormContent() {
   // Handle Paste
   const handleDigitPaste = (e: React.ClipboardEvent) => {
     e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    const pasted = e.clipboardData
+      .getData("text")
+      .replace(/\D/g, "")
+      .slice(0, 6);
     if (!pasted) return;
 
     const newDigits = [...otpDigits];
     for (let i = 0; i < 6; i++) {
-      newDigits[i] = pasted[i] || '';
+      newDigits[i] = pasted[i] || "";
     }
     setOtpDigits(newDigits);
     setOtpError(null);
@@ -296,9 +333,9 @@ function SignupFormContent() {
 
   // Execute OTP verification
   const handleVerifyCode = async (codeToVerify?: string) => {
-    const code = codeToVerify || otpDigits.join('');
+    const code = codeToVerify || otpDigits.join("");
     if (code.length !== 6) {
-      setOtpError('Please enter all 6 digits of the verification code.');
+      setOtpError("Please enter all 6 digits of the verification code.");
       return;
     }
 
@@ -310,9 +347,9 @@ function SignupFormContent() {
     try {
       const apiUrl = API_BASE_URL;
       const res = await fetch(`${apiUrl}/api/auth/verify-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           identifier: verificationState.identifier,
           otpCode: code,
@@ -322,7 +359,10 @@ function SignupFormContent() {
       const parsed = await safeParseApiResponse<any>(res);
 
       if (!parsed.ok) {
-        setOtpError(parsed.error?.message || 'Invalid or expired verification code. Please check your entries.');
+        setOtpError(
+          parsed.error?.message ||
+            "Invalid or expired verification code. Please check your entries.",
+        );
         setIsVerifying(false);
         return;
       }
@@ -335,27 +375,30 @@ function SignupFormContent() {
         setCurrentUser(payload.user, { rememberMe: true, silent: true });
       }
       if (payload?.accessToken || payload?.token) {
-        setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
+        setAccessToken(payload.accessToken || payload.token, 15 * 60, {
+          rememberMe: true,
+        });
       }
 
       const nextUrl = payload?.user
         ? getDashboardRouteForUser(payload.user, safeRedirect)
         : safeRedirect
-        ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
-        : '/onboarding/select-role';
+          ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+          : "/onboarding/select-role";
 
       setIsVerifying(false);
       setRedirectTarget(nextUrl);
       router.replace(nextUrl);
     } catch (err) {
       setIsVerifying(false);
-      setOtpError('Connection error while verifying code. Please try again.');
+      setOtpError("Connection error while verifying code. Please try again.");
     }
   };
 
   // Resend OTP code
   const handleResend = async () => {
-    if (resendCooldown > 0 || isResending || !verificationState?.identifier) return;
+    if (resendCooldown > 0 || isResending || !verificationState?.identifier)
+      return;
 
     setIsResending(true);
     setResendNotice(null);
@@ -364,8 +407,8 @@ function SignupFormContent() {
     try {
       const apiUrl = API_BASE_URL;
       const res = await fetch(`${apiUrl}/api/auth/resend-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           identifier: verificationState.identifier,
         }),
@@ -374,27 +417,28 @@ function SignupFormContent() {
       const parsed = await safeParseApiResponse<any>(res);
 
       if (!parsed.ok) {
-        setOtpError(parsed.error?.message || 'Unable to resend verification code right now. Please wait a moment.');
+        setOtpError(
+          parsed.error?.message ||
+            "Unable to resend verification code right now. Please wait a moment.",
+        );
         setIsResending(false);
         return;
       }
 
       setResendNotice(
         `A new 6-digit code has been sent via ${
-          verificationState.channel === 'email' ? 'email' : 'SMS'
-        }!`
+          verificationState.channel === "email" ? "email" : "SMS"
+        }!`,
       );
       setResendCooldown(45);
-      setOtpDigits(['', '', '', '', '', '']);
+      setOtpDigits(["", "", "", "", "", ""]);
       otpInputRefs.current[0]?.focus();
     } catch (err) {
-      setOtpError('Connection error while resending code. Please try again.');
+      setOtpError("Connection error while resending code. Please try again.");
     } finally {
       setIsResending(false);
     }
   };
-
-
 
   if (redirectTarget) {
     return <AuthRedirectSkeleton destination={redirectTarget} />;
@@ -422,13 +466,13 @@ function SignupFormContent() {
             </h1>
 
             <p className="text-sm text-[#587264] dark:text-[#90B8A3] font-medium leading-relaxed">
-              {verificationState.channel === 'email'
-                ? 'We sent a 6-digit security code via transactional email to:'
-                : 'We sent an automated 6-digit code via Ethio Telecom SMS to:'}
+              {verificationState.channel === "email"
+                ? "We sent a 6-digit security code via transactional email to:"
+                : "We sent an automated 6-digit code via Ethio Telecom SMS to:"}
             </p>
 
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EAF5EE] dark:bg-[#122A1E] border border-[#C6DFD0] dark:border-[#1E4331] text-xs font-mono font-bold text-[#0B5D38] dark:text-[#34D399]">
-              {verificationState.channel === 'email' ? (
+              {verificationState.channel === "email" ? (
                 <Mail className="w-3.5 h-3.5 shrink-0" />
               ) : (
                 <Phone className="w-3.5 h-3.5 shrink-0" />
@@ -473,7 +517,7 @@ function SignupFormContent() {
                   onChange={(e) => handleDigitChange(index, e.target.value)}
                   onKeyDown={(e) => handleDigitKeyDown(index, e)}
                   className="w-full h-12 sm:h-14 text-center text-xl sm:text-2xl font-black rounded-xl bg-white dark:bg-[#102219] border border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] dark:focus:border-[#34D399] focus:ring-3 focus:ring-[#0B5D38]/15 text-[#093522] dark:text-white outline-none transition-all"
-                  autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                  autoComplete={index === 0 ? "one-time-code" : "off"}
                 />
               ))}
             </div>
@@ -482,7 +526,7 @@ function SignupFormContent() {
           <button
             type="button"
             onClick={() => handleVerifyCode()}
-            disabled={isVerifying || otpDigits.join('').length !== 6}
+            disabled={isVerifying || otpDigits.join("").length !== 6}
             className="w-full py-3 px-6 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
           >
             {isVerifying ? (
@@ -502,7 +546,7 @@ function SignupFormContent() {
             <div className="text-xs text-[#587264] dark:text-[#8BB39D]">
               {resendCooldown > 0 ? (
                 <span>
-                  Resend code in{' '}
+                  Resend code in{" "}
                   <strong className="text-[#0B5D38] dark:text-[#34D399]">
                     {resendCooldown}s
                   </strong>
@@ -514,7 +558,9 @@ function SignupFormContent() {
                   disabled={isResending}
                   className="font-bold text-[#0B5D38] dark:text-[#34D399] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isResending ? 'animate-spin' : ''}`} />
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${isResending ? "animate-spin" : ""}`}
+                  />
                   <span>Didn&apos;t receive code? Resend Code</span>
                 </button>
               )}
@@ -575,8 +621,8 @@ function SignupFormContent() {
                   placeholder="Enter your full name"
                   className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-white dark:bg-[#102219] border ${
                     errors.fullName
-                      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                      : 'border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15'
+                      ? "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                      : "border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15"
                   } text-[#113123] dark:text-white placeholder-[#8BA094] dark:placeholder-[#4E7361] focus:outline-none focus:ring-3 transition-colors`}
                 />
               </div>
@@ -610,8 +656,8 @@ function SignupFormContent() {
                   placeholder="+251 9XX XXX XXX"
                   className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-white dark:bg-[#102219] border ${
                     errors.phone
-                      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                      : 'border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15'
+                      ? "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                      : "border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15"
                   } text-[#113123] dark:text-white placeholder-[#8BA094] dark:placeholder-[#4E7361] focus:outline-none focus:ring-3 transition-colors`}
                 />
               </div>
@@ -633,7 +679,8 @@ function SignupFormContent() {
                 htmlFor="email"
                 className="block text-xs font-bold text-[#143B27] dark:text-[#D5EADF] mb-1.5"
               >
-                Email <span className="text-[#88A395] font-normal">(Optional)</span>
+                Email{" "}
+                <span className="text-[#88A395] font-normal">(Optional)</span>
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#789184] dark:text-[#5B806E]">
@@ -649,8 +696,8 @@ function SignupFormContent() {
                   placeholder="name@example.com"
                   className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-white dark:bg-[#102219] border ${
                     errors.email
-                      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                      : 'border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15'
+                      ? "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                      : "border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15"
                   } text-[#113123] dark:text-white placeholder-[#8BA094] dark:placeholder-[#4E7361] focus:outline-none focus:ring-3 transition-colors`}
                 />
               </div>
@@ -677,24 +724,28 @@ function SignupFormContent() {
                 <input
                   id="password"
                   name="password"
-                  type={showPassword ? 'text' : 'password'}
+                  type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   value={formData.password}
                   onChange={handleChange}
                   placeholder="Create a strong password"
                   className={`w-full pl-10 pr-11 py-2.5 text-sm rounded-xl bg-white dark:bg-[#102219] border ${
                     errors.password
-                      ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200'
-                      : 'border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15'
+                      ? "border-rose-400 focus:border-rose-500 focus:ring-rose-200"
+                      : "border-[#DCE5DF] dark:border-[#224A37] focus:border-[#0B5D38] focus:ring-[#0B5D38]/15"
                   } text-[#113123] dark:text-white placeholder-[#8BA094] dark:placeholder-[#4E7361] focus:outline-none focus:ring-3 transition-colors`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#789184] dark:text-[#648F7A] hover:text-[#0B5D38] dark:hover:text-[#34D399] transition-colors focus:outline-none cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
                 </button>
               </div>
 
@@ -732,22 +783,28 @@ function SignupFormContent() {
                   className="mt-0.5 w-4 h-4 rounded text-[#0B5D38] border-[#C7D5CD] dark:border-[#224A37] focus:ring-[#0B5D38] dark:bg-[#102219] cursor-pointer"
                 />
                 <span className="leading-snug">
-                  I agree to the{' '}
+                  {t("legal.consentPrefix")}{" "}
                   <Link
                     href="/terms"
                     target="_blank"
                     className="text-[#0B5D38] dark:text-[#34D399] font-bold hover:underline"
                   >
-                    Terms of Service
-                  </Link>{' '}
-                  and{' '}
+                    {t("footer.termsOfService")}
+                  </Link>{" "}
+                  {t("legal.and")}{" "}
                   <Link
                     href="/privacy"
                     target="_blank"
                     className="text-[#0B5D38] dark:text-[#34D399] font-bold hover:underline"
                   >
-                    Privacy Policy
+                    {t("footer.privacyPolicy")}
                   </Link>
+                  <span className="block mt-1 text-[11px] text-[#52695C] dark:text-[#8BB39D]">
+                    {t("legal.consentVersion", {
+                      version: LEGAL_DOC_VERSION,
+                      date: LEGAL_EFFECTIVE_DATE,
+                    })}
+                  </span>
                 </span>
               </label>
               {errors.terms && (
@@ -789,7 +846,10 @@ function SignupFormContent() {
             <GoogleAuthButton
               mode="signup"
               onSuccess={(user) => {
-                const destination = getDashboardRouteForUser(user, safeRedirect);
+                const destination = getDashboardRouteForUser(
+                  user,
+                  safeRedirect,
+                );
                 setRedirectTarget(destination);
                 router.replace(destination);
               }}
@@ -797,9 +857,13 @@ function SignupFormContent() {
 
             {/* Footer Switch Link */}
             <div className="pt-2 text-center text-xs sm:text-[13px] text-[#52695C] dark:text-[#8BB39D]">
-              Already have an account?{' '}
+              Already have an account?{" "}
               <Link
-                href={safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login'}
+                href={
+                  safeRedirect
+                    ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+                    : "/login"
+                }
                 className="font-bold text-[#0B5D38] dark:text-[#34D399] hover:underline"
               >
                 Sign in
@@ -810,7 +874,10 @@ function SignupFormContent() {
       )}
 
       {/* Role Selection Modal displayed post-signup */}
-      <RoleSelectionModal isOpen={showRoleModal} onSuccess={() => setShowRoleModal(false)} />
+      <RoleSelectionModal
+        isOpen={showRoleModal}
+        onSuccess={() => setShowRoleModal(false)}
+      />
     </AuthSplitLayout>
   );
 }

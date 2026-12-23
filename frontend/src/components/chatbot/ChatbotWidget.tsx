@@ -1,61 +1,79 @@
-'use client';
+"use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
-import { Bot } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { usePathname } from "next/navigation";
+import { Bot } from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 import {
   chatbotApi,
   type ChatConversationSummary,
   type ChatMessageItem,
-} from '@/lib/chatbotApi';
-import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
-import { normalizeLanguage, readCachedLanguage, t as translate, type SupportedLanguage } from '@/lib/i18n';
-import { ChatHeader } from './ChatHeader';
-import { ChatInput } from './ChatInput';
-import { ChatWindow } from './ChatWindow';
+} from "@/lib/chatbotApi";
+import { getHumanReadableErrorMessage } from "@/lib/errorHandler";
+import {
+  normalizeLanguage,
+  readCachedLanguage,
+  t as translate,
+  type SupportedLanguage,
+} from "@/lib/i18n";
+import { ChatHeader } from "./ChatHeader";
+import { ChatInput } from "./ChatInput";
+import { ChatWindow } from "./ChatWindow";
 
 const HIDDEN_ROUTE_PREFIXES = [
-  '/login',
-  '/signup',
-  '/verify-otp',
-  '/forgot-password',
-  '/reset-password',
-  '/auth',
-  '/onboarding',
-  '/offline',
-  '/checkout',
+  "/login",
+  "/signup",
+  "/verify-otp",
+  "/forgot-password",
+  "/reset-password",
+  "/auth",
+  "/onboarding",
+  "/offline",
+  "/checkout",
 ];
 
-function formatRoleSubtitle(role: string | null | undefined, lang: SupportedLanguage): string {
+function formatRoleSubtitle(
+  role: string | null | undefined,
+  lang: SupportedLanguage,
+): string {
   switch (role) {
-    case 'BUYER':
-      return translate(lang, 'chatbot.role.buyer');
-    case 'FARMER':
-      return translate(lang, 'chatbot.role.farmer');
-    case 'DELIVERY_WORKER':
-      return translate(lang, 'chatbot.role.driver');
-    case 'ADMIN':
-      return translate(lang, 'chatbot.role.admin');
-    case 'SUPERADMIN':
-      return translate(lang, 'chatbot.role.superadmin');
+    case "BUYER":
+      return translate(lang, "chatbot.role.buyer");
+    case "FARMER":
+      return translate(lang, "chatbot.role.farmer");
+    case "DELIVERY_WORKER":
+      return translate(lang, "chatbot.role.driver");
+    case "ADMIN":
+      return translate(lang, "chatbot.role.admin");
+    case "SUPERADMIN":
+      return translate(lang, "chatbot.role.superadmin");
     default:
-      return translate(lang, 'chatbot.role.default');
+      return translate(lang, "chatbot.role.default");
   }
 }
 
-function makeWelcomeMessage(role: string | null | undefined, lang: SupportedLanguage = 'en'): ChatMessageItem {
-  let welcomeKey = 'chatbot.welcome.marketplace';
-  if (role === 'FARMER') welcomeKey = 'chatbot.welcome.farmer';
-  else if (role === 'DELIVERY_WORKER') welcomeKey = 'chatbot.welcome.driver';
-  else if (role === 'ADMIN' || role === 'SUPERADMIN') welcomeKey = 'chatbot.welcome.admin';
-  else if (role === 'BUYER') welcomeKey = 'chatbot.welcome.buyer';
+function makeWelcomeMessage(
+  role: string | null | undefined,
+  lang: SupportedLanguage = "en",
+): ChatMessageItem {
+  let welcomeKey = "chatbot.welcome.marketplace";
+  if (role === "FARMER") welcomeKey = "chatbot.welcome.farmer";
+  else if (role === "DELIVERY_WORKER") welcomeKey = "chatbot.welcome.driver";
+  else if (role === "ADMIN" || role === "SUPERADMIN")
+    welcomeKey = "chatbot.welcome.admin";
+  else if (role === "BUYER") welcomeKey = "chatbot.welcome.buyer";
 
   const content = translate(lang, welcomeKey);
 
   return {
-    id: `welcome-${role || 'guest'}-${lang}`,
-    role: 'ASSISTANT',
+    id: `welcome-${role || "guest"}-${lang}`,
+    role: "ASSISTANT",
     content,
     language: lang,
     createdAt: new Date().toISOString(),
@@ -63,22 +81,26 @@ function makeWelcomeMessage(role: string | null | undefined, lang: SupportedLang
 }
 
 export function ChatbotWidget() {
-  const pathname = usePathname() || '/';
+  const pathname = usePathname() || "/";
   const { user, isAuthenticated } = useAuth();
 
   const isHiddenRoute = useMemo(
     () => HIDDEN_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix)),
-    [pathname]
+    [pathname],
   );
 
   const [isOpen, setIsOpen] = useState(false);
-  const [language, setLanguage] = useState<SupportedLanguage>('en');
+  const [language, setLanguage] = useState<SupportedLanguage>("en");
   const [aiAvailable, setAiAvailable] = useState(true);
   const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [conversations, setConversations] = useState<ChatConversationSummary[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<ChatConversationSummary[]>(
+    [],
+  );
+  const [activeConversationId, setActiveConversationId] = useState<
+    string | null
+  >(null);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -127,12 +149,12 @@ export function ChatbotWidget() {
 
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === "Escape" && isOpen) {
         setIsOpen(false);
       }
     };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
   }, [isOpen]);
 
   const handleLanguageChange = (nextLang: SupportedLanguage) => {
@@ -159,15 +181,20 @@ export function ChatbotWidget() {
       setMessages(
         res.messages.length > 0
           ? res.messages
-          : [makeWelcomeMessage(user?.role, normalizeLanguage(res.conversation.language))]
+          : [
+              makeWelcomeMessage(
+                user?.role,
+                normalizeLanguage(res.conversation.language),
+              ),
+            ],
       );
     } catch (err) {
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
-          role: 'ASSISTANT',
-          content: translate(language, 'chatbot.loadConversationError'),
+          role: "ASSISTANT",
+          content: translate(language, "chatbot.loadConversationError"),
           language,
           createdAt: new Date().toISOString(),
           isError: true,
@@ -178,10 +205,15 @@ export function ChatbotWidget() {
     }
   };
 
-  const handleRenameConversation = async (conversationId: string, title: string) => {
+  const handleRenameConversation = async (
+    conversationId: string,
+    title: string,
+  ) => {
     const res = await chatbotApi.renameConversation(conversationId, title);
     setConversations((prev) =>
-      prev.map((c) => (c.id === conversationId ? { ...c, title: res.conversation.title } : c))
+      prev.map((c) =>
+        c.id === conversationId ? { ...c, title: res.conversation.title } : c,
+      ),
     );
   };
 
@@ -202,15 +234,27 @@ export function ChatbotWidget() {
     const nowIso = new Date().toISOString();
 
     if (clearDraft) {
-      setDraft('');
+      setDraft("");
     }
     setShowHistory(false);
     setIsStreaming(true);
 
     setMessages((prev) => [
       ...prev,
-      { id: userMsgId, role: 'USER', content: trimmed, language, createdAt: nowIso },
-      { id: assistantMsgId, role: 'ASSISTANT', content: '', language, createdAt: nowIso },
+      {
+        id: userMsgId,
+        role: "USER",
+        content: trimmed,
+        language,
+        createdAt: nowIso,
+      },
+      {
+        id: assistantMsgId,
+        role: "ASSISTANT",
+        content: "",
+        language,
+        createdAt: nowIso,
+      },
     ]);
 
     const controller = new AbortController();
@@ -232,17 +276,21 @@ export function ChatbotWidget() {
                       ...m,
                       toolsUsed: meta.toolsUsed,
                       sourceReferences: meta.sourceReferences,
-                      metadata: meta.retrievedAt ? { retrievedAt: meta.retrievedAt } : m.metadata,
+                      metadata: meta.retrievedAt
+                        ? { retrievedAt: meta.retrievedAt }
+                        : m.metadata,
                     }
-                  : m
-              )
+                  : m,
+              ),
             );
           },
           onToken: (token) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === assistantMsgId ? { ...m, content: `${m.content}${token}` } : m
-              )
+                m.id === assistantMsgId
+                  ? { ...m, content: `${m.content}${token}` }
+                  : m,
+              ),
             );
           },
           onDone: (result) => {
@@ -259,30 +307,39 @@ export function ChatbotWidget() {
                       language: result.language,
                       toolsUsed: result.toolsUsed,
                       sourceReferences: result.sourceReferences,
-                      metadata: result.retrievedAt ? { retrievedAt: result.retrievedAt } : undefined,
+                      metadata: result.retrievedAt
+                        ? { retrievedAt: result.retrievedAt }
+                        : undefined,
                       createdAt: result.createdAt,
                     }
-                  : m
-              )
+                  : m,
+              ),
             );
           },
         },
         isAuthenticated,
-        controller.signal
+        controller.signal,
       );
 
       if (final.conversationId && isAuthenticated) {
-        chatbotApi.listConversations(1, 20).then((r) => setConversations(r.conversations || [])).catch(() => {});
+        chatbotApi
+          .listConversations(1, 20)
+          .then((r) => setConversations(r.conversations || []))
+          .catch(() => {});
       }
     } catch (err: unknown) {
-      const isAbort = (err as { name?: string })?.name === 'AbortError';
+      const isAbort = (err as { name?: string })?.name === "AbortError";
       if (isAbort) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
-              ? { ...m, content: m.content || translate(language, 'chatbot.responseStopped') }
-              : m
-          )
+              ? {
+                  ...m,
+                  content:
+                    m.content || translate(language, "chatbot.responseStopped"),
+                }
+              : m,
+          ),
         );
       } else {
         // Restore unsent message on failure & render retry button cleanly
@@ -291,7 +348,7 @@ export function ChatbotWidget() {
         }
         const safeMsg = getHumanReadableErrorMessage(
           err,
-          translate(language, 'chatbot.unavailable')
+          translate(language, "chatbot.unavailable"),
         );
         setMessages((prev) =>
           prev.map((m) =>
@@ -302,8 +359,8 @@ export function ChatbotWidget() {
                   isError: true,
                   retryPrompt: trimmed,
                 }
-              : m
-          )
+              : m,
+          ),
         );
       }
     } finally {
@@ -315,11 +372,11 @@ export function ChatbotWidget() {
   if (isHiddenRoute) return null;
 
   const placeholderText =
-    language === 'am'
-      ? 'ስለ AgriMarket ይጠይቁ...'
-      : language === 'om'
-      ? 'Waa’ee AgriMarket gaafadhu...'
-      : 'Ask about orders, prices, policies...';
+    language === "am"
+      ? "ስለ AgriMarket ይጠይቁ..."
+      : language === "om"
+        ? "Waa’ee AgriMarket gaafadhu..."
+        : "Ask about orders, prices, policies...";
 
   return (
     <>
@@ -327,19 +384,21 @@ export function ChatbotWidget() {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label={translate(language, 'chatbot.openAria')}
-          className="fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white px-4 py-3 shadow-xl border border-emerald-400/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+          aria-label={translate(language, "chatbot.openAria")}
+          className="print:hidden fixed bottom-24 right-4 lg:bottom-6 lg:right-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white px-4 py-3 shadow-xl border border-emerald-400/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
         >
           <Bot className="w-5 h-5 text-white/90" />
-          <span className="text-xs font-extrabold tracking-tight hidden sm:inline">{translate(language, 'chatbot.askAi')}</span>
+          <span className="text-xs font-extrabold tracking-tight hidden sm:inline">
+            {translate(language, "chatbot.askAi")}
+          </span>
         </button>
       )}
 
       {isOpen && (
         <section
           role="dialog"
-          aria-label={translate(language, 'chatbot.dialogAria')}
-          className="fixed inset-x-3 bottom-20 top-16 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[410px] sm:h-[580px] sm:max-h-[calc(100vh-3rem)] z-50 flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E4130] bg-white dark:bg-[#0D2118] shadow-2xl overflow-hidden"
+          aria-label={translate(language, "chatbot.dialogAria")}
+          className="print:hidden fixed inset-x-3 bottom-20 top-16 sm:inset-auto sm:bottom-6 sm:right-6 sm:w-[410px] sm:h-[580px] sm:max-h-[calc(100vh-3rem)] z-50 flex flex-col rounded-2xl border border-slate-200 dark:border-[#1E4130] bg-white dark:bg-[#0D2118] shadow-2xl overflow-hidden"
         >
           <ChatHeader
             roleLabel={formatRoleSubtitle(user?.role, language)}
