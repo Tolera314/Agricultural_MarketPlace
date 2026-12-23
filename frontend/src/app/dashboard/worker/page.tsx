@@ -51,6 +51,7 @@ import {
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
+import { LocationConsentModal } from '@/components/location/LocationConsentModal';
 import { AdminLocationViewModal } from '@/components/location/AdminLocationViewModal';
 import { ActiveDeliverySection } from '@/components/worker/ActiveDeliverySection';
 import { CodReconciliationModal } from '@/components/worker/CodReconciliationModal';
@@ -871,19 +872,23 @@ function DashboardSection({
   nearbyRequests,
   isVerified = true,
   workerCoords,
+  hasLocationConsent = false,
   onAcceptNearbyRequest,
   onNavigateSection,
   onOpenRouteModal,
   onOpenVehicleModal,
+  onOpenLocationModal,
 }: {
   data: DashboardData | null;
   nearbyRequests: NearbyRequestItem[];
   isVerified?: boolean;
   workerCoords?: { latitude: number; longitude: number; heading?: number | null } | null;
+  hasLocationConsent?: boolean;
   onAcceptNearbyRequest: (item: NearbyRequestItem) => void;
   onNavigateSection: (sec: NavKey) => void;
   onOpenRouteModal: () => void;
   onOpenVehicleModal: () => void;
+  onOpenLocationModal: () => void;
 }) {
   const { user } = useAuth();
   const workerFirstName = useMemo(() => {
@@ -1007,6 +1012,37 @@ function DashboardSection({
           >
             View Verification Status
           </Link>
+        </div>
+      )}
+
+      {/* GPS Dispatch Readiness Banner: Always check location so system can match nearest deliveries */}
+      {(!hasLocationConsent || !workerCoords) && (
+        <div className="p-4 sm:p-5 rounded-2xl border border-[#CBE0D4] dark:border-[#1E4130] bg-white dark:bg-[#0D2118] shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#E7F7ED] dark:bg-[#163828] flex items-center justify-center shrink-0">
+              <Compass className="w-5 h-5 text-[#075C3B] dark:text-[#10B981]" />
+            </div>
+            <div>
+              <h3 className="font-bold text-xs sm:text-sm text-[#0B3322] dark:text-[#EEFAF3]">
+                {hasLocationConsent
+                  ? 'Live GPS Signal Not Active'
+                  : 'Enable Location for Nearest Delivery Offers'}
+              </h3>
+              <p className="text-xs text-[#4D6E5D] dark:text-[#86A798] mt-0.5">
+                {hasLocationConsent
+                  ? 'Allow browser location access so dispatch can verify your live distance to nearby farms.'
+                  : 'Share your GPS location so AgriMarket can detect when you are the closest rider to new pickup orders.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenLocationModal}
+            className="px-4 py-2 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] text-xs font-extrabold flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer transition-colors"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            <span>Enable Location</span>
+          </button>
         </div>
       )}
 
@@ -2197,6 +2233,7 @@ function WorkerDashboardContent(props: any) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [incidentModalOpen, setIncidentModalOpen] = useState(false);
+  const [locationPromptModalOpen, setLocationPromptModalOpen] = useState(false);
 
   // Nearby requests loaded strictly from real delivery offers API
   const [nearbyRequests, setNearbyRequests] = useState<NearbyRequestItem[]>([]);
@@ -2332,6 +2369,19 @@ function WorkerDashboardContent(props: any) {
     enabled: shouldStreamGps,
     deliveryJobId: dashData?.activeJob?.id,
   });
+
+  // Proactively ask worker to enable GPS if verified & consent not yet granted in session
+  useEffect(() => {
+    if (loading || !dashData?.profile || !isWorkerVerified) return;
+    const hasConsent = Boolean((dashData.profile as any).locationConsentGranted);
+    if (hasConsent) return;
+    if (typeof window !== 'undefined') {
+      const promptKey = 'agrimarket_worker_gps_prompt_shown_v1';
+      if (window.sessionStorage.getItem(promptKey) === '1') return;
+      window.sessionStorage.setItem(promptKey, '1');
+    }
+    setLocationPromptModalOpen(true);
+  }, [loading, dashData, isWorkerVerified]);
 
   // Handler: Accept nearby delivery request
   const handleAcceptNearbyRequest = async (item: NearbyRequestItem) => {
@@ -2686,10 +2736,12 @@ function WorkerDashboardContent(props: any) {
               nearbyRequests={nearbyRequests}
               isVerified={isWorkerVerified}
               workerCoords={workerLiveBroadcast.coordinates}
+              hasLocationConsent={Boolean((dashData?.profile as any)?.locationConsentGranted)}
               onAcceptNearbyRequest={handleAcceptNearbyRequest}
               onNavigateSection={navigateToSection}
               onOpenRouteModal={() => setRouteModalOpen(true)}
               onOpenVehicleModal={() => setVehicleModalOpen(true)}
+              onOpenLocationModal={() => setLocationPromptModalOpen(true)}
             />
           )}
 
@@ -2826,6 +2878,17 @@ function WorkerDashboardContent(props: any) {
         jobId={activeJobId}
         onIncidentReported={() => {
           showToast('Incident reported to dispatch desk.');
+          loadDashboard();
+        }}
+      />
+
+      <LocationConsentModal
+        open={locationPromptModalOpen}
+        onClose={() => setLocationPromptModalOpen(false)}
+        purpose="DELIVERY_DISPATCH"
+        onLocationShared={() => {
+          showToast('Live GPS enabled! Dispatch can now match nearest delivery requests.');
+          setLocationPromptModalOpen(false);
           loadDashboard();
         }}
       />

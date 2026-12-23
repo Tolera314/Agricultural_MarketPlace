@@ -98,16 +98,14 @@ export const HowItWorks: React.FC<HowItWorksProps> = ({ onExploreProducts }) => 
           </div>
         </div>
 
-        {/* Right: Phone & Delivery truck landscape graphic */}
+        {/* Right: Transparent Farm-to-Door Illustration directly on canvas */}
         <div className="lg:col-span-6 flex justify-center lg:justify-end mt-2 lg:mt-0">
-          <div className="relative w-full max-w-sm sm:max-w-[480px] rounded-2xl sm:rounded-3xl overflow-hidden bg-white/40 dark:bg-emerald-950/20 p-2 border border-[#E2EAE5]/60 dark:border-[#1E3A2F]">
-            <img
-              src={howItWorksIllustration}
-              alt="How AgriMarket Works - Order farm fresh produce delivered to your doorstep"
-              className="w-full h-auto object-contain drop-shadow-sm select-none rounded-xl sm:rounded-2xl"
-              loading="lazy"
-            />
-          </div>
+          <img
+            src={howItWorksIllustration}
+            alt="How AgriMarket Works - Order farm fresh produce delivered to your doorstep"
+            className="w-full max-w-md sm:max-w-[500px] h-auto object-contain select-none pointer-events-none"
+            loading="lazy"
+          />
         </div>
       </div>
     </section>

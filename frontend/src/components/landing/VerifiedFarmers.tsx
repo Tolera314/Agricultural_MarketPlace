@@ -31,6 +31,8 @@ export interface VerifiedFarmersCityOption {
 interface VerifiedFarmersProps {
   cities?: VerifiedFarmersCityOption[];
   initialFarmers?: VerifiedFarmerCardData[];
+  userCoords?: { latitude: number; longitude: number } | null;
+  onRequestLocation?: () => Promise<{ latitude: number; longitude: number } | null>;
 }
 
 function normalizeFarmerList(raw: unknown): VerifiedFarmerCardData[] {
@@ -77,6 +79,8 @@ function normalizeFarmerList(raw: unknown): VerifiedFarmerCardData[] {
 export const VerifiedFarmers: React.FC<VerifiedFarmersProps> = ({
   cities = [],
   initialFarmers,
+  userCoords,
+  onRequestLocation,
 }) => {
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
@@ -88,8 +92,12 @@ export const VerifiedFarmers: React.FC<VerifiedFarmersProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState<string>('all');
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(
+    userCoords ? { lat: userCoords.latitude, lng: userCoords.longitude } : null
+  );
+  const [gpsStatus, setGpsStatus] = useState<string | null>(
+    userCoords ? 'Showing distance ranges from your live location.' : null
+  );
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authRedirectUrl, setAuthRedirectUrl] = useState('/farmers');
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
@@ -117,8 +125,15 @@ export const VerifiedFarmers: React.FC<VerifiedFarmersProps> = ({
 
   useEffect(() => {
     if (initialFarmers) return;
+    if (userCoords) {
+      const next = { lat: userCoords.latitude, lng: userCoords.longitude };
+      setCoords(next);
+      setGpsStatus('Showing distance ranges from your live location.');
+      void loadFarmers(next);
+      return;
+    }
     void loadFarmers(null);
-  }, [initialFarmers, loadFarmers]);
+  }, [initialFarmers, loadFarmers, userCoords]);
 
   const cityOptions = useMemo(() => {
     const map = new Map<string, VerifiedFarmersCityOption>();
@@ -160,11 +175,25 @@ export const VerifiedFarmers: React.FC<VerifiedFarmersProps> = ({
     }
   };
 
-  const handleNearMe = () => {
+  const handleNearMe = async () => {
     if (coords) {
       setCoords(null);
       setGpsStatus(null);
       void loadFarmers(null);
+      return;
+    }
+    if (onRequestLocation) {
+      setGpsStatus('Detecting your location...');
+      const detected = await onRequestLocation();
+      if (detected) {
+        const next = { lat: detected.latitude, lng: detected.longitude };
+        setCoords(next);
+        setSelectedCity('all');
+        setGpsStatus('Showing distance ranges from your live location.');
+        void loadFarmers(next);
+      } else {
+        setGpsStatus('Location access is disabled. Please enable GPS to sort nearest farmers.');
+      }
       return;
     }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {

@@ -42,6 +42,7 @@ interface FreshAndSeasonalProductsProps {
   searchQuery?: string;
   selectedCategory?: string;
   onClearFilters?: () => void;
+  userCoords?: { latitude: number; longitude: number } | null;
 }
 
 export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> = ({
@@ -49,6 +50,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
   searchQuery = '',
   selectedCategory = 'all',
   onClearFilters,
+  userCoords,
 }) => {
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
@@ -73,6 +75,9 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
         limit: 8,
         search: normalizedSearch || undefined,
         category: normalizedCategory,
+        lat: userCoords?.latitude,
+        lng: userCoords?.longitude,
+        sortBy: userCoords ? 'distance' : undefined,
       });
       if (res?.data && Array.isArray(res.data)) {
         const mapped: FeaturedProductItem[] = res.data.map((p: any) => ({
@@ -110,7 +115,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
     } finally {
       setLoading(false);
     }
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, userCoords]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -300,7 +305,7 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
           )}
         </div>
       ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-start">
         {productsList.slice(0, 4).map((prod) => (
           <ProductShowcaseCard
             key={prod.id}

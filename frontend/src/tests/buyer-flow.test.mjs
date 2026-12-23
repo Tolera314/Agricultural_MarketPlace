@@ -594,15 +594,68 @@ test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance ran
     })
   );
   assert.match(productHtml, /Fresh Red Tomatoes/);
-  assert.match(productHtml, /Vegetables/);
-  assert.match(productHtml, /Verified/);
   assert.match(productHtml, /ETB 120/);
   assert.match(productHtml, /\/box/);
-  assert.match(productHtml, /Addis Ababa \(0–1 km\)/);
-  assert.match(productHtml, /Stock:/);
-  assert.match(productHtml, /100 box/);
-  assert.match(productHtml, /More product info/);
+  assert.match(productHtml, /Details/);
   assert.match(productHtml, /aria-expanded="false"/);
   assert.match(productHtml, /Add to Cart/);
   assert.match(productHtml, /Buy Now/);
+  assert.doesNotMatch(productHtml, /Addis Ababa \(0–1 km\)/);
+  assert.doesNotMatch(productHtml, /Stock:/);
+  assert.doesNotMatch(productHtml, /Sheger Fresh Valley Farm/);
+
+  const { HowItWorks } = await import('../components/landing/HowItWorks.tsx');
+  const { ConnectAcrossCities } = await import('../components/landing/ConnectAcrossCities.tsx');
+  const { NearestFarmersPopup } = await import('../components/location/NearestFarmersPopup.tsx');
+
+  const howHtml = renderToStaticMarkup(
+    React.createElement(HowItWorks, { onExploreProducts: () => {} })
+  );
+  assert.match(howHtml, /how_it_works_illustration_hd\.png/);
+  assert.doesNotMatch(howHtml, /bg-white\/40/);
+
+  const intercityHtml = renderToStaticMarkup(
+    React.createElement(ConnectAcrossCities, {})
+  );
+  assert.match(intercityHtml, /intercity_route_map_hd\.png/);
+  assert.doesNotMatch(intercityHtml, /bg-white\/40/);
+
+  const enableLocHtml = renderToStaticMarkup(
+    React.createElement(
+      AppRouterContext.Provider,
+      { value: mockRouter },
+      React.createElement(NearestFarmersPopup, {
+        coords: null,
+        status: 'denied',
+        permissionState: 'denied',
+        error: null,
+        enablePromptOpen: true,
+        nearestPopupOpen: false,
+        onEnableLocation: () => {},
+        onDismissEnablePrompt: () => {},
+        onCloseNearestPopup: () => {},
+      })
+    )
+  );
+  assert.match(enableLocHtml, /Enable Your Location/);
+  assert.match(enableLocHtml, /Retry Location/);
+
+  const nearestPopupHtml = renderToStaticMarkup(
+    React.createElement(
+      AppRouterContext.Provider,
+      { value: mockRouter },
+      React.createElement(NearestFarmersPopup, {
+        coords: { latitude: 9.0125, longitude: 38.7636, accuracy: 20, timestamp: Date.now() },
+        status: 'success',
+        permissionState: 'granted',
+        enablePromptOpen: false,
+        nearestPopupOpen: true,
+        onEnableLocation: () => {},
+        onDismissEnablePrompt: () => {},
+        onCloseNearestPopup: () => {},
+      })
+    )
+  );
+  assert.match(nearestPopupHtml, /Nearest Verified Farmers/);
+  assert.match(nearestPopupHtml, /Shop Nearest Produce/);
 });

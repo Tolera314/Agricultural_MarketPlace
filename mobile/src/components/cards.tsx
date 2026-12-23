@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { FarmerSummary, Order, ProductListing } from '../types';
 import { Avatar, StatusBadge } from './ui';
 
@@ -44,6 +44,7 @@ export function ProductCard({
   onAddToCart?: () => void;
   showFarmer?: boolean;
 }) {
+  const theme = useThemeColors();
   const [expanded, setExpanded] = useState(false);
   const img = productImage(product);
   const price = product.pricePerUnit;
@@ -84,34 +85,56 @@ export function ProductCard({
       </View>
       <View style={{ padding: Spacing.md }}>
         <Text style={styles.productName} numberOfLines={1}>{product.name}</Text>
-        <Text style={styles.productMeta} numberOfLines={1}>
-          {locationLabel}
-        </Text>
         <View style={styles.productFooter}>
           <Text style={styles.productPrice}>
             ETB {typeof price === 'number' ? price.toLocaleString() : price}
             <Text style={styles.productUnit}> /{unit}</Text>
           </Text>
-          {product.stockQuantity != null || product.availableQuantity != null || product.availableStock != null ? (
-            <Text style={styles.stockText}>
-              {product.availableStock ?? product.stockQuantity ?? product.availableQuantity} left
-            </Text>
-          ) : null}
         </View>
+        {onAddToCart ? (
+          <TouchableOpacity
+            style={{
+              marginTop: Spacing.sm,
+              paddingVertical: 7,
+              borderRadius: Radius.md,
+              backgroundColor: theme.primary,
+              alignItems: 'center',
+              flexDirection: 'row',
+              justifyContent: 'center',
+              gap: 4,
+            }}
+            onPress={onAddToCart}
+          >
+            <Ionicons name="cart-outline" size={14} color={theme.primaryOnDarkText} />
+            <Text style={{ color: theme.primaryOnDarkText, fontSize: FontSize.xs, fontWeight: '700' }}>
+              Add to Cart
+            </Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           style={styles.expandToggle}
           onPress={() => setExpanded((prev) => !prev)}
           hitSlop={6}
         >
-          <Text style={styles.expandToggleText}>{expanded ? 'Hide info' : 'More info'}</Text>
+          <Text style={[styles.expandToggleText, { color: theme.primary }]}>
+            {expanded ? 'Hide details' : 'Details'}
+          </Text>
           <Ionicons
             name={expanded ? 'chevron-up' : 'chevron-down'}
             size={13}
-            color={Colors.primary}
+            color={theme.primary}
           />
         </TouchableOpacity>
         {expanded ? (
           <View style={styles.expandedBox}>
+            <Text style={styles.expandedLine} numberOfLines={1}>
+              Location: {locationLabel}
+            </Text>
+            {product.stockQuantity != null || product.availableQuantity != null || product.availableStock != null ? (
+              <Text style={styles.expandedLine}>
+                Stock: {product.availableStock ?? product.stockQuantity ?? product.availableQuantity} {unit}
+              </Text>
+            ) : null}
             {(showFarmer || product.farmName || product.farmerName) ? (
               <Text style={styles.expandedLine} numberOfLines={1}>
                 Farm: {product.farmName || product.farmerName}
@@ -130,24 +153,6 @@ export function ProductCard({
               <Text style={styles.expandedLine} numberOfLines={2}>{product.description}</Text>
             ) : null}
           </View>
-        ) : null}
-        {onAddToCart ? (
-          <TouchableOpacity
-            style={{
-              marginTop: Spacing.sm,
-              paddingVertical: 7,
-              borderRadius: Radius.md,
-              backgroundColor: Colors.primary,
-              alignItems: 'center',
-              flexDirection: 'row',
-              justifyContent: 'center',
-              gap: 4,
-            }}
-            onPress={onAddToCart}
-          >
-            <Ionicons name="cart-outline" size={14} color="#fff" />
-            <Text style={{ color: '#fff', fontSize: FontSize.xs, fontWeight: '700' }}>Add to Cart</Text>
-          </TouchableOpacity>
         ) : null}
       </View>
     </TouchableOpacity>

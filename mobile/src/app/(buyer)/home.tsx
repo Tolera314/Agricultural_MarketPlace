@@ -1,18 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
 import { extractList, unwrapResponse } from '../../utils/format';
 import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { NearestFarmersLocationModal } from '../../components/location/NearestFarmersLocationModal';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { BuyerDashboard, CategoryItem, FarmerSummary, Order, ProductListing } from '../../types';
 
 const FALLBACK_CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -50,37 +51,27 @@ function timeGreeting(): string {
 }
 
 export default function BuyerHomeScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const { count: cartCount } = useCart();
-  const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
-  const radiusKm = 10;
-
-  useEffect(() => {
-    let active = true;
-    Location.getForegroundPermissionsAsync()
-      .then((perm) =>
-        perm.status === 'granted'
-          ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-          : null
-      )
-      .then((pos) => {
-        if (active && pos) {
-          setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { count: cartCount, addItem } = useCart();
+  const autoGeo = useAutoLocationDiscovery();
+  const gps = autoGeo.gps;
+  const [addedBanner, setAddedBanner] = useState<string | null>(null);
 
   const fetchHome = useCallback(async (): Promise<HomeData> => {
     const [d, f, p, o, c] = await Promise.all([
       user ? buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null) : Promise.resolve(null),
-      buyerApi.farmers(gps?.latitude, gps?.longitude, gps ? radiusKm : undefined).catch(() => null),
-      buyerApi.products({ limit: 10 }).catch(() => null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude).catch(() => null),
+      buyerApi
+        .products({
+          limit: 10,
+          lat: gps?.latitude,
+          lng: gps?.longitude,
+          sortBy: 'distance',
+        })
+        .catch(() => null),
       user ? buyerApi.orders().catch(() => null) : Promise.resolve(null),
       buyerApi.categories().catch(() => null),
     ]);
@@ -98,7 +89,7 @@ export default function BuyerHomeScreen() {
       orders: extractList<Order>(o, 'orders'),
       categories,
     };
-  }, [user, gps, radiusKm]);
+  }, [user, gps]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,
@@ -106,14 +97,30 @@ export default function BuyerHomeScreen() {
   );
 
   const detectNearbyGps = async () => {
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-    } catch {
-      // Keep default catalog browse when GPS is declined.
-    }
+    await autoGeo.requestAndEnableLocation();
+  };
+
+  const handleQuickAddToCart = (p: ProductListing) => {
+    const imgs = p.images;
+    const firstImg =
+      Array.isArray(imgs) && imgs.length > 0
+        ? typeof imgs[0] === 'string'
+          ? imgs[0]
+          : imgs[0]?.url || null
+        : p.imageUrl || null;
+    addItem(
+      {
+        listingId: p.id,
+        name: p.name,
+        unitPrice: p.pricePerUnit,
+        unit: p.unit || 'kg',
+        imageUrl: firstImg,
+        farmerName: p.farmName || p.farmerName,
+      },
+      1
+    );
+    setAddedBanner(p.name);
+    setTimeout(() => setAddedBanner(null), 2200);
   };
 
   if (loading && !data) return <DashboardSkeleton />;
@@ -146,8 +153,12 @@ export default function BuyerHomeScreen() {
           <Text style={styles.greeting}>
             {user ? `Hello, ${user.fullName?.split(' ')[0] || 'Buyer'}` : `${timeGreeting()}, Guest`}
           </Text>
-          <TouchableOpacity onPress={detectNearbyGps} style={styles.locPill} activeOpacity={0.8}>
-            <Ionicons name="location" size={12} color={gps ? Colors.success : Colors.primary} />
+          <TouchableOpacity
+            onPress={() => (gps ? autoGeo.openNearestPopup() : void detectNearbyGps())}
+            style={styles.locPill}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="location" size={12} color={gps ? Colors.success : theme.primary} />
             <Text style={styles.locPillText}>{gps ? 'GPS Active · Near You' : 'Enable GPS Nearby'}</Text>
           </TouchableOpacity>
         </View>
@@ -296,13 +307,18 @@ export default function BuyerHomeScreen() {
           <Text style={styles.seeAll}>Browse all</Text>
         </TouchableOpacity>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.sm }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.sm, alignItems: 'flex-start' }}
+      >
         {products.slice(0, 10).map((p) => (
           <ProductCard
             key={p.id}
             product={p}
             showFarmer
             onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: p.id } })}
+            onAddToCart={() => handleQuickAddToCart(p)}
             onFavorite={async () => {
               try {
                 await buyerApi.toggleFavorite(p.id);
@@ -336,6 +352,33 @@ export default function BuyerHomeScreen() {
         </View>
       )}
       <View style={{ height: Spacing.xxxl }} />
+      {addedBanner ? (
+        <View
+          style={{
+            marginBottom: Spacing.md,
+            padding: Spacing.sm,
+            borderRadius: Radius.lg,
+            backgroundColor: theme.primaryTint,
+            alignItems: 'center',
+          }}
+        >
+          <Text style={{ color: theme.primary, fontSize: FontSize.xs, fontWeight: '700' }}>
+            Added {addedBanner} to cart
+          </Text>
+        </View>
+      ) : null}
+      <NearestFarmersLocationModal
+        gps={gps}
+        permissionStatus={autoGeo.permissionStatus}
+        canAskAgain={autoGeo.canAskAgain}
+        requesting={autoGeo.requesting}
+        errorMessage={autoGeo.errorMessage}
+        enablePromptOpen={autoGeo.enablePromptOpen}
+        nearestPopupOpen={autoGeo.nearestPopupOpen}
+        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
+        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
+        onCloseNearestPopup={autoGeo.closeNearestPopup}
+      />
     </ScrollView>
   );
 }
