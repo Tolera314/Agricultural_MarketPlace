@@ -270,6 +270,58 @@ test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), 
   assert.match(heroHtml, /Red Onions/);
   assert.match(heroHtml, /White Teff/);
   assert.match(heroHtml, /4 live/);
+  assert.match(heroHtml, /hero_farm_bg1\.jpg/);
+  assert.ok(!heroHtml.includes('>Listing<'), 'Listing link button should be removed from trend card');
+
+  const noDemandTrendsHtml = renderToStaticMarkup(
+    React.createElement(Hero, {
+      trendingProducts: [
+        {
+          listingId: 'prod-1',
+          productName: 'Teff',
+          categoryName: 'Grains',
+          unit: 'kg',
+          minPrice: 120,
+          maxPrice: 120,
+          listingsCount: 2,
+          orderCount: 0,
+          trendSignal: 'Multi-Farm Supply',
+          cityName: 'Addis Ababa',
+          qualityGrade: 'A',
+        },
+        {
+          listingId: 'prod-2',
+          productName: 'Green Peppers',
+          categoryName: 'Vegetables',
+          unit: 'kg',
+          minPrice: 75,
+          maxPrice: 75,
+          listingsCount: 1,
+          orderCount: 0,
+          trendSignal: 'Fresh Harvest',
+          cityName: 'Hawassa',
+          qualityGrade: 'A',
+        },
+      ],
+      onSelectSuggestion: () => {},
+      onExploreClick: () => {},
+      onStartSellingClick: () => {},
+    })
+  );
+  assert.match(noDemandTrendsHtml, /Fresh Market Watch/);
+  assert.match(noDemandTrendsHtml, /Multi-Farm Supply/);
+
+  const emptyTrendsHtml = renderToStaticMarkup(
+    React.createElement(Hero, {
+      trendingProducts: [],
+      featuredMarketPrice: null,
+      overviewLoading: false,
+      onSelectSuggestion: () => {},
+      onExploreClick: () => {},
+      onStartSellingClick: () => {},
+    })
+  );
+  assert.match(emptyTrendsHtml, /Verified Harvest Catalog/);
 
   const aboutHtml = renderToStaticMarkup(
     React.createElement(CommunityImpact, {

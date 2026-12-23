@@ -1165,6 +1165,83 @@ async function seed() {
     }
   }
 
+  // Additional recent multi-crop orders so market trends cover Coffee, Maize & Bell Peppers
+  const extraTrendSeeds = [
+    {
+      id: 'ord-history-trend-coffee-1',
+      buyerId: buyer1.id,
+      listingName: 'Jimma Grade 1 Arabica Coffee',
+      qty: 12,
+      unitPrice: 210,
+      daysAgo: 2,
+      address: 'Addis Ababa Bole Commercial Hub',
+    },
+    {
+      id: 'ord-history-trend-coffee-2',
+      buyerId: buyer2.id,
+      listingName: 'Jimma Grade 1 Arabica Coffee',
+      qty: 18,
+      unitPrice: 210,
+      daysAgo: 4,
+      address: 'Addis Ababa Mercato Trading Depot',
+    },
+    {
+      id: 'ord-history-trend-peppers-1',
+      buyerId: buyer1.id,
+      listingName: 'Fresh Sweet Bell Peppers',
+      qty: 25,
+      unitPrice: 75,
+      daysAgo: 1,
+      address: 'Hawassa City Center',
+    },
+    {
+      id: 'ord-history-trend-maize-1',
+      buyerId: buyer2.id,
+      listingName: 'Organic Sweet Maize',
+      qty: 50,
+      unitPrice: 40,
+      daysAgo: 3,
+      address: 'Adama Wholesale Market',
+    },
+  ];
+
+  for (const t of extraTrendSeeds) {
+    const listingId = productMap.get(t.listingName);
+    if (!listingId) continue;
+    const exists = await prisma.order.findUnique({ where: { id: t.id } });
+    if (!exists) {
+      const subtotal = t.qty * t.unitPrice;
+      const commission = Math.round(subtotal * 0.05);
+      await prisma.order.create({
+        data: {
+          id: t.id,
+          buyerId: t.buyerId,
+          tradeType: 'LOCAL',
+          status: 'DELIVERED',
+          deliveryAddress: t.address,
+          deliveryLatitude: 9.02,
+          deliveryLongitude: 38.75,
+          productSubtotal: subtotal,
+          deliveryFee: 150,
+          platformCommission: commission,
+          totalAmount: subtotal + 150 + commission,
+          paymentMethod: 'CHAPA',
+          paymentStatus: 'COMPLETED',
+          createdAt: new Date(Date.now() - t.daysAgo * 24 * 3600 * 1000),
+          items: {
+            create: {
+              listingId,
+              quantity: t.qty,
+              agreedUnitPrice: t.unitPrice,
+              subtotal,
+              listingSnapshot: { name: t.listingName, pricePerUnit: t.unitPrice },
+            },
+          },
+        },
+      });
+    }
+  }
+
   // Create an initial audit log record for platform seeding
   await prisma.auditLog.create({
     data: {

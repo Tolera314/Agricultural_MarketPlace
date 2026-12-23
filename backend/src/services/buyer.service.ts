@@ -1987,7 +1987,11 @@ export async function getPublicMarketplaceOverview() {
     prisma.deliveryJob.count({ where: { status: { in: ['DELIVERED', 'FAILED', 'CANCELLED'] } } }),
     prisma.deliveryJob.count({ where: { status: 'DELIVERED' } }),
     prisma.productListing.findMany({
-      where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
+      where: {
+        status: 'ACTIVE',
+        stockQuantity: { gt: 0 },
+        farmerProfile: { verificationStatus: 'VERIFIED' },
+      },
       orderBy: { createdAt: 'desc' },
       take: 60,
       select: {
@@ -2002,9 +2006,6 @@ export async function getPublicMarketplaceOverview() {
           orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
           take: 1,
           select: { url: true },
-        },
-        _count: {
-          select: { orderItems: true },
         },
         farmerProfile: {
           select: {
@@ -2046,6 +2047,39 @@ export async function getPublicMarketplaceOverview() {
     activeFarmersCount: c.markets.reduce((sum, m) => sum + m._count.farmerProfiles, 0),
   }));
 
+  const nowMs = Date.now();
+  const sevenDaysAgo = new Date(nowMs - 7 * 24 * 60 * 60 * 1000);
+  const thirtyDaysAgo = new Date(nowMs - 30 * 24 * 60 * 60 * 1000);
+  const listingIds = activeListings.map((l) => l.id);
+
+  const validOrderStats = new Map<string, { total: number; orders30d: number; recent7d: number }>();
+  if (listingIds.length > 0) {
+    const validItems = await prisma.orderItem.findMany({
+      where: {
+        listingId: { in: listingIds },
+        order: {
+          status: { notIn: ['DRAFT', 'CANCELLED', 'REFUNDED'] },
+          paymentStatus: { notIn: ['FAILED', 'REFUNDED'] },
+        },
+      },
+      select: {
+        listingId: true,
+        order: { select: { createdAt: true } },
+      },
+    });
+    for (const oi of validItems) {
+      const cur = validOrderStats.get(oi.listingId) ?? { total: 0, orders30d: 0, recent7d: 0 };
+      cur.total += 1;
+      if (oi.order.createdAt >= thirtyDaysAgo) {
+        cur.orders30d += 1;
+      }
+      if (oi.order.createdAt >= sevenDaysAgo) {
+        cur.recent7d += 1;
+      }
+      validOrderStats.set(oi.listingId, cur);
+    }
+  }
+
   interface TrendingBucket {
     listingId: string;
     productName: string;
@@ -2053,8 +2087,11 @@ export async function getPublicMarketplaceOverview() {
     unit: string;
     prices: number[];
     listingsCount: number;
+    totalOrders: number;
     orderCount: number;
+    recent7dOrders: number;
     cityName: string;
+    cityFromHub: boolean;
     qualityGrade: string;
     imageUrl: string | null;
     latestAtMs: number;
@@ -2063,12 +2100,14 @@ export async function getPublicMarketplaceOverview() {
   const buckets = new Map<string, TrendingBucket>();
   for (const item of activeListings) {
     const cleanName = item.name.trim();
-    if (!cleanName) continue;
+    if (cleanName.length < 3) continue;
     const key = `${cleanName.toLowerCase()}__${item.unit.trim().toLowerCase()}`;
     const price = Number(item.pricePerUnit);
-    const cityName = item.farmerProfile?.market?.city?.name || item.farmerProfile?.region || 'Ethiopia';
+    const hubCity = item.farmerProfile?.market?.city?.name?.trim() || null;
+    const regionCity = item.farmerProfile?.region?.trim() || null;
+    const cityName = hubCity || regionCity || 'Ethiopia';
     const imageUrl = item.images?.[0]?.url ?? null;
-    const orders = item._count?.orderItems ?? 0;
+    const itemStats = validOrderStats.get(item.id) ?? { total: 0, orders30d: 0, recent7d: 0 };
     const createdAtMs = item.createdAt ? new Date(item.createdAt).getTime() : 0;
 
     const existing = buckets.get(key);
@@ -2080,8 +2119,11 @@ export async function getPublicMarketplaceOverview() {
         unit: item.unit,
         prices: Number.isFinite(price) ? [price] : [],
         listingsCount: 1,
-        orderCount: orders,
+        totalOrders: itemStats.total,
+        orderCount: itemStats.orders30d,
+        recent7dOrders: itemStats.recent7d,
         cityName,
+        cityFromHub: Boolean(hubCity),
         qualityGrade: item.qualityGrade,
         imageUrl,
         latestAtMs: createdAtMs,
@@ -2089,7 +2131,15 @@ export async function getPublicMarketplaceOverview() {
     } else {
       if (Number.isFinite(price)) existing.prices.push(price);
       existing.listingsCount += 1;
-      existing.orderCount += orders;
+      existing.totalOrders += itemStats.total;
+      existing.orderCount += itemStats.orders30d;
+      existing.recent7dOrders += itemStats.recent7d;
+      if (!existing.cityFromHub && hubCity) {
+        existing.cityName = hubCity;
+        existing.cityFromHub = true;
+      } else if (existing.cityName === 'Ethiopia' && cityName !== 'Ethiopia') {
+        existing.cityName = cityName;
+      }
       if (!existing.imageUrl && imageUrl) existing.imageUrl = imageUrl;
       if (createdAtMs > existing.latestAtMs) existing.latestAtMs = createdAtMs;
     }
@@ -2098,25 +2148,44 @@ export async function getPublicMarketplaceOverview() {
   const trendingProducts = Array.from(buckets.values())
     .filter((b) => b.prices.length > 0)
     .sort((a, b) => {
-      const scoreDiff = (b.orderCount * 3 + b.listingsCount * 2) - (a.orderCount * 3 + a.listingsCount * 2);
-      if (scoreDiff !== 0) return scoreDiff;
+      const scoreA = a.recent7dOrders * 5 + a.orderCount * 2 + a.totalOrders + a.listingsCount * 3;
+      const scoreB = b.recent7dOrders * 5 + b.orderCount * 2 + b.totalOrders + b.listingsCount * 3;
+      if (scoreB !== scoreA) return scoreB - scoreA;
       return b.latestAtMs - a.latestAtMs;
     })
     .slice(0, 6)
-    .map((b) => ({
-      listingId: b.listingId,
-      productName: b.productName,
-      categoryName: b.categoryName,
-      unit: b.unit,
-      minPrice: Math.min(...b.prices),
-      maxPrice: Math.max(...b.prices),
-      listingsCount: b.listingsCount,
-      orderCount: b.orderCount,
-      cityName: b.cityName,
-      qualityGrade: b.qualityGrade,
-      imageUrl: b.imageUrl,
-    }));
+    .map((b) => {
+      const minPrice = Math.min(...b.prices);
+      const maxPrice = Math.max(...b.prices);
+      const avgPrice = Math.round(b.prices.reduce((s, p) => s + p, 0) / b.prices.length);
+      const effectiveOrders = b.orderCount > 0 ? b.orderCount : b.totalOrders;
+      const trendSignal =
+        b.recent7dOrders >= 3
+          ? 'High Demand'
+          : effectiveOrders > 0
+          ? 'Popular Harvest'
+          : b.listingsCount >= 2
+          ? 'Multi-Farm Supply'
+          : 'Fresh Harvest';
+      return {
+        listingId: b.listingId,
+        productName: b.productName,
+        categoryName: b.categoryName,
+        unit: b.unit,
+        minPrice,
+        maxPrice,
+        avgPrice,
+        listingsCount: b.listingsCount,
+        orderCount: effectiveOrders,
+        recent7dOrders: b.recent7dOrders,
+        trendSignal,
+        cityName: b.cityName,
+        qualityGrade: b.qualityGrade,
+        imageUrl: b.imageUrl,
+      };
+    });
 
+  const hasActiveDemandTrends = trendingProducts.some((t) => t.orderCount > 0);
   const featuredMarketPrice = trendingProducts[0] ?? null;
 
   const testimonials = rawReviews
@@ -2155,6 +2224,7 @@ export async function getPublicMarketplaceOverview() {
       finishedDeliveriesCount,
     },
     cities,
+    hasActiveDemandTrends,
     featuredMarketPrice,
     trendingProducts,
     testimonials,

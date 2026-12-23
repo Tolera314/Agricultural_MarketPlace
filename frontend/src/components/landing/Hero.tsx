@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Sparkles,
   Sprout,
   TrendingUp,
@@ -34,6 +33,8 @@ function formatTrendPrice(trend: PublicTrendingProduct): string {
 interface HeroTrendCardProps {
   trends: PublicTrendingProduct[];
   activeIndex: number;
+  outgoingIndex: number | null;
+  slideDirection: 'next' | 'prev';
   fallbackCity: string;
   overviewLoading: boolean;
   compact?: boolean;
@@ -44,9 +45,69 @@ interface HeroTrendCardProps {
   onExploreTrend: (trend: PublicTrendingProduct | null) => void;
 }
 
+const TrendSlideBody: React.FC<{
+  trend: PublicTrendingProduct;
+  compact: boolean;
+}> = ({ trend, compact }) => (
+  <div className="flex items-center justify-between gap-3 w-full">
+    <div className="flex items-center gap-3 min-w-0">
+      {trend.imageUrl ? (
+        <img
+          src={trend.imageUrl}
+          alt={trend.productName}
+          className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full object-cover border-2 border-emerald-500/30 shadow-xs shrink-0`}
+        />
+      ) : (
+        <div
+          className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full bg-gradient-to-br from-[#075C3B] to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0`}
+        >
+          <Sprout className="w-5 h-5" />
+        </div>
+      )}
+
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 font-semibold truncate">
+          <span className="truncate text-[#075C3B] dark:text-[#34D399] font-bold">
+            {trend.productName}
+          </span>
+          {trend.categoryName ? (
+            <span className="text-gray-400 dark:text-gray-500 truncate">· {trend.categoryName}</span>
+          ) : null}
+        </div>
+        <div
+          className={`${compact ? 'text-sm sm:text-base' : 'text-base'} font-extrabold text-[#111827] dark:text-white whitespace-nowrap`}
+        >
+          {formatTrendPrice(trend)}{' '}
+          <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
+            /{trend.unit}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div className="flex flex-col items-end gap-0.5 shrink-0">
+      <div className="flex items-center gap-0.5 text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/70 px-2 py-1 rounded-md border border-emerald-200/60 dark:border-emerald-800/40">
+        <TrendingUp className="w-3 h-3 mr-0.5" />
+        <span>{trend.listingsCount} live</span>
+      </div>
+      {typeof trend.orderCount === 'number' && trend.orderCount > 0 ? (
+        <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">
+          {trend.orderCount} {trend.orderCount === 1 ? 'order' : 'orders'}
+        </span>
+      ) : trend.trendSignal ? (
+        <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">
+          {trend.trendSignal}
+        </span>
+      ) : null}
+    </div>
+  </div>
+);
+
 const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
   trends,
   activeIndex,
+  outgoingIndex,
+  slideDirection,
   fallbackCity,
   overviewLoading,
   compact = false,
@@ -58,11 +119,16 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
 }) => {
   const safeIndex = trends.length > 0 ? activeIndex % trends.length : 0;
   const active = trends.length > 0 ? trends[safeIndex] : null;
+  const outgoing =
+    outgoingIndex !== null && trends[outgoingIndex] && outgoingIndex !== safeIndex
+      ? trends[outgoingIndex]
+      : null;
+  const hasDemand = trends.some((t) => (t.orderCount ?? 0) > 0);
   const displayCity = active?.cityName || fallbackCity;
 
   return (
     <div
-      className={`market-price-card ${compact ? 'p-4 mx-auto max-w-sm' : 'p-4 sm:p-5 w-80 xl:w-[340px]'}`}
+      className={`market-price-card ${compact ? 'p-4 mx-auto max-w-sm' : 'p-4 sm:p-5 w-80 xl:w-[344px]'}`}
       onMouseEnter={() => onHoverChange(true)}
       onMouseLeave={() => onHoverChange(false)}
       onFocus={() => onHoverChange(true)}
@@ -80,7 +146,9 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
           </div>
           <span className="text-[11px] sm:text-xs font-semibold text-gray-600 dark:text-gray-300 truncate">
             {trends.length > 1
-              ? 'Live Market Trends'
+              ? hasDemand
+                ? 'Live Market Trends'
+                : 'Fresh Market Watch'
               : active
               ? 'Market Price (Live)'
               : 'Direct Harvest Catalog'}
@@ -118,77 +186,63 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
         ) : null}
       </div>
 
-      {/* Active Spotlight */}
+      {/* Sliding Trend Track */}
       <button
         type="button"
         onClick={() => onExploreTrend(active)}
-        className="w-full text-left flex items-center justify-between gap-3 rounded-xl p-1 -m-1 hover:bg-emerald-50/50 dark:hover:bg-white/5 transition-colors cursor-pointer"
+        className="w-full text-left rounded-xl p-1 -m-1 hover:bg-emerald-50/50 dark:hover:bg-white/5 transition-colors cursor-pointer overflow-hidden relative"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          {active?.imageUrl ? (
-            <img
-              src={active.imageUrl}
-              alt={active.productName}
-              className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full object-cover border-2 border-emerald-500/30 shadow-xs shrink-0`}
-            />
-          ) : (
+        {overviewLoading && !active ? (
+          <div className="flex items-center gap-3 py-1">
+            <div className="w-10 h-10 rounded-full bg-gray-200 dark:bg-gray-700 animate-pulse shrink-0" />
+            <div className="space-y-1.5 flex-1 animate-pulse">
+              <div className="h-3 w-24 bg-gray-200 dark:bg-gray-700 rounded" />
+              <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded" />
+            </div>
+          </div>
+        ) : active ? (
+          <div className="relative overflow-hidden min-h-[48px]">
+            {outgoing && (
+              <div
+                aria-hidden="true"
+                className={`absolute inset-0 ${
+                  slideDirection === 'next' ? 'trend-slide-out-left' : 'trend-slide-out-right'
+                }`}
+              >
+                <TrendSlideBody trend={outgoing} compact={compact} />
+              </div>
+            )}
             <div
-              className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full bg-gradient-to-br from-emerald-500 to-green-700 flex items-center justify-center text-white shadow-sm shrink-0`}
+              key={`${active.listingId}-${safeIndex}`}
+              className={
+                outgoing
+                  ? slideDirection === 'next'
+                    ? 'trend-slide-in-right'
+                    : 'trend-slide-in-left'
+                  : undefined
+              }
+            >
+              <TrendSlideBody trend={active} compact={compact} />
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 py-0.5">
+            <div
+              className={`${compact ? 'w-10 h-10' : 'w-11 h-11'} rounded-full bg-gradient-to-br from-[#075C3B] to-emerald-600 flex items-center justify-center text-white shadow-sm shrink-0`}
             >
               <Sprout className="w-5 h-5" />
             </div>
-          )}
-
-          <div className="min-w-0">
-            {overviewLoading && !active ? (
-              <div className="space-y-1.5 animate-pulse">
-                <div className="h-3 w-24 bg-gray-200 dark:bg-gray-700 rounded" />
-                <div className="h-4 w-32 bg-gray-200 dark:bg-gray-700 rounded" />
+            <div className="min-w-0">
+              <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Direct Farm Marketplace</div>
+              <div className="text-sm font-extrabold text-[#111827] dark:text-white">
+                Verified Harvest Catalog
               </div>
-            ) : active ? (
-              <>
-                <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 font-semibold truncate">
-                  <span className="truncate text-[#075C3B] dark:text-[#34D399] font-bold">
-                    {active.productName}
-                  </span>
-                  {active.categoryName ? (
-                    <span className="text-gray-400 dark:text-gray-500 truncate">· {active.categoryName}</span>
-                  ) : null}
-                </div>
-                <div className={`${compact ? 'text-sm sm:text-base' : 'text-base'} font-extrabold text-[#111827] dark:text-white whitespace-nowrap`}>
-                  {formatTrendPrice(active)}{' '}
-                  <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
-                    /{active.unit}
-                  </span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
-                <div className="text-sm font-extrabold text-[#111827] dark:text-white">
-                  Explore Farm Listings
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {active && (
-          <div className="flex flex-col items-end gap-0.5 shrink-0">
-            <div className="flex items-center gap-0.5 text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/70 px-2 py-1 rounded-md border border-emerald-200/60 dark:border-emerald-800/40">
-              <TrendingUp className="w-3 h-3 mr-0.5" />
-              <span>{active.listingsCount} live</span>
             </div>
-            {typeof active.orderCount === 'number' && active.orderCount > 0 ? (
-              <span className="text-[10px] font-semibold text-gray-500 dark:text-gray-400">
-                {active.orderCount} {active.orderCount === 1 ? 'order' : 'orders'}
-              </span>
-            ) : null}
           </div>
         )}
       </button>
 
-      {/* Multi-Product Strip when 2+ trending products exist */}
+      {/* Multi-Product Switcher Chips when 2+ products exist */}
       {trends.length > 1 && (
         <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {trends.slice(0, 5).map((item, idx) => {
@@ -214,29 +268,16 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
         </div>
       )}
 
-      {/* Footer Info & Deep Link */}
+      {/* Clean Footer: Location & Explore CTA (No extra Listing button) */}
       <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400 gap-2">
         <span className="truncate">{displayCity}</span>
-        <div className="flex items-center gap-2.5 shrink-0">
-          {active ? (
-            <Link
-              href={`/products/${active.listingId}`}
-              prefetch={false}
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 font-semibold text-gray-600 dark:text-gray-300 hover:text-[#075C3B] dark:hover:text-[#34D399]"
-            >
-              <span>Listing</span>
-              <ExternalLink className="w-3 h-3" />
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => onExploreTrend(active)}
-            className="text-[#075C3B] dark:text-[#34D399] font-bold hover:underline cursor-pointer"
-          >
-            Explore →
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => onExploreTrend(active)}
+          className="text-[#075C3B] dark:text-[#10B981] font-bold hover:underline cursor-pointer shrink-0"
+        >
+          Explore →
+        </button>
       </div>
     </div>
   );
@@ -252,7 +293,10 @@ export const Hero: React.FC<HeroProps> = ({
 }) => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [outgoingIndex, setOutgoingIndex] = useState<number | null>(null);
+  const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [paused, setPaused] = useState(false);
+  const transitionTimerRef = useRef<number | null>(null);
 
   const trends = useMemo<PublicTrendingProduct[]>(() => {
     if (Array.isArray(trendingProducts) && trendingProducts.length > 0) {
@@ -261,13 +305,41 @@ export const Hero: React.FC<HeroProps> = ({
     return featuredMarketPrice ? [featuredMarketPrice] : [];
   }, [trendingProducts, featuredMarketPrice]);
 
+  const goToIndex = useCallback(
+    (nextIdx: number, direction: 'next' | 'prev') => {
+      if (trends.length <= 1) return;
+      const safeCurrent = activeIndex % trends.length;
+      const normalizedNext = ((nextIdx % trends.length) + trends.length) % trends.length;
+      if (normalizedNext === safeCurrent) return;
+
+      if (transitionTimerRef.current) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+      setOutgoingIndex(safeCurrent);
+      setSlideDirection(direction);
+      setActiveIndex(normalizedNext);
+      transitionTimerRef.current = window.setTimeout(() => {
+        setOutgoingIndex(null);
+      }, 360);
+    },
+    [activeIndex, trends.length]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (trends.length <= 1 || paused) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % trends.length);
-    }, 4500);
+      goToIndex(activeIndex + 1, 'next');
+    }, 4200);
     return () => window.clearInterval(timer);
-  }, [trends.length, paused]);
+  }, [trends.length, paused, activeIndex, goToIndex]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -303,16 +375,23 @@ export const Hero: React.FC<HeroProps> = ({
         .agri-hero-bg {
           position: absolute;
           inset: 0;
-          background-image: url('/images/hero_farm_bg.jpg');
+          background-image: url('/images/hero_farm_bg1.jpg');
           background-size: cover;
-          background-position: right 20% center;
+          background-position: right center;
           background-repeat: no-repeat;
           z-index: 0;
         }
 
         @media (min-width: 1536px) {
           .agri-hero-bg {
-            background-position: right center;
+            background-position: 85% center;
+          }
+        }
+
+        @media (max-width: 1024px) {
+          .agri-hero-bg {
+            background-position: 72% center;
+            background-size: cover;
           }
         }
 
@@ -321,7 +400,7 @@ export const Hero: React.FC<HeroProps> = ({
             min-height: 560px;
           }
           .agri-hero-bg {
-            background-position: center bottom;
+            background-position: 68% top;
             background-size: cover;
           }
         }
@@ -334,11 +413,11 @@ export const Hero: React.FC<HeroProps> = ({
           pointer-events: none;
           background: linear-gradient(
             90deg,
-            rgba(250, 248, 245, 0.98) 0%,
-            rgba(250, 248, 245, 0.94) 35%,
-            rgba(250, 248, 245, 0.75) 50%,
-            rgba(250, 248, 245, 0.20) 70%,
-            rgba(250, 248, 245, 0) 85%
+            rgba(250, 248, 245, 0.97) 0%,
+            rgba(250, 248, 245, 0.90) 36%,
+            rgba(250, 248, 245, 0.45) 56%,
+            rgba(250, 248, 245, 0.08) 76%,
+            rgba(250, 248, 245, 0) 90%
           );
         }
 
@@ -347,10 +426,10 @@ export const Hero: React.FC<HeroProps> = ({
           background: linear-gradient(
             90deg,
             rgba(11, 21, 18, 0.98) 0%,
-            rgba(11, 21, 18, 0.94) 38%,
-            rgba(11, 21, 18, 0.78) 55%,
-            rgba(11, 21, 18, 0.35) 75%,
-            rgba(11, 21, 18, 0.15) 100%
+            rgba(11, 21, 18, 0.91) 38%,
+            rgba(11, 21, 18, 0.58) 58%,
+            rgba(11, 21, 18, 0.22) 78%,
+            rgba(11, 21, 18, 0.12) 100%
           );
         }
 
@@ -358,21 +437,75 @@ export const Hero: React.FC<HeroProps> = ({
           .agri-hero-overlay {
             background: linear-gradient(
               180deg,
-              rgba(250, 248, 245, 0.98) 0%,
-              rgba(250, 248, 245, 0.95) 45%,
-              rgba(250, 248, 245, 0.85) 70%,
-              rgba(250, 248, 245, 1) 100%
+              rgba(250, 248, 245, 0.96) 0%,
+              rgba(250, 248, 245, 0.88) 45%,
+              rgba(250, 248, 245, 0.72) 75%,
+              rgba(250, 248, 245, 0.92) 100%
             );
           }
           .dark .agri-hero-overlay {
             background: linear-gradient(
               180deg,
-              rgba(11, 21, 18, 0.98) 0%,
-              rgba(11, 21, 18, 0.95) 45%,
-              rgba(11, 21, 18, 0.85) 70%,
-              rgba(11, 21, 18, 1) 100%
+              rgba(11, 21, 18, 0.96) 0%,
+              rgba(11, 21, 18, 0.88) 45%,
+              rgba(11, 21, 18, 0.75) 75%,
+              rgba(11, 21, 18, 0.92) 100%
             );
           }
+        }
+
+        /* ── Slide In / Out Animations for Multi-Product Trends ── */
+        @keyframes trendSlideInRight {
+          from {
+            opacity: 0;
+            transform: translateX(26px);
+          }
+          to {
+            opacity: 1;
+            transform: translateX(0);
+          }
+        }
+        @keyframes trendSlideOutLeft {
+          from {
+            opacity: 1;
+            transform: translateX(0);
+          }
+          to {
+            opacity: 0;
+            transform: translateX(-26px);
+          }
+        }
+        @keyframes trendSlideInLeft {
+          from {
+            opacity: 0;
+            transform: translateX(-26px);
+          }
+          to {
+            opacity: 1;
+            transform: translateX(0);
+          }
+        }
+        @keyframes trendSlideOutRight {
+          from {
+            opacity: 1;
+            transform: translateX(0);
+          }
+          to {
+            opacity: 0;
+            transform: translateX(26px);
+          }
+        }
+        .trend-slide-in-right {
+          animation: trendSlideInRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .trend-slide-out-left {
+          animation: trendSlideOutLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .trend-slide-in-left {
+          animation: trendSlideInLeft 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .trend-slide-out-right {
+          animation: trendSlideOutRight 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
 
         /* ── Pulse animation for signal bars ── */
@@ -488,28 +621,32 @@ export const Hero: React.FC<HeroProps> = ({
               <HeroTrendCard
                 trends={trends}
                 activeIndex={activeIndex}
+                outgoingIndex={outgoingIndex}
+                slideDirection={slideDirection}
                 fallbackCity={fallbackCity}
                 overviewLoading={overviewLoading}
                 compact
-                onSelectIndex={setActiveIndex}
-                onPrev={() => setActiveIndex((prev) => (prev === 0 ? Math.max(0, trends.length - 1) : prev - 1))}
-                onNext={() => setActiveIndex((prev) => (trends.length > 0 ? (prev + 1) % trends.length : 0))}
+                onSelectIndex={(idx) => goToIndex(idx, idx > activeIndex ? 'next' : 'prev')}
+                onPrev={() => goToIndex(activeIndex - 1, 'prev')}
+                onNext={() => goToIndex(activeIndex + 1, 'next')}
                 onHoverChange={setPaused}
                 onExploreTrend={handleMarketCardClick}
               />
             </div>
           </div>
 
-          {/* Right Column (Desktop): Floating Multi-Product Market Trend Card */}
-          <div className="hidden lg:flex w-[44%] relative items-center justify-start pointer-events-none pl-4 xl:pl-10">
+          {/* Right Column (Desktop): Floating Multi-Product Market Trend Card placed cleanly below farmer face */}
+          <div className="hidden lg:flex w-[44%] relative items-end justify-end pointer-events-none pt-36 pb-2 pl-4">
             <HeroTrendCard
               trends={trends}
               activeIndex={activeIndex}
+              outgoingIndex={outgoingIndex}
+              slideDirection={slideDirection}
               fallbackCity={fallbackCity}
               overviewLoading={overviewLoading}
-              onSelectIndex={setActiveIndex}
-              onPrev={() => setActiveIndex((prev) => (prev === 0 ? Math.max(0, trends.length - 1) : prev - 1))}
-              onNext={() => setActiveIndex((prev) => (trends.length > 0 ? (prev + 1) % trends.length : 0))}
+              onSelectIndex={(idx) => goToIndex(idx, idx > activeIndex ? 'next' : 'prev')}
+              onPrev={() => goToIndex(activeIndex - 1, 'prev')}
+              onNext={() => goToIndex(activeIndex + 1, 'next')}
               onHoverChange={setPaused}
               onExploreTrend={handleMarketCardClick}
             />

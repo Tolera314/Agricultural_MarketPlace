@@ -63,8 +63,11 @@ export interface PublicTrendingProduct {
   unit: string;
   minPrice: number;
   maxPrice: number;
+  avgPrice?: number;
   listingsCount: number;
   orderCount?: number;
+  recent7dOrders?: number;
+  trendSignal?: string;
   cityName: string;
   qualityGrade: string;
   imageUrl?: string | null;
@@ -87,6 +90,7 @@ export interface PublicMarketplaceOverview {
     longitude: number;
     activeFarmersCount: number;
   }>;
+  hasActiveDemandTrends?: boolean;
   featuredMarketPrice: PublicTrendingProduct | null;
   trendingProducts?: PublicTrendingProduct[];
   testimonials: Array<{
