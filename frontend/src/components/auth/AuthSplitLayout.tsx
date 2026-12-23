@@ -2,7 +2,6 @@
 
 import React from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
 import { ArrowLeft, ShieldCheck, Truck, Users } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
@@ -10,7 +9,7 @@ import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
 
 export interface AuthSplitLayoutProps {
-  /** Which side the hero landscape image panel appears on desktop (`lg:`). */
+  /** Which side the hero artwork panel appears on desktop (`lg:`). */
   imageSide: 'left' | 'right';
   headlineTop: string;
   headlineBottomPrefix?: string;
@@ -65,68 +64,79 @@ export function AuthSplitLayout({
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#08150F] text-[#113123] dark:text-[#E6F4ED] grid grid-cols-1 lg:grid-cols-2 font-sans transition-colors duration-200">
-      {/* DESKTOP HERO IMAGE PANEL: Sticky viewport-height framing with clear transparent photography */}
+      {/* DESKTOP ARTWORK PANEL: Viewport-locked split column featuring transparent farmer PNG cutout */}
       <aside
-        className={`hidden lg:flex ${imageOrderClass} relative overflow-hidden flex-col justify-between bg-[#EEF6F1] dark:bg-[#062E1D] lg:sticky lg:top-0 lg:h-screen`}
+        className={`hidden lg:flex ${imageOrderClass} relative overflow-hidden flex-col justify-between bg-gradient-to-b from-[#F4FAF6] via-[#DFF1E6] to-[#084D30] dark:from-[#0C291D] dark:via-[#082419] dark:to-[#042416] lg:sticky lg:top-0 lg:h-screen`}
       >
-        <Image
-          src="/images/signup_landscape_hero.jpg"
-          alt={t('auth.imageAlt')}
-          fill
-          priority
-          sizes="50vw"
-          className="object-cover object-[22%_32%] opacity-95"
-        />
-
-        {/* Light top feather strictly behind brand logo */}
+        {/* Atmospheric Sunlit Glow + Rolling Hills Silhouette Backdrop */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-white/55 via-white/20 to-transparent"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_60%_28%,rgba(255,255,255,0.85),rgba(16,185,129,0.12)_55%,transparent_80%)] dark:bg-[radial-gradient(ellipse_at_60%_28%,rgba(16,185,129,0.18),rgba(7,92,59,0.1)_55%,transparent_80%)]"
         />
-
-        {/* Compact lower translucent gradient strictly behind white copy (keeps farmer & hills crisp) */}
-        <div
+        <svg
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-t from-[#032D1B]/90 via-[#054026]/55 to-transparent"
-        />
+          viewBox="0 0 800 320"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute bottom-24 inset-x-0 w-full h-56 text-[#10B981]/20 dark:text-[#10B981]/10"
+          fill="currentColor"
+        >
+          <path d="M0,180 C190,95 360,120 530,175 C655,215 735,195 800,145 L800,320 L0,320 Z" />
+          <path d="M0,235 C220,170 430,245 640,190 C720,168 770,185 800,200 L800,320 L0,320 Z" className="text-[#075C3B]/20" fill="currentColor" />
+        </svg>
 
         {/* Top-left Brand */}
-        <div className="relative z-10 px-10 xl:px-12 pt-8">
-          <div className="inline-flex items-center px-3.5 py-2 rounded-full bg-white/80 dark:bg-[#0A2218]/85 backdrop-blur-md shadow-xs border border-white/60 dark:border-emerald-900/40">
-            <AgriMarketBrandMark />
-          </div>
+        <div className="relative z-20 px-10 xl:px-12 pt-7 shrink-0">
+          <AgriMarketBrandMark />
         </div>
 
-        {/* Bottom Editorial Messaging + Value Triad */}
-        <div className="relative z-10 px-10 xl:px-12 pb-14 pt-8 max-w-xl">
-          <h2 className="text-[34px] xl:text-[42px] font-extrabold text-white tracking-tight leading-[1.12] drop-shadow-sm">
-            {headlineTop}
-            <br />
-            {headlineBottomPrefix}
-            <span className="text-[#F5C531]">{headlineHighlight}</span>
-          </h2>
+        {/* Center-Middle Responsive Transparent Farmer PNG Cutout (Clear & Proportionally Sized) */}
+        <div className="relative z-10 flex-1 min-h-0 w-full flex items-end justify-center px-6 xl:px-10 pt-2 -mb-6">
+          <img
+            src="/images/hero_farm_bg.jpg"
+            alt={t('auth.imageAlt')}
+            width={1312}
+            height={1199}
+            decoding="async"
+            className="h-full w-auto max-w-full max-h-[500px] xl:max-h-[560px] object-contain object-bottom drop-shadow-xl select-none pointer-events-none"
+            style={{
+              maskImage: 'linear-gradient(to bottom, black 82%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(to bottom, black 82%, transparent 100%)',
+            }}
+          />
+        </div>
 
-          <p className="mt-2.5 text-sm xl:text-[15px] text-white/95 font-medium leading-relaxed drop-shadow-xs">
-            {tagline}
-          </p>
+        {/* Bottom Editorial Copy + Value Triad (Positioned cleanly beneath farmer cutout) */}
+        <div className="relative z-20 shrink-0 px-10 xl:px-12 pb-12 pt-8 bg-gradient-to-t from-[#03321D] via-[#064A2C]/92 via-72% to-transparent">
+          <div className="max-w-xl">
+            <h2 className="text-[32px] xl:text-[40px] font-extrabold text-white tracking-tight leading-[1.12] drop-shadow-xs">
+              {headlineTop}
+              <br />
+              {headlineBottomPrefix}
+              <span className="text-[#F5C531]">{headlineHighlight}</span>
+            </h2>
 
-          <div className="w-12 h-1 rounded-full bg-[#F5C531] my-4" />
+            <p className="mt-2.5 text-sm xl:text-[15px] text-white/95 font-medium leading-relaxed">
+              {tagline}
+            </p>
 
-          <div className="grid grid-cols-3 divide-x divide-white/25 pt-1">
-            {PILLARS.map((pillar) => {
-              const Icon = pillar.icon;
-              return (
-                <div
-                  key={pillar.labelKey}
-                  className="flex flex-col items-center text-center px-3 first:pl-0 last:pr-0 gap-1.5"
-                >
-                  <Icon className="w-5 h-5 text-[#C5E8A6]" strokeWidth={1.85} />
-                  <span className="text-xs font-semibold text-white/95 tracking-wide">
-                    {t(pillar.labelKey)}
-                  </span>
-                </div>
-              );
-            })}
+            <div className="w-12 h-1 rounded-full bg-[#F5C531] my-4" />
+
+            <div className="grid grid-cols-3 divide-x divide-white/25 pt-0.5">
+              {PILLARS.map((pillar) => {
+                const Icon = pillar.icon;
+                return (
+                  <div
+                    key={pillar.labelKey}
+                    className="flex flex-col items-center text-center px-3 first:pl-0 last:pr-0 gap-1.5"
+                  >
+                    <Icon className="w-5 h-5 text-[#C5E8A6]" strokeWidth={1.85} />
+                    <span className="text-xs font-semibold text-white/95 tracking-wide">
+                      {t(pillar.labelKey)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -135,7 +145,7 @@ export function AuthSplitLayout({
           aria-hidden="true"
           viewBox="0 0 1440 120"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute bottom-0 inset-x-0 w-full h-10 xl:h-11 z-10"
+          className="pointer-events-none absolute bottom-0 inset-x-0 w-full h-9 xl:h-10 z-20"
         >
           <path
             d="M0,78 C360,122 960,16 1440,56 L1440,120 L0,120 Z"
@@ -167,17 +177,17 @@ export function AuthSplitLayout({
           </div>
         </header>
 
-        {/* Mobile/Tablet Proportional Transparent Scenic Banner */}
-        <div className="lg:hidden relative w-full h-44 sm:h-56 overflow-hidden shrink-0 pointer-events-none">
-          <Image
-            src="/images/signup_landscape_hero.jpg"
+        {/* Mobile/Tablet Proportional Transparent Cutout Banner */}
+        <div className="lg:hidden relative w-full h-44 sm:h-52 overflow-hidden flex items-end justify-center pt-3 px-4 bg-gradient-to-b from-[#EFF8F2] via-[#E1F3E7] to-white dark:from-[#0C291D] dark:via-[#081E15] dark:to-[#08150F] shrink-0 pointer-events-none">
+          <img
+            src="/images/hero_farm_bg.jpg"
             alt={t('auth.imageAltShort')}
-            fill
-            priority
-            sizes="100vw"
-            className="object-cover object-[22%_28%] opacity-90"
+            width={1312}
+            height={1199}
+            decoding="async"
+            className="h-full w-auto max-w-[300px] sm:max-w-[360px] object-contain object-bottom drop-shadow-md"
           />
-          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-white via-white/45 to-transparent dark:from-[#08150F] dark:via-[#08150F]/55 dark:to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-white dark:from-[#08150F] to-transparent" />
         </div>
 
         {/* Desktop Top-Right Language & Theme Controls */}

@@ -13,7 +13,7 @@ const PRECACHE_ASSETS = [
   '/icons/icon-maskable-192.png',
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
-  '/images/signup_landscape_hero.jpg',
+  '/images/hero_farm_bg.jpg',
 ];
 
 const PRIVATE_ROUTE_PREFIXES = [

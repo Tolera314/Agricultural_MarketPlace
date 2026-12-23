@@ -439,4 +439,33 @@ test('CategoryManagementPanel, ShopByCategory, and Header render category govern
   assert.match(headerHtml, /Marketplace/);
   assert.match(headerHtml, /Farmers/);
   assert.match(headerHtml, /About/);
+
+  const { AuthSplitLayout } = await import('../components/auth/AuthSplitLayout.tsx');
+  const loginSplitHtml = renderToStaticMarkup(
+    React.createElement(
+      AuthProvider,
+      null,
+      React.createElement(
+        LanguageProvider,
+        null,
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(
+            AuthSplitLayout,
+            {
+              imageSide: 'left',
+              headlineTop: 'Welcome back to',
+              headlineHighlight: 'marketplace.',
+              tagline: 'Fresh produce.',
+            },
+            React.createElement('div', null, 'Sign in form')
+          )
+        )
+      )
+    )
+  );
+  assert.match(loginSplitHtml, /hero_farm_bg\.jpg/);
+  assert.match(loginSplitHtml, /lg:order-1/);
+  assert.match(loginSplitHtml, /object-contain/);
 });
