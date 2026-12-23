@@ -1396,30 +1396,10 @@ export async function submitWorkerSupportTicket(req: Request, res: Response, nex
 // ─── POST /api/worker/dispatch/:orderId ───────────────────────
 export async function dispatchOrderAction(req: Request, res: Response, next: NextFunction) {
   try {
-    const actorId = req.auth!.sub;
-    const actorRole = req.auth!.role;
     const orderId = String(req.params.orderId);
 
-    if (actorRole !== 'ADMIN' && actorRole !== 'SUPERADMIN') {
-      const order = await prisma.order.findUnique({
-        where: { id: orderId },
-        select: {
-          buyerId: true,
-          items: { select: { listing: { select: { farmerId: true } } } },
-        },
-      });
-      if (!order) {
-        return res.status(404).json({ success: false, error: { message: 'Order not found.' } });
-      }
-      const isParticipant = order.buyerId === actorId || order.items.some((i) => i.listing.farmerId === actorId);
-      if (!isParticipant) {
-        return res.status(403).json({
-          success: false,
-          error: { message: 'You are not authorized to dispatch this order.' },
-        });
-      }
-    }
-
+    // Route-level guard restricts this endpoint to ADMIN/SUPERADMIN; the
+    // service additionally enforces order readiness and payment settlement.
     const result = await dispatchOrder(orderId);
     return res.json({ success: true, message: 'Order dispatched successfully.', data: result });
   } catch (err: any) {
