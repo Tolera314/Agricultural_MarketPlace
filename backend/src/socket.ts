@@ -92,11 +92,8 @@ function extractTokenFromSocket(socket: Socket): string | null {
     return authHeader.slice(7).trim();
   }
 
-  const queryToken = socket.handshake.query?.token;
-  if (typeof queryToken === 'string' && queryToken.trim()) {
-    return queryToken.trim();
-  }
-
+  // Query-string tokens are intentionally rejected: they leak into access logs,
+  // proxies, and browser history. Clients must use handshake auth or headers.
   const cookies = parseCookiesFromHeader(socket.handshake.headers?.cookie);
   return cookies.accessToken || cookies.token || null;
 }
