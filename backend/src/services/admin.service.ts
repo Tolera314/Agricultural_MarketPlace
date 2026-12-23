@@ -69,6 +69,47 @@ function parsePagination(pageInput?: unknown, limitInput?: unknown, defaultLimit
   return { page, limit, skip: (page - 1) * limit };
 }
 
+/**
+ * Administrative order-status override whitelist.
+ * Admins may correct orders forward through fulfilment, cancel non-terminal
+ * orders, or resolve disputes — but may never skip payment, fabricate a
+ * refund, or resurrect terminal orders. REFUNDED is intentionally absent:
+ * refunds must be processed through the payment provider workflow.
+ */
+const ADMIN_ORDER_STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  [OrderStatus.DRAFT]: [OrderStatus.CANCELLED],
+  [OrderStatus.PENDING_APPROVAL]: [OrderStatus.APPROVED, OrderStatus.CANCELLED],
+  [OrderStatus.APPROVED]: [OrderStatus.CONFIRMED, OrderStatus.CANCELLED],
+  [OrderStatus.PENDING_PAYMENT]: [OrderStatus.CANCELLED],
+  [OrderStatus.CONFIRMED]: [OrderStatus.PREPARING, OrderStatus.DISPUTED, OrderStatus.CANCELLED],
+  [OrderStatus.PREPARING]: [OrderStatus.READY_FOR_PICKUP, OrderStatus.DISPUTED, OrderStatus.CANCELLED],
+  [OrderStatus.READY_FOR_PICKUP]: [OrderStatus.IN_TRANSIT, OrderStatus.DISPUTED, OrderStatus.CANCELLED],
+  [OrderStatus.IN_TRANSIT]: [OrderStatus.DELIVERED, OrderStatus.PARTIALLY_DELIVERED, OrderStatus.DISPUTED],
+  [OrderStatus.DELIVERED]: [],
+  [OrderStatus.PARTIALLY_DELIVERED]: [OrderStatus.DELIVERED, OrderStatus.DISPUTED],
+  [OrderStatus.DISPUTED]: [
+    OrderStatus.CONFIRMED,
+    OrderStatus.PREPARING,
+    OrderStatus.READY_FOR_PICKUP,
+    OrderStatus.IN_TRANSIT,
+    OrderStatus.DELIVERED,
+    OrderStatus.PARTIALLY_DELIVERED,
+    OrderStatus.CANCELLED,
+  ],
+  [OrderStatus.CANCELLED]: [],
+  [OrderStatus.REFUNDED]: [],
+};
+
+/** Statuses that represent goods/services already committed to fulfilment. */
+const POST_PAYMENT_ORDER_STATUSES: OrderStatus[] = [
+  OrderStatus.CONFIRMED,
+  OrderStatus.PREPARING,
+  OrderStatus.READY_FOR_PICKUP,
+  OrderStatus.IN_TRANSIT,
+  OrderStatus.DELIVERED,
+  OrderStatus.PARTIALLY_DELIVERED,
+];
+
 export class AdminService {
   /**
    * Helper to write an immutable audit log entry
@@ -882,16 +923,53 @@ export class AdminService {
     });
     if (!prev) throw new BusinessRuleError('Order not found.', 'ORDER_NOT_FOUND', 'orderId', 404);
 
-    if (
-      prev.status !== status &&
-      (prev.status === OrderStatus.DELIVERED || prev.status === OrderStatus.CANCELLED || prev.status === OrderStatus.REFUNDED)
-    ) {
+    if (status === OrderStatus.REFUNDED) {
       throw new BusinessRuleError(
-        `Cannot transition order from terminal status ${prev.status} to ${status}.`,
-        'INVALID_ORDER_TRANSITION',
+        'Order refunds cannot be issued by changing the order status. Refunds must be processed through the payment provider refund workflow.',
+        'REFUND_REQUIRES_PAYMENT_WORKFLOW',
         'status',
-        409
+        400
       );
+    }
+
+    if (status !== prev.status) {
+      if (
+        prev.status === OrderStatus.DELIVERED ||
+        prev.status === OrderStatus.CANCELLED ||
+        prev.status === OrderStatus.REFUNDED
+      ) {
+        throw new BusinessRuleError(
+          `Cannot transition order from terminal status ${prev.status} to ${status}.`,
+          'INVALID_ORDER_TRANSITION',
+          'status',
+          409
+        );
+      }
+
+      const allowedTargets = ADMIN_ORDER_STATUS_TRANSITIONS[prev.status] || [];
+      if (!allowedTargets.includes(status)) {
+        throw new BusinessRuleError(
+          `Cannot transition order from ${prev.status} to ${status}.`,
+          'INVALID_ORDER_TRANSITION',
+          'status',
+          409
+        );
+      }
+
+      // Payment-state consistency: orders cannot enter fulfilment states while
+      // digital payment is still pending. Cash-on-delivery orders legitimately
+      // progress with paymentStatus PENDING (settled on handover).
+      if (POST_PAYMENT_ORDER_STATUSES.includes(status)) {
+        const isCod = prev.paymentMethod === 'CASH_ON_DELIVERY';
+        if (!isCod && prev.paymentStatus !== 'COMPLETED') {
+          throw new BusinessRuleError(
+            `Cannot move order to ${status}: digital payment has not been completed (paymentStatus=${prev.paymentStatus}). Complete payment via the payment provider first.`,
+            'PAYMENT_NOT_COMPLETED',
+            'status',
+            409
+          );
+        }
+      }
     }
 
     const updated = await prisma.$transaction(async (tx) => {

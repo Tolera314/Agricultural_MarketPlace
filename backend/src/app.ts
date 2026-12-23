@@ -1,5 +1,6 @@
-import express, { type Request, type Response, type NextFunction } from 'express';
+import express, { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import cors from 'cors';
+import helmetImport from 'helmet';
 import './config/env.js';
 
 import authRouter from './routes/auth.routes.js';
@@ -29,8 +30,25 @@ import prisma from './config/prisma.js';
 import { getPlatformSettings } from './services/governance.service.js';
 import { ForbiddenError } from './utils/errors.js';
 
+// helmet 8.x ships dual ESM/CJS typings; ts-node's resolver types the default
+// import as the module namespace, so narrow it to the callable middleware form.
+const helmet = helmetImport as unknown as (options?: {
+  contentSecurityPolicy?: false;
+  crossOriginEmbedderPolicy?: false;
+}) => RequestHandler;
+
 const app = express();
 app.set('trust proxy', 1);
+
+// Baseline security headers. Content-Security-Policy and Cross-Origin-Embedder-
+// Policy are disabled here: this service is a JSON API, and the dynamic CSP +
+// COOP/CORP headers below are managed explicitly for the Chapa checkout flow.
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginEmbedderPolicy: false,
+  })
+);
 
 // Security and CORS middleware: Dynamically resolve allowed origins from FRONTEND_URL and environment
 const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');

@@ -531,6 +531,120 @@ async function runDeliveryTests() {
       Authorization: `Bearer ${worker1Token}`,
     }, { availability: 'ONLINE' });
 
+    // =========================================================================
+    // C5: Payment-gated dispatch enforcement
+    // =========================================================================
+
+    // 19. Unpaid Chapa order cannot be dispatched (service-level)
+    const unpaidChapaOrder = await prisma.order.create({
+      data: {
+        buyerId: (await prisma.user.findFirst({ where: { role: 'BUYER' } }))!.id,
+        tradeType: 'LOCAL',
+        status: 'PENDING_PAYMENT',
+        deliveryAddress: 'Bole, Addis Ababa',
+        deliveryLatitude: 9.0,
+        deliveryLongitude: 38.75,
+        productSubtotal: 100,
+        deliveryFee: 50,
+        platformCommission: 5,
+        totalAmount: 155,
+        paymentMethod: 'CHAPA',
+        paymentStatus: 'PENDING',
+      },
+    });
+
+    let unpaidDispatchErr: any = null;
+    try {
+      await dispatchOrder(unpaidChapaOrder.id, { broadcastRadiusKm: 50, allowStaleLocations: true });
+    } catch (err: any) {
+      unpaidDispatchErr = err;
+    }
+    assert(
+      unpaidDispatchErr?.status === 409,
+      '19. Unpaid Chapa order dispatch rejected with 409 (payment not completed)'
+    );
+    const unpaidJobExists = await prisma.deliveryJob.findFirst({ where: { orderId: unpaidChapaOrder.id } });
+    assert(!unpaidJobExists, '19b. No delivery job/broadcast created for unpaid order');
+
+    // 20. Paid Chapa order dispatches successfully
+    const paidChapaOrder = await prisma.order.create({
+      data: {
+        buyerId: unpaidChapaOrder.buyerId,
+        tradeType: 'LOCAL',
+        status: 'CONFIRMED',
+        deliveryAddress: 'Bole, Addis Ababa',
+        deliveryLatitude: 9.0,
+        deliveryLongitude: 38.75,
+        productSubtotal: 100,
+        deliveryFee: 50,
+        platformCommission: 5,
+        totalAmount: 155,
+        paymentMethod: 'CHAPA',
+        paymentStatus: 'COMPLETED',
+        confirmedAt: new Date(),
+      },
+    });
+
+    const paidDispatch = await dispatchOrder(paidChapaOrder.id, {
+      broadcastRadiusKm: 50,
+      expirySeconds: 60,
+      allowStaleLocations: true,
+    });
+    assert(
+      Boolean(paidDispatch.jobId),
+      '20. Fully paid Chapa order dispatches successfully'
+    );
+
+    // Cleanup paid-dispatch artifacts
+    await prisma.deliveryOffer.deleteMany({ where: { jobId: paidDispatch.jobId } });
+    await prisma.deliveryJob.deleteMany({ where: { id: paidDispatch.jobId } });
+    await prisma.notification.deleteMany({
+      where: { type: 'DELIVERY_OFFER', metadata: { path: ['jobId'], equals: paidDispatch.jobId } },
+    });
+    await prisma.order.delete({ where: { id: paidChapaOrder.id } });
+    await prisma.order.delete({ where: { id: unpaidChapaOrder.id } });
+
+    // 21. COD order with PENDING payment still dispatches (pay on delivery)
+    //     Covered by createAndDispatchTestOrder in Test 4 (COD + PENDING).
+    const codDispatchOrder = await prisma.order.create({
+      data: {
+        buyerId: unpaidChapaOrder.buyerId,
+        tradeType: 'LOCAL',
+        status: 'CONFIRMED',
+        deliveryAddress: 'Bole, Addis Ababa',
+        deliveryLatitude: 9.0,
+        deliveryLongitude: 38.75,
+        productSubtotal: 100,
+        deliveryFee: 50,
+        platformCommission: 5,
+        totalAmount: 155,
+        paymentMethod: 'CASH_ON_DELIVERY',
+        paymentStatus: 'PENDING',
+        confirmedAt: new Date(),
+      },
+    });
+    const codDispatch = await dispatchOrder(codDispatchOrder.id, {
+      broadcastRadiusKm: 50,
+      expirySeconds: 60,
+      allowStaleLocations: true,
+    });
+    assert(Boolean(codDispatch.jobId), '21. COD order with PENDING payment dispatches (cash on delivery)');
+    await prisma.deliveryOffer.deleteMany({ where: { jobId: codDispatch.jobId } });
+    await prisma.deliveryJob.deleteMany({ where: { id: codDispatch.jobId } });
+    await prisma.order.delete({ where: { id: codDispatchOrder.id } });
+
+    // 22. Dispatch endpoint is admin-only: DELIVERY_WORKER gets 403
+    const dispatchResWorker = await makeRequest(
+      server,
+      'POST',
+      `/api/worker/dispatch/${unpaidChapaOrder.id}`,
+      { Authorization: `Bearer ${worker1Token}` }
+    );
+    assert(
+      dispatchResWorker.status === 403,
+      '22. DELIVERY_WORKER cannot invoke dispatch endpoint (403, admin-only)'
+    );
+
   } catch (err) {
     console.error('Test execution error:', err);
     failed++;
