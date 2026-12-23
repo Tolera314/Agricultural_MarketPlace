@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Headphones,
   ChevronRight,
+  Tags,
   X,
 } from 'lucide-react';
 
@@ -34,6 +35,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { nameKey: 'admin.nav.dashboard', href: '/dashboard/admin', icon: LayoutDashboard },
   { nameKey: 'admin.nav.productManagement', href: '/dashboard/admin/products', icon: Package },
+  { nameKey: 'admin.nav.categories', href: '/dashboard/admin/categories', icon: Tags },
   { nameKey: 'nav.farmers', href: '/dashboard/admin/farmers', icon: Users },
   { nameKey: 'admin.nav.buyers', href: '/dashboard/admin/buyers', icon: ShoppingBag },
   { nameKey: 'admin.nav.deliveryWorkers', href: '/dashboard/admin/workers', icon: Truck },

@@ -112,6 +112,7 @@ export const OM_DICTIONARY: TranslationDictionary = {
   'common.closeMenu': 'Tarree cufi',
   'admin.nav.dashboard': 'Daashboordii',
   'admin.nav.productManagement': 'Bulchiinsa Oomishaa',
+  'admin.nav.categories': 'Gosa Oomishaa',
   'admin.nav.buyers': 'Bitaa',
   'admin.nav.deliveryWorkers': 'Hojjettoota Geejjibsaa',
   'admin.nav.orders': 'Ajajaa',

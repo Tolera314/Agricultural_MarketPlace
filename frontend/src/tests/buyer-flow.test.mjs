@@ -362,3 +362,81 @@ test('Landing Hero multi-product trends, CommunityImpact (#about / Our Impact), 
   assert.match(ctaHtml, /Learn More/);
   assert.match(ctaHtml, /href="\/about"/);
 });
+
+test('CategoryManagementPanel, ShopByCategory, and Header render category governance and navigation links', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime.js');
+  const { PathnameContext } = await import('next/dist/shared/lib/hooks-client-context.shared-runtime.js');
+  const { AuthProvider } = await import('../context/AuthContext.tsx');
+  const { CartProvider } = await import('../context/CartContext.tsx');
+  const { LanguageProvider } = await import('../context/LanguageContext.tsx');
+  const { ThemeProvider } = await import('../context/ThemeContext.tsx');
+  const { CategoryManagementPanel } = await import('../components/admin/CategoryManagementPanel.tsx');
+  const { ShopByCategory } = await import('../components/landing/ShopByCategory.tsx');
+  const { Header } = await import('../components/layout/Header.tsx');
+
+  const adminHtml = renderToStaticMarkup(
+    React.createElement(CategoryManagementPanel, { mode: 'admin' })
+  );
+  assert.match(adminHtml, /Marketplace Categories/);
+  assert.match(adminHtml, /Add Category/);
+  assert.match(adminHtml, /Active Storefront/);
+
+  const superHtml = renderToStaticMarkup(
+    React.createElement(CategoryManagementPanel, { mode: 'superadmin' })
+  );
+  assert.match(superHtml, /Marketplace Categories/);
+  assert.match(superHtml, /Live Active Listings/);
+
+  const shopCategoryHtml = renderToStaticMarkup(
+    React.createElement(ShopByCategory, {
+      selectedCategory: 'all',
+      onSelectCategory: () => {},
+    })
+  );
+  assert.match(shopCategoryHtml, /Shop by Category/);
+  assert.match(shopCategoryHtml, /Open Marketplace Sidebar/);
+  assert.match(shopCategoryHtml, /href="\/products"/);
+
+  const mockRouter = {
+    back: () => {},
+    forward: () => {},
+    refresh: () => {},
+    push: () => {},
+    replace: () => {},
+    prefetch: () => Promise.resolve(),
+  };
+
+  const headerHtml = renderToStaticMarkup(
+    React.createElement(
+      AppRouterContext.Provider,
+      { value: mockRouter },
+      React.createElement(
+        PathnameContext.Provider,
+        { value: '/about' },
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(
+            AuthProvider,
+            null,
+            React.createElement(
+              LanguageProvider,
+              null,
+              React.createElement(
+                CartProvider,
+                null,
+                React.createElement(Header, {})
+              )
+            )
+          )
+        )
+      )
+    )
+  );
+  assert.match(headerHtml, /AgriMarket/);
+  assert.match(headerHtml, /Marketplace/);
+  assert.match(headerHtml, /Farmers/);
+  assert.match(headerHtml, /About/);
+});

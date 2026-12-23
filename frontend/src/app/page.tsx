@@ -26,7 +26,7 @@ export default function Home() {
   const [overview, setOverview] = useState<PublicMarketplaceOverview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('vegetables');
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
   useEffect(() => {
     let active = true;

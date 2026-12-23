@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
   Package,
   Search,
@@ -85,13 +86,22 @@ export default function AdminProductsPage() {
           </p>
         </div>
 
-        <button
-          onClick={fetchProducts}
-          className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-xs font-semibold text-[#142E24] dark:text-[#E2EAE5] hover:border-[#10B981] transition-all"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/dashboard/admin/categories"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] transition-all"
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>Manage Categories</span>
+          </Link>
+          <button
+            onClick={fetchProducts}
+            className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-xs font-semibold text-[#142E24] dark:text-[#E2EAE5] hover:border-[#10B981] transition-all cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {actionMessage && (

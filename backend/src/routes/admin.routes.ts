@@ -28,6 +28,12 @@ import {
   moderateReportAction,
   moderateReviewAction,
 } from '../controllers/admin.controller.js';
+import {
+  handleListCategories,
+  handleCreateCategory,
+  handleUpdateCategory,
+  handleDeleteCategory,
+} from '../controllers/category.controller.js';
 
 const router = Router();
 
@@ -40,6 +46,12 @@ router.get('/dashboard', getDashboardOverview);
 // Products Moderation
 router.get('/products', getProducts);
 router.patch('/products/:id/status', updateProductStatus);
+
+// Marketplace Categories Management (Shared with SuperAdmin)
+router.get('/categories', handleListCategories);
+router.post('/categories', handleCreateCategory);
+router.patch('/categories/:id', handleUpdateCategory);
+router.delete('/categories/:id', handleDeleteCategory);
 
 // Farmers Administration
 router.get('/farmers', getFarmers);

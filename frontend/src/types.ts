@@ -31,7 +31,7 @@ export interface Farmer {
 export interface Product {
   id: string;
   name: string;
-  category: 'vegetables' | 'fruits' | 'grains' | 'legumes' | 'dairy' | 'specialty';
+  category: string;
   farmerId: string;
   farmerName: string;
   farmName: string;

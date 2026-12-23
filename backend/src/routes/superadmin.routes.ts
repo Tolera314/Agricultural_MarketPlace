@@ -27,6 +27,12 @@ import {
   getDatabaseHealth,
   triggerBackup,
 } from '../controllers/superadmin.controller.js';
+import {
+  handleListCategories,
+  handleCreateCategory,
+  handleUpdateCategory,
+  handleDeleteCategory,
+} from '../controllers/category.controller.js';
 
 const router = Router();
 
@@ -56,6 +62,12 @@ router.get('/markets', getMarketsAndCities);
 router.post('/cities', createCity);
 router.post('/markets', createMarket);
 router.patch('/markets/:id', updateMarket);
+
+// 4b. Marketplace Categories Management (Unified with Admin)
+router.get('/categories', handleListCategories);
+router.post('/categories', handleCreateCategory);
+router.patch('/categories/:id', handleUpdateCategory);
+router.delete('/categories/:id', handleDeleteCategory);
 
 // 5. Intercity Trading Routes
 router.get('/routes', getIntercityRoutes);
