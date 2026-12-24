@@ -1,10 +1,11 @@
 /**
- * Notification Service for AgriMarket
- * Handles transactional Emails via Brevo (Sendinblue) and SMS via Geez SMS / Ethio Telecom.
- * Implements fallback mock logging for local development when credentials are not supplied.
+ * Notification Service for AgriMarket Ethiopia
+ * Handles transactional Emails via Brevo REST API v3, SMS via Geez SMS,
+ * and persistent IN_APP notifications respecting user and platform governance settings.
  */
 
 import prisma from '../config/prisma.js';
+import { getCleanEnv, getFrontendUrl } from '../config/env.js';
 import { getPlatformSettings } from './governance.service.js';
 
 interface SendEmailParams {
@@ -12,6 +13,8 @@ interface SendEmailParams {
   name?: string;
   subject: string;
   htmlContent: string;
+  textContent?: string;
+  tags?: string[];
 }
 
 interface SendSMSParams {
@@ -19,53 +22,195 @@ interface SendSMSParams {
   message: string;
 }
 
+const REQUEST_TIMEOUT_MS = 10_000;
+const BASIC_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function normalizeEthiopianSmsPhone(rawPhone: string): string {
+  const digitsOnly = String(rawPhone || '').replace(/[\s\-+()]/g, '');
+  if (!digitsOnly) return '';
+  if (digitsOnly.startsWith('00251')) return digitsOnly.slice(2);
+  if (digitsOnly.startsWith('251')) return digitsOnly;
+  if (digitsOnly.startsWith('09') || digitsOnly.startsWith('07')) {
+    return `251${digitsOnly.slice(1)}`;
+  }
+  if ((digitsOnly.startsWith('9') || digitsOnly.startsWith('7')) && digitsOnly.length === 9) {
+    return `251${digitsOnly}`;
+  }
+  return digitsOnly;
+}
+
+export function resolveLogisticsActionPath(type: string, role?: string | null): string {
+  const upperType = String(type || '').toUpperCase();
+  const upperRole = String(role || '').toUpperCase();
+
+  if (upperRole === 'FARMER') {
+    if (upperType.includes('WITHDRAWAL') || upperType.includes('PAYOUT')) {
+      return '/dashboard/farmer/earnings';
+    }
+    if (upperType.includes('PICKUP') || upperType.includes('DELIVERY') || upperType.includes('SHIPMENT')) {
+      return '/dashboard/farmer/deliveries';
+    }
+    return '/dashboard/farmer/orders';
+  }
+
+  if (upperRole === 'DELIVERY_WORKER') {
+    if (upperType.includes('SHIPMENT') || upperType.includes('CORRIDOR')) {
+      return '/dashboard/worker?tab=intercity';
+    }
+    return '/dashboard/worker?tab=deliveries';
+  }
+
+  if (upperRole === 'BUYER') {
+    return '/dashboard/buyer?tab=orders';
+  }
+
+  return '/dashboard';
+}
+
+function buildBrandedEmailHtml(options: {
+  badge?: string;
+  title: string;
+  bodyHtml: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  accentColor?: string;
+  footerNote?: string;
+}): string {
+  const accent = options.accentColor || '#075C3B';
+  const safeTitle = escapeHtml(options.title);
+  const safeBadge = options.badge ? escapeHtml(options.badge) : '';
+  const safeCtaLabel = options.ctaLabel ? escapeHtml(options.ctaLabel) : '';
+  const safeCtaUrl = options.ctaUrl ? escapeHtml(options.ctaUrl) : '';
+  const footerNote = options.footerNote
+    ? escapeHtml(options.footerNote)
+    : 'Need help? Contact AgriMarket support at support@agrimarket.et.';
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle}</title>
+</head>
+<body style="margin:0;padding:24px;background-color:#F4F7F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#1F2937;">
+  <div style="max-width:600px;margin:0 auto;background-color:#FFFFFF;border:1px solid #DCE7E0;border-radius:16px;overflow:hidden;">
+    <div style="background-color:#075C3B;padding:20px 24px;text-align:center;">
+      <div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:0.2px;">AgriMarket Ethiopia</div>
+      <div style="font-size:12px;color:#D1FAE5;margin-top:4px;">Direct Farm-to-Buyer Marketplace</div>
+    </div>
+    <div style="padding:28px 24px;">
+      ${
+        safeBadge
+          ? `<div style="display:inline-block;background-color:#E8F5E9;color:${accent};font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;margin-bottom:12px;text-transform:uppercase;letter-spacing:0.5px;">${safeBadge}</div>`
+          : ''
+      }
+      <h1 style="margin:0 0 14px 0;font-size:20px;font-weight:800;color:#111827;line-height:1.3;">${safeTitle}</h1>
+      <div style="font-size:14px;line-height:1.6;color:#374151;">
+        ${options.bodyHtml}
+      </div>
+      ${
+        safeCtaLabel && safeCtaUrl
+          ? `<div style="text-align:center;margin:28px 0 12px 0;">
+               <a href="${safeCtaUrl}" style="display:inline-block;background-color:${accent};color:#FFFFFF;padding:13px 28px;border-radius:10px;font-size:14px;font-weight:700;text-decoration:none;">
+                 ${safeCtaLabel}
+               </a>
+             </div>
+             <p style="margin:8px 0 0 0;font-size:11px;color:#6B7280;text-align:center;word-break:break-all;">
+               Or open: <a href="${safeCtaUrl}" style="color:${accent};text-decoration:underline;">${safeCtaUrl}</a>
+             </p>`
+          : ''
+      }
+    </div>
+    <div style="background-color:#F9FAFB;border-top:1px solid #E5E7EB;padding:16px 24px;text-align:center;font-size:11px;color:#6B7280;line-height:1.5;">
+      <div>${footerNote}</div>
+      <div style="margin-top:4px;color:#9CA3AF;">&copy; ${new Date().getFullYear()} AgriMarket Ethiopia. All rights reserved.</div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
 export class NotificationService {
   private static get brevoApiKey(): string {
-    return process.env.BREVO_API_KEY || '';
+    return getCleanEnv(process.env.BREVO_API_KEY);
   }
 
   private static get brevoSenderEmail(): string {
-    return process.env.BREVO_SENDER_EMAIL || 'tolefayiss@gmail.com';
+    return getCleanEnv(process.env.BREVO_SENDER_EMAIL, 'tolefayiss@gmail.com');
   }
 
   private static get brevoSenderName(): string {
-    return process.env.BREVO_SENDER_NAME || 'AgriMarket Ethiopia';
-  }
-
-  private static get frontendUrl(): string {
-    return (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '');
-  }
-
-  private static get geezSmsToken(): string {
-    return process.env.GEEZ_SMS_TOKEN || '';
-  }
-
-  private static get geezSmsSenderId(): string {
-    return process.env.GEEZ_SMS_SENDER_ID || 'AgriMarket';
-  }
-
-  private static get ethioTelecomKey(): string {
-    return process.env.ETHIO_TELECOM_SMS_API_KEY || '';
+    return getCleanEnv(process.env.BREVO_SENDER_NAME, 'AgriMarket Ethiopia');
   }
 
   /**
-   * Send Email via Brevo REST API v3
+   * Always resolves hosted web URL from `.env` `FRONTEND_URL` (avoiding dead localhost links in external emails/SMS).
    */
-  public static async sendEmail(params: SendEmailParams): Promise<{ success: boolean; messageId?: string; mocked?: boolean }> {
-    const { to, name, subject, htmlContent } = params;
+  public static get frontendUrl(): string {
+    return getFrontendUrl({ preferHosted: true });
+  }
+
+  private static get geezSmsToken(): string {
+    return getCleanEnv(process.env.GEEZ_SMS_TOKEN);
+  }
+
+  private static get geezSmsSenderId(): string {
+    return getCleanEnv(process.env.GEEZ_SMS_SENDER_ID, 'AgriMarket');
+  }
+
+  private static get ethioTelecomKey(): string {
+    return getCleanEnv(process.env.ETHIO_TELECOM_SMS_API_KEY);
+  }
+
+  /**
+   * Send transactional Email via Brevo REST API v3
+   */
+  public static async sendEmail(
+    params: SendEmailParams
+  ): Promise<{ success: boolean; messageId?: string; mocked?: boolean; error?: string }> {
+    const recipient = String(params.to || '').trim();
+    const { name, subject, htmlContent, textContent, tags } = params;
+
+    if (!BASIC_EMAIL_REGEX.test(recipient)) {
+      console.warn('[Brevo Skipped] Invalid recipient email address.');
+      return { success: false, mocked: false, error: 'INVALID_RECIPIENT' };
+    }
 
     const apiKey = this.brevoApiKey;
     const senderEmail = this.brevoSenderEmail;
     const senderName = this.brevoSenderName;
 
+    if (!BASIC_EMAIL_REGEX.test(senderEmail)) {
+      console.error('[Brevo Error] Invalid BREVO_SENDER_EMAIL configuration.');
+      return { success: false, mocked: false, error: 'INVALID_SENDER' };
+    }
+
     if (!apiKey) {
       console.log(`\n======================================================`);
-      console.log(`[Brevo Email Mock] To: ${name ? `${name} <${to}>` : to}`);
+      console.log(`[Brevo Email Mock] To: ${name ? `${name} <${recipient}>` : recipient}`);
       console.log(`[Brevo Email Mock] Subject: ${subject}`);
-      console.log(`[Brevo Email Mock] Preview: ${htmlContent.replace(/<[^>]+>/g, ' ').slice(0, 150)}...`);
+      console.log(
+        `[Brevo Email Mock] Preview: ${(textContent || htmlContent.replace(/<[^>]+>/g, ' ')).slice(0, 160)}...`
+      );
       console.log(`======================================================\n`);
       return { success: true, messageId: `mock-brevo-${Date.now()}`, mocked: true };
     }
+
+    const plainTextFallback =
+      textContent ||
+      htmlContent
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
@@ -81,101 +226,144 @@ export class NotificationService {
               name: senderName,
               email: senderEmail,
             },
+            replyTo: {
+              name: senderName,
+              email: senderEmail,
+            },
             to: [
               {
-                email: to,
-                name: name || to,
+                email: recipient,
+                name: (name || recipient).trim(),
               },
             ],
             subject,
             htmlContent,
+            textContent: plainTextFallback,
+            ...(tags && tags.length > 0 ? { tags } : {}),
           }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
 
-        const data = await response.json().catch(() => ({}));
+        const data = (await response.json().catch(() => ({}))) as Record<string, any>;
         if (!response.ok) {
-          if (response.status >= 500 && attempt === 1) {
+          if ((response.status >= 500 || response.status === 429 || response.status === 408) && attempt === 1) {
             await new Promise((r) => setTimeout(r, 250));
             continue;
           }
-          console.error('[Brevo Error]', response.status, data);
-          return { success: false, mocked: false };
+          console.error('[Brevo Error]', response.status, data?.code || data?.message || 'Send failed');
+          return {
+            success: false,
+            mocked: false,
+            error: typeof data?.message === 'string' ? data.message : `HTTP ${response.status}`,
+          };
         }
 
-        console.log(`[Brevo Email Sent] To: ${to}, Sender: ${senderEmail}, MessageId: ${(data as any)?.messageId}`);
-        return { success: true, messageId: (data as any)?.messageId, mocked: false };
-      } catch (err) {
+        console.log(
+          `[Brevo Email Sent] To: ${recipient}, Sender: ${senderEmail}, MessageId: ${data?.messageId || 'ok'}`
+        );
+        return {
+          success: true,
+          ...(typeof data?.messageId === 'string' ? { messageId: data.messageId } : {}),
+          mocked: false,
+        };
+      } catch (err: any) {
         if (attempt === 1) {
           await new Promise((r) => setTimeout(r, 250));
           continue;
         }
-        console.error('[Brevo Exception]', err);
-        return { success: false, mocked: false };
+        console.error('[Brevo Exception]', err?.message || err);
+        return { success: false, mocked: false, error: err?.message || 'BREVO_NETWORK_ERROR' };
       }
     }
-    return { success: false, mocked: false };
+    return { success: false, mocked: false, error: 'BREVO_SEND_FAILED' };
   }
 
   /**
-   * Send SMS via Geez SMS / Ethio Telecom
+   * Send transactional SMS via Geez SMS API
    */
-  public static async sendSMS(params: SendSMSParams): Promise<{ success: boolean; mocked?: boolean }> {
-    const { phone, message } = params;
+  public static async sendSMS(
+    params: SendSMSParams
+  ): Promise<{ success: boolean; mocked?: boolean; error?: string }> {
+    const cleanPhone = normalizeEthiopianSmsPhone(params.phone);
+    const message = String(params.message || '').trim();
 
-    // Clean phone number: format to Ethiopian standard e.g. 09... or 2519...
-    const cleanPhone = phone.replace(/[\s\-+()]/g, '');
+    if (!cleanPhone || cleanPhone.length < 9 || !message) {
+      console.warn('[Geez SMS Skipped] Missing valid recipient phone number or message body.');
+      return { success: false, mocked: false, error: 'INVALID_SMS_PARAMS' };
+    }
 
-    if (!this.geezSmsToken && !this.ethioTelecomKey) {
+    const token = this.geezSmsToken;
+    const ethioKey = this.ethioTelecomKey;
+    const senderId = this.geezSmsSenderId;
+
+    if (!token && !ethioKey) {
       console.log(`\n======================================================`);
-      console.log(`[Geez / Ethio SMS Mock] Recipient: ${phone} (${cleanPhone})`);
-      console.log(`[Geez / Ethio SMS Mock] Message: ${message}`);
+      console.log(`[Geez SMS Mock] Recipient: ***${cleanPhone.slice(-4)}`);
+      console.log(`[Geez SMS Mock] Message: ${message}`);
       console.log(`======================================================\n`);
       return { success: true, mocked: true };
     }
 
+    if (!token && ethioKey) {
+      console.warn(
+        '[SMS Config Warning] ETHIO_TELECOM_SMS_API_KEY is set without a GEEZ_SMS_TOKEN; configure GEEZ_SMS_TOKEN for live SMS delivery.'
+      );
+      return { success: false, mocked: false, error: 'GEEZ_SMS_TOKEN_MISSING' };
+    }
+
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        // Geez SMS Ethiopian API integration
-        if (this.geezSmsToken) {
-          const response = await fetch('https://api.geezsms.com/api/v1/sms/send', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              token: this.geezSmsToken,
-              phone: cleanPhone,
-              msg: message,
-              shortcode_id: this.geezSmsSenderId,
-            }),
-          });
+        const response = await fetch('https://api.geezsms.com/api/v1/sms/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            token,
+            phone: cleanPhone,
+            msg: message,
+            ...(senderId ? { shortcode_id: senderId } : {}),
+          }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
 
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) {
-            if (response.status >= 500 && attempt === 1) {
-              await new Promise((r) => setTimeout(r, 250));
-              continue;
-            }
-            console.error('[Geez SMS Error]', data);
-            return { success: false, mocked: false };
+        const data = (await response.json().catch(() => ({}))) as Record<string, any>;
+        const gatewayRejected =
+          data?.error === true ||
+          data?.ack === false ||
+          String(data?.status || '').toLowerCase() === 'error';
+
+        if (!response.ok || gatewayRejected) {
+          if ((response.status >= 500 || response.status === 429 || response.status === 408) && attempt === 1) {
+            await new Promise((r) => setTimeout(r, 250));
+            continue;
           }
-          return { success: true, mocked: false };
+          console.error('[Geez SMS Error]', response.status, data?.msg || data?.message || 'Send failed');
+          return {
+            success: false,
+            mocked: false,
+            error: typeof data?.msg === 'string' ? data.msg : `HTTP ${response.status}`,
+          };
         }
 
+        console.log(`[Geez SMS Sent] Recipient: ***${cleanPhone.slice(-4)}`);
         return { success: true, mocked: false };
-      } catch (err) {
+      } catch (err: any) {
         if (attempt === 1) {
           await new Promise((r) => setTimeout(r, 250));
           continue;
         }
-        console.error('[SMS Exception]', err);
-        return { success: false, mocked: false };
+        console.error('[Geez SMS Exception]', err?.message || err);
+        return { success: false, mocked: false, error: err?.message || 'GEEZ_NETWORK_ERROR' };
       }
     }
-    return { success: false, mocked: false };
+    return { success: false, mocked: false, error: 'GEEZ_SMS_FAILED' };
   }
 
   /**
-   * Send OTP Verification Code
-   * Rule: Send via email if and only if user provided an email; otherwise send via SMS.
+   * Send OTP Verification Code.
+   * Rule: Send via email if user provided an email; otherwise send via SMS.
    */
   public static async sendOTPVerification(user: {
     phone: string;
@@ -184,54 +372,42 @@ export class NotificationService {
     otpCode: string;
   }): Promise<{ channel: 'EMAIL' | 'SMS'; recipient: string }> {
     const { phone, email, fullName, otpCode } = user;
+    const frontendUrl = this.frontendUrl;
 
-    if (email && email.trim().length > 0) {
-      const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px; background-color: #ffffff;">
-          <div style="text-align: center; margin-bottom: 24px;">
-            <div style="display: inline-block; background-color: #E8F5E9; padding: 12px; border-radius: 50%; margin-bottom: 8px;">
-              <span style="font-size: 28px; color: #10B981;">🌱</span>
-            </div>
-            <h1 style="color: #075C3B; margin: 0; font-size: 24px; font-weight: 800;">AgriMarket Ethiopia</h1>
-            <p style="color: #4B5563; font-size: 13px; margin-top: 4px;">Direct Farm-to-Buyer Marketplace</p>
+    if (email && BASIC_EMAIL_REGEX.test(email.trim())) {
+      const cleanEmail = email.trim();
+      const verifyUrl = `${frontendUrl}/verify-otp`;
+      const bodyHtml = `
+        <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+        <p style="margin:0 0 16px 0;">Thank you for registering with AgriMarket Ethiopia. Enter the 6-digit verification code below to activate your account:</p>
+        <div style="margin:24px 0;text-align:center;">
+          <div style="display:inline-block;background-color:#F0FDF4;border:2px dashed #059669;padding:16px 36px;border-radius:12px;">
+            <span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#047857;font-family:monospace;">${escapeHtml(otpCode)}</span>
           </div>
-          
-          <h2 style="color: #111827; font-size: 18px; font-weight: 700; margin-bottom: 12px;">Verify Your Account</h2>
-          <p style="color: #374151; font-size: 14px; line-height: 1.5;">
-            Hello <strong>${fullName}</strong>,<br/>
-            Thank you for signing up for AgriMarket. Please use the 6-digit verification code below to verify your account:
-          </p>
-          
-          <div style="margin: 28px 0; text-align: center;">
-            <div style="display: inline-block; background-color: #F0FDF4; border: 2px dashed #059669; padding: 16px 36px; border-radius: 12px;">
-              <span style="font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #047857;">${otpCode}</span>
-            </div>
-          </div>
-          
-          <p style="color: #6B7280; font-size: 13px; line-height: 1.4;">
-            ⏱ This code is valid for <strong>15 minutes</strong>.<br/>
-            🔒 If you did not create an account on AgriMarket, please ignore this email.
-          </p>
-          
-          <hr style="border: none; border-top: 1px solid #E5E7EB; margin: 24px 0;" />
-          
-          <p style="text-align: center; color: #9CA3AF; font-size: 11px;">
-            © ${new Date().getFullYear()} AgriMarket Ethiopia. All rights reserved.
-          </p>
         </div>
+        <p style="margin:0;color:#6B7280;font-size:13px;">
+          This code expires in <strong>15 minutes</strong>. If you did not create an AgriMarket account, you can safely ignore this message.
+        </p>
       `;
 
       await this.sendEmail({
-        to: email.trim(),
+        to: cleanEmail,
         name: fullName,
         subject: `Your AgriMarket Verification Code: ${otpCode}`,
-        htmlContent,
+        htmlContent: buildBrandedEmailHtml({
+          badge: 'Account Verification',
+          title: 'Verify Your Account',
+          bodyHtml,
+          ctaLabel: 'Open Verification Page',
+          ctaUrl: verifyUrl,
+        }),
+        textContent: `Hello ${fullName}, your AgriMarket verification code is ${otpCode} (valid for 15 minutes). Complete verification at: ${verifyUrl}`,
+        tags: ['otp-verification'],
       });
 
-      return { channel: 'EMAIL', recipient: email.trim() };
+      return { channel: 'EMAIL', recipient: cleanEmail };
     }
 
-    // Otherwise: Send via SMS (Ethio Telecom / Geez SMS)
     const smsMessage = `AgriMarket: Your verification code is ${otpCode}. Valid for 15 minutes. Never share this code with anyone.`;
     await this.sendSMS({
       phone,
@@ -251,47 +427,34 @@ export class NotificationService {
   }): Promise<void> {
     const { phone, email, fullName } = user;
     const frontendUrl = this.frontendUrl;
+    const dashboardUrl = `${frontendUrl}/dashboard`;
 
-    if (email && email.trim().length > 0) {
-      const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px; background-color: #ffffff;">
-          <div style="text-align: center; margin-bottom: 24px;">
-            <div style="display: inline-block; background-color: #E8F5E9; padding: 12px; border-radius: 50%; margin-bottom: 8px;">
-              <span style="font-size: 28px;">🌾</span>
-            </div>
-            <h1 style="color: #075C3B; margin: 0; font-size: 24px; font-weight: 800;">Welcome to AgriMarket!</h1>
-          </div>
-          
-          <p style="color: #374151; font-size: 14px; line-height: 1.6;">
-            Hello <strong>${fullName}</strong>,<br/>
-            Your account has been verified successfully! You are now part of Ethiopia's direct agricultural marketplace connecting farmers, buyers, and local couriers.
-          </p>
-          
-          <div style="text-align: center; margin: 28px 0;">
-            <a href="${frontendUrl}/dashboard" style="background-color: #059669; color: #ffffff; padding: 14px 28px; border-radius: 10px; font-weight: bold; text-decoration: none; display: inline-block;">
-              Go to Your Dashboard
-            </a>
-          </div>
-          
-          <p style="color: #6B7280; font-size: 12px; line-height: 1.4;">
-            Need help? Contact our support team anytime at support@agrimarket.et.
-          </p>
-        </div>
+    if (email && BASIC_EMAIL_REGEX.test(email.trim())) {
+      const bodyHtml = `
+        <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+        <p style="margin:0 0 12px 0;">Your account has been verified successfully. Welcome to Ethiopia's direct agricultural marketplace connecting verified farmers, buyers, and local/inter-city couriers.</p>
       `;
 
       await this.sendEmail({
         to: email.trim(),
         name: fullName,
-        subject: `Welcome to AgriMarket, ${fullName}!`,
-        htmlContent,
+        subject: `Welcome to AgriMarket Ethiopia, ${fullName}!`,
+        htmlContent: buildBrandedEmailHtml({
+          badge: 'Account Active',
+          title: 'Welcome to AgriMarket Ethiopia',
+          bodyHtml,
+          ctaLabel: 'Go to Your Dashboard',
+          ctaUrl: dashboardUrl,
+        }),
+        textContent: `Welcome to AgriMarket Ethiopia, ${fullName}! Access your dashboard anytime at: ${dashboardUrl}`,
+        tags: ['welcome'],
       });
       return;
     }
 
-    // SMS Welcome
     await this.sendSMS({
       phone,
-      message: `Welcome to AgriMarket, ${fullName}! Your account has been verified. Discover fresh local produce and direct trade at: ${frontendUrl}`,
+      message: `Welcome to AgriMarket, ${fullName}! Your account is verified. Explore fresh harvests and direct trade at: ${frontendUrl}`,
     });
   }
 
@@ -308,7 +471,7 @@ export class NotificationService {
     const roleSlug = role === 'FARMER' ? 'farmer' : 'worker';
     const resumeUrl = `${frontendUrl}/onboarding/${roleSlug}?resume=true`;
 
-    const message = `AgriMarket: Hello ${fullName}, your ${role.toLowerCase()} application draft has been saved. Resume anytime at: ${resumeUrl}`;
+    const message = `AgriMarket: Hello ${fullName}, your ${role.toLowerCase()} onboarding draft is saved. Resume anytime at: ${resumeUrl}`;
     await this.sendSMS({
       phone,
       message,
@@ -331,6 +494,12 @@ export class NotificationService {
     const frontendUrl = this.frontendUrl;
     const roleTitle = role === 'FARMER' ? 'Farmer' : 'Delivery Courier';
     const roleSlug = role === 'FARMER' ? 'farmer' : 'worker';
+    const dashboardPath =
+      status === 'VERIFIED'
+        ? `/dashboard/${roleSlug}`
+        : `/dashboard/${roleSlug}/verification-status`;
+    const actionUrl = `${frontendUrl}${dashboardPath}`;
+
     const settings = await getPlatformSettings().catch(() => null);
     const inAppOk = settings ? settings.notifications.inAppEnabled : true;
     const smsOk = settings ? settings.notifications.smsEnabled : true;
@@ -353,61 +522,64 @@ export class NotificationService {
             channel: 'IN_APP',
             status: 'SENT',
             sentAt: new Date(),
-            metadata: { role, status, reason: reason || null },
+            metadata: { role, status, reason: reason || null, actionPath: dashboardPath, actionUrl },
           },
         })
-        .catch(() => {});
+        .catch((err) => console.warn('[Verification In-App Notification Error]', err?.message || err));
     }
 
     if (status === 'VERIFIED') {
-      const smsMessage = `AgriMarket: Congratulations ${fullName}! Your ${roleTitle} application has been APPROVED. You can now start ${role === 'FARMER' ? 'selling produce' : 'accepting delivery orders'} at ${frontendUrl}/dashboard/${roleSlug}`;
-      if (smsOk && phone) await this.sendSMS({ phone, message: smsMessage });
+      const smsMessage = `AgriMarket: Congratulations ${fullName}! Your ${roleTitle} application is APPROVED. Open dashboard: ${actionUrl}`;
+      if (smsOk && phone) {
+        await this.sendSMS({ phone, message: smsMessage });
+      }
 
-      if (emailOk && email && email.trim().length > 0) {
+      if (emailOk && email && BASIC_EMAIL_REGEX.test(email.trim())) {
         await this.sendEmail({
           to: email.trim(),
           name: fullName,
           subject: `Congratulations! Your AgriMarket ${roleTitle} Account is Verified`,
-          htmlContent: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px;">
-              <h2 style="color: #075C3B;">Congratulations ${fullName}!</h2>
-              <p style="color: #374151; font-size: 14px;">Your ${roleTitle} application has been approved by our verification team.</p>
-              <div style="margin: 20px 0;">
-                <a href="${frontendUrl}/dashboard/${roleSlug}" style="background-color: #059669; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">
-                  Access Your ${roleTitle} Dashboard
-                </a>
-              </div>
-            </div>
-          `,
+          htmlContent: buildBrandedEmailHtml({
+            badge: 'KYC Approved',
+            title: `Congratulations, ${fullName}!`,
+            bodyHtml: `<p style="margin:0;">Your <strong>${escapeHtml(roleTitle)}</strong> application has been approved by our verification team. You can now access full marketplace operations.</p>`,
+            ctaLabel: `Open ${roleTitle} Dashboard`,
+            ctaUrl: actionUrl,
+          }),
+          textContent: `Congratulations ${fullName}! Your ${roleTitle} account is approved. Access your dashboard: ${actionUrl}`,
+          tags: ['verification-approved'],
         });
       }
-    } else {
-      // REJECTED / CHANGES REQUESTED
-      const note = reason ? `Reason: "${reason}".` : 'Please check your submitted documents.';
-      const smsMessage = `AgriMarket: Hello ${fullName}, your ${roleTitle} application requires updates. ${note} Review at: ${frontendUrl}/dashboard/${roleSlug}/verification-status`;
-      if (smsOk && phone) await this.sendSMS({ phone, message: smsMessage });
+      return;
+    }
 
-      if (emailOk && email && email.trim().length > 0) {
-        await this.sendEmail({
-          to: email.trim(),
-          name: fullName,
-          subject: `Updates Required for Your AgriMarket ${roleTitle} Application`,
-          htmlContent: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px;">
-              <h2 style="color: #B91C1C;">Updates Required for Your Application</h2>
-              <p style="color: #374151; font-size: 14px;">Hello ${fullName}, our compliance team reviewed your submission and noted:</p>
-              <blockquote style="background-color: #FEF2F2; border-left: 4px solid #EF4444; padding: 12px; margin: 16px 0; color: #991B1B;">
-                ${reason || 'Document verification could not be completed. Please upload clearer document copies.'}
-              </blockquote>
-              <div style="margin: 20px 0;">
-                <a href="${frontendUrl}/dashboard/${roleSlug}/verification-status" style="background-color: #059669; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">
-                  Update Documents Now
-                </a>
-              </div>
-            </div>
+    const note = reason ? `Reason: "${reason}".` : 'Please review your submitted documents.';
+    const smsMessage = `AgriMarket: Hello ${fullName}, your ${roleTitle} application needs updates. ${note} Review: ${actionUrl}`;
+    if (smsOk && phone) {
+      await this.sendSMS({ phone, message: smsMessage });
+    }
+
+    if (emailOk && email && BASIC_EMAIL_REGEX.test(email.trim())) {
+      await this.sendEmail({
+        to: email.trim(),
+        name: fullName,
+        subject: `Updates Required for Your AgriMarket ${roleTitle} Application`,
+        htmlContent: buildBrandedEmailHtml({
+          badge: 'Action Required',
+          title: 'Updates Required for Your Application',
+          accentColor: '#B91C1C',
+          bodyHtml: `
+            <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>, our verification team reviewed your ${escapeHtml(roleTitle)} submission and noted:</p>
+            <blockquote style="background-color:#FEF2F2;border-left:4px solid #EF4444;padding:12px 14px;margin:16px 0;color:#991B1B;border-radius:6px;">
+              ${escapeHtml(reason || 'Document verification could not be completed. Please upload clearer document copies.')}
+            </blockquote>
           `,
-        });
-      }
+          ctaLabel: 'Update Documents Now',
+          ctaUrl: actionUrl,
+        }),
+        textContent: `Hello ${fullName}, your ${roleTitle} application requires updates. ${note} Update documents at: ${actionUrl}`,
+        tags: ['verification-rejected'],
+      });
     }
   }
 
@@ -421,43 +593,43 @@ export class NotificationService {
     otpCode: string;
   }): Promise<{ channel: 'EMAIL' | 'SMS'; recipient: string }> {
     const { phone, email, fullName, otpCode } = params;
+    const frontendUrl = this.frontendUrl;
+    const resetUrl = `${frontendUrl}/reset-password`;
 
-    if (email && email.trim().length > 0) {
-      const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px; background-color: #ffffff;">
-          <div style="text-align: center; margin-bottom: 24px;">
-            <div style="display: inline-block; background-color: #E8F5E9; padding: 12px; border-radius: 50%; margin-bottom: 8px;">
-              <span style="font-size: 28px;">🔐</span>
-            </div>
-            <h1 style="color: #075C3B; margin: 0; font-size: 24px; font-weight: 800;">Password Recovery Request</h1>
+    if (email && BASIC_EMAIL_REGEX.test(email.trim())) {
+      const cleanEmail = email.trim();
+      const bodyHtml = `
+        <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+        <p style="margin:0 0 16px 0;">We received a request to reset your AgriMarket password. Enter this single-use 6-digit code on the recovery screen:</p>
+        <div style="text-align:center;margin:24px 0;">
+          <div style="display:inline-block;background-color:#F0FDF4;border:2px dashed #059669;border-radius:12px;padding:16px 36px;">
+            <span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#047857;font-family:monospace;">${escapeHtml(otpCode)}</span>
           </div>
-          <p style="color: #374151; font-size: 14px; line-height: 1.6;">
-            Hello <strong>${fullName}</strong>,<br/>
-            We received a request to reset your AgriMarket account password. Use the single-use 6-digit verification code below:
-          </p>
-          <div style="text-align: center; margin: 28px 0;">
-            <div style="display: inline-block; background-color: #F0FDF4; border: 2px dashed #059669; border-radius: 12px; padding: 16px 36px;">
-              <span style="font-size: 32px; font-weight: 900; letter-spacing: 8px; color: #047857; font-family: monospace;">${otpCode}</span>
-            </div>
-          </div>
-          <p style="color: #6B7280; font-size: 13px; line-height: 1.5;">
-            This code expires in <strong>15 minutes</strong> and can only be used once. If you did not request a password reset, please ignore this email or reach out to support.
-          </p>
         </div>
+        <p style="margin:0;color:#6B7280;font-size:13px;">
+          This code expires in <strong>15 minutes</strong>. If you did not request a password reset, ignore this message or contact support.
+        </p>
       `;
 
       await this.sendEmail({
-        to: email.trim(),
+        to: cleanEmail,
         name: fullName,
         subject: `AgriMarket Password Reset Code: ${otpCode}`,
-        htmlContent,
+        htmlContent: buildBrandedEmailHtml({
+          badge: 'Password Recovery',
+          title: 'Reset Your Password',
+          bodyHtml,
+          ctaLabel: 'Open Password Reset Page',
+          ctaUrl: resetUrl,
+        }),
+        textContent: `Hello ${fullName}, your AgriMarket password reset code is ${otpCode} (valid for 15 minutes). Reset at: ${resetUrl}`,
+        tags: ['password-reset-otp'],
       });
 
-      return { channel: 'EMAIL', recipient: email.trim() };
+      return { channel: 'EMAIL', recipient: cleanEmail };
     }
 
-    // Default to SMS
-    const message = `AgriMarket: Your password reset verification code is ${otpCode}. It expires in 15 minutes. Do not share this code with anyone.`;
+    const message = `AgriMarket: Your password reset verification code is ${otpCode}. Expires in 15 minutes. Never share this code.`;
     await this.sendSMS({ phone, message });
     return { channel: 'SMS', recipient: phone };
   }
@@ -471,38 +643,42 @@ export class NotificationService {
     fullName: string;
   }): Promise<void> {
     const { phone, email, fullName } = params;
+    const frontendUrl = this.frontendUrl;
+    const loginUrl = `${frontendUrl}/login`;
     const timeString = new Date().toUTCString();
 
-    if (email && email.trim().length > 0) {
-      const htmlContent = `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 16px;">
-          <h2 style="color: #075C3B; margin-top: 0;">Password Successfully Reset</h2>
-          <p style="color: #374151; font-size: 14px; line-height: 1.5;">
-            Hello <strong>${fullName}</strong>,<br/>
-            Your AgriMarket account password was successfully updated on <strong>${timeString}</strong>. All previous active sessions have been safely signed out.
-          </p>
-          <p style="color: #DC2626; font-size: 12px; margin-top: 16px;">
-            If you did not make this change, please contact AgriMarket security immediately at support@agrimarket.et.
-          </p>
-        </div>
+    if (email && BASIC_EMAIL_REGEX.test(email.trim())) {
+      const bodyHtml = `
+        <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+        <p style="margin:0 0 12px 0;">Your AgriMarket account password was updated on <strong>${escapeHtml(timeString)}</strong>. Previous sessions have been safely signed out.</p>
+        <p style="margin:0;color:#DC2626;font-size:12px;">
+          If you did not make this change, please contact <a href="mailto:support@agrimarket.et" style="color:#DC2626;font-weight:700;">support@agrimarket.et</a> immediately.
+        </p>
       `;
 
       await this.sendEmail({
         to: email.trim(),
         name: fullName,
-        subject: `Your AgriMarket Password Has Been Reset`,
-        htmlContent,
+        subject: 'Your AgriMarket Password Has Been Reset',
+        htmlContent: buildBrandedEmailHtml({
+          badge: 'Security Notice',
+          title: 'Password Successfully Reset',
+          bodyHtml,
+          ctaLabel: 'Sign In to AgriMarket',
+          ctaUrl: loginUrl,
+        }),
+        textContent: `Hello ${fullName}, your AgriMarket password was reset on ${timeString}. Sign in at: ${loginUrl}`,
+        tags: ['password-reset-success'],
       });
       return;
     }
 
-    // SMS Notice
-    const message = `AgriMarket Security: Your account password was successfully reset. If this was not you, please contact support immediately.`;
+    const message = `AgriMarket Security: Your account password was reset. Sign in: ${loginUrl}. If this was not you, contact support immediately.`;
     await this.sendSMS({ phone, message });
   }
 
   /**
-   * Non-blocking Inter-City Logistics & Freight Event Notification.
+   * Non-blocking Inter-City Logistics, Order, Payment & Freight Notification.
    * Persists IN_APP Notification record + dispatches optional SMS/Email without blocking business transactions.
    */
   public static async notifyUserLogisticsEvent(params: {
@@ -536,9 +712,19 @@ export class NotificationService {
       const smsEnabled = settings ? settings.notifications.smsEnabled : true;
       const emailEnabled = settings ? settings.notifications.emailEnabled : true;
 
+      const frontendUrl = this.frontendUrl;
+      const actionPath =
+        (typeof params.metadata?.actionPath === 'string' && params.metadata.actionPath.startsWith('/')
+          ? params.metadata.actionPath
+          : resolveLogisticsActionPath(params.type, user.role));
+      const actionUrl = `${frontendUrl}${actionPath}`;
+
       const farmerPrefs = (user.farmerProfile?.notificationPreferences as Record<string, any> | null) || null;
       const isOrderType = params.type.includes('ORDER');
-      const isCourierType = params.type.includes('DELIVERY') || params.type.includes('COURIER') || params.type.includes('SHIPMENT');
+      const isCourierType =
+        params.type.includes('DELIVERY') ||
+        params.type.includes('COURIER') ||
+        params.type.includes('SHIPMENT');
       const isEssentialSecurityOrOtp = params.type.includes('OTP') || params.type.includes('SECURITY');
       const userOrderSmsOptIn = user.userProfile?.orderSmsUpdates !== false;
       const farmerAllowsSms =
@@ -557,29 +743,42 @@ export class NotificationService {
             channel: 'IN_APP',
             status: 'SENT',
             sentAt: new Date(),
-            metadata: (params.metadata || {}) as any,
+            metadata: {
+              ...(params.metadata || {}),
+              actionPath,
+              actionUrl,
+            } as any,
           },
         });
       }
 
       if (params.sendSms && smsEnabled && userAllowsSms && user.phone) {
+        const smsText = `AgriMarket: ${params.message} Details: ${actionUrl}`;
         this.sendSMS({
           phone: user.phone,
-          message: `AgriMarket: ${params.message}`,
-        }).catch(() => {});
+          message: smsText,
+        }).catch((err) =>
+          console.warn('[NotificationService] SMS delivery warning:', err?.message || err)
+        );
       }
 
-      if (params.sendEmail && emailEnabled && user.email) {
+      if (params.sendEmail && emailEnabled && user.email && BASIC_EMAIL_REGEX.test(user.email.trim())) {
         this.sendEmail({
-          to: user.email,
+          to: user.email.trim(),
           name: user.fullName,
-          subject: `AgriMarket Logistics: ${params.title}`,
-          htmlContent: `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #E5E7EB; border-radius: 12px;">
-            <h2 style="color: #075C3B; margin-top: 0;">${params.title}</h2>
-            <p style="color: #374151; font-size: 14px; line-height: 1.6;">${params.message}</p>
-            <p style="color: #6B7280; font-size: 12px; margin-top: 16px;">Log in to your AgriMarket dashboard for live shipment tracking and audit details.</p>
-          </div>`,
-        }).catch(() => {});
+          subject: `AgriMarket: ${params.title}`,
+          htmlContent: buildBrandedEmailHtml({
+            badge: params.type.replace(/_/g, ' '),
+            title: params.title,
+            bodyHtml: `<p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(user.fullName)}</strong>,</p><p style="margin:0;">${escapeHtml(params.message)}</p>`,
+            ctaLabel: 'Open in AgriMarket',
+            ctaUrl: actionUrl,
+          }),
+          textContent: `Hello ${user.fullName}, ${params.message} View details at: ${actionUrl}`,
+          tags: ['logistics-event'],
+        }).catch((err) =>
+          console.warn('[NotificationService] Email delivery warning:', err?.message || err)
+        );
       }
     } catch (err: any) {
       console.warn('[NotificationService] Logistics notification skipped:', err?.message || err);

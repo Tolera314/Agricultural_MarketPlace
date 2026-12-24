@@ -175,7 +175,13 @@ export class MessageService {
           message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
           type: 'DIRECT_MESSAGE',
           channel: 'IN_APP',
-          metadata: { conversationId: conversation.id, buyerId },
+          status: 'SENT',
+          sentAt: new Date(),
+          metadata: {
+            conversationId: conversation.id,
+            buyerId,
+            actionPath: `/shared/messages/${conversation.id}`,
+          },
         },
       }).catch((err) => console.warn('[Message Notification Error]', err));
     }
@@ -538,7 +544,13 @@ export class MessageService {
         message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
         type: 'DIRECT_MESSAGE',
         channel: 'IN_APP',
-        metadata: { conversationId, senderId },
+        status: 'SENT',
+        sentAt: new Date(),
+        metadata: {
+          conversationId,
+          senderId,
+          actionPath: `/shared/messages/${conversationId}`,
+        },
       },
     }).catch((err) => console.warn('[Message Notification Error]', err));
 

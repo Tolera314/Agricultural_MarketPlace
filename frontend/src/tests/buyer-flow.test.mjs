@@ -606,7 +606,8 @@ test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance ran
 
   const { HowItWorks } = await import('../components/landing/HowItWorks.tsx');
   const { ConnectAcrossCities } = await import('../components/landing/ConnectAcrossCities.tsx');
-  const { NearestFarmersPopup } = await import('../components/location/NearestFarmersPopup.tsx');
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
 
   const howHtml = renderToStaticMarkup(
     React.createElement(HowItWorks, { onExploreProducts: () => {} })
@@ -620,42 +621,13 @@ test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance ran
   assert.match(intercityHtml, /intercity_route_map_hd\.png/);
   assert.doesNotMatch(intercityHtml, /bg-white\/40/);
 
-  const enableLocHtml = renderToStaticMarkup(
-    React.createElement(
-      AppRouterContext.Provider,
-      { value: mockRouter },
-      React.createElement(NearestFarmersPopup, {
-        coords: null,
-        status: 'denied',
-        permissionState: 'denied',
-        error: null,
-        enablePromptOpen: true,
-        nearestPopupOpen: false,
-        onEnableLocation: () => {},
-        onDismissEnablePrompt: () => {},
-        onCloseNearestPopup: () => {},
-      })
-    )
-  );
-  assert.match(enableLocHtml, /Enable Your Location/);
-  assert.match(enableLocHtml, /Retry Location/);
-
-  const nearestPopupHtml = renderToStaticMarkup(
-    React.createElement(
-      AppRouterContext.Provider,
-      { value: mockRouter },
-      React.createElement(NearestFarmersPopup, {
-        coords: { latitude: 9.0125, longitude: 38.7636, accuracy: 20, timestamp: Date.now() },
-        status: 'success',
-        permissionState: 'granted',
-        enablePromptOpen: false,
-        nearestPopupOpen: true,
-        onEnableLocation: () => {},
-        onDismissEnablePrompt: () => {},
-        onCloseNearestPopup: () => {},
-      })
-    )
-  );
-  assert.match(nearestPopupHtml, /Nearest Verified Farmers/);
-  assert.match(nearestPopupHtml, /Shop Nearest Produce/);
+  for (const relPath of [
+    'src/app/page.tsx',
+    'src/app/farmers/page.tsx',
+    'src/app/products/page.tsx',
+    'src/app/dashboard/buyer/page.tsx',
+  ]) {
+    const src = await fs.readFile(path.resolve(relPath), 'utf8');
+    assert.doesNotMatch(src, /NearestFarmersPopup/);
+  }
 });

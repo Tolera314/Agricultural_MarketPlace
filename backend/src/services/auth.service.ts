@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import prisma from "../config/prisma.js";
 import { NotificationService } from "./notification.service.js";
+import { getCleanEnv, getFrontendUrl } from "../config/env.js";
 import { getJwtSecret } from "../middleware/requireAuth.js";
 
 const SALT_ROUNDS = 12;
@@ -1212,13 +1213,15 @@ export async function verifyGoogleCredential(credentialOrCode: string, explicitR
   const isJwt = credentialOrCode.split(".").length === 3;
   if (!isJwt) {
     const defaultCallbackUri =
-      process.env.GOOGLE_REDIRECT_URI ||
-      `${(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "")}/auth/google/callback`;
+      getCleanEnv(process.env.GOOGLE_REDIRECT_URI) ||
+      `${getFrontendUrl()}/auth/google/callback`;
 
     // GIS popup code flows require 'postmessage', whereas standard redirect flows require callback URL
+    const devFallback =
+      process.env.NODE_ENV !== "production" ? ["http://localhost:3000/auth/google/callback"] : [];
     const candidateUris = explicitRedirectUri
-      ? [explicitRedirectUri, "postmessage", defaultCallbackUri, "http://localhost:3000/auth/google/callback"]
-      : ["postmessage", defaultCallbackUri, "http://localhost:3000/auth/google/callback"];
+      ? [explicitRedirectUri, "postmessage", defaultCallbackUri, ...devFallback]
+      : ["postmessage", defaultCallbackUri, ...devFallback];
 
     const uniqueUris = Array.from(new Set(candidateUris.filter(Boolean) as string[]));
     let tokens: any = null;

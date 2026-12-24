@@ -1,7 +1,7 @@
 import express, { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import cors from 'cors';
 import helmetImport from 'helmet';
-import './config/env.js';
+import { getBackendUrl, getCleanEnv, getFrontendUrl } from './config/env.js';
 
 import authRouter from './routes/auth.routes.js';
 import workerRouter from './routes/worker.routes.js';
@@ -51,10 +51,10 @@ app.use(
 );
 
 // Security and CORS middleware: Dynamically resolve allowed origins from FRONTEND_URL and environment
-const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');
-const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+const configuredFrontend = getCleanEnv(process.env.FRONTEND_URL).replace(/\/+$/, '');
+const extraAllowedOrigins = getCleanEnv(process.env.ALLOWED_ORIGINS)
   .split(',')
-  .map((o) => o.trim().replace(/\/+$/, ''))
+  .map((o) => getCleanEnv(o).replace(/\/+$/, ''))
   .filter(Boolean);
 
 const isDevelopment = process.env.NODE_ENV !== 'production';
@@ -108,8 +108,8 @@ app.use(cookieParser());
 
 // Configure Content-Security-Policy dynamically based on environment
 app.use((req: Request, res: Response, next: NextFunction) => {
-  const frontendOrigin = process.env.FRONTEND_URL ? process.env.FRONTEND_URL.trim().replace(/\/+$/, '') : '';
-  const backendOrigin = process.env.BACKEND_URL ? process.env.BACKEND_URL.trim().replace(/\/+$/, '') : '';
+  const frontendOrigin = getFrontendUrl();
+  const backendOrigin = getBackendUrl();
   const devOrigins = isDevelopment ? 'http://localhost:3000 http://localhost:5000 ws://localhost:3000 ws://localhost:5000' : '';
 
   const connectSources = ["'self'", frontendOrigin, backendOrigin, devOrigins, 'https:', 'wss:'].filter(Boolean).join(' ');

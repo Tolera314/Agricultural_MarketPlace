@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import prisma from './config/prisma.js';
+import { getCleanEnv } from './config/env.js';
 import { getJwtSecret, type AuthPayload } from './middleware/requireAuth.js';
 import {
   ACTIVE_DELIVERY_JOB_STATUSES,
@@ -31,10 +32,10 @@ let redisSubClient: any = null;
 function isOriginAllowedForSocket(origin?: string): boolean {
   if (!origin) return true;
   const normalizedOrigin = origin.replace(/\/+$/, '');
-  const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');
-  const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  const configuredFrontend = getCleanEnv(process.env.FRONTEND_URL).replace(/\/+$/, '');
+  const extraAllowedOrigins = getCleanEnv(process.env.ALLOWED_ORIGINS)
     .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
+    .map((o) => getCleanEnv(o).replace(/\/+$/, ''))
     .filter(Boolean);
   const isDevOrTest = process.env.NODE_ENV !== 'production';
 

@@ -4,22 +4,14 @@ import { dispatchOrder } from './dispatch.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { NotificationService } from './notification.service.js';
-
-/**
- * Utility to cleanly extract configuration values, stripping comments and trailing whitespace
- */
-function getCleanEnv(val?: string, fallback = ''): string {
-  if (!val) return fallback;
-  const part = val.split('#')[0];
-  return part ? part.trim() : fallback;
-}
+import { getBackendUrl, getCleanEnv, getFrontendUrl } from '../config/env.js';
 
 const CHAPA_BASE_URL = getCleanEnv(process.env.CHAPA_BASE_URL, 'https://api.chapa.co/v1').replace(/\/+$/, '');
 const CHAPA_SECRET_KEY = getCleanEnv(process.env.CHAPA_SECRET_KEY, '');
 const CHAPA_PUBLIC_KEY = getCleanEnv(process.env.CHAPA_PUBLIC_KEY, '');
 const CHAPA_WEBHOOK_SECRET = getCleanEnv(process.env.CHAPA_WEBHOOK_SECRET, '');
-const BACKEND_URL = getCleanEnv(process.env.BACKEND_URL, 'http://localhost:5000').replace(/\/+$/, '');
-const FRONTEND_URL = getCleanEnv(process.env.FRONTEND_URL, 'http://localhost:3000').replace(/\/+$/, '');
+const BACKEND_URL = getBackendUrl();
+const FRONTEND_URL = getFrontendUrl();
 
 // Dynamic Webhook URL: Uses explicit CHAPA_WEBHOOK_URL if defined, otherwise resolves from BACKEND_URL
 export function getChapaWebhookUrl(): string {
@@ -500,7 +492,11 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     include: {
       order: {
         include: {
-          items: true,
+          items: {
+            include: {
+              listing: { select: { farmerId: true, name: true } },
+            },
+          },
           adminApproval: true,
         },
       },
@@ -584,6 +580,36 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     }
   }
 
+  NotificationService.notifyUserLogisticsEvent({
+    userId: payment.order.buyerId,
+    title: awaitingApproval
+      ? `Payment Received — Awaiting Route Approval`
+      : `Payment Confirmed for Order #${payment.orderId.slice(-6).toUpperCase()}`,
+    message: awaitingApproval
+      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
+      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.`,
+    type: 'ORDER_PAYMENT_CONFIRMED',
+    metadata: { orderId: payment.orderId, txRef },
+    sendSms: true,
+    sendEmail: true,
+  });
+
+  if (!awaitingApproval) {
+    const farmerIds = Array.from(
+      new Set(payment.order.items.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `New Paid Order #${payment.orderId.slice(-6).toUpperCase()}`,
+        message: `A buyer completed Chapa payment for order #${payment.orderId.slice(-6).toUpperCase()}. Prepare the produce for pickup.`,
+        type: 'ORDER_NEW_PAID',
+        metadata: { orderId: payment.orderId, txRef },
+        sendSms: true,
+      });
+    }
+  }
+
   return {
     success: true,
     orderId: payment.orderId,
@@ -598,7 +624,15 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
 async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewayResponse?: any) {
   const existingOrder = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { items: true, adminApproval: true, payment: true },
+    include: {
+      items: {
+        include: {
+          listing: { select: { farmerId: true, name: true } },
+        },
+      },
+      adminApproval: true,
+      payment: true,
+    },
   });
   if (!existingOrder) {
     throw Object.assign(new Error(`Order not found: ${orderId}`), { status: 404 });
@@ -665,6 +699,36 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
     } else {
       dispatchOrder(orderId).catch((err: any) => {
         console.warn(`[Local dispatch fallback for order ${orderId}]:`, err?.message);
+      });
+    }
+  }
+
+  NotificationService.notifyUserLogisticsEvent({
+    userId: existingOrder.buyerId,
+    title: awaitingApproval
+      ? `Payment Received — Awaiting Route Approval`
+      : `Payment Confirmed for Order #${orderId.slice(-6).toUpperCase()}`,
+    message: awaitingApproval
+      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
+      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.`,
+    type: 'ORDER_PAYMENT_CONFIRMED',
+    metadata: { orderId, txRef },
+    sendSms: true,
+    sendEmail: true,
+  });
+
+  if (!awaitingApproval) {
+    const farmerIds = Array.from(
+      new Set(existingOrder.items.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `New Paid Order #${orderId.slice(-6).toUpperCase()}`,
+        message: `A buyer completed Chapa payment for order #${orderId.slice(-6).toUpperCase()}. Prepare the produce for pickup.`,
+        type: 'ORDER_NEW_PAID',
+        metadata: { orderId, txRef },
+        sendSms: true,
       });
     }
   }

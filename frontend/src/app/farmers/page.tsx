@@ -22,7 +22,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
 import { useAutoLocation } from '@/hooks/useAutoLocation';
-import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 
 interface DisplayFarmer extends VerifiedFarmerCardData {
   distanceDisplay: string;
@@ -352,19 +351,6 @@ export default function FarmersDirectoryPage() {
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}
-      />
-
-      {/* 5. Auto Location & Nearest Farmers Popup */}
-      <NearestFarmersPopup
-        coords={autoGeo.coords}
-        status={autoGeo.status}
-        permissionState={autoGeo.permissionState}
-        error={autoGeo.error}
-        enablePromptOpen={autoGeo.enablePromptOpen}
-        nearestPopupOpen={autoGeo.nearestPopupOpen}
-        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={autoGeo.closeNearestPopup}
       />
     </div>
   );

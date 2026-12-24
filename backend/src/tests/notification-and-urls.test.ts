@@ -1,0 +1,190 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_HOSTED_BACKEND_URL,
+  DEFAULT_HOSTED_FRONTEND_URL,
+  getBackendUrl,
+  getCleanEnv,
+  getFrontendUrl,
+  isLoopbackUrl,
+} from '../config/env.js';
+import {
+  NotificationService,
+  escapeHtml,
+  normalizeEthiopianSmsPhone,
+  resolveLogisticsActionPath,
+} from '../services/notification.service.js';
+import { getChapaWebhookUrl } from '../services/payment.service.js';
+
+test('Env helpers strip inline # comments, quotes, whitespace, and resolve hosted URLs', () => {
+  assert.equal(
+    getCleanEnv('https://agricultural-market-place.vercel.app #http://localhost:3000  '),
+    'https://agricultural-market-place.vercel.app'
+  );
+  assert.equal(getCleanEnv('"AgriMarket Ethiopia"'), 'AgriMarket Ethiopia');
+  assert.equal(isLoopbackUrl('http://localhost:3000'), true);
+  assert.equal(isLoopbackUrl('https://agricultural-market-place.vercel.app'), false);
+
+  const prevFrontend = process.env.FRONTEND_URL;
+  const prevBackend = process.env.BACKEND_URL;
+  const prevAllowed = process.env.ALLOWED_ORIGINS;
+  const prevNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.FRONTEND_URL = 'http://localhost:3000 #comment';
+    process.env.ALLOWED_ORIGINS = 'https://agricultural-market-place.vercel.app';
+    assert.equal(getFrontendUrl({ preferHosted: true }), 'https://agricultural-market-place.vercel.app');
+
+    delete process.env.FRONTEND_URL;
+    delete process.env.ALLOWED_ORIGINS;
+    assert.equal(getFrontendUrl({ preferHosted: true }), DEFAULT_HOSTED_FRONTEND_URL);
+
+    process.env.NODE_ENV = 'production';
+    delete process.env.BACKEND_URL;
+    assert.equal(getBackendUrl(), DEFAULT_HOSTED_BACKEND_URL);
+
+    process.env.FRONTEND_URL = 'https://custom-agrimarket.vercel.app/';
+    assert.equal(getFrontendUrl({ preferHosted: true }), 'https://custom-agrimarket.vercel.app');
+  } finally {
+    process.env.FRONTEND_URL = prevFrontend;
+    process.env.BACKEND_URL = prevBackend;
+    process.env.ALLOWED_ORIGINS = prevAllowed;
+    process.env.NODE_ENV = prevNodeEnv;
+  }
+
+  const webhook = getChapaWebhookUrl();
+  assert.ok(webhook.startsWith('https://'), `Expected hosted webhook URL, got ${webhook}`);
+  assert.doesNotMatch(webhook, /localhost|127\.0\.0\.1/);
+  assert.doesNotMatch(webhook, /#/);
+});
+
+test('Phone normalization, HTML escaping, and role-aware redirect path resolution work cleanly', () => {
+  assert.equal(normalizeEthiopianSmsPhone('+251 911-22-33-44'), '251911223344');
+  assert.equal(normalizeEthiopianSmsPhone('0911223344'), '251911223344');
+  assert.equal(normalizeEthiopianSmsPhone('911223344'), '251911223344');
+
+  assert.equal(escapeHtml('<script>alert("x")</script>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+
+  assert.equal(resolveLogisticsActionPath('ORDER_SHIPPED', 'BUYER'), '/dashboard/buyer?tab=orders');
+  assert.equal(resolveLogisticsActionPath('FARMER_WITHDRAWAL', 'FARMER'), '/dashboard/farmer/earnings');
+  assert.equal(resolveLogisticsActionPath('FARMER_PICKUP_SCHEDULED', 'FARMER'), '/dashboard/farmer/deliveries');
+  assert.equal(resolveLogisticsActionPath('SHIPMENT_ASSIGNED', 'DELIVERY_WORKER'), '/dashboard/worker?tab=intercity');
+  assert.equal(resolveLogisticsActionPath('DELIVERY_ASSIGNED', 'DELIVERY_WORKER'), '/dashboard/worker?tab=deliveries');
+});
+
+test('Brevo emails and Geez SMS embed hosted FRONTEND_URL links (never localhost), escape HTML, and inspect gateway errors', async () => {
+  const prevFrontend = process.env.FRONTEND_URL;
+  const prevBrevoKey = process.env.BREVO_API_KEY;
+  const prevGeezToken = process.env.GEEZ_SMS_TOKEN;
+  const prevSender = process.env.BREVO_SENDER_EMAIL;
+  const originalFetch = globalThis.fetch;
+
+  const fetchCalls: { url: string; body: Record<string, any> }[] = [];
+
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const parsedBody = init?.body ? JSON.parse(String(init.body)) : {};
+    fetchCalls.push({ url: String(url), body: parsedBody });
+
+    if (String(url).includes('api.brevo.com')) {
+      return new Response(JSON.stringify({ messageId: 'msg-brevo-test-1' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (parsedBody.msg && String(parsedBody.msg).includes('FORCE_GEEZ_ERR')) {
+      return new Response(JSON.stringify({ error: true, msg: 'Invalid sender' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    return new Response(JSON.stringify({ error: false, acknowledge: 'success' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    process.env.FRONTEND_URL = 'https://agricultural-market-place.vercel.app #http://localhost:3000';
+    process.env.BREVO_API_KEY = 'xkeysib-test-key-not-real';
+    process.env.BREVO_SENDER_EMAIL = 'verified@agrimarket.et';
+    process.env.GEEZ_SMS_TOKEN = 'geez-test-token';
+
+    await NotificationService.sendOTPVerification({
+      phone: '+251911223344',
+      email: 'abebe@example.com',
+      fullName: 'Abebe <Admin>',
+      otpCode: '654321',
+    });
+
+    await NotificationService.sendVerificationStatusNotification({
+      phone: '+251911223344',
+      email: 'farmer@example.com',
+      fullName: 'Kebede Farmer',
+      role: 'FARMER',
+      status: 'REJECTED',
+      reason: 'Unclear <ID> scan',
+    });
+
+    await NotificationService.sendPasswordResetOTP({
+      phone: '+251911223344',
+      email: 'buyer@example.com',
+      fullName: 'Selam',
+      otpCode: '778899',
+    });
+
+    await NotificationService.sendDraftResumptionSMS({
+      phone: '0911223344',
+      fullName: 'Dawit',
+      role: 'DELIVERY_WORKER',
+    });
+
+    const geezReject = await NotificationService.sendSMS({
+      phone: '+251911223344',
+      message: 'FORCE_GEEZ_ERR',
+    });
+    assert.equal(geezReject.success, false);
+
+    const brevoCalls = fetchCalls.filter((c) => c.url.includes('api.brevo.com'));
+    const geezCalls = fetchCalls.filter((c) => c.url.includes('api.geezsms.com'));
+
+    assert.equal(brevoCalls.length, 3);
+    assert.equal(geezCalls.length, 3);
+
+    // Verify OTP email: escaped HTML, textContent, hosted CTA link, no localhost
+    assert.match(brevoCalls[0]!.body.htmlContent, /Abebe &lt;Admin&gt;/);
+    assert.match(
+      brevoCalls[0]!.body.htmlContent,
+      /https:\/\/agricultural-market-place\.vercel\.app\/verify-otp/
+    );
+    assert.doesNotMatch(brevoCalls[0]!.body.htmlContent, /localhost|127\.0\.0\.1/);
+    assert.ok(brevoCalls[0]!.body.textContent.includes('654321'));
+
+    // Verify KYC rejection email points to real hosted verification-status route
+    assert.match(
+      brevoCalls[1]!.body.htmlContent,
+      /https:\/\/agricultural-market-place\.vercel\.app\/dashboard\/farmer\/verification-status/
+    );
+    assert.match(brevoCalls[1]!.body.htmlContent, /Unclear &lt;ID&gt; scan/);
+
+    // Verify Password reset email points to /reset-password cleanly without OTP in URL
+    assert.match(
+      brevoCalls[2]!.body.htmlContent,
+      /href="https:\/\/agricultural-market-place\.vercel\.app\/reset-password"/
+    );
+
+    // Verify Geez SMS normalized phone & hosted onboarding resume URL
+    assert.equal(geezCalls[1]!.body.phone, '251911223344');
+    assert.match(
+      geezCalls[1]!.body.msg,
+      /https:\/\/agricultural-market-place\.vercel\.app\/onboarding\/worker\?resume=true/
+    );
+    assert.doesNotMatch(geezCalls[1]!.body.msg, /localhost|127\.0\.0\.1/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    process.env.FRONTEND_URL = prevFrontend;
+    process.env.BREVO_API_KEY = prevBrevoKey;
+    process.env.GEEZ_SMS_TOKEN = prevGeezToken;
+    process.env.BREVO_SENDER_EMAIL = prevSender;
+  }
+});

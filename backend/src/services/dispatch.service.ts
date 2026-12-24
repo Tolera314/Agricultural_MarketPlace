@@ -269,6 +269,7 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
         userId: cand.workerId,
         channel: 'IN_APP',
         status: 'SENT',
+        sentAt: new Date(),
         type: 'DELIVERY_OFFER',
         title: 'New Delivery Offer Available',
         message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
@@ -278,6 +279,7 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
           distanceKm: cand.distanceKm,
           deliveryFee: order.deliveryFee,
           expiresAt: expiryDate.toISOString(),
+          actionPath: '/dashboard/worker?tab=deliveries',
         },
       },
     });

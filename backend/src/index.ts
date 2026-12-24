@@ -1,5 +1,5 @@
 import http from 'node:http';
-import './config/env.js';
+import { getBackendUrl } from './config/env.js';
 import app from './app.js';
 import prisma from './config/prisma.js';
 import { initSocketServer, shutdownSocketServer } from './socket.js';
@@ -32,7 +32,7 @@ async function startServer() {
   const httpServer = http.createServer(app);
   await initSocketServer(httpServer);
   const server = httpServer.listen(PORT, () => {
-    const hostUrl = process.env.BACKEND_URL || `http://localhost:${PORT}`;
+    const hostUrl = getBackendUrl(PORT);
     console.log(`🚀 Server running on port ${PORT} (${hostUrl})`);
   });
 

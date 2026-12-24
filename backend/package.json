@@ -30,6 +30,7 @@
     "test:geospatial": "node --loader ts-node/esm src/tests/geospatial-tracking.test.ts",
     "test:social": "node --loader ts-node/esm src/tests/social-reputation.test.ts",
     "test:ai": "node --loader ts-node/esm src/tests/ai-assistant.test.ts",
+    "test:notifications": "node --loader ts-node/esm src/tests/notification-and-urls.test.ts",
     "ai:ingest": "node --loader ts-node/esm src/scripts/ingest-knowledge.ts",
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"
   },

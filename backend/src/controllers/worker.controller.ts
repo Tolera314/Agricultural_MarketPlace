@@ -536,10 +536,15 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
           userId: workerId,
           channel: 'IN_APP',
           status: 'SENT',
+          sentAt: new Date(),
           type: 'DELIVERY_ASSIGNED',
           title: 'Delivery Assigned',
           message: `Order ${job.orderId.slice(0, 8)} successfully assigned. Proceed to pickup location.`,
-          metadata: { jobId: job.id, orderId: job.orderId },
+          metadata: {
+            jobId: job.id,
+            orderId: job.orderId,
+            actionPath: '/dashboard/worker?tab=deliveries',
+          },
         },
       });
 

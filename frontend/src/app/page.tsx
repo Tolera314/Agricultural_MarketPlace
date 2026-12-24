@@ -20,7 +20,6 @@ import { MarketLocation, Product, PublicMarketplaceOverview } from '@/types';
 import { buyerApi } from '@/lib/buyerApi';
 import { useCart } from '@/context/CartContext';
 import { useAutoLocation } from '@/hooks/useAutoLocation';
-import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 
 export default function Home() {
   const router = useRouter();
@@ -234,20 +233,6 @@ export default function Home() {
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}
-      />
-
-      {/* 12. Auto Location Check & Nearest Farmers Popup */}
-      <NearestFarmersPopup
-        coords={autoGeo.coords}
-        status={autoGeo.status}
-        permissionState={autoGeo.permissionState}
-        error={autoGeo.error}
-        enablePromptOpen={autoGeo.enablePromptOpen}
-        nearestPopupOpen={autoGeo.nearestPopupOpen}
-        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={autoGeo.closeNearestPopup}
-        onBrowseNearestProducts={() => handleScrollTo('products')}
       />
     </div>
   );

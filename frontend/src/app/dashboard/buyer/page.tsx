@@ -65,7 +65,6 @@ import { formatDistanceRangeKm, formatProductLocationRange } from '@/lib/distanc
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
-import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 import { useAutoLocation } from '@/hooks/useAutoLocation';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import {
@@ -4027,24 +4026,6 @@ function BuyerDashboardContent(props: any) {
         onOpenMenu={() => setSidebarOpen(true)}
         cartCount={totalCartCount}
         activeOrdersCount={orders.filter((o: any) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED').length}
-      />
-
-      {/* Auto Location Check & Nearest Farmers Popup */}
-      <NearestFarmersPopup
-        coords={buyerGeo.coordinates ?? buyerAutoGeo.coords}
-        status={buyerGeo.coordinates ? buyerGeo.status : buyerAutoGeo.status}
-        permissionState={buyerGeo.coordinates ? buyerGeo.permissionState : buyerAutoGeo.permissionState}
-        error={buyerGeo.error ?? buyerAutoGeo.error}
-        enablePromptOpen={buyerAutoGeo.enablePromptOpen}
-        nearestPopupOpen={buyerAutoGeo.nearestPopupOpen}
-        onEnableLocation={() => void buyerAutoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={buyerAutoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={buyerAutoGeo.closeNearestPopup}
-        onBrowseNearestProducts={() => {
-          setSortBy('distance');
-          navigateToTab('products');
-        }}
-        onTalkWithFarmer={(farmerId) => handleStartChatWithFarmer(farmerId)}
       />
     </div>
   );

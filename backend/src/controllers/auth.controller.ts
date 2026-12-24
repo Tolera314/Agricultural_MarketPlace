@@ -18,7 +18,8 @@ import {
   createSession,
   type RegisterInput,
 } from "../services/auth.service.js";
-import { requireAuth as _unusedRequireAuth, getJwtSecret } from "../middleware/requireAuth.js";
+import { getJwtSecret } from "../middleware/requireAuth.js";
+import { getCleanEnv } from "../config/env.js";
 import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
 import { replaceCloudinaryAsset, deleteFromCloudinary, validateFileBuffer } from "../services/cloudinary.service.js";
@@ -49,7 +50,7 @@ export function resolveCookieSecurity(req?: Request): boolean {
     const host = String(req.headers.host || "");
     if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) return false;
   }
-  const frontendUrl = (process.env.FRONTEND_URL || "").trim().toLowerCase();
+  const frontendUrl = getCleanEnv(process.env.FRONTEND_URL).toLowerCase();
   if (frontendUrl.startsWith("http://localhost") || frontendUrl.startsWith("http://127.0.0.1")) {
     return false;
   }
