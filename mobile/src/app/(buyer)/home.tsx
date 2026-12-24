@@ -22,7 +22,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, unwrapResponse } from '../../utils/format';
 import { ErrorView } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
-import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { CategoryItem, FarmerSummary, ProductListing } from '../../types';
 
 // ─── Category color tints ─────────────────────────────────────────────────────
@@ -157,7 +157,7 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
           <View style={styles.drawerLogoRow}>
             <View style={styles.drawerLogoLeft}>
               <View style={[styles.drawerLogoIcon, { backgroundColor: theme.primary }]}>
-                <Ionicons name="leaf" size={18} color="#fff" />
+                <Ionicons name="leaf" size={18} color={theme.primaryOnDarkText} />
               </View>
               <Text style={[styles.drawerLogoText, { color: theme.text }]}>AgriMarket</Text>
             </View>
@@ -530,19 +530,19 @@ export default function BuyerHomeScreen() {
         </View>
 
         {/* ── Hero Banner ── */}
-        <View style={styles.heroBanner}>
+        <View style={[styles.heroBanner, { backgroundColor: theme.isDark ? '#0A2518' : Colors.primaryDark }]}>
           {/* GPS pill */}
           <View style={styles.heroPill}>
-            <Ionicons name="location" size={12} color="#86EFAC" />
-            <Text style={styles.heroPillText}>{heroLabel}</Text>
+            <Ionicons name="location" size={12} color={theme.isDark ? Colors.emeraldLight : '#86EFAC'} />
+            <Text style={[styles.heroPillText, { color: theme.isDark ? Colors.emeraldLight : '#86EFAC' }]}>{heroLabel}</Text>
           </View>
 
-          <Text style={styles.heroHeadline}>{heroHeadline}</Text>
-          <Text style={styles.heroSubtitle}>{heroSubtitle}</Text>
+          <Text style={[styles.heroHeadline, { color: '#FFFFFF' }]}>{heroHeadline}</Text>
+          <Text style={[styles.heroSubtitle, { color: 'rgba(255,255,255,0.75)' }]}>{heroSubtitle}</Text>
 
           {/* Progress bar */}
           <View style={styles.heroProgressTrack}>
-            <View style={[styles.heroProgressFill, { width: `${heroProgress * 100}%` }]} />
+            <View style={[styles.heroProgressFill, { width: `${heroProgress * 100}%`, backgroundColor: theme.isDark ? Colors.emeraldLight : Colors.emerald }]} />
           </View>
         </View>
 
@@ -692,7 +692,7 @@ const styles = StyleSheet.create({
 
   // Hero banner
   heroBanner: {
-    backgroundColor: '#074B30',
+    backgroundColor: Colors.primaryDark,
     borderRadius: Radius.xl,
     padding: Spacing.xl,
     marginBottom: Spacing.lg,
@@ -710,13 +710,12 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   heroPillText: {
-    color: '#86EFAC',
+    color: Colors.emerald,
     fontSize: FontSize.xs,
     fontWeight: '600',
     letterSpacing: 0.3,
   },
   heroHeadline: {
-    color: '#FFFFFF',
     fontSize: FontSize.xl + 2,
     fontWeight: '800',
     letterSpacing: -0.4,
@@ -736,7 +735,7 @@ const styles = StyleSheet.create({
   },
   heroProgressFill: {
     height: '100%',
-    backgroundColor: '#34D399',
+    backgroundColor: Colors.emerald,
     borderRadius: Radius.full,
   },
 
