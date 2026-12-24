@@ -4,7 +4,7 @@ import { clearSession, isValidStoredUser, loadSession, saveSession } from '../se
 import { setSessionExpiredHandler, setTokensRefreshedHandler } from '../services/api';
 import { disconnectSocket } from '../services/socketClient';
 import { clearOfflineActionsForUser, flushOfflineActions } from '../services/offlineActionQueue';
-import { resetMobileAutoLocationSession } from '../hooks/useAutoLocationDiscovery';
+import { resetMobileAutoLocationSession } from '../services/autoLocationSession';
 import { AuthTokensPayload, AuthUser } from '../types';
 import { unwrapResponse } from '../utils/format';
 

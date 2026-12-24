@@ -3,6 +3,7 @@ import { AccessibilityInfo, LayoutAnimation, Platform, UIManager } from 'react-n
 
 if (
   Platform.OS === 'android' &&
+  !(globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager &&
   typeof UIManager?.setLayoutAnimationEnabledExperimental === 'function'
 ) {
   try {
