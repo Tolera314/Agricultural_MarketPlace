@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,14 @@ import { ProductListing } from '../../types';
 
 const UNITS = ['kg', 'quintal', 'ton', 'liter', 'piece', 'bunch', 'crate'];
 const STATUSES = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK'];
+const GRADES = ['A', 'B', 'C'];
+const HANDLING_OPTIONS = [
+  { value: 'STANDARD_DRY', label: 'Standard Dry Box' },
+  { value: 'VENTILATED_CRATE', label: 'Ventilated Crates' },
+  { value: 'COLD_CHAIN_REFRIGERATED', label: 'Cold Chain / Reefer' },
+  { value: 'BULK_GRAIN_SACK', label: 'Bulk Grain Sacks' },
+  { value: 'FRAGILE_PERISHABLE', label: 'Fragile Produce' },
+];
 
 export default function EditProductScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -24,8 +32,13 @@ export default function EditProductScreen() {
     unit: string;
     stockQuantity: string;
     status: string;
+    qualityGrade: string;
+    minBulkOrderQty: string;
+    cargoVolumePerUnitM3: string;
+    handlingRequirement: string;
   } | null>(null);
   const [image, setImage] = useState<{ uri: string; name: string; type: string } | null>(null);
+  const [intercityOverride, setIntercityOverride] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
 
   const fetchProduct = useCallback(async (): Promise<ProductListing> => {
@@ -57,7 +70,13 @@ export default function EditProductScreen() {
     unit: product.unit || 'kg',
     stockQuantity: String(product.stockQuantity ?? product.availableQuantity ?? ''),
     status: product.status || 'ACTIVE',
+    qualityGrade: product.qualityGrade || 'A',
+    minBulkOrderQty: product.minBulkOrderQty != null ? String(product.minBulkOrderQty) : '',
+    cargoVolumePerUnitM3: product.cargoVolumePerUnitM3 != null ? String(product.cargoVolumePerUnitM3) : '',
+    handlingRequirement: product.handlingRequirement || 'STANDARD_DRY',
   };
+
+  const intercityEligible = intercityOverride ?? product.intercityEligible !== false;
 
   const set = (k: keyof typeof form, v: string) => setDraft({ ...form, [k]: v });
 
@@ -106,6 +125,11 @@ export default function EditProductScreen() {
         status: form.status,
         imageUrl,
         imagePublicId,
+        qualityGrade: form.qualityGrade,
+        intercityEligible,
+        minBulkOrderQty: form.minBulkOrderQty ? Number(form.minBulkOrderQty) : undefined,
+        cargoVolumePerUnitM3: form.cargoVolumePerUnitM3 ? Number(form.cargoVolumePerUnitM3) : undefined,
+        handlingRequirement: form.handlingRequirement,
       });
       Alert.alert('Saved', 'Product updated.', [{ text: 'OK', onPress: () => router.back() }]);
     } catch (e: unknown) {
@@ -166,6 +190,48 @@ export default function EditProductScreen() {
             ))}
           </View>
           <Input label="Description" value={form.description} onChangeText={(v) => set('description', v)} multiline />
+
+          <Text style={styles.label}>Quality grade</Text>
+          <View style={styles.chipRow}>
+            {GRADES.map((g) => (
+              <TouchableOpacity key={g} style={[styles.chip, form.qualityGrade === g && styles.chipActive]} onPress={() => set('qualityGrade', g)}>
+                <Text style={[styles.chipText, form.qualityGrade === g && styles.chipTextActive]}>Grade {g}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Eligible for intercity freight</Text>
+            </View>
+            <Switch value={intercityEligible} onValueChange={setIntercityOverride} trackColor={{ true: Colors.primary }} />
+          </View>
+
+          {intercityEligible ? (
+            <>
+              <Input
+                label="Min bulk order qty"
+                value={form.minBulkOrderQty}
+                onChangeText={(v) => set('minBulkOrderQty', v)}
+                keyboardType="number-pad"
+              />
+              <Input
+                label="Volume per unit (m³)"
+                value={form.cargoVolumePerUnitM3}
+                onChangeText={(v) => set('cargoVolumePerUnitM3', v)}
+                keyboardType="decimal-pad"
+              />
+              <Text style={styles.label}>Handling requirement</Text>
+              <View style={styles.chipRow}>
+                {HANDLING_OPTIONS.map((h) => (
+                  <TouchableOpacity key={h.value} style={[styles.chip, form.handlingRequirement === h.value && styles.chipActive]} onPress={() => set('handlingRequirement', h.value)}>
+                    <Text style={[styles.chipText, form.handlingRequirement === h.value && styles.chipTextActive]}>{h.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </>
+          ) : null}
+
           <Button title="Save Changes" onPress={save} loading={saving} />
         </View>
         <View style={{ height: 40 }} />
@@ -183,6 +249,7 @@ const styles = StyleSheet.create({
   },
   label: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: Spacing.md },
+  switchRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.md },
   chip: {
     paddingHorizontal: Spacing.md, paddingVertical: 7, borderRadius: Radius.full,
     backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, marginRight: Spacing.sm, marginBottom: Spacing.sm,

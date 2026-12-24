@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,12 +9,22 @@ import { Button, Input, ScreenHeader } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 
 const UNITS = ['kg', 'quintal', 'ton', 'liter', 'piece', 'bunch', 'crate'];
+const GRADES = ['A', 'B', 'C'];
+const HANDLING_OPTIONS = [
+  { value: 'STANDARD_DRY', label: 'Standard Dry Box' },
+  { value: 'VENTILATED_CRATE', label: 'Ventilated Crates' },
+  { value: 'COLD_CHAIN_REFRIGERATED', label: 'Cold Chain / Reefer' },
+  { value: 'BULK_GRAIN_SACK', label: 'Bulk Grain Sacks' },
+  { value: 'FRAGILE_PERISHABLE', label: 'Fragile Produce' },
+];
 
 export default function NewProductScreen() {
   const router = useRouter();
   const [form, setForm] = useState({
     name: '', description: '', category: '', pricePerUnit: '', unit: 'kg', stockQuantity: '',
+    qualityGrade: 'A', minBulkOrderQty: '', cargoVolumePerUnitM3: '', handlingRequirement: 'STANDARD_DRY',
   });
+  const [intercityEligible, setIntercityEligible] = useState(true);
   const [image, setImage] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -68,6 +78,11 @@ export default function NewProductScreen() {
         stockQuantity: stock,
         imageUrl,
         imagePublicId,
+        qualityGrade: form.qualityGrade,
+        intercityEligible,
+        minBulkOrderQty: form.minBulkOrderQty ? Number(form.minBulkOrderQty) : undefined,
+        cargoVolumePerUnitM3: form.cargoVolumePerUnitM3 ? Number(form.cargoVolumePerUnitM3) : undefined,
+        handlingRequirement: form.handlingRequirement,
       });
       Alert.alert('Product created', 'Your listing has been submitted. It will appear once approved/published per platform rules.', [
         { text: 'OK', onPress: () => router.back() },
@@ -115,6 +130,51 @@ export default function NewProductScreen() {
             ))}
           </View>
           <Input label="Description" value={form.description} onChangeText={(v) => set('description', v)} multiline placeholder="Quality, harvest date, packaging…" />
+
+          <Text style={styles.label}>Quality grade</Text>
+          <View style={styles.chipRow}>
+            {GRADES.map((g) => (
+              <Chip key={g} label={`Grade ${g}`} active={form.qualityGrade === g} onPress={() => set('qualityGrade', g)} />
+            ))}
+          </View>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Eligible for intercity freight</Text>
+              <Text style={styles.note}>Allow this produce to be consolidated onto inter-city delivery routes.</Text>
+            </View>
+            <Switch value={intercityEligible} onValueChange={setIntercityEligible} trackColor={{ true: Colors.primary }} />
+          </View>
+
+          {intercityEligible ? (
+            <>
+              <Input
+                label="Min bulk order qty"
+                value={form.minBulkOrderQty}
+                onChangeText={(v) => set('minBulkOrderQty', v)}
+                keyboardType="number-pad"
+                placeholder="e.g. 100"
+              />
+              <Input
+                label="Volume per unit (m³)"
+                value={form.cargoVolumePerUnitM3}
+                onChangeText={(v) => set('cargoVolumePerUnitM3', v)}
+                keyboardType="decimal-pad"
+                placeholder="e.g. 0.003"
+              />
+              <Text style={styles.label}>Handling requirement</Text>
+              <View style={styles.chipRow}>
+                {HANDLING_OPTIONS.map((h) => (
+                  <Chip
+                    key={h.value}
+                    label={h.label}
+                    active={form.handlingRequirement === h.value}
+                    onPress={() => set('handlingRequirement', h.value)}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
           <Text style={styles.note}>
             Products may require admin verification before appearing in the marketplace. Drafts are saved to your account.
           </Text>
@@ -160,6 +220,7 @@ const styles = StyleSheet.create({
   },
   label: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: Spacing.md },
+  switchRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.md },
   note: { fontSize: FontSize.xs, color: Colors.textMuted, lineHeight: 16, marginBottom: Spacing.md },
   error: { fontSize: FontSize.xs, color: Colors.danger, marginBottom: Spacing.md },
   imgWrap: { position: 'relative', marginBottom: Spacing.md },
