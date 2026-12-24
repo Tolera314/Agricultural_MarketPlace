@@ -6,13 +6,18 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  Eye,
+  Globe,
+  Lightbulb,
   MapPin,
   Scale,
   ShieldCheck,
   ShoppingBag,
   Sprout,
+  Target,
   TrendingUp,
   Truck,
+  UserRound,
   Users,
 } from 'lucide-react';
 import { Header, Footer } from '@/components/layout';
@@ -20,6 +25,74 @@ import { CartDrawer } from '@/components/cart/CartDrawer';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
 import { MarketLocation, PublicMarketplaceOverview } from '@/types';
+
+const CORE_VALUES = [
+  {
+    title: 'Transparency',
+    description:
+      'Encouraging fair and transparent transactions between farmers and buyers.',
+    icon: Scale,
+  },
+  {
+    title: 'Accessibility',
+    description:
+      'Making agricultural markets easier to reach through technology.',
+    icon: Globe,
+  },
+  {
+    title: 'Trust',
+    description:
+      'Promoting accountability through user verification, ratings and reviews.',
+    icon: ShieldCheck,
+  },
+  {
+    title: 'Innovation',
+    description:
+      'Using digital solutions to improve agricultural trading and delivery.',
+    icon: Lightbulb,
+  },
+  {
+    title: 'Empowerment',
+    description:
+      'Creating opportunities for farmers to reach customers directly.',
+    icon: Sprout,
+  },
+];
+
+interface TeamMember {
+  name: string;
+  role: string;
+  responsibility: string;
+  photoUrl?: string;
+}
+
+const TEAM_MEMBERS: TeamMember[] = [
+  {
+    name: 'Team Member 1',
+    role: 'Role to be added',
+    responsibility: 'Add photo, full name, and project responsibilities here.',
+  },
+  {
+    name: 'Team Member 2',
+    role: 'Role to be added',
+    responsibility: 'Add photo, full name, and project responsibilities here.',
+  },
+  {
+    name: 'Team Member 3',
+    role: 'Role to be added',
+    responsibility: 'Add photo, full name, and project responsibilities here.',
+  },
+  {
+    name: 'Team Member 4',
+    role: 'Role to be added',
+    responsibility: 'Add photo, full name, and project responsibilities here.',
+  },
+  {
+    name: 'Team Member 5',
+    role: 'Role to be added',
+    responsibility: 'Add photo, full name, and project responsibilities here.',
+  },
+];
 
 export default function AboutPage() {
   const {
@@ -86,8 +159,8 @@ export default function AboutPage() {
       <div className="h-16 sm:h-20 shrink-0" aria-hidden="true" />
 
       <main className="flex-1">
-        {/* Hero / Mission */}
-        <section id="mission" className="py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        {/* Hero / About AgriMarket */}
+        <section id="about-hero" className="py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
           <div className="rounded-3xl bg-white dark:bg-[#11221C] border border-[#D5E3DB] dark:border-[#1E3A2F] p-6 sm:p-10 lg:p-14 shadow-sm">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs font-bold tracking-wide mb-4 border border-emerald-200/60 dark:border-emerald-800/40">
               <Sprout className="w-3.5 h-3.5" />
@@ -95,11 +168,11 @@ export default function AboutPage() {
             </div>
 
             <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-[#11382B] dark:text-[#F3FAF6] tracking-tight leading-tight max-w-4xl">
-              Direct Agricultural Trade Built on Fair Pricing, Verification &amp; Smart Delivery
+              Connecting Farmers Directly to Markets
             </h1>
 
             <p className="mt-4 text-sm sm:text-base lg:text-lg text-[#4A675B] dark:text-[#A7BFB2] max-w-3xl leading-relaxed">
-              AgriMarket is Ethiopia&apos;s location-aware agricultural marketplace connecting verified farmers directly with buyers, households, retailers, and restaurants across cities. We replace opaque middlemen markups and fragmented logistics with transparent farm-gate prices, Chapa-verified payments, and accountable end-to-end delivery tracking.
+              AgriMarket is an agricultural marketplace designed to connect farmers directly with buyers, making agricultural trade more accessible, transparent and efficient across Ethiopia.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -119,6 +192,158 @@ export default function AboutPage() {
                 <span>Create Free Account</span>
               </Link>
             </div>
+          </div>
+        </section>
+
+        {/* 1. Our Story */}
+        <section id="our-story" className="py-8 sm:py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
+          <div className="rounded-3xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] p-6 sm:p-10 shadow-sm">
+            <div className="mb-5">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399]">
+                Why AgriMarket Exists
+              </span>
+              <h2 className="mt-1 text-xl sm:text-3xl font-extrabold text-[#11382B] dark:text-[#E8F7EE]">
+                Our Story
+              </h2>
+            </div>
+
+            <div className="space-y-4 text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed max-w-4xl">
+              <p>
+                AgriMarket is an agricultural marketplace designed to connect farmers directly with buyers, making agricultural trade more accessible, transparent and efficient across Ethiopia. We aim to reduce unnecessary intermediaries, create better market opportunities for farmers, and make fresh agricultural products easier for customers to discover and purchase.
+              </p>
+              <p>
+                Through our digital platform, farmers can showcase their products, manage listings, set their own prices and connect with nearby customers. Buyers can explore available agricultural products, discover nearby farmers, place orders and arrange convenient deliveries. Our platform also integrates delivery services to help connect agricultural producers with customers across different locations.
+              </p>
+              <p>
+                We believe technology can play an important role in strengthening Ethiopia&apos;s agricultural value chain by improving market access, encouraging direct trade and building trust between farmers and consumers.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. Mission & Vision */}
+        <section id="mission" className="py-8 sm:py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
+          <div className="mb-6">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399]">
+              What We Want to Achieve
+            </span>
+            <h2 className="mt-1 text-xl sm:text-3xl font-extrabold text-[#11382B] dark:text-[#E8F7EE]">
+              Mission &amp; Vision
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] shadow-sm space-y-3">
+              <div className="w-11 h-11 rounded-2xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#10B981]">
+                <Target className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-[#11382B] dark:text-white">
+                Our Mission
+              </h3>
+              <p className="text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed">
+                To empower Ethiopian farmers through direct market access while providing buyers with a convenient, transparent and reliable way to purchase agricultural products.
+              </p>
+            </div>
+
+            <div className="p-6 sm:p-8 rounded-3xl bg-[#0A3828] dark:bg-[#081E16] border border-[#144F3A] dark:border-[#1E3A2F] shadow-sm space-y-3 text-white">
+              <div className="w-11 h-11 rounded-2xl bg-white/10 flex items-center justify-center text-[#34D399]">
+                <Eye className="w-5 h-5" />
+              </div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-white">
+                Our Vision
+              </h3>
+              <p className="text-sm sm:text-base text-[#C8E6C9] leading-relaxed">
+                To become a trusted digital agricultural marketplace in Ethiopia, contributing to a more connected, accessible and sustainable agricultural trading ecosystem.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Our Values */}
+        <section id="values" className="py-8 sm:py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
+          <div className="mb-6">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399]">
+              What Guides the Platform
+            </span>
+            <h2 className="mt-1 text-xl sm:text-3xl font-extrabold text-[#11382B] dark:text-[#E8F7EE]">
+              Our Core Values
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {CORE_VALUES.map((value) => {
+              const Icon = value.icon;
+              return (
+                <div
+                  key={value.title}
+                  className="p-5 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] space-y-3 shadow-2xs"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#10B981]">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold text-[#11382B] dark:text-white">
+                    {value.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-[#527063] dark:text-[#88A89A] leading-relaxed">
+                    {value.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 4. Meet Our Team */}
+        <section id="team" className="py-8 sm:py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
+          <div className="mb-7 max-w-3xl">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#075C3B] dark:text-[#34D399]">
+              Our Team
+            </span>
+            <h2 className="mt-1 text-xl sm:text-3xl font-extrabold text-[#11382B] dark:text-[#E8F7EE]">
+              Meet Our Team
+            </h2>
+            <p className="mt-3 text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed">
+              AgriMarket is developed by a dedicated team of five members, working collaboratively to address real challenges in agricultural marketing through technology. Our team combines different skills, ideas and perspectives to design, develop and improve a practical digital marketplace.
+            </p>
+            <p className="mt-2 text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed">
+              We share a common goal: building a solution that makes agricultural trade easier for farmers, more convenient for buyers and more connected across Ethiopia.
+            </p>
+            <div className="mt-4 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs sm:text-sm font-bold border border-emerald-200/60 dark:border-emerald-800/40">
+              <span>Five Members. One Vision. A Better Agricultural Marketplace.</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-5">
+            {TEAM_MEMBERS.map((member) => (
+              <div
+                key={member.name}
+                className="w-full sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.834rem)] p-6 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] flex flex-col items-center text-center shadow-2xs"
+              >
+                {member.photoUrl ? (
+                  <img
+                    src={member.photoUrl}
+                    alt={member.name}
+                    className="w-20 h-20 rounded-full object-cover border-2 border-[#E8F5E9] dark:border-[#1E3A2F] mb-4"
+                  />
+                ) : (
+                  <div
+                    className="w-20 h-20 rounded-full bg-[#E8F5E9] dark:bg-[#18352A] border-2 border-dashed border-[#075C3B]/30 dark:border-[#34D399]/40 flex items-center justify-center text-[#075C3B] dark:text-[#34D399] mb-4"
+                    aria-hidden="true"
+                  >
+                    <UserRound className="w-9 h-9" />
+                  </div>
+                )}
+                <h3 className="text-base font-bold text-[#11382B] dark:text-white">
+                  {member.name}
+                </h3>
+                <p className="text-xs font-semibold text-[#075C3B] dark:text-[#34D399] mt-0.5">
+                  {member.role}
+                </p>
+                <p className="mt-2.5 text-xs sm:text-sm text-[#527063] dark:text-[#88A89A] leading-relaxed">
+                  {member.responsibility}
+                </p>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -305,7 +530,7 @@ export default function AboutPage() {
         </section>
 
         {/* Trust, Verification & Inter-City Safety */}
-        <section id="trust" className="py-8 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
+        <section id="trust" className="py-8 sm:py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
           <div className="rounded-3xl bg-[#0A3828] dark:bg-[#081E16] text-white p-6 sm:p-10 border border-[#144F3A] dark:border-[#1E3A2F]">
             <h2 className="text-xl sm:text-3xl font-extrabold text-white">
               Trust, Safety &amp; Logistics Escrow Safeguards
@@ -336,6 +561,38 @@ export default function AboutPage() {
                   Ratings require a completed order, while safety reports go privately to moderators with reporter identity kept strictly confidential.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Join Us */}
+        <section id="join-us" className="py-8 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">
+          <div className="rounded-3xl bg-white dark:bg-[#11221C] border border-[#D5E3DB] dark:border-[#1E3A2F] p-6 sm:p-10 lg:p-12 text-center shadow-sm">
+            <h2 className="text-xl sm:text-3xl font-extrabold text-[#11382B] dark:text-[#F3FAF6]">
+              Join Us
+            </h2>
+            <p className="mt-3 text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] max-w-2xl mx-auto leading-relaxed">
+              Whether you are a farmer looking to reach more customers, a buyer searching for quality agricultural products, or a delivery partner helping connect markets, AgriMarket welcomes you.
+            </p>
+            <p className="mt-2 text-sm sm:text-base font-semibold text-[#11382B] dark:text-[#E8F7EE] max-w-2xl mx-auto leading-relaxed">
+              Together, we are building stronger connections between farmers and the communities they serve.
+            </p>
+            <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/signup"
+                prefetch={false}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+              >
+                <span>Get Started</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/products"
+                prefetch={false}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-[#075C3B]/30 dark:border-[#10B981]/50 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-50 dark:hover:bg-[#18352A] text-xs sm:text-sm font-bold transition-colors"
+              >
+                <span>Explore Marketplace</span>
+              </Link>
             </div>
           </div>
         </section>

@@ -22,7 +22,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
 import { useAutoLocation } from '@/hooks/useAutoLocation';
-import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 import { Product } from '@/types';
 
 interface DisplayCategory {
@@ -787,20 +786,6 @@ export default function ProductsCatalogPage() {
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         redirectUrl={authRedirectUrl}
-      />
-
-      {/* 5. Auto Location & Nearest Farmers Popup */}
-      <NearestFarmersPopup
-        coords={autoGeo.coords}
-        status={autoGeo.status}
-        permissionState={autoGeo.permissionState}
-        error={autoGeo.error}
-        enablePromptOpen={autoGeo.enablePromptOpen}
-        nearestPopupOpen={autoGeo.nearestPopupOpen}
-        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={autoGeo.closeNearestPopup}
-        onBrowseNearestProducts={() => setSortBy('distance')}
       />
     </div>
   );
