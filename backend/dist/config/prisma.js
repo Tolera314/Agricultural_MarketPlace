@@ -1,7 +1,9 @@
-import { PrismaClient } from '@prisma/client';
+import prismaPackage from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import './env.js';
+const packageExports = prismaPackage;
+const PrismaClient = packageExports.PrismaClient;
 const connectionString = process.env.DATABASE_URL;
 const statementTimeoutMs = Math.max(5000, Number(process.env.PG_STATEMENT_TIMEOUT_MS || 25000));
 const poolMax = Math.max(2, Number(process.env.PRISMA_POOL_MAX || 8));

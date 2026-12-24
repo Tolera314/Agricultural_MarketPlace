@@ -1,13 +1,13 @@
-import { PrismaClient } from '@prisma/client';
+import prismaPackage from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import './env.js';
-declare const prisma: PrismaClient<{
+declare const prisma: prismaPackage.PrismaClient<{
     adapter: PrismaPg;
     transactionOptions: {
         maxWait: number;
         timeout: number;
     };
-    log: ("error" | "info" | "query" | "warn")[];
-}, "error" | "info" | "query" | "warn", import("@prisma/client/runtime/client").DefaultArgs>;
+    log: ("query" | "info" | "warn" | "error")[];
+}, "query" | "info" | "warn" | "error", import("@prisma/client/runtime/client").DefaultArgs>;
 export default prisma;
 //# sourceMappingURL=prisma.d.ts.map
