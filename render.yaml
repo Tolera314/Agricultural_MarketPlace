@@ -12,13 +12,13 @@ services:
     rootDir: backend
     plan: free
     region: frankfurt
-    buildCommand: npm ci && npm run build
+    buildCommand: npm install --prefer-npm && npm run build
     preDeployCommand: npm run db:predeploy
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
-        value: 20.18.0
+        value: 20.19.0
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
@@ -107,7 +107,7 @@ services:
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
-        value: 20.18.0
+        value: 20.19.0
       - key: NODE_ENV
         value: production
       - key: NEXT_PUBLIC_API_URL
