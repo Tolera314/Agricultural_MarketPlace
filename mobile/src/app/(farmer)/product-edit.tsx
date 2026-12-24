@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { farmerApi } from '../../services/farmerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { extractList, unwrapResponse } from '../../utils/format';
+import { unwrapResponse } from '../../utils/format';
 import { ProductForm } from '../../components/farmer/ProductForm';
 import { ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
 import { Radius, Spacing, useThemeColors } from '../../constants/theme';
@@ -21,12 +21,12 @@ export default function EditProductScreen() {
   const router = useRouter();
 
   const fetchProduct = useCallback(async (): Promise<EditPayload> => {
-    const [prodsRes, dashRes] = await Promise.all([
-      farmerApi.products(),
+    if (!id) throw new Error('Product ID is required.');
+    const [prodRes, dashRes] = await Promise.all([
+      farmerApi.productById(id),
       farmerApi.dashboard().catch(() => null),
     ]);
-    const list = extractList<ProductListing>(prodsRes, 'products', 'items');
-    const found = list.find((x) => x.id === id);
+    const found = unwrapResponse<ProductListing>(prodRes);
     if (!found) throw new Error('Product not found.');
     const dash = unwrapResponse<FarmerDashboard>(dashRes);
     return {

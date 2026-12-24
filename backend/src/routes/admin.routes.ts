@@ -28,6 +28,8 @@ import {
   getModerationReportDetail,
   moderateReportAction,
   moderateReviewAction,
+  getSupportTickets,
+  updateSupportTicket,
 } from '../controllers/admin.controller.js';
 import {
   handleListCategories,
@@ -99,5 +101,9 @@ router.get('/moderation/reports', getModerationReports);
 router.get('/moderation/reports/:reportId', getModerationReportDetail);
 router.patch('/moderation/reports/:reportId', moderateReportAction);
 router.patch('/moderation/reviews/:reviewId', moderateReviewAction);
+
+// Support Tickets Triage & Reply Queue
+router.get('/support-tickets', getSupportTickets);
+router.patch('/support-tickets/:id', updateSupportTicket);
 
 export default router;

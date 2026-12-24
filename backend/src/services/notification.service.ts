@@ -744,7 +744,7 @@ export class NotificationService {
       const userAllowsSms = isEssentialSecurityOrOtp || (userOrderSmsOptIn && farmerAllowsSms);
 
       if (inAppEnabled) {
-        await prisma.notification.create({
+        const createdNotif = await prisma.notification.create({
           data: {
             userId: user.id,
             title: params.title,
@@ -760,6 +760,21 @@ export class NotificationService {
             } as any,
           },
         });
+        import('../socket.js')
+          .then(({ emitUserNotification }) => {
+            emitUserNotification({
+              userId: user.id,
+              notification: {
+                id: createdNotif.id,
+                title: createdNotif.title,
+                message: createdNotif.message,
+                type: createdNotif.type,
+                metadata: (createdNotif.metadata as Record<string, any> | null) ?? null,
+                createdAt: createdNotif.createdAt,
+              },
+            });
+          })
+          .catch(() => {});
       }
 
       if (params.sendSms && smsEnabled && userAllowsSms && user.phone) {

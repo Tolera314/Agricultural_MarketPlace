@@ -1,6 +1,6 @@
 import prisma from '../config/prisma.js';
 import { ValidationError, NotFoundError, ForbiddenError, BusinessRuleError } from '../utils/errors.js';
-import { emitChatMessage, emitChatStatus } from '../socket.js';
+import { emitChatMessage, emitChatStatus, emitUserNotification } from '../socket.js';
 
 const CLIENT_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
 const MAX_IDEMPOTENCY_ENTRIES = 2000;
@@ -85,6 +85,28 @@ export class MessageService {
       throw new NotFoundError('User account', 'NOT_FOUND', 'auth');
     }
 
+    const participantInclude = {
+      buyer: {
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          userProfile: { select: { avatarUrl: true } },
+        },
+      },
+      farmer: {
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          userProfile: { select: { avatarUrl: true } },
+          farmerProfile: { select: { id: true, farmName: true, verificationStatus: true } },
+        },
+      },
+    };
+
     // Look for existing conversation
     let conversation = await prisma.conversation.findUnique({
       where: {
@@ -93,59 +115,37 @@ export class MessageService {
           farmerId,
         },
       },
-      include: {
-        buyer: {
-          select: {
-            id: true,
-            fullName: true,
-            phone: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
-          },
-        },
-        farmer: {
-          select: {
-            id: true,
-            fullName: true,
-            phone: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
-            farmerProfile: { select: { id: true, farmName: true, verificationStatus: true } },
-          },
-        },
-      },
+      include: participantInclude,
     });
 
     if (!conversation) {
-      conversation = await prisma.conversation.create({
-        data: {
-          buyerId,
-          farmerId,
-          lastMessageText: initialMessage ? initialMessage.trim().slice(0, 100) : null,
-          lastMessageAt: new Date(),
-        },
-        include: {
-          buyer: {
-            select: {
-              id: true,
-              fullName: true,
-              phone: true,
-              role: true,
-              userProfile: { select: { avatarUrl: true } },
-            },
+      try {
+        conversation = await prisma.conversation.create({
+          data: {
+            buyerId,
+            farmerId,
+            lastMessageText: initialMessage ? initialMessage.trim().slice(0, 100) : null,
+            lastMessageAt: new Date(),
           },
-          farmer: {
-            select: {
-              id: true,
-              fullName: true,
-              phone: true,
-              role: true,
-              userProfile: { select: { avatarUrl: true } },
-              farmerProfile: { select: { id: true, farmName: true, verificationStatus: true } },
+          include: participantInclude,
+        });
+      } catch (err: any) {
+        // Recover gracefully from concurrent P2002 creation race
+        if (err?.code === 'P2002') {
+          conversation = await prisma.conversation.findUnique({
+            where: {
+              buyerId_farmerId: {
+                buyerId,
+                farmerId,
+              },
             },
-          },
-        },
-      });
+            include: participantInclude,
+          });
+        }
+        if (!conversation) {
+          throw err;
+        }
+      }
     }
 
     // If an initial message was supplied, persist it
@@ -537,22 +537,41 @@ export class MessageService {
     });
 
     // Notify recipient
-    await prisma.notification.create({
-      data: {
-        userId: recipientId,
-        title: `New message from ${message.sender.fullName}`,
-        message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
-        type: 'DIRECT_MESSAGE',
-        channel: 'IN_APP',
-        status: 'SENT',
-        sentAt: new Date(),
-        metadata: {
-          conversationId,
-          senderId,
-          actionPath: `/shared/messages/${conversationId}`,
+    const msgNotif = await prisma.notification
+      .create({
+        data: {
+          userId: recipientId,
+          title: `New message from ${message.sender.fullName}`,
+          message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
+          type: 'DIRECT_MESSAGE',
+          channel: 'IN_APP',
+          status: 'SENT',
+          sentAt: new Date(),
+          metadata: {
+            conversationId,
+            senderId,
+            actionPath: `/shared/messages/${conversationId}`,
+          },
         },
-      },
-    }).catch((err) => console.warn('[Message Notification Error]', err));
+      })
+      .catch((err) => {
+        console.warn('[Message Notification Error]', err);
+        return null;
+      });
+
+    if (msgNotif) {
+      emitUserNotification({
+        userId: recipientId,
+        notification: {
+          id: msgNotif.id,
+          title: msgNotif.title,
+          message: msgNotif.message,
+          type: msgNotif.type,
+          metadata: (msgNotif.metadata as Record<string, any> | null) ?? null,
+          createdAt: msgNotif.createdAt,
+        },
+      });
+    }
 
     return payload;
   }

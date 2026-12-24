@@ -1,0 +1,291 @@
+openapi: 3.0.3
+info:
+  title: AgriMarket Ethiopia API
+  version: 1.0.0
+  description: >
+    Production REST API specification for the Ethiopian Agricultural Marketplace
+    covering authentication, buyer commerce & Chapa escrow payments, farmer catalog & payouts,
+    delivery worker dispatch & corridor batching, intercity bulk logistics, direct messaging,
+    AI agricultural assistant, and administrative governance.
+servers:
+  - url: https://agricultural-marketplace-hthx.onrender.com
+    description: Production Render API
+  - url: http://localhost:5000
+    description: Local Development API
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiSuccessEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+    ApiErrorEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            field:
+              type: string
+            message:
+              type: string
+paths:
+  /health:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service alive
+  /health/ready:
+    get:
+      summary: Deep readiness probe (PostgreSQL & Redis)
+      responses:
+        '200':
+          description: Database and cache ready
+        '503':
+          description: Critical dependency unavailable
+  /api/auth/login:
+    post:
+      summary: Authenticate user via email or Ethiopian phone and password
+      responses:
+        '200':
+          description: Authenticated session tokens
+        '401':
+          description: Invalid credentials
+  /api/auth/register:
+    post:
+      summary: Register buyer, farmer, or delivery worker account and trigger OTP verification
+      responses:
+        '201':
+          description: Registration created and OTP dispatched
+  /api/auth/verify-otp:
+    post:
+      summary: Verify 6-digit account verification code (5-attempt brute-force protected)
+      responses:
+        '200':
+          description: Verification succeeded
+        '429':
+          description: Account OTP locked after 5 failed attempts
+  /api/auth/refresh:
+    post:
+      summary: Rotate refresh token and issue fresh short-lived access token
+      responses:
+        '200':
+          description: Rotated tokens
+  /api/auth/logout:
+    post:
+      summary: Revoke refresh token session and increment tokenVersion
+      responses:
+        '200':
+          description: Logged out cleanly
+  /api/auth/push-token:
+    post:
+      summary: Register device push notification token (Expo / FCM / APNs)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Token registered
+  /api/buyer/products:
+    get:
+      summary: Search verified active produce listings with SQL/geo filters & pagination
+      parameters:
+        - in: query
+          name: search
+          schema:
+            type: string
+        - in: query
+          name: category
+          schema:
+            type: string
+        - in: query
+          name: sortBy
+          schema:
+            type: string
+            enum: [distance, price_asc, price_desc, rating]
+        - in: query
+          name: page
+          schema:
+            type: integer
+            default: 1
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 24
+            maximum: 100
+      responses:
+        '200':
+          description: Paginated product listing array
+  /api/buyer/cart:
+    get:
+      summary: Get authenticated buyer persistent cart
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Cart items and stock warnings
+  /api/buyer/orders:
+    get:
+      summary: List buyer orders with pagination and status filtering
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Buyer order history
+    post:
+      summary: Place transactional idempotent order with stock reservation & signed quotation check
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Order created
+  /api/payment/chapa/initiate:
+    post:
+      summary: Initiate Chapa hosted payment checkout for an order
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Chapa checkout URL returned
+  /api/payment/chapa/webhook:
+    post:
+      summary: Verified HMAC-SHA256 Chapa webhook callback
+      responses:
+        '200':
+          description: Webhook acknowledged and payment finalized idempotently
+  /api/farmer/dashboard:
+    get:
+      summary: Farmer KPI dashboard metrics (requires verified/existing FarmerProfile)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Farmer metrics
+        '404':
+          description: Farmer profile not found
+  /api/farmer/products:
+    get:
+      summary: Paginated farmer product listings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Farmer products
+  /api/farmer/products/{id}:
+    get:
+      summary: Single farmer product listing detail
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Product detail
+  /api/farmer/orders:
+    get:
+      summary: Paginated orders for farmer listings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Farmer orders
+  /api/farmer/orders/{id}:
+    get:
+      summary: Single farmer order detail
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Order detail
+  /api/farmer/earnings:
+    get:
+      summary: SQL-aggregated farmer earnings, pending balance, withdrawals, and payout destination
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Earnings summary
+  /api/worker/deliveries:
+    get:
+      summary: Paginated delivery jobs assigned to the authenticated worker
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Worker deliveries
+  /api/worker/deliveries/{jobId}:
+    get:
+      summary: Single delivery job detail for assigned worker or admin
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Delivery job details
+  /api/worker/offers/{offerId}/accept:
+    post:
+      summary: Atomically claim a broadcast delivery offer inside serializable transaction
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Offer claimed
+        '409':
+          description: Offer already claimed or expired
+  /api/messages/conversations/{id}/messages:
+    post:
+      summary: Persist chat message in PostgreSQL and broadcast over Socket.IO chat room
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Message created
+  /api/admin/orders/{id}/refund:
+    post:
+      summary: Atomically refund a paid order, restore inventory, and update ledger/audit log
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Order refunded
+  /api/admin/support-tickets:
+    get:
+      summary: List paginated buyer/farmer/worker support tickets for admin triage
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Support ticket queue
+  /api/admin/support-tickets/{id}:
+    patch:
+      summary: Reply to or transition status on a support ticket and notify requester
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Ticket updated
+  /api/chatbot/message:
+    post:
+      summary: Send prompt to multi-lingual AI assistant (tighter guest rate/length limits when unauthenticated)
+      responses:
+        '200':
+          description: Assistant reply
+        '429':
+          description: Rate or guest concurrency limit reached
+  /api/docs/openapi.yaml:
+    get:
+      summary: Download OpenAPI 3.0.3 contract specification
+      responses:
+        '200':
+          description: YAML specification

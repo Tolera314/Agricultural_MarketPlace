@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { triggerLayoutTransition, useReducedMotion } from '../utils/motion';
+import { optimizeCloudinaryUrl } from '../utils/cloudinaryUrl';
 import { FarmerSummary, Order, ProductListing } from '../types';
 import { AnimatedPressable } from './AnimatedPressable';
 import { Avatar, StatusBadge } from './ui';
@@ -26,11 +27,14 @@ function formatMobileDistanceRange(distanceKm?: number | null, explicitRange?: s
 
 function productImage(p: ProductListing): string | null {
   const imgs = p.images;
+  let rawUrl: string | null = null;
   if (Array.isArray(imgs) && imgs.length > 0) {
     const first = imgs[0];
-    return typeof first === 'string' ? first : first?.url || null;
+    rawUrl = typeof first === 'string' ? first : first?.url || null;
+  } else {
+    rawUrl = p.imageUrl || null;
   }
-  return p.imageUrl || null;
+  return optimizeCloudinaryUrl(rawUrl, { width: 520, height: 360 });
 }
 
 export function ProductCard({

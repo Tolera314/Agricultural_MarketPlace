@@ -1188,7 +1188,7 @@ export const shipmentService = {
       const updated = await tx.shipmentIncident.update({
         where: { id: incidentId },
         data: {
-          status: data.status || 'RESOLVED',
+          status: (data.status || 'RESOLVED') as any,
           resolutionNotes: data.resolutionNotes,
           resolvedById: safeAdminId,
           resolvedAt: new Date(),

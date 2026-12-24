@@ -3,7 +3,7 @@ import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, PaymentSta
 import { NotificationService } from './notification.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
-import { BusinessRuleError } from '../utils/errors.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../utils/errors.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
 
 export interface DateFilterOptions {
@@ -168,7 +168,7 @@ export class AdminService {
       pendingFarmers,
       totalBuyers,
       totalOrders,
-      completedOrders,
+      completedOrderSums,
       pendingApprovalCount,
       lowStockCount,
     ] = await Promise.all([
@@ -179,16 +179,14 @@ export class AdminService {
       prisma.order.count({
         where: orderDateFilter,
       }),
-      prisma.order.findMany({
+      prisma.order.aggregate({
         where: {
           status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] },
           ...orderDateFilter,
         },
-        select: {
+        _sum: {
           totalAmount: true,
           platformCommission: true,
-          deliveryFee: true,
-          productSubtotal: true,
         },
       }),
       prisma.adminApproval.count({ where: { status: 'PENDING' } }),
@@ -200,9 +198,9 @@ export class AdminService {
       }),
     ]);
 
-    // Financial revenue calculations (Total GMV vs Platform Net Revenue)
-    const grossOrderValue = completedOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-    const platformCommission = completedOrders.reduce((sum, o) => sum + Number(o.platformCommission), 0);
+    // Financial revenue calculations pushed down to PostgreSQL aggregate
+    const grossOrderValue = Number(completedOrderSums._sum?.totalAmount || 0);
+    const platformCommission = Number(completedOrderSums._sum?.platformCommission || 0);
 
     // 2. Order Overview Chart (Local vs Intercity over past 7 days — single batched query)
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -270,7 +268,7 @@ export class AdminService {
           id: prod.id,
           name: prod.name,
           soldCount: Number(g._sum.quantity || 0),
-          image: prod.images[0]?.url || '/images/prod_tomatoes.jpg',
+          image: prod.images[0]?.url || null,
         };
       })
       .filter(Boolean);
@@ -312,7 +310,7 @@ export class AdminService {
         rawStatus: o.status,
         date: dateFormatted,
         tradeType: o.tradeType,
-        image: snapshot.image || '/images/prod_tomatoes.jpg',
+        image: snapshot.image || null,
       };
     });
 
@@ -1437,19 +1435,27 @@ export class AdminService {
   /**
    * Transactions, Financial Ledger & Reconciliation
    */
-  static async getTransactions() {
-    const [orders, reconciliations] = await Promise.all([
+  static async getTransactions(query: { page?: number; limit?: number } = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 50)));
+    const skip = (page - 1) * limit;
+
+    const orderWhere: any = { paymentStatus: { in: ['COMPLETED', 'PENDING', 'REFUNDED'] } };
+    const [orders, totalTransactions, reconciliations] = await Promise.all([
       prisma.order.findMany({
-        where: { paymentStatus: { in: ['COMPLETED', 'PENDING', 'REFUNDED'] } },
+        where: orderWhere,
         orderBy: { createdAt: 'desc' },
-        take: 50,
+        take: limit,
+        skip,
         include: {
           buyer: { select: { fullName: true } },
           payment: true,
         },
       }),
+      prisma.order.count({ where: orderWhere }),
       prisma.cashReconciliation.findMany({
         orderBy: { createdAt: 'desc' },
+        take: limit,
         include: {
           worker: { select: { fullName: true, phone: true } },
         },
@@ -1478,6 +1484,12 @@ export class AdminService {
         submittedAt: r.submittedAt,
         notes: r.notes,
       })),
+      meta: {
+        total: totalTransactions,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(totalTransactions / limit)),
+      },
     };
   }
 
@@ -1555,18 +1567,25 @@ export class AdminService {
     const dateRange = calculateDateRange(period ? { period } : undefined);
     const orderDateFilter: any = dateRange ? { createdAt: { gte: dateRange.gte, lte: dateRange.lte } } : {};
 
-    const [orders, farmers, buyers] = await Promise.all([
-      prisma.order.findMany({
+    const [orderAggregates, tradeGroups, paymentMethodGroups, farmers, buyers] = await Promise.all([
+      prisma.order.aggregate({
         where: orderDateFilter,
-        select: {
-          tradeType: true,
-          status: true,
+        _count: { _all: true },
+        _sum: {
           totalAmount: true,
-          productSubtotal: true,
-          deliveryFee: true,
           platformCommission: true,
-          paymentMethod: true,
+          deliveryFee: true,
         },
+      }),
+      prisma.order.groupBy({
+        by: ['tradeType'],
+        where: orderDateFilter,
+        _count: { _all: true },
+      }),
+      prisma.order.groupBy({
+        by: ['paymentMethod'],
+        where: orderDateFilter,
+        _count: { _all: true },
       }),
       prisma.farmerProfile.groupBy({
         by: ['verificationStatus'],
@@ -1575,16 +1594,16 @@ export class AdminService {
       prisma.buyerProfile.count(),
     ]);
 
-    const totalOrders = orders.length;
-    const grossVolume = orders.reduce((acc, o) => acc + Number(o.totalAmount), 0);
-    const platformCommission = orders.reduce((acc, o) => acc + Number(o.platformCommission), 0);
-    const deliveryFees = orders.reduce((acc, o) => acc + Number(o.deliveryFee), 0);
+    const totalOrders = orderAggregates._count._all;
+    const grossVolume = Number(orderAggregates._sum?.totalAmount || 0);
+    const platformCommission = Number(orderAggregates._sum?.platformCommission || 0);
+    const deliveryFees = Number(orderAggregates._sum?.deliveryFee || 0);
 
-    const localOrders = orders.filter((o) => o.tradeType === 'LOCAL').length;
-    const intercityOrders = orders.filter((o) => o.tradeType === 'INTERCITY').length;
+    const localOrders = tradeGroups.find((g) => g.tradeType === 'LOCAL')?._count._all ?? 0;
+    const intercityOrders = tradeGroups.find((g) => g.tradeType === 'INTERCITY')?._count._all ?? 0;
 
-    const paymentMethodBreakdown = orders.reduce((acc: any, o) => {
-      acc[o.paymentMethod] = (acc[o.paymentMethod] || 0) + 1;
+    const paymentMethodBreakdown = paymentMethodGroups.reduce((acc: Record<string, number>, g) => {
+      acc[g.paymentMethod] = g._count._all;
       return acc;
     }, {});
 
@@ -1685,5 +1704,102 @@ export class AdminService {
       previousValue: l.previousValue,
       newValue: l.newValue,
     }));
+  }
+
+  /**
+   * Support Ticket Triage & Resolution Queue
+   */
+  static async getSupportTickets(query: { status?: string; category?: string; page?: number; limit?: number } = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
+    const skip = (page - 1) * limit;
+    const where: any = {};
+
+    if (query.status && query.status !== 'ALL') {
+      where.status = String(query.status).toUpperCase();
+    }
+    if (query.category && query.category !== 'ALL') {
+      where.category = String(query.category).toUpperCase();
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.supportTicket.findMany({
+        where,
+        take: limit,
+        skip,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          buyer: { select: { id: true, fullName: true, phone: true, email: true, role: true } },
+          order: { select: { id: true, status: true, totalAmount: true } },
+        },
+      }),
+      prisma.supportTicket.count({ where }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  static async updateSupportTicket(
+    ticketId: string,
+    data: { status?: string; reply?: string },
+    adminId: string
+  ) {
+    const existing = await prisma.supportTicket.findUnique({ where: { id: ticketId } });
+    if (!existing) {
+      throw new NotFoundError('Support ticket', 'SUPPORT_TICKET_NOT_FOUND');
+    }
+
+    const nextStatus = data.status ? String(data.status).trim().toUpperCase() : existing.status;
+    if (!['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'].includes(nextStatus)) {
+      throw new ValidationError('Invalid support ticket status. Allowed: OPEN, IN_PROGRESS, RESOLVED, CLOSED.');
+    }
+
+    const cleanReply = typeof data.reply === 'string' && data.reply.trim() ? data.reply.trim() : existing.reply;
+    const updated = await prisma.supportTicket.update({
+      where: { id: ticketId },
+      data: {
+        status: nextStatus as any,
+        ...(cleanReply !== null && cleanReply !== undefined ? { reply: cleanReply } : {}),
+      },
+    });
+
+    await AdminService.logAction({
+      actorId: adminId,
+      action: AuditAction.UPDATE,
+      entityType: 'SupportTicket',
+      entityId: ticketId,
+      previousValue: { status: existing.status, reply: existing.reply },
+      newValue: { status: updated.status, reply: updated.reply },
+      reason: cleanReply || `Support ticket updated to ${updated.status}`,
+    });
+
+    await prisma.notification
+      .create({
+        data: {
+          userId: existing.buyerId,
+          type: 'SYSTEM_ALERT',
+          title: `Support Ticket Updated: ${existing.subject}`,
+          message: cleanReply
+            ? `Support response (${updated.status}): ${cleanReply.slice(0, 180)}`
+            : `Your support request status changed to ${updated.status}.`,
+          metadata: {
+            ticketId,
+            status: updated.status,
+            actionPath: '/support',
+          },
+          sentAt: new Date(),
+        },
+      })
+      .catch(() => {});
+
+    return updated;
   }
 }

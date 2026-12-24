@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import cors from 'cors';
 import helmetImport from 'helmet';
@@ -85,12 +87,28 @@ app.use(
         }
       }
 
-      // Allow exact matching domain / subdomains of configured FRONTEND_URL
+      // Allow exact matching host configured in FRONTEND_URL or explicit CORS_ALLOWED_ORIGINS (never wildcard subdomains)
+      const explicitHosts = new Set<string>();
       if (configuredFrontend && configuredFrontend.startsWith('https://')) {
         try {
-          const configuredHost = new URL(configuredFrontend).hostname;
+          explicitHosts.add(new URL(configuredFrontend).hostname);
+        } catch {
+          // ignore parsing error
+        }
+      }
+      for (const rawOrigin of [process.env.FRONTEND_URLS, process.env.CORS_ALLOWED_ORIGINS].filter(Boolean).join(',').split(',')) {
+        const cleaned = rawOrigin.trim();
+        if (!cleaned) continue;
+        try {
+          explicitHosts.add(new URL(cleaned).hostname);
+        } catch {
+          // ignore invalid URL
+        }
+      }
+      if (explicitHosts.size > 0) {
+        try {
           const incomingHost = new URL(normalizedOrigin).hostname;
-          if (incomingHost === configuredHost || incomingHost.endsWith('.' + configuredHost)) {
+          if (explicitHosts.has(incomingHost)) {
             return callback(null, true);
           }
         } catch {
@@ -117,15 +135,35 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const backendOrigin = getBackendUrl();
   const devOrigins = isDevelopment ? 'http://localhost:3000 http://localhost:5000 ws://localhost:3000 ws://localhost:5000' : '';
 
-  const connectSources = ["'self'", frontendOrigin, backendOrigin, devOrigins, 'https:', 'wss:'].filter(Boolean).join(' ');
-  const defaultSources = ["'self'", frontendOrigin, backendOrigin, devOrigins, 'https:'].filter(Boolean).join(' ');
+  const backendWsOrigin = backendOrigin ? backendOrigin.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:') : '';
+  const connectSources = [
+    "'self'",
+    frontendOrigin,
+    backendOrigin,
+    backendWsOrigin,
+    devOrigins,
+    'https://api.chapa.co',
+    'https://checkout.chapa.co',
+    'https://accounts.google.com',
+    'https://res.cloudinary.com',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const imgSources = ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', 'https://*.googleusercontent.com'].join(' ');
 
   res.setHeader(
     'Content-Security-Policy',
-    `default-src ${defaultSources}; connect-src ${connectSources}; img-src 'self' data: blob: https:;`
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; connect-src ${connectSources}; img-src ${imgSources};`
   );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  }
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
   next();
 });
 
@@ -172,6 +210,59 @@ app.get('/health', (req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Public platform support/dispatch hotline config (avoids hardcoded phone strings in web/mobile clients)
+app.get('/api/public/support-config', async (_req: Request, res: Response) => {
+  try {
+    const settings = await getPlatformSettings();
+    return res.json({
+      success: true,
+      data: {
+        supportContact: settings.platform.supportContact,
+        supportEmail: settings.platform.supportEmail,
+        dispatchHotlineShort: process.env.DISPATCH_HOTLINE_SHORT || '8899',
+      },
+    });
+  } catch {
+    return res.json({
+      success: true,
+      data: {
+        supportContact: '+251 911 22 33 44',
+        supportEmail: 'support@agrimarket.et',
+        dispatchHotlineShort: process.env.DISPATCH_HOTLINE_SHORT || '8899',
+      },
+    });
+  }
+});
+
+// OpenAPI 3.0.3 Contract Specification Discovery
+app.get('/api/docs/openapi.yaml', (_req: Request, res: Response) => {
+  const candidates = [
+    path.resolve(process.cwd(), '../docs/contracts/openapi.yaml'),
+    path.resolve(process.cwd(), 'docs/contracts/openapi.yaml'),
+  ];
+  const specPath = candidates.find((p) => fs.existsSync(p));
+  if (!specPath) {
+    return res.status(404).json({
+      success: false,
+      error: { message: 'OpenAPI specification file not found.' },
+    });
+  }
+  res.setHeader('Content-Type', 'application/yaml; charset=utf-8');
+  return res.sendFile(specPath);
+});
+
+app.get('/api/docs', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    data: {
+      title: 'AgriMarket Ethiopia API',
+      openapiVersion: '3.0.3',
+      specUrl: '/api/docs/openapi.yaml',
+      socketEventsDoc: 'docs/contracts/socket-events.ts',
+    },
+  });
+});
+
 // SuperAdmin Maintenance Mode Enforcement (blocks operational endpoints except auth/admin/superadmin/webhooks)
 app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -180,6 +271,7 @@ app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
       p.startsWith('/auth') ||
       p.startsWith('/admin') ||
       p.startsWith('/superadmin') ||
+      p.startsWith('/public/') ||
       p.startsWith('/payment/chapa/webhook') ||
       p === '/payment/webhook' ||
       p.startsWith('/v1/')

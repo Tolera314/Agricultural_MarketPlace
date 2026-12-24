@@ -297,6 +297,9 @@ export async function getMyOffers(req: Request, res: Response, next: NextFunctio
   try {
     const workerId = req.auth!.sub;
     const workerProfile = await prisma.deliveryWorkerProfile.findUnique({ where: { userId: workerId } });
+    if (!workerProfile) {
+      return res.status(404).json({ success: false, error: { message: 'Worker profile not found.' } });
+    }
 
     const offers = await prisma.deliveryOffer.findMany({
       where: {
@@ -615,6 +618,13 @@ export async function rejectOffer(req: Request, res: Response, next: NextFunctio
 export async function getMyDeliveries(req: Request, res: Response, next: NextFunction) {
   try {
     const workerId = req.auth!.sub;
+    const workerProfile = await prisma.deliveryWorkerProfile.findUnique({
+      where: { userId: workerId },
+      select: { id: true },
+    });
+    if (!workerProfile) {
+      return res.status(404).json({ success: false, error: { message: 'Worker profile not found.' } });
+    }
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const pageStr = typeof req.query.page === 'string' ? req.query.page : '1';
     const limitStr = typeof req.query.limit === 'string' ? req.query.limit : '20';
@@ -687,6 +697,80 @@ export async function getMyDeliveries(req: Request, res: Response, next: NextFun
         total,
         page: parseInt(pageStr, 10) || 1,
         limit: take,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// ─── GET /api/worker/deliveries/:jobId ────────────────────────
+export async function getDeliveryById(req: Request, res: Response, next: NextFunction) {
+  try {
+    const workerId = req.auth!.sub;
+    const jobId = String(req.params.jobId);
+    const isAdmin = req.auth?.role === 'ADMIN' || req.auth?.role === 'SUPERADMIN';
+
+    const job = await prisma.deliveryJob.findUnique({
+      where: { id: jobId },
+      include: {
+        order: {
+          include: {
+            items: {
+              include: {
+                listing: {
+                  include: {
+                    farmerProfile: true,
+                    images: { take: 1 },
+                  },
+                },
+              },
+            },
+            buyer: { select: { fullName: true, phone: true } },
+          },
+        },
+        events: { orderBy: { occurredAt: 'asc' } },
+      },
+    });
+
+    if (!job) {
+      return res.status(404).json({ success: false, error: { message: 'Delivery job not found.' } });
+    }
+    if (!isAdmin && job.assignedWorker !== workerId) {
+      return res.status(403).json({ success: false, error: { message: 'Access denied: not your assigned job.' } });
+    }
+
+    const firstItem = job.order.items[0];
+    return res.json({
+      success: true,
+      data: {
+        id: job.id,
+        orderId: job.orderId,
+        tradeType: job.order.tradeType,
+        status: job.status,
+        pickupAddress: job.pickupAddress,
+        dropoffAddress: job.dropoffAddress,
+        pickupLatitude: job.pickupLatitude,
+        pickupLongitude: job.pickupLongitude,
+        dropoffLatitude: job.dropoffLatitude,
+        dropoffLongitude: job.dropoffLongitude,
+        requiredCapacityKg: job.requiredCapacityKg,
+        acceptedAt: job.acceptedAt,
+        pickedUpAt: job.pickedUpAt,
+        deliveredAt: job.deliveredAt,
+        failedAt: job.failedAt,
+        proofOfDeliveryUrl: job.proofOfDeliveryUrl,
+        product: firstItem?.listing?.name ?? 'Agricultural Produce',
+        productImage: firstItem?.listing?.images?.[0]?.url ?? null,
+        quantityKg: firstItem?.quantity ? Number(firstItem.quantity) : null,
+        deliveryFee: job.order.deliveryFee,
+        paymentMethod: job.order.paymentMethod,
+        cashCollected: job.cashCollected,
+        buyerName: job.order.buyer?.fullName,
+        buyerPhone: job.order.buyer?.phone,
+        farmerName: firstItem?.listing?.farmerProfile?.farmName || null,
+        createdAt: job.createdAt,
+        events: job.events,
       },
     });
   } catch (err) {
@@ -855,12 +939,19 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
       // 1. Update Job
       const j = await tx.deliveryJob.update({ where: { id: jobId }, data: updateData });
 
-      // 2. Create Event Log
+      // 2. Create Event Log (never persist raw POD verification PINs in notes)
+      const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+      const eventNotes = proofOfDeliveryCode
+        ? cleanNotes
+          ? `${cleanNotes} [Proof of delivery verified]`
+          : '[Proof of delivery verified]'
+        : cleanNotes || null;
+
       await tx.deliveryEvent.create({
         data: {
           jobId,
           status: status as any,
-          notes: notes ? `${notes} ${proofOfDeliveryCode ? `[Verification Code: ${proofOfDeliveryCode}]` : ''}` : null,
+          notes: eventNotes,
           imageUrl: proofOfDeliveryUrl ?? null,
           latitude: latitude !== undefined ? Number(latitude) : null,
           longitude: longitude !== undefined ? Number(longitude) : null,
@@ -1035,6 +1126,13 @@ export async function reportDeliveryIncident(req: Request, res: Response, next: 
 export async function getEarnings(req: Request, res: Response, next: NextFunction) {
   try {
     const workerId = req.auth!.sub;
+    const workerProfile = await prisma.deliveryWorkerProfile.findUnique({
+      where: { userId: workerId },
+      select: { id: true },
+    });
+    if (!workerProfile) {
+      return res.status(404).json({ success: false, error: { message: 'Worker profile not found.' } });
+    }
     const period = typeof req.query.period === 'string' ? req.query.period : 'today';
 
     const now = new Date();

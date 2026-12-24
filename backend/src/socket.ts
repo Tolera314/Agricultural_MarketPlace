@@ -55,11 +55,27 @@ function isOriginAllowedForSocket(origin?: string): boolean {
     return true;
   }
 
+  const explicitHosts = new Set<string>();
   if (configuredFrontend && configuredFrontend.startsWith('https://')) {
     try {
-      const configuredHost = new URL(configuredFrontend).hostname;
+      explicitHosts.add(new URL(configuredFrontend).hostname);
+    } catch {
+      // ignore parsing error
+    }
+  }
+  for (const rawOrigin of [process.env.FRONTEND_URLS, process.env.CORS_ALLOWED_ORIGINS].filter(Boolean).join(',').split(',')) {
+    const cleaned = rawOrigin.trim();
+    if (!cleaned) continue;
+    try {
+      explicitHosts.add(new URL(cleaned).hostname);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (explicitHosts.size > 0) {
+    try {
       const incomingHost = new URL(normalizedOrigin).hostname;
-      if (incomingHost === configuredHost || incomingHost.endsWith('.' + configuredHost)) {
+      if (explicitHosts.has(incomingHost)) {
         return true;
       }
     } catch {
@@ -767,6 +783,31 @@ export function emitChatStatus(params: {
     ...(params.actorId ? { actorId: params.actorId } : {}),
     ...(params.readCount !== undefined ? { readCount: params.readCount } : {}),
     occurredAt: new Date().toISOString(),
+  });
+}
+
+export function emitUserNotification(params: {
+  userId: string;
+  notification: {
+    id: string;
+    title: string;
+    message: string;
+    type: string;
+    metadata?: Record<string, any> | null;
+    createdAt?: Date | string;
+  };
+}) {
+  if (!ioInstance || !params.userId) return;
+  ioInstance.to(WORKER_ROOM(params.userId)).emit('notification:new', {
+    id: params.notification.id,
+    title: params.notification.title,
+    message: params.notification.message,
+    type: params.notification.type,
+    metadata: params.notification.metadata ?? null,
+    createdAt:
+      params.notification.createdAt instanceof Date
+        ? params.notification.createdAt.toISOString()
+        : params.notification.createdAt || new Date().toISOString(),
   });
 }
 

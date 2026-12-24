@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatProductLocationRange } from '@/lib/distance';
+import { SmartImage } from '@/components/ui/SmartImage';
 
 export interface ProductShowcaseCardData {
   id: string;
@@ -88,15 +89,17 @@ export const ProductShowcaseCard: React.FC<ProductShowcaseCardProps> = ({
     >
       {/* Top Product Image Only (+ optional subtle Favorite action & curved wave seam) */}
       <div className="relative w-full h-44 sm:h-48 overflow-hidden bg-slate-100 dark:bg-[#0D281B]">
-        <img
+        <SmartImage
           src={
             imgFailed
               ? '/images/cat_vegetables.jpg'
               : product.imageUrl || '/images/cat_vegetables.jpg'
           }
           alt={product.name}
+          fill
+          sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+          className="object-cover transition-transform duration-300 group-hover:scale-105"
           loading="lazy"
         />
 

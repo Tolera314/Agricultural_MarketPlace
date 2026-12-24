@@ -15,6 +15,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { messageApi, ConversationSummary, ChatMessageItem } from '@/lib/messageApi';
+import { createAuthenticatedSocket } from '@/lib/socketClient';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface BuyerChatViewProps {
@@ -39,8 +40,11 @@ export function BuyerChatView({
   const [searchFilter, setSearchFilter] = useState('');
   const [sendError, setSendError] = useState<string | null>(null);
   const [mobileShowThread, setMobileShowThread] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const socketRef = useRef<ReturnType<typeof createAuthenticatedSocket> | null>(null);
+  const activeConversationRef = useRef<string | null>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -128,6 +132,7 @@ export function BuyerChatView({
   }, []);
 
   useEffect(() => {
+    activeConversationRef.current = selectedConversationId;
     if (selectedConversationId) {
       loadMessages(selectedConversationId);
     } else {
@@ -136,30 +141,143 @@ export function BuyerChatView({
     }
   }, [selectedConversationId, loadMessages]);
 
-  // Polling for new incoming messages every 4 seconds
+  // Real-time Socket.IO connection for direct farmer messaging & read receipts
   useEffect(() => {
-    if (!selectedConversationId) return;
+    const socket = createAuthenticatedSocket();
+    socketRef.current = socket;
 
-    const interval = setInterval(() => {
-      loadMessages(selectedConversationId, true);
-    }, 4000);
+    socket.on('connect', () => {
+      setSocketConnected(true);
+      const convId = activeConversationRef.current;
+      if (convId) {
+        socket.emit('chat:join', { conversationId: convId });
+        loadMessages(convId, true);
+      }
+      loadConversations(activeConversationRef.current || undefined);
+    });
 
-    return () => clearInterval(interval);
-  }, [selectedConversationId, loadMessages]);
+    socket.on('disconnect', () => {
+      setSocketConnected(false);
+    });
 
-  // 3. Send message handler
+    socket.on('chat:message', (payload: { conversationId?: string; message?: ChatMessageItem & { clientMessageId?: string } }) => {
+      const incoming = payload?.message;
+      const convId = payload?.conversationId || incoming?.conversationId;
+      if (!incoming || !convId) return;
+
+      if (convId === activeConversationRef.current) {
+        setMessages((prev) => {
+          const exists = prev.some(
+            (m) =>
+              m.id === incoming.id ||
+              (incoming.clientMessageId && (m as any).clientMessageId === incoming.clientMessageId)
+          );
+          if (exists) {
+            return prev.map((m) =>
+              m.id === incoming.id ||
+              (incoming.clientMessageId && (m as any).clientMessageId === incoming.clientMessageId)
+                ? incoming
+                : m
+            );
+          }
+          return [...prev, incoming];
+        });
+        setTimeout(scrollToBottom, 50);
+
+        if (incoming.sender?.role !== 'BUYER' && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          socket.emit('chat:read', { conversationId: convId });
+          messageApi.markAsRead(convId).catch(() => {});
+        }
+      }
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                lastMessageText: incoming.content.slice(0, 100),
+                lastMessageAt: incoming.createdAt,
+                unreadCount:
+                  convId === activeConversationRef.current || incoming.sender?.role === 'BUYER'
+                    ? 0
+                    : (c.unreadCount || 0) + 1,
+              }
+            : c
+        )
+      );
+    });
+
+    socket.on('chat:status', (payload: { conversationId?: string; status?: string }) => {
+      if (payload?.conversationId === activeConversationRef.current && payload?.status === 'read') {
+        setMessages((prev) => prev.map((m) => (m.isRead ? m : { ...m, isRead: true })));
+      }
+    });
+
+    socket.on('chat:conversation:updated', () => {
+      loadConversations(activeConversationRef.current || undefined);
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [loadConversations, loadMessages]);
+
+  // Join/leave active conversation room on selection change
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!socket || !selectedConversationId) return;
+    if (socket.connected) {
+      socket.emit('chat:join', { conversationId: selectedConversationId });
+    }
+    return () => {
+      if (socket.connected) {
+        socket.emit('chat:leave', { conversationId: selectedConversationId });
+      }
+    };
+  }, [selectedConversationId]);
+
+  // Visibility-aware fallback delta sync only when Socket.IO is disconnected
+  useEffect(() => {
+    if (!selectedConversationId || socketConnected) return;
+
+    const syncIfVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadMessages(selectedConversationId, true);
+      }
+    };
+
+    const interval = setInterval(syncIfVisible, 30000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', syncIfVisible);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', syncIfVisible);
+      }
+    };
+  }, [selectedConversationId, socketConnected, loadMessages]);
+
+  // 3. Send message handler (with client idempotency key for Socket + REST dedup)
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!selectedConversationId || !inputText.trim() || sending) return;
 
     const textToSend = inputText.trim();
+    const clientMessageId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setInputText('');
     setSending(true);
     setSendError(null);
 
     // Optimistic message append
-    const tempMessage: ChatMessageItem = {
-      id: `temp-${Date.now()}`,
+    const tempMessage: ChatMessageItem & { clientMessageId?: string } = {
+      id: `temp-${clientMessageId}`,
+      clientMessageId,
       conversationId: selectedConversationId,
       senderId: 'me',
       content: textToSend,
@@ -170,10 +288,8 @@ export function BuyerChatView({
     setTimeout(scrollToBottom, 50);
 
     try {
-      const saved = await messageApi.sendMessage(selectedConversationId, textToSend);
-      // Replace temp message with server saved message
-      setMessages((prev) => prev.map((m) => (m.id === tempMessage.id ? saved : m)));
-      // Refresh conversation summary
+      const saved = await messageApi.sendMessage(selectedConversationId, textToSend, clientMessageId);
+      setMessages((prev) => prev.map((m) => (m.id === tempMessage.id || m.id === saved.id ? saved : m)));
       loadConversations(selectedConversationId);
     } catch (err: any) {
       setSendError(err?.message || 'Failed to send message. Please try again.');

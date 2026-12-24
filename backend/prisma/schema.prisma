@@ -285,6 +285,58 @@ enum ReviewStatus {
   MODERATED
 }
 
+/// Lifecycle state for buyer/farmer/worker support tickets.
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+/// Payout ledger state for farmer withdrawals.
+enum FarmerWithdrawalStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REJECTED
+}
+
+/// Pickup stop lifecycle inside an inter-city freight shipment.
+enum ShipmentPickupStatus {
+  PENDING
+  EN_ROUTE
+  ARRIVED
+  LOADED
+  CANCELLED
+}
+
+/// Operational incident state for freight shipments.
+enum ShipmentIncidentStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  CLOSED
+}
+
+/// Financial settlement lifecycle for inter-city freight orders.
+enum TransportSettlementStatus {
+  PENDING_DELIVERY
+  ELIGIBLE_FOR_PAYOUT
+  ON_HOLD_DISPUTE
+  SETTLED
+  REFUNDED
+  CANCELLED
+}
+
+/// Resolution outcome for disputed buyer offloading confirmations.
+enum DeliveryConfirmationResolutionStatus {
+  NONE
+  PENDING_REVIEW
+  RESOLVED_RELEASED
+  RESOLVED_REFUND
+}
+
 /// Supported target categories for safety & content reports.
 enum ReportTargetType {
   FARMER
@@ -405,6 +457,8 @@ model User {
   chatConversations        AiChatConversation[]      @relation("UserAiChatConversations")
   indexedKnowledgeDocs     KnowledgeDocument[]       @relation("UserIndexedKnowledge")
   pushTokens               DevicePushToken[]         @relation("UserPushTokens")
+
+  onboardingDocuments      OnboardingDocument[]
 
   @@index([role])
   @@index([phone])
@@ -887,6 +941,7 @@ model DeliveryJob {
   offers              DeliveryOffer[]
   events              DeliveryEvent[]
   locationHistory     DeliveryLocationHistory[] @relation("DeliveryJobLocationHistory")
+  cashReconciliations CashReconciliation[]      @relation("DeliveryJobReconciliations")
 
   @@index([status])
   @@index([assignedWorker])
@@ -946,6 +1001,7 @@ model CashReconciliation {
   updatedAt   DateTime             @updatedAt
 
   worker      User                 @relation("WorkerReconciliations", fields: [workerId], references: [id])
+  job         DeliveryJob?         @relation("DeliveryJobReconciliations", fields: [jobId], references: [id], onDelete: SetNull)
 
   @@index([workerId, status])
   @@index([jobId])
@@ -984,7 +1040,7 @@ model Review {
   orderId          String?
   listingId        String?
   targetUserId     String?
-  targetRole       RatingTargetRole?
+  targetRole       RatingTargetRole  @default(FARMER)
   rating           Int
   comment          String?
   reply            String?
@@ -1356,8 +1412,8 @@ model SupportTicket {
   orderId     String?
   subject     String
   message     String
-  category    String   @default("ORDER_ISSUE")
-  status      String   @default("OPEN")
+  category    String              @default("ORDER_ISSUE")
+  status      SupportTicketStatus @default(OPEN)
   reply       String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -1606,7 +1662,7 @@ model ShipmentPickup {
   notes                 String?
   farmerConfirmed       Boolean   @default(false)
   farmerConfirmedAt     DateTime?
-  status                String    @default("PENDING")
+  status                ShipmentPickupStatus @default(PENDING)
   createdAt             DateTime  @default(now())
 
   shipment              Shipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
@@ -1648,7 +1704,7 @@ model ShipmentIncident {
   longitude           Float?
   estimatedDelayHours Float?
   photoEvidenceUrl    String?
-  status              String   @default("OPEN")
+  status              ShipmentIncidentStatus @default(OPEN)
   resolutionNotes     String?
   resolvedById        String?
   resolvedAt          DateTime?
@@ -1677,7 +1733,7 @@ model TransportSettlement {
   adjustmentAmount   Decimal                   @default(0) @db.Decimal(14, 4)
   netCarrierPayout   Decimal                   @default(0) @db.Decimal(14, 4)
   netFarmerPayout    Decimal                   @default(0) @db.Decimal(14, 4)
-  status             String                    @default("PENDING_DELIVERY")
+  status             TransportSettlementStatus @default(PENDING_DELIVERY)
   settledAt          DateTime?
   reference          String?
   notes              String?
@@ -1708,7 +1764,7 @@ model DeliveryConfirmation {
   buyerNotes           String?
   hasDispute           Boolean       @default(false)
   disputeId            String?
-  resolutionStatus     String        @default("NONE")
+  resolutionStatus     DeliveryConfirmationResolutionStatus @default(NONE)
   photoEvidenceUrl     String?
 
   shipmentOrder        ShipmentOrder @relation(fields: [shipmentOrderId], references: [id], onDelete: Cascade)
@@ -1757,7 +1813,7 @@ model FarmerWithdrawal {
   amount        Decimal   @db.Decimal(14, 4)
   destination   String
   accountNumber String?
-  status        String    @default("COMPLETED")
+  status        FarmerWithdrawalStatus @default(COMPLETED)
   notes         String?
   requestedAt   DateTime  @default(now())
   processedAt   DateTime?
@@ -1938,4 +1994,21 @@ model DevicePushToken {
 
   @@index([userId, isActive])
   @@map("device_push_tokens")
+}
+
+/// Owner-keyed registry of uploaded onboarding & KYC documents for strict IDOR authorization.
+model OnboardingDocument {
+  id        String   @id @default(uuid())
+  userId    String
+  filename  String   @unique
+  publicId  String
+  mimeType  String
+  bytes     Int
+  purpose   String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("onboarding_documents")
 }

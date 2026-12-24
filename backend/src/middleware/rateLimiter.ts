@@ -1,5 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import cacheService from '../config/redis.js';
+import type { AuthPayload } from './requireAuth.js';
+
+type AuthedRequest = Request & { auth?: AuthPayload };
 
 interface RateLimitRecord {
   count: number;
@@ -202,7 +205,7 @@ export const postRateLimiter = new HybridRateLimiter({
   maxRequests: 15,
   windowMs: 15 * 60 * 1000,
   message: 'You are publishing posts too quickly. Please wait a few minutes before posting again.',
-}).middleware((req) => req.auth?.sub || 'anon');
+}).middleware((req) => (req as AuthedRequest).auth?.sub || 'anon');
 
 // 7. Social Engagement (Likes & Comments) Limiter: max 60 actions per 5 minutes per user
 export const socialInteractionRateLimiter = new HybridRateLimiter({
@@ -210,7 +213,7 @@ export const socialInteractionRateLimiter = new HybridRateLimiter({
   maxRequests: 60,
   windowMs: 5 * 60 * 1000,
   message: 'Too many likes or comments in a short period. Please slow down briefly.',
-}).middleware((req) => `${req.auth?.sub || 'anon'}:${req.path}`);
+}).middleware((req) => `${(req as AuthedRequest).auth?.sub || 'anon'}:${req.path}`);
 
 // 8. Verified Rating Submission/Update Limiter: max 20 actions per 15 minutes per user
 export const ratingRateLimiter = new HybridRateLimiter({
@@ -218,7 +221,7 @@ export const ratingRateLimiter = new HybridRateLimiter({
   maxRequests: 20,
   windowMs: 15 * 60 * 1000,
   message: 'Too many rating submissions. Please wait briefly before retrying.',
-}).middleware((req) => req.auth?.sub || 'anon');
+}).middleware((req) => (req as AuthedRequest).auth?.sub || 'anon');
 
 // 9. Safety & Content Report Submission Limiter: max 10 reports per 15 minutes per user
 export const reportRateLimiter = new HybridRateLimiter({
@@ -226,15 +229,117 @@ export const reportRateLimiter = new HybridRateLimiter({
   maxRequests: 10,
   windowMs: 15 * 60 * 1000,
   message: 'You have submitted several reports recently. Our moderation team is reviewing them.',
-}).middleware((req) => req.auth?.sub || 'anon');
+}).middleware((req) => (req as AuthedRequest).auth?.sub || 'anon');
 
-// 10. AI Assistant Messaging & Streaming Limiter: max 30 prompts per 5 minutes per user/IP
-export const aiChatRateLimiter = new HybridRateLimiter({
+// 10. AI Assistant Messaging & Streaming Limiter:
+//     - Authenticated users: max 30 prompts per 5 minutes per user
+//     - Unauthenticated guests: tight burst (6/10m), daily IP budget (20/24h), global circuit breaker (300/h)
+const aiAuthenticatedUserLimiter = new HybridRateLimiter({
   namespace: 'ai-chat',
   maxRequests: 30,
   windowMs: 5 * 60 * 1000,
   message: 'You are sending assistant messages too quickly. Please wait a minute before asking another question.',
-}).middleware((req) => req.auth?.sub || 'guest');
+});
+
+export const aiGuestBurstRateLimiter = new HybridRateLimiter({
+  namespace: 'ai-guest-burst',
+  maxRequests: 6,
+  windowMs: 10 * 60 * 1000,
+  message: 'Guest assistant limit reached. Sign in for higher AI assistant limits or try again in a few minutes.',
+});
+
+export const aiGuestDailyRateLimiter = new HybridRateLimiter({
+  namespace: 'ai-guest-daily',
+  maxRequests: 20,
+  windowMs: 24 * 60 * 60 * 1000,
+  message: 'Daily guest AI assistant allowance reached. Please sign in to continue chatting.',
+});
+
+export const aiGlobalGuestHourlyRateLimiter = new HybridRateLimiter({
+  namespace: 'ai-guest-global',
+  maxRequests: Number(process.env.AI_GUEST_GLOBAL_HOURLY_CAP || 300),
+  windowMs: 60 * 60 * 1000,
+  message: 'Guest AI assistant capacity is temporarily busy. Please sign in or try again shortly.',
+});
+
+const MAX_CONCURRENT_GUEST_AI_REQUESTS = Math.max(
+  1,
+  Number(process.env.MAX_CONCURRENT_GUEST_AI_REQUESTS || 10)
+);
+let activeGuestAiRequests = 0;
+
+export function tryAcquireGuestAiSlot(): boolean {
+  if (activeGuestAiRequests >= MAX_CONCURRENT_GUEST_AI_REQUESTS) {
+    return false;
+  }
+  activeGuestAiRequests += 1;
+  return true;
+}
+
+export function releaseGuestAiSlot(): void {
+  activeGuestAiRequests = Math.max(0, activeGuestAiRequests - 1);
+}
+
+export const aiChatRateLimiter = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown-ip';
+    const userId = (req as AuthedRequest).auth?.sub;
+
+    if (!userId) {
+      const [burst, daily, globalCap] = await Promise.all([
+        aiGuestBurstRateLimiter.consume(ip),
+        aiGuestDailyRateLimiter.consume(ip),
+        aiGlobalGuestHourlyRateLimiter.consume('global'),
+      ]);
+
+      const blocked = [burst, daily, globalCap].find((o) => o.exceeded);
+      const primary = blocked || burst;
+      res.setHeader('X-RateLimit-Limit', blocked === daily ? 20 : 6);
+      res.setHeader('X-RateLimit-Remaining', primary.remaining);
+      res.setHeader('X-RateLimit-Reset', Math.ceil(primary.resetAt / 1000));
+
+      if (blocked) {
+        const message =
+          blocked === globalCap
+            ? 'Guest AI assistant capacity is temporarily busy. Please sign in or try again shortly.'
+            : blocked === daily
+              ? 'Daily guest AI assistant allowance reached. Please sign in to continue chatting.'
+              : 'Guest assistant limit reached. Sign in for higher AI assistant limits or try again in a few minutes.';
+        res.setHeader('Retry-After', blocked.retryAfterSeconds);
+        return res.status(429).json({
+          success: false,
+          error: {
+            message,
+            retryAfterSeconds: blocked.retryAfterSeconds,
+          },
+        });
+      }
+
+      return next();
+    }
+
+    const outcome = await aiAuthenticatedUserLimiter.consume(`${ip}:${userId}`);
+    res.setHeader('X-RateLimit-Limit', 30);
+    res.setHeader('X-RateLimit-Remaining', outcome.remaining);
+    res.setHeader('X-RateLimit-Reset', Math.ceil(outcome.resetAt / 1000));
+
+    if (outcome.exceeded) {
+      res.setHeader('Retry-After', outcome.retryAfterSeconds);
+      return res.status(429).json({
+        success: false,
+        error: {
+          message: 'You are sending assistant messages too quickly. Please wait a minute before asking another question.',
+          retryAfterSeconds: outcome.retryAfterSeconds,
+        },
+      });
+    }
+
+    return next();
+  } catch (err) {
+    console.warn('[RateLimiter Middleware Fallback]:', (err as any)?.message || err);
+    return next();
+  }
+};
 
 // 11. Admin AI Knowledge Ingestion Limiter: max 6 sync operations per 15 minutes
 export const aiKnowledgeIngestRateLimiter = new HybridRateLimiter({
@@ -242,4 +347,4 @@ export const aiKnowledgeIngestRateLimiter = new HybridRateLimiter({
   maxRequests: 6,
   windowMs: 15 * 60 * 1000,
   message: 'Too many knowledge base synchronization runs in a short period. Please wait a few minutes.',
-}).middleware((req) => req.auth?.sub || 'admin');
+}).middleware((req) => (req as AuthedRequest).auth?.sub || 'admin');

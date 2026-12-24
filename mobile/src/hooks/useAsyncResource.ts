@@ -8,6 +8,8 @@ export interface AsyncResourceOptions {
   revalidateOnFocus?: boolean;
   revalidateOnReconnect?: boolean;
   keepPreviousData?: boolean;
+  /** Minimum elapsed milliseconds before tab refocus triggers a silent background reload (prevents focus refetch bursts). */
+  focusMinIntervalMs?: number;
 }
 
 export interface AsyncResourceState<T> {
@@ -40,6 +42,7 @@ export function useAsyncResource<T>(
     revalidateOnFocus = true,
     revalidateOnReconnect = true,
     keepPreviousData = true,
+    focusMinIntervalMs = 15_000,
   } = options;
 
   const [data, setData] = useState<T | null>(null);
@@ -53,11 +56,16 @@ export function useAsyncResource<T>(
   const hasMountedOnceRef = useRef(false);
   const hasDataRef = useRef(false);
   const isOfflineRef = useRef(false);
+  const lastUpdatedAtRef = useRef<number | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     hasDataRef.current = data !== null;
   }, [data]);
+
+  useEffect(() => {
+    lastUpdatedAtRef.current = lastUpdatedAt;
+  }, [lastUpdatedAt]);
 
   useEffect(() => {
     controllerRef.current?.abort();
@@ -105,7 +113,7 @@ export function useAsyncResource<T>(
     setTick((n) => n + 1);
   }, []);
 
-  // Revalidate quietly when returning to this screen after initial mount.
+  // Revalidate quietly when returning to this screen after initial mount (respecting focus cooldown).
   useFocusEffect(
     useCallback(() => {
       if (!revalidateOnFocus) return;
@@ -113,10 +121,13 @@ export function useAsyncResource<T>(
         hasMountedOnceRef.current = true;
         return;
       }
-      if (!isOfflineRef.current) {
-        setTick((n) => n + 1);
+      if (isOfflineRef.current) return;
+      const last = lastUpdatedAtRef.current ?? 0;
+      if (focusMinIntervalMs > 0 && Date.now() - last < focusMinIntervalMs) {
+        return;
       }
-    }, [revalidateOnFocus])
+      setTick((n) => n + 1);
+    }, [revalidateOnFocus, focusMinIntervalMs])
   );
 
   // Revalidate when connectivity recovers after an offline period or when returning to foreground.
@@ -139,7 +150,10 @@ export function useAsyncResource<T>(
       let lastAppState: string = AppState.currentState || 'active';
       appSub = AppState.addEventListener('change', (nextState) => {
         if (lastAppState !== 'active' && nextState === 'active' && !isOfflineRef.current) {
-          setTick((n) => n + 1);
+          const last = lastUpdatedAtRef.current ?? 0;
+          if (focusMinIntervalMs <= 0 || Date.now() - last >= Math.min(10_000, focusMinIntervalMs)) {
+            setTick((n) => n + 1);
+          }
         }
         lastAppState = nextState;
       });
@@ -149,7 +163,7 @@ export function useAsyncResource<T>(
       unsubNet?.();
       appSub?.remove?.();
     };
-  }, [revalidateOnReconnect]);
+  }, [revalidateOnReconnect, focusMinIntervalMs]);
 
   return { data, setData, loading, refreshing, error, isStale, lastUpdatedAt, reload, refresh };
 }

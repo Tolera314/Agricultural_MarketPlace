@@ -252,7 +252,12 @@ export async function getMarketsAndCities(req: Request, res: Response, next: Nex
 
 export async function getTransactions(req: Request, res: Response, next: NextFunction) {
   try {
-    const data = await AdminService.getTransactions();
+    const page = req.query.page ? Number(req.query.page) : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const data = await AdminService.getTransactions({
+      ...(page && Number.isFinite(page) ? { page } : {}),
+      ...(limit && Number.isFinite(limit) ? { limit } : {}),
+    });
     return res.json({ success: true, data });
   } catch (err) {
     next(err);
@@ -382,6 +387,36 @@ export async function moderateReviewAction(req: Request, res: Response, next: Ne
     const { status, reason } = req.body || {};
     const data = await ReportService.moderateReview(adminId, reviewId || '', status, reason);
     return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSupportTickets(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { status, category, page, limit } = req.query as any;
+    const result = await AdminService.getSupportTickets({
+      ...(status ? { status: String(status) } : {}),
+      ...(category ? { category: String(category) } : {}),
+      ...(page ? { page: Number(page) } : {}),
+      ...(limit ? { limit: Number(limit) } : {}),
+    });
+    return res.json({ success: true, data: result.items, meta: result.meta });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateSupportTicket(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const adminId = req.auth!.sub;
+    const { status, reply } = req.body || {};
+    if (!id) {
+      return res.status(400).json({ success: false, error: { message: 'Ticket ID is required.' } });
+    }
+    const updated = await AdminService.updateSupportTicket(id, { status, reply }, adminId);
+    return res.json({ success: true, data: updated, message: 'Support ticket updated.' });
   } catch (err) {
     next(err);
   }

@@ -53,6 +53,7 @@ import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
 import { locationApi, type NearbyFarmerItem } from '@/lib/locationApi';
+import { useNotificationSocket } from '@/hooks/useNotificationSocket';
 import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi';
 import { VerifiedFarmerCard } from '@/components/marketplace/VerifiedFarmerCard';
 import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
@@ -553,6 +554,18 @@ function BuyerDashboardContent(props: any) {
   useEffect(() => {
     fetchAllData();
   }, [fetchAllData]);
+
+  useNotificationSocket((incoming: any) => {
+    setNotifications((prev) => (prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]));
+    setDashboardData((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            unreadNotificationsCount: Number(prev.unreadNotificationsCount || 0) + 1,
+          }
+        : prev
+    );
+  });
 
   useEffect(() => {
     const activeCoords = buyerAutoGeo.coords ?? buyerGeo.coordinates;

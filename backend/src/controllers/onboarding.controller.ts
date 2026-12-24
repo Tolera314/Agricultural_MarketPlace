@@ -2,7 +2,41 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import prisma from '../config/prisma.js';
 import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
-import { uploadToCloudinary, validateFileBuffer, inMemoryAssetStore } from '../services/cloudinary.service.js';
+import {
+  uploadToCloudinary,
+  validateFileBuffer,
+  inMemoryAssetStore,
+  isMemoryMediaFallbackAllowed,
+} from '../services/cloudinary.service.js';
+
+const SAFE_DOCUMENT_FILENAME_REGEX = /^[A-Za-z0-9._-]+$/;
+
+function matchesExactDocumentRef(candidate: unknown, filename: string): boolean {
+  if (typeof candidate !== 'string') return false;
+  const trimmed = candidate.trim();
+  if (!trimmed) return false;
+  const withoutQuery = trimmed.split('?')[0] ?? '';
+  const normalizedPath = withoutQuery.split('#')[0] ?? '';
+  const lastSlashIdx = normalizedPath.lastIndexOf('/');
+  const leaf = lastSlashIdx >= 0 ? normalizedPath.slice(lastSlashIdx + 1) : normalizedPath;
+  return leaf === filename;
+}
+
+function jsonContainsExactDocumentRef(value: unknown, filename: string, depth = 0): boolean {
+  if (depth > 8 || value === null || value === undefined) return false;
+  if (typeof value === 'string') {
+    return matchesExactDocumentRef(value, filename);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => jsonContainsExactDocumentRef(item, filename, depth + 1));
+  }
+  if (typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).some((entry) =>
+      jsonContainsExactDocumentRef(entry, filename, depth + 1)
+    );
+  }
+  return false;
+}
 import { VerificationStatus, AuditAction, VehicleType, Prisma } from '@prisma/client';
 import { NotificationService } from '../services/notification.service.js';
 import { serializeAuthUser, signAccessToken } from '../services/auth.service.js';
@@ -350,6 +384,17 @@ export async function uploadDocument(req: Request, res: Response, next: NextFunc
 
     const documentUrl = `/api/onboarding/documents/${filename}`;
 
+    await prisma.onboardingDocument.create({
+      data: {
+        userId,
+        filename,
+        publicId: uploaded.publicId,
+        mimeType: detectedMime,
+        bytes: uploaded.bytes,
+        purpose: typeof req.body?.purpose === 'string' ? req.body.purpose.trim().slice(0, 64) || null : null,
+      },
+    });
+
     return res.status(201).json({
       success: true,
       message: 'Document uploaded successfully.',
@@ -386,7 +431,12 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
 
     const rawFilename = req.params.filename;
     const filename = Array.isArray(rawFilename) ? rawFilename[0] : rawFilename;
-    if (!filename || typeof filename !== 'string' || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+    if (
+      !filename ||
+      typeof filename !== 'string' ||
+      !SAFE_DOCUMENT_FILENAME_REGEX.test(filename) ||
+      filename.includes('..')
+    ) {
       return res.status(400).json({
         success: false,
         error: { field: 'filename', message: 'Invalid document filename requested.' },
@@ -396,71 +446,35 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
     // Role-based authorization: Admins can inspect all verification documents; regular users can only inspect their own
     const isAdmin = userRole === 'ADMIN' || userRole === 'SUPERADMIN';
     if (!isAdmin) {
-      const isOwner = await prisma.user.findFirst({
-        where: {
-          id: userId,
-          OR: [
-            {
-              farmerProfile: {
-                verificationDocuments: {
-                  path: ['identityDocUrl'],
-                  string_contains: filename,
-                },
-              },
-            },
-            {
-              farmerProfile: {
-                verificationDocuments: {
-                  path: ['faydaDocUrl'],
-                  string_contains: filename,
-                },
-              },
-            },
-            {
-              farmerProfile: {
-                verificationDocuments: {
-                  path: ['landCertificateUrl'],
-                  string_contains: filename,
-                },
-              },
-            },
-            {
-              deliveryProfile: {
-                verificationDocuments: {
-                  path: ['identityDocUrl'],
-                  string_contains: filename,
-                },
-              },
-            },
-            {
-              deliveryProfile: {
-                verificationDocuments: {
-                  path: ['faydaDocUrl'],
-                  string_contains: filename,
-                },
-              },
-            },
-            {
-              deliveryProfile: {
-                verificationDocuments: {
-                  path: ['driverLicenseDocUrl'],
-                  string_contains: filename,
-                },
-              },
-            },
-          ],
-        },
+      const docRecord = await prisma.onboardingDocument.findUnique({
+        where: { filename },
+        select: { userId: true },
       });
 
-      if (!isOwner) {
-        // Also check if user has this document in their active onboarding draft
-        const userWithDraft = await prisma.user.findUnique({
+      if (docRecord) {
+        if (docRecord.userId !== userId) {
+          return res.status(403).json({
+            success: false,
+            error: { message: 'You do not have permission to view this verification document.' },
+          });
+        }
+      } else {
+        // Legacy fallback for documents uploaded before onboarding_documents registry: exact leaf equality only
+        const ownerRecord = await prisma.user.findUnique({
           where: { id: userId },
-          select: { onboardingDraft: true },
+          select: {
+            onboardingDraft: true,
+            farmerProfile: { select: { verificationDocuments: true } },
+            deliveryProfile: { select: { verificationDocuments: true } },
+          },
         });
 
-        const draftString = JSON.stringify(userWithDraft?.onboardingDraft || {});
-        if (!draftString.includes(filename)) {
+        const hasExactRef =
+          jsonContainsExactDocumentRef(ownerRecord?.farmerProfile?.verificationDocuments, filename) ||
+          jsonContainsExactDocumentRef(ownerRecord?.deliveryProfile?.verificationDocuments, filename) ||
+          jsonContainsExactDocumentRef(ownerRecord?.onboardingDraft, filename);
+
+        if (!hasExactRef) {
           return res.status(403).json({
             success: false,
             error: { message: 'You do not have permission to view this verification document.' },
@@ -473,12 +487,12 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
     const filenameWithoutExt = filename.replace(/\.[^/.]+$/, '');
     const publicId = `agrimarket/documents/${filenameWithoutExt}`;
 
-    // 1. If stored in resilient in-memory buffer, serve directly
-    const memoryAsset = inMemoryAssetStore.get(publicId);
+    // 1. In non-production tests only, serve fallback in-memory buffer if present
+    const memoryAsset = isMemoryMediaFallbackAllowed() ? inMemoryAssetStore.get(publicId) : undefined;
     if (memoryAsset) {
       res.setHeader('Content-Type', memoryAsset.mime);
       res.setHeader('Content-Length', memoryAsset.bytes);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, no-store');
       return res.end(memoryAsset.buffer);
     }
 

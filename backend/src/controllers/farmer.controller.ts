@@ -302,15 +302,32 @@ export async function getFarmerAnalytics(req: Request, res: Response, next: Next
 export async function getMyProducts(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
-
-    const listings = await prisma.productListing.findMany({
-      where: { farmerId },
-      include: {
-        category: true,
-        images: true,
-      },
-      orderBy: { createdAt: 'desc' },
+    const profile = await prisma.farmerProfile.findFirst({
+      where: { userId: farmerId },
+      select: { id: true },
     });
+    if (!profile) {
+      return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
+    }
+
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
+    const skip = (page - 1) * limit;
+
+    const where = { farmerId, status: { not: 'REMOVED' as any } };
+    const [listings, total] = await Promise.all([
+      prisma.productListing.findMany({
+        where,
+        include: {
+          category: true,
+          images: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip,
+      }),
+      prisma.productListing.count({ where }),
+    ]);
 
     const formatted = listings.map((l) => ({
       ...l,
@@ -320,6 +337,48 @@ export async function getMyProducts(req: Request, res: Response, next: NextFunct
     return res.json({
       success: true,
       data: formatted,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/farmer/products/:id
+ * Retrieves a single product listing owned by the authenticated farmer.
+ */
+export async function getMyProductById(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const productId = String(req.params.id);
+
+    const listing = await prisma.productListing.findFirst({
+      where: { id: productId, farmerId, status: { not: 'REMOVED' as any } },
+      include: {
+        category: true,
+        images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
+      },
+    });
+
+    if (!listing) {
+      return res.status(404).json({
+        success: false,
+        error: { message: 'Product listing not found.' },
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        ...listing,
+        availableStock: Math.max(0, Number(listing.stockQuantity) - Number(listing.reservedQuantity || 0)),
+      },
     });
   } catch (error) {
     next(error);
@@ -831,52 +890,65 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
 export async function getFarmerOrders(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
+    const profile = await prisma.farmerProfile.findFirst({
+      where: { userId: farmerId },
+      select: { id: true },
+    });
+    if (!profile) {
+      return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
+    }
 
-    const orderItems = await prisma.orderItem.findMany({
-      where: {
-        listing: {
-          farmerId,
-        },
-      },
-      include: {
-        listing: {
-          include: {
-            images: true,
-          },
-        },
-        order: {
-          include: {
-            buyer: {
-              select: {
-                id: true,
-                fullName: true,
-                phone: true,
-                email: true,
-              },
+    const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '25'), 10) || 25));
+    const skip = (page - 1) * limit;
+    const where = { listing: { farmerId } };
+
+    const [orderItems, total] = await Promise.all([
+      prisma.orderItem.findMany({
+        where,
+        include: {
+          listing: {
+            include: {
+              images: true,
             },
-            deliveryJob: true,
-            quotationSnapshot: true,
-            shipmentOrders: {
-              include: {
-                shipment: {
-                  select: {
-                    id: true,
-                    trackingNumber: true,
-                    status: true,
-                    originCityName: true,
-                    destinationCityName: true,
-                    scheduledPickupDate: true,
+          },
+          order: {
+            include: {
+              buyer: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  phone: true,
+                  email: true,
+                },
+              },
+              deliveryJob: true,
+              quotationSnapshot: true,
+              shipmentOrders: {
+                include: {
+                  shipment: {
+                    select: {
+                      id: true,
+                      trackingNumber: true,
+                      status: true,
+                      originCityName: true,
+                      destinationCityName: true,
+                      scheduledPickupDate: true,
+                    },
                   },
                 },
               },
             },
           },
         },
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    });
+        orderBy: {
+          createdAt: 'desc',
+        },
+        take: limit,
+        skip,
+      }),
+      prisma.orderItem.count({ where }),
+    ]);
 
     const formatted = orderItems.map((item) => {
       const activeShipment = item.order.shipmentOrders?.[0]?.shipment;
@@ -910,7 +982,105 @@ export async function getFarmerOrders(req: Request, res: Response, next: NextFun
     return res.json({
       success: true,
       count: formatted.length,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
       data: formatted,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * GET /api/farmer/orders/:id
+ * Retrieves detailed single order view for the farmer's items in that order.
+ */
+export async function getFarmerOrderById(req: Request, res: Response, next: NextFunction) {
+  try {
+    const farmerId = req.auth!.sub;
+    const orderId = String(req.params.id);
+
+    const orderItems = await prisma.orderItem.findMany({
+      where: {
+        orderId,
+        listing: { farmerId },
+      },
+      include: {
+        listing: {
+          include: { images: { take: 1 } },
+        },
+        order: {
+          include: {
+            buyer: {
+              select: { id: true, fullName: true, phone: true, email: true },
+            },
+            deliveryJob: true,
+            quotationSnapshot: true,
+            shipmentOrders: {
+              include: {
+                shipment: {
+                  select: {
+                    id: true,
+                    trackingNumber: true,
+                    status: true,
+                    originCityName: true,
+                    destinationCityName: true,
+                    scheduledPickupDate: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (orderItems.length === 0) {
+      return res.status(404).json({
+        success: false,
+        error: { message: 'Order not found for your farm.' },
+      });
+    }
+
+    const order = orderItems[0]!.order;
+    const activeShipment = order.shipmentOrders?.[0]?.shipment;
+    const totalPrice = orderItems.reduce((sum, item) => sum + Number(item.subtotal), 0);
+
+    return res.json({
+      success: true,
+      data: {
+        id: order.id,
+        orderNumber: `#AGRI-${order.id.slice(-6).toUpperCase()}`,
+        status: order.status,
+        tradeType: order.tradeType,
+        fulfillmentType: order.fulfillmentType,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
+        transportFee: Number(order.transportFee || 0),
+        totalPrice: Number(totalPrice.toFixed(2)),
+        originCity: order.quotationSnapshot?.originCity || activeShipment?.originCityName || null,
+        destinationCity: order.quotationSnapshot?.destinationCity || activeShipment?.destinationCityName || null,
+        shipment: activeShipment || null,
+        deliveryJob: order.deliveryJob || null,
+        deliveryAddress: order.deliveryAddress,
+        buyerName: order.buyer.fullName,
+        buyerPhone: order.buyer.phone,
+        createdAt: order.createdAt,
+        items: orderItems.map((it) => ({
+          id: it.id,
+          listingId: it.listingId,
+          productName: it.listing.name,
+          quantity: Number(it.quantity),
+          unit: it.listing.unit,
+          pricePerUnit: Number(it.agreedUnitPrice),
+          subtotal: Number(it.subtotal),
+          imageUrl: it.listing.images[0]?.url || null,
+        })),
+      },
     });
   } catch (error) {
     next(error);
@@ -1017,8 +1187,38 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
 export async function getFarmerEarnings(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
+    const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
 
-    const [orderItems, farmerProfile, dbWithdrawals] = await Promise.all([
+    const [
+      farmerProfile,
+      deliveredAggregate,
+      pendingAggregate,
+      withdrawnAggregate,
+      recentOrderItems,
+      dbWithdrawals,
+    ] = await Promise.all([
+      prisma.farmerProfile.findFirst({
+        where: { userId: farmerId },
+        include: { user: true },
+      }),
+      prisma.orderItem.aggregate({
+        where: {
+          listing: { farmerId },
+          order: { status: 'DELIVERED' },
+        },
+        _sum: { subtotal: true },
+      }),
+      prisma.orderItem.aggregate({
+        where: {
+          listing: { farmerId },
+          order: { status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'] } },
+        },
+        _sum: { subtotal: true },
+      }),
+      prisma.farmerWithdrawal.aggregate({
+        where: { farmerId, status: { not: 'REJECTED' } },
+        _sum: { amount: true },
+      }),
       prisma.orderItem.findMany({
         where: { listing: { farmerId } },
         include: {
@@ -1028,18 +1228,23 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
           listing: true,
         },
         orderBy: { createdAt: 'desc' },
-      }),
-      prisma.farmerProfile.findFirst({
-        where: { userId: farmerId },
-        include: { user: true },
+        take: limit,
       }),
       prisma.farmerWithdrawal.findMany({
         where: { farmerId },
         orderBy: { requestedAt: 'desc' },
+        take: limit,
       }),
     ]);
 
-    const docs = (farmerProfile?.verificationDocuments as any) || {};
+    if (!farmerProfile) {
+      return res.status(404).json({
+        success: false,
+        error: { message: 'Farmer profile not found.' },
+      });
+    }
+
+    const docs = (farmerProfile.verificationDocuments as any) || {};
     const dbRefs = new Set(dbWithdrawals.map((w) => w.reference));
     const legacyWithdrawals: any[] = (Array.isArray(docs.withdrawals) ? docs.withdrawals : []).filter(
       (lw: any) => !lw.reference || !dbRefs.has(lw.reference)
@@ -1057,20 +1262,18 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
       ...legacyWithdrawals,
     ];
 
-    let completedRevenue = 0;
-    let pendingRevenue = 0;
+    const completedRevenue = Number(deliveredAggregate._sum?.subtotal || 0);
+    const pendingRevenue = Number(pendingAggregate._sum?.subtotal || 0);
+    const legacyWithdrawnSum = legacyWithdrawals
+      .filter((w) => w.rawStatus !== 'REJECTED')
+      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
+    const totalWithdrawn = Number(withdrawnAggregate._sum?.amount || 0) + legacyWithdrawnSum;
+
     const transactions: any[] = [];
 
-    for (const item of orderItems) {
+    for (const item of recentOrderItems) {
       const amount = Number(item.subtotal || Number(item.agreedUnitPrice) * Number(item.quantity));
       const isDelivered = item.order?.status === 'DELIVERED';
-      const isPending = ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'].includes(item.order?.status);
-
-      if (isDelivered) {
-        completedRevenue += amount;
-      } else if (isPending) {
-        pendingRevenue += amount;
-      }
 
       transactions.push({
         id: `tx-${item.id}`,
@@ -1088,11 +1291,7 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
       });
     }
 
-    let totalWithdrawn = 0;
     for (const w of withdrawals) {
-      if (w.rawStatus !== 'REJECTED') {
-        totalWithdrawn += Number(w.amount || 0);
-      }
       transactions.unshift({
         id: w.id || `tx-wd-${Date.now()}`,
         type: `Payout (${w.destination || 'Telebirr'})`,
@@ -1120,10 +1319,10 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
         pendingSettlement: Number(pendingRevenue.toFixed(2)),
         lifetimeRevenue: Number(completedRevenue.toFixed(2)),
         totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
-        transactions,
+        transactions: transactions.slice(0, limit),
         payoutDestination: (farmerProfile as any)?.defaultPayoutConfig || docs.settings?.defaultPayout || {
           type: 'TELEBIRR',
-          account: farmerProfile?.user?.phone || '+251 911 234 567',
+          account: farmerProfile.user?.phone || null,
         },
       },
     });

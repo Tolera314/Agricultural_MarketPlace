@@ -15,6 +15,7 @@ import {
 } from '../services/knowledge/knowledge-ingestion.js';
 import type { AssistantActorRole } from '../services/chatbot-tools/types.js';
 import { AppError, ValidationError } from '../utils/errors.js';
+import { releaseGuestAiSlot, tryAcquireGuestAiSlot } from '../middleware/rateLimiter.js';
 
 function resolveRequestedLanguage(raw: unknown): SupportedAiLanguage | undefined {
   if (typeof raw !== 'string') return undefined;
@@ -107,8 +108,12 @@ export async function handleGetSuggestedQuestions(req: Request, res: Response, n
  * POST /api/chatbot/message
  */
 export async function handleChatMessage(req: Request, res: Response, next: NextFunction) {
+  let guestSlotAcquired = false;
   try {
-    const validation = validateIncomingChatMessage(req.body?.message);
+    const isGuest = !req.auth?.sub;
+    const validation = validateIncomingChatMessage(req.body?.message, {
+      maxLength: isGuest ? 500 : 2000,
+    });
     if (!validation.ok) {
       return res.status(400).json({
         success: false,
@@ -130,6 +135,19 @@ export async function handleChatMessage(req: Request, res: Response, next: NextF
       }
     }
 
+    if (isGuest) {
+      if (!tryAcquireGuestAiSlot()) {
+        return res.status(429).json({
+          success: false,
+          error: {
+            code: 'GUEST_AI_CONCURRENCY_LIMIT',
+            message: 'Guest assistant capacity is temporarily busy. Please sign in or retry in a few seconds.',
+          },
+        });
+      }
+      guestSlotAcquired = true;
+    }
+
     const conversationId =
       typeof req.body?.conversationId === 'string' && req.body.conversationId.trim()
         ? req.body.conversationId.trim()
@@ -149,6 +167,10 @@ export async function handleChatMessage(req: Request, res: Response, next: NextF
     });
   } catch (err) {
     return next(err);
+  } finally {
+    if (guestSlotAcquired) {
+      releaseGuestAiSlot();
+    }
   }
 }
 
@@ -157,8 +179,12 @@ export async function handleChatMessage(req: Request, res: Response, next: NextF
  * Server-Sent Events streaming endpoint.
  */
 export async function handleChatStream(req: Request, res: Response, next: NextFunction) {
+  let guestSlotAcquired = false;
   try {
-    const validation = validateIncomingChatMessage(req.body?.message);
+    const isGuest = !req.auth?.sub;
+    const validation = validateIncomingChatMessage(req.body?.message, {
+      maxLength: isGuest ? 500 : 2000,
+    });
     if (!validation.ok) {
       return res.status(400).json({
         success: false,
@@ -175,6 +201,19 @@ export async function handleChatStream(req: Request, res: Response, next: NextFu
           message: 'Supported assistant languages are English (en), Amharic (am), and Afaan Oromo (om).',
         },
       });
+    }
+
+    if (isGuest) {
+      if (!tryAcquireGuestAiSlot()) {
+        return res.status(429).json({
+          success: false,
+          error: {
+            code: 'GUEST_AI_CONCURRENCY_LIMIT',
+            message: 'Guest assistant capacity is temporarily busy. Please sign in or retry in a few seconds.',
+          },
+        });
+      }
+      guestSlotAcquired = true;
     }
 
     const conversationId =
@@ -224,6 +263,10 @@ export async function handleChatStream(req: Request, res: Response, next: NextFu
     }
   } catch (err) {
     return next(err);
+  } finally {
+    if (guestSlotAcquired) {
+      releaseGuestAiSlot();
+    }
   }
 }
 

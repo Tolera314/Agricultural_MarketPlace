@@ -1,18 +1,16 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../../contexts/ToastContext';
 import { workerApi } from '../../services/workerApi';
+import { fetchSupportConfig, type SupportConfig } from '../../services/publicConfigApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, Divider, Input, ScreenHeader } from '../../components/ui';
 import { ReportIncidentModal } from '../../components/driver/ReportIncidentModal';
 import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { DeliveryJob } from '../../types';
-
-const HOTLINE_SHORT = '8899';
-const HOTLINE_PHONE = '+251 911 234 567';
 
 const GUIDELINES: readonly { title: string; body: string }[] = [
   {
@@ -38,6 +36,15 @@ export default function DriverIncidentsScreen() {
   const [subject, setSubject] = useState('Driver Support Request');
   const [message, setMessage] = useState('');
   const [sendingTicket, setSendingTicket] = useState(false);
+  const [supportConfig, setSupportConfig] = useState<SupportConfig>({
+    supportContact: null,
+    supportEmail: 'support@agrimarket.et',
+    dispatchHotlineShort: null,
+  });
+
+  useEffect(() => {
+    void fetchSupportConfig().then(setSupportConfig);
+  }, []);
 
   const fetchActive = useCallback(async (): Promise<DeliveryJob | null> => {
     const res = await workerApi.activeDelivery().catch(() => null);
@@ -50,15 +57,26 @@ export default function DriverIncidentsScreen() {
 
   const { data: activeJob, reload } = useAsyncResource(fetchActive, 'Could not check active delivery.');
 
-  const dial = (num: string) => {
+  const dial = (num: string | null) => {
+    if (!num) {
+      showToast(
+        supportConfig.supportEmail
+          ? `Email operations desk: ${supportConfig.supportEmail}`
+          : 'Submit a support ticket below.',
+        'info'
+      );
+      return;
+    }
     void Linking.openURL(`tel:${num.replace(/\s+/g, '')}`).catch(() => {
       showToast(`Dial ${num} from your phone app.`, 'info');
     });
   };
 
   const shareHotline = async () => {
+    const parts = [supportConfig.dispatchHotlineShort, supportConfig.supportContact].filter(Boolean);
+    const contactText = parts.length > 0 ? parts.join(' / ') : supportConfig.supportEmail || 'AgriMarket Operations Desk';
     await Share.share({
-      message: `AgriMarket 24/7 Dispatch Hotline: ${HOTLINE_SHORT} / ${HOTLINE_PHONE}`,
+      message: `AgriMarket Dispatch Support: ${contactText}`,
     }).catch(() => {});
   };
 
@@ -108,7 +126,9 @@ export default function DriverIncidentsScreen() {
           <View style={{ flex: 1 }}>
             <Text style={[styles.cardTitle, { color: theme.text }]}>Direct Dispatch Hotline</Text>
             <Text style={[styles.hotlineNum, { color: theme.primary }]}>
-              {HOTLINE_SHORT} / {HOTLINE_PHONE}
+              {[supportConfig.dispatchHotlineShort, supportConfig.supportContact].filter(Boolean).join(' / ') ||
+                supportConfig.supportEmail ||
+                'Support desk online'}
             </Text>
           </View>
         </View>
@@ -116,16 +136,18 @@ export default function DriverIncidentsScreen() {
           Call immediately for roadside breakdowns, unsafe conditions, or disputed drop-offs.
         </Text>
         <View style={styles.btnRow}>
+          {supportConfig.dispatchHotlineShort ? (
+            <Button
+              title={`Call ${supportConfig.dispatchHotlineShort}`}
+              icon="call-outline"
+              onPress={() => dial(supportConfig.dispatchHotlineShort)}
+              style={{ flex: 1 }}
+            />
+          ) : null}
           <Button
-            title={`Call ${HOTLINE_SHORT}`}
-            icon="call-outline"
-            onPress={() => dial(HOTLINE_SHORT)}
-            style={{ flex: 1 }}
-          />
-          <Button
-            title="Full Number"
-            variant="secondary"
-            onPress={() => dial(HOTLINE_PHONE)}
+            title={supportConfig.supportContact ? 'Call Support' : 'Ticket Desk'}
+            variant={supportConfig.dispatchHotlineShort ? 'secondary' : 'primary'}
+            onPress={() => dial(supportConfig.supportContact)}
             style={{ flex: 1 }}
           />
           <TouchableOpacity

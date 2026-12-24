@@ -52,6 +52,9 @@ export const workerApi = {
       '/api/worker/deliveries/active'
     ),
 
+  deliveryById: (jobId: string) =>
+    apiFetch<Envelope<DeliveryJob>>(`/api/worker/deliveries/${encodeURIComponent(jobId)}`),
+
   updateDeliveryStatus: (
     jobId: string,
     status: string,
