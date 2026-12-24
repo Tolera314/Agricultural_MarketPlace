@@ -35,6 +35,7 @@
     "test:phase0": "node --loader ts-node/esm src/tests/phase0-security.test.ts",
     "test:phase1": "node --loader ts-node/esm src/tests/phase1-integrity.test.ts",
     "test:phase2": "node --loader ts-node/esm src/tests/phase2.test.ts",
+    "test:phase3": "node --loader ts-node/esm src/tests/phase3.test.ts",
     "ai:ingest": "node --loader ts-node/esm src/scripts/ingest-knowledge.ts",
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"
   },

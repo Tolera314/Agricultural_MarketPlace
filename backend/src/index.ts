@@ -4,12 +4,15 @@ import app from './app.js';
 import prisma from './config/prisma.js';
 import { initSocketServer, shutdownSocketServer } from './socket.js';
 import { inventoryService } from './services/logistics/inventory.service.js';
+import { logger } from './utils/logger.js';
 
 process.on('uncaughtException', (err) => {
-  console.error('Uncaught Exception:', err);
+  logger.error('process_uncaught_exception', { message: err?.message, stack: err?.stack });
 });
-process.on('unhandledRejection', (reason) => {
-  console.error('Unhandled Rejection:', reason);
+process.on('unhandledRejection', (reason: any) => {
+  logger.error('process_unhandled_rejection', {
+    message: reason?.message || String(reason),
+  });
 });
 
 const PORT = process.env.PORT || 5000;
@@ -21,19 +24,18 @@ const RESERVATION_CLEANUP_INTERVAL_MS = Math.max(
 async function startServer() {
   let dbConnected = false;
   try {
-    // Check DB connection
     await prisma.$connect();
     dbConnected = true;
-    console.log('✅ Database connected successfully');
+    logger.info('db_connected');
   } catch (error: any) {
-    console.warn('⚠️ Remote PostgreSQL connection failed (falling back to resilient store):', error.message || error);
+    logger.warn('db_initial_connect_failed', { message: error?.message || String(error) });
   }
 
   const httpServer = http.createServer(app);
   await initSocketServer(httpServer);
   const server = httpServer.listen(PORT, () => {
     const hostUrl = getBackendUrl(PORT);
-    console.log(`🚀 Server running on port ${PORT} (${hostUrl})`);
+    logger.info('server_started', { port: PORT, url: hostUrl });
   });
 
   // Periodically release expired unpaid inventory reservations without overlapping runs
@@ -44,28 +46,46 @@ async function startServer() {
     try {
       const released = await inventoryService.releaseExpiredReservations();
       if (released > 0) {
-        console.log(`🧹 Released ${released} expired inventory reservation(s).`);
+        logger.info('reservations_released', { count: released });
       }
     } catch (err: any) {
-      console.warn('⚠️ Expired reservation cleanup warning:', err?.message || err);
+      logger.warn('reservation_cleanup_warning', { message: err?.message || String(err) });
     } finally {
       reservationJobRunning = false;
     }
   }, RESERVATION_CLEANUP_INTERVAL_MS);
   reservationTimer.unref();
 
-  const gracefulShutdown = async () => {
+  let shuttingDown = false;
+  const gracefulShutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info('graceful_shutdown_started', { signal });
     clearInterval(reservationTimer);
+
+    const forceTimer = setTimeout(() => {
+      logger.error('graceful_shutdown_timeout_forced_exit');
+      process.exit(1);
+    }, 10000);
+    forceTimer.unref();
+
     await shutdownSocketServer().catch(() => {});
     server.close(() => {
-      prisma.$disconnect().finally(() => process.exit(0));
+      prisma
+        .$disconnect()
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(forceTimer);
+          logger.info('graceful_shutdown_complete');
+          process.exit(0);
+        });
     });
   };
-  process.once('SIGTERM', gracefulShutdown);
-  process.once('SIGINT', gracefulShutdown);
+  process.once('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+  process.once('SIGINT', () => void gracefulShutdown('SIGINT'));
 
   server.on('error', (err) => {
-    console.error('Server listen error:', err);
+    logger.error('server_listen_error', { message: err?.message });
   });
 }
 

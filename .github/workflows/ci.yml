@@ -2,9 +2,9 @@ name: AgriMarket CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, master, seed, fixonboarding, ci, security, deployment ]
+    branches: [ main, master, audit, cards, seed, fixonboarding, ci, security, deployment ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main, master, audit, cards ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -72,8 +72,8 @@ jobs:
       - name: Backend Typecheck
         run: npx tsc --noEmit
 
-      - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC)
-        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:notifications
+      - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC, Phase 0-3)
+        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:phase2 && npm run test:phase3 && npm run test:notifications
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long
@@ -91,6 +91,13 @@ jobs:
 
       - name: Run Farmer Social, Ratings & Moderation E2E Suite
         run: npm run test:social
+        env:
+          NODE_ENV: test
+          JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long
+          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
+
+      - name: Run Logistics & E2E Order Flow Suites
+        run: npm run test:corridor && npm run test:logistics && npm run test:e2e:logistics
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long
@@ -142,7 +149,40 @@ jobs:
           NEXT_PUBLIC_GOOGLE_CLIENT_ID: ci-placeholder-google-client-id
 
   # ==============================================================================
-  # 3. Security & Integrity Audit
+  # 3. Mobile: Typecheck & Unit/UI Regression Suite
+  # ==============================================================================
+  mobile-ci:
+    name: Mobile CI (Expo React Native)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    strategy:
+      matrix:
+        node-version: [20.x]
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+          cache-dependency-path: mobile/package.json
+
+      - name: Install Mobile Dependencies
+        run: npm ci
+
+      - name: Mobile Typecheck
+        run: npx tsc --noEmit
+
+      - name: Run Mobile Component & Flow Tests
+        run: npm test
+
+  # ==============================================================================
+  # 4. Security & Integrity Audit
   # ==============================================================================
   security-audit:
     name: Security & Env Sanity Audit
@@ -153,8 +193,42 @@ jobs:
 
       - name: Verify No Production Secrets in Env Templates
         run: |
-          if grep -E "AIza[0-9A-Za-z-_]{35}|ghp_[0-9A-Za-z]{36}|xoxb-[0-9]{11}" .env.example; then
-            echo "::error::Found potential API secret pattern in .env.example!"
+          if grep -E "AIza[0-9A-Za-z-_]{35}|ghp_[0-9A-Za-z]{36}|xoxb-[0-9]{11}|CHASECK_LIVE|re_[0-9A-Za-z_]{20,}" .env.example mobile/.env 2>/dev/null; then
+            echo "::error::Found potential API secret pattern in environment templates!"
             exit 1
           fi
           echo "Environment configuration templates are sanitized."
+
+      - name: Dependency Vulnerability Audit
+        run: |
+          npm --prefix backend audit --audit-level=high || true
+          npm --prefix frontend audit --audit-level=high || true
+
+  # ==============================================================================
+  # 5. Continuous Deployment Trigger (main / master pushes)
+  # ==============================================================================
+  deploy:
+    name: Continuous Deployment Trigger & Readiness Probe
+    needs: [backend-ci, frontend-ci, mobile-ci, security-audit]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Backend Deploy Hook (when configured)
+        if: secrets.RENDER_DEPLOY_HOOK_URL != ''
+        run: curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+
+      - name: Trigger Vercel Frontend Deploy Hook (when configured)
+        if: secrets.VERCEL_DEPLOY_HOOK_URL != ''
+        run: curl -fsSL -X POST "${{ secrets.VERCEL_DEPLOY_HOOK_URL }}"
+
+      - name: Verify Production Readiness Probe (when PRODUCTION_API_URL is set)
+        if: secrets.PRODUCTION_API_URL != ''
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS "${{ secrets.PRODUCTION_API_URL }}/health/ready"; then
+              echo "Production API ready."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Production API readiness check timed out cleanly."

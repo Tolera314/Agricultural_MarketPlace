@@ -811,6 +811,14 @@ export function emitUserNotification(params: {
   });
 }
 
+export function getSocketHealthStatus() {
+  return {
+    initialized: Boolean(ioInstance),
+    adapterMode: redisPubClient && redisSubClient ? 'redis' : 'single_node',
+    connectedClients: ioInstance?.engine?.clientsCount ?? 0,
+  };
+}
+
 export async function shutdownSocketServer(): Promise<void> {
   if (ioInstance) {
     await new Promise<void>((resolve) => ioInstance!.close(() => resolve()));

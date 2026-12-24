@@ -29,8 +29,11 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { apiRateLimiter, paymentRateLimiter } from './middleware/rateLimiter.js';
 import { getJwtSecret } from './middleware/requireAuth.js';
 import prisma from './config/prisma.js';
+import cacheService from './config/redis.js';
 import { getPlatformSettings } from './services/governance.service.js';
 import { ForbiddenError } from './utils/errors.js';
+import { getSocketHealthStatus } from './socket.js';
+import { requestCorrelationMiddleware } from './utils/logger.js';
 
 // helmet 8.x ships dual ESM/CJS typings; ts-node's resolver types the default
 // import as the module namespace, so narrow it to the callable middleware form.
@@ -176,6 +179,7 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true }));
+app.use(requestCorrelationMiddleware);
 
 // Root endpoint: Prevents "Cannot GET /" 404
 app.get('/', (req: Request, res: Response) => {
@@ -205,9 +209,60 @@ app.get('/.well-known/appspecific/com.chrome.devtools.json', (req: Request, res:
   res.status(200).json({});
 });
 
-// Health check endpoint
-app.get('/health', (req: Request, res: Response) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Liveness probe (fast process health)
+app.get('/health', (_req: Request, res: Response) => {
+  res.json({
+    status: 'ok',
+    service: 'agrimarket-backend',
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Readiness probe (PostgreSQL connectivity, Redis status, Socket.IO adapter state)
+app.get('/health/ready', async (_req: Request, res: Response) => {
+  const startedAt = Date.now();
+  let dbReady = false;
+  let dbLatencyMs: number | null = null;
+  let dbError: string | undefined;
+
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    dbReady = true;
+    dbLatencyMs = Date.now() - startedAt;
+  } catch (err: any) {
+    dbError = err?.message || 'Database probe failed';
+  }
+
+  const redisStatus = await cacheService.ping().catch(() => ({
+    available: false,
+    provider: 'memory_fallback' as const,
+  }));
+  const socketStatus = getSocketHealthStatus();
+  const notificationsConfigured = {
+    emailProvider: Boolean(getCleanEnv(process.env.BREVO_API_KEY) && getCleanEnv(process.env.BREVO_SENDER_EMAIL))
+      ? 'brevo_configured'
+      : 'unconfigured',
+    smsProvider: Boolean(getCleanEnv(process.env.GEEZ_SMS_TOKEN) || getCleanEnv(process.env.ETHIO_TELECOM_SMS_API_KEY))
+      ? 'sms_configured'
+      : 'unconfigured',
+  };
+
+  const statusCode = dbReady ? 200 : 503;
+  return res.status(statusCode).json({
+    status: dbReady ? 'ready' : 'degraded',
+    timestamp: new Date().toISOString(),
+    checks: {
+      database: {
+        ready: dbReady,
+        latencyMs: dbLatencyMs,
+        ...(dbError ? { error: dbError } : {}),
+      },
+      cache: redisStatus,
+      socket: socketStatus,
+      notifications: notificationsConfigured,
+    },
+  });
 });
 
 // Public platform support/dispatch hotline config (avoids hardcoded phone strings in web/mobile clients)
