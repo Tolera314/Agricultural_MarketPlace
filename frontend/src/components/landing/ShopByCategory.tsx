@@ -33,7 +33,13 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
     setError(null);
     try {
       const res = await buyerApi.getCategories();
-      const raw: any[] = Array.isArray(res?.data) ? res.data : [];
+      // Handle both { data: [...] } and { data: { data: [...] } } response shapes
+      const rawData = res?.data;
+      const raw: any[] = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.data)
+        ? rawData.data
+        : [];
       const filtered = raw
         .filter((c) => c.id !== 'all')
         .map((c) => ({
