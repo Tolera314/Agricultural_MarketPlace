@@ -38,9 +38,7 @@
     "isolatedModules": true,
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
-    "skipLibCheck": true,
-    "incremental": true,
-    "tsBuildInfoFile": "./dist/.tsbuildinfo"
+    "skipLibCheck": true
   },
   "include": ["src/**/*"],
   "exclude": ["src/tests/**/*", "**/*.test.ts"]
