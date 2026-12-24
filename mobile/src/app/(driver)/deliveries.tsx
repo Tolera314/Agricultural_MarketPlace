@@ -226,27 +226,32 @@ export default function DriverDeliveriesScreen() {
               <Text style={[styles.batchSub, { color: theme.info }]}>
                 Grouped nearby deliveries — accept to claim the whole batch.
               </Text>
-              {batches.slice(0, 2).map((b, i) => (
-                <View key={b.id || `batch-${i}`} style={styles.batchRow}>
-                  <Text style={[styles.batchName, { color: theme.info }]}>
-                    {b.name || `Batch ${i + 1}`} · {b.jobIds?.length ?? b.stops ?? '?'} stops
-                  </Text>
-                  <Button
-                    title="Accept"
-                    variant="secondary"
-                    onPress={async () => {
-                      try {
-                        await workerApi.acceptCorridorBatch(b.jobIds || []);
-                        showToast('Corridor batch accepted!', 'success');
-                        reload();
-                      } catch (e: unknown) {
-                        Alert.alert('Error', getErrorMessage(e, 'Accept failed.'));
-                      }
-                    }}
-                    style={{ paddingVertical: 6, paddingHorizontal: Spacing.md }}
-                  />
-                </View>
-              ))}
+              {batches.slice(0, 2).map((b, i) => {
+                const jobIds = Array.isArray(b.jobIds) ? b.jobIds.filter(Boolean) : [];
+                return (
+                  <View key={b.id || `batch-${i}`} style={styles.batchRow}>
+                    <Text style={[styles.batchName, { color: theme.info }]}>
+                      {b.name || `Batch ${i + 1}`} · {jobIds.length || b.stops || '?'} stops
+                    </Text>
+                    <Button
+                      title="Accept"
+                      variant="secondary"
+                      disabled={jobIds.length === 0}
+                      onPress={async () => {
+                        if (jobIds.length === 0) return;
+                        try {
+                          await workerApi.acceptCorridorBatch(jobIds);
+                          showToast('Corridor batch accepted!', 'success');
+                          reload();
+                        } catch (e: unknown) {
+                          Alert.alert('Error', getErrorMessage(e, 'Accept failed.'));
+                        }
+                      }}
+                      style={{ paddingVertical: 6, paddingHorizontal: Spacing.md }}
+                    />
+                  </View>
+                );
+              })}
             </View>
           ) : undefined
         }

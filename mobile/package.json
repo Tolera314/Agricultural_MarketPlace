@@ -41,7 +41,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/api-and-security.test.mjs src/tests/storage-and-format.test.mjs src/tests/components.test.mjs src/tests/location-and-onboarding.test.mjs src/tests/ai-assistant.test.mjs src/tests/milestone1-resilience-and-ui.test.mjs src/tests/milestone2-driver-workflows.test.mjs src/tests/milestone3-farmer-workflows.test.mjs src/tests/milestone4-trust-messaging-i18n.test.mjs"
+    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/api-and-security.test.mjs src/tests/storage-and-format.test.mjs src/tests/components.test.mjs src/tests/location-and-onboarding.test.mjs src/tests/ai-assistant.test.mjs src/tests/milestone1-resilience-and-ui.test.mjs src/tests/milestone2-driver-workflows.test.mjs src/tests/milestone3-farmer-workflows.test.mjs src/tests/milestone4-trust-messaging-i18n.test.mjs src/tests/phase1-mobile-guards.test.mjs src/tests/phase2.test.mjs src/tests/phase4.test.mjs"
   },
   "private": true
 }

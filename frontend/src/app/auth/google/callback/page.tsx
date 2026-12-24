@@ -22,12 +22,24 @@ function GoogleCallbackContent() {
   const [linkLoading, setLinkLoading] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
 
+  const resolveSafeRedirectFromState = (rawState: string | null): string | null => {
+    if (!rawState) return null;
+    try {
+      const parsed = JSON.parse(rawState);
+      if (parsed && typeof parsed.r === 'string') {
+        const r = parsed.r;
+        return r.startsWith('/') && !r.startsWith('//') && !r.includes('://') ? r : null;
+      }
+    } catch {
+      if (rawState.startsWith('/') && !rawState.startsWith('//') && !rawState.includes('://')) {
+        return rawState;
+      }
+    }
+    return null;
+  };
+
   const routeUser = (user: AuthUser, redirectUrl?: string) => {
-    const stateRedirect = searchParams.get('state');
-    const safeState =
-      stateRedirect && stateRedirect.startsWith('/') && !stateRedirect.startsWith('//') && !stateRedirect.includes('://')
-        ? stateRedirect
-        : null;
+    const safeState = resolveSafeRedirectFromState(searchParams.get('state'));
     const candidate = safeState || (redirectUrl && redirectUrl !== '/dashboard' ? redirectUrl : null);
     const destination = getDashboardRouteForUser(user, candidate);
     setRedirectTarget(destination);
@@ -38,11 +50,36 @@ function GoogleCallbackContent() {
   useEffect(() => {
     const code = searchParams.get('code');
     const errorParam = searchParams.get('error');
+    const rawState = searchParams.get('state');
 
     if (errorParam) {
       setStatus('error');
       setErrorMessage(`Google authentication was cancelled or failed: ${errorParam}`);
       return;
+    }
+
+    // Verify CSRF nonce bound during redirect initiation when session nonce is present
+    if (typeof window !== 'undefined') {
+      try {
+        const expectedNonce = sessionStorage.getItem('agrimarket_google_oauth_nonce');
+        sessionStorage.removeItem('agrimarket_google_oauth_nonce');
+        if (expectedNonce) {
+          let returnedNonce: string | null = null;
+          try {
+            const parsed = rawState ? JSON.parse(rawState) : null;
+            if (parsed && typeof parsed.n === 'string') returnedNonce = parsed.n;
+          } catch {
+            returnedNonce = null;
+          }
+          if (!returnedNonce || returnedNonce !== expectedNonce) {
+            setStatus('error');
+            setErrorMessage('OAuth session validation failed (invalid state nonce). Please try signing in again.');
+            return;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
     }
 
     if (!code) {

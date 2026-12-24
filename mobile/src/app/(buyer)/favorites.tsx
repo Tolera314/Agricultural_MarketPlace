@@ -151,7 +151,7 @@ export default function BuyerFavoritesScreen() {
           data={items}
           keyExtractor={(p) => p.id}
           numColumns={2}
-          columnWrapperStyle={{ gap: Spacing.md }}
+          columnWrapperStyle={{ gap: Spacing.md, alignItems: 'flex-start' }}
           contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
           ListEmptyComponent={<EmptyState icon="heart-outline" title="No favorite produce yet" subtitle="Tap the heart on any product to save it here." />}

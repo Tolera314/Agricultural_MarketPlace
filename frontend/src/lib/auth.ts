@@ -9,6 +9,7 @@ export interface AuthUser {
   email: string | null;
   role: UserRole;
   isVerified: boolean;
+  verificationStatus?: string;
   onboardingStatus?: string;
   avatarUrl?: string | null;
   preferredLanguage?: 'en' | 'am' | 'om';
@@ -100,6 +101,9 @@ export function clearClientSessionState() {
       localStorage.removeItem(REMEMBER_PREF_KEY);
       localStorage.removeItem('agrimarket_token');
       localStorage.removeItem('agrimarket_user');
+      localStorage.removeItem('agrimarket_courier_offline_queue_v1');
+      localStorage.removeItem('agrimarket_gps_offline_queue_v1');
+      window.sessionStorage?.removeItem('agrimarket_auto_geo_v1');
     } catch {
       // ignore storage failure
     }
@@ -257,14 +261,29 @@ export function setCurrentUser(user: AuthUser | null, options?: { rememberMe?: b
   if (typeof window !== 'undefined') {
     try {
       if (user) {
-        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
+        // Minimize cached PII in localStorage (no raw email/phone persisted across restarts)
+        const minimalDisplayCache = {
+          id: user.id,
+          fullName: user.fullName,
+          role: user.role,
+          onboardingStatus: user.onboardingStatus,
+          verificationStatus: user.verificationStatus,
+          isVerified: user.isVerified,
+          avatarUrl: user.avatarUrl ?? null,
+          preferredLanguage: user.preferredLanguage,
+          orderSmsUpdates: user.orderSmsUpdates,
+          cachedAt: Date.now(),
+        };
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(minimalDisplayCache));
         writeClientSessionCookie(true, options?.rememberMe);
       } else {
         localStorage.removeItem(USER_CACHE_KEY);
         localStorage.removeItem(REMEMBER_PREF_KEY);
-        // Also remove legacy plain tokens if any existed
         localStorage.removeItem('agrimarket_token');
         localStorage.removeItem('agrimarket_user');
+        localStorage.removeItem('agrimarket_courier_offline_queue_v1');
+        localStorage.removeItem('agrimarket_gps_offline_queue_v1');
+        window.sessionStorage?.removeItem('agrimarket_auto_geo_v1');
         writeClientSessionCookie(false);
       }
     } catch {
@@ -276,14 +295,24 @@ export function setCurrentUser(user: AuthUser | null, options?: { rememberMe?: b
   }
 }
 
+const PROFILE_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
 /**
- * Load cached user profile on initial hydration
+ * Load non-sensitive cached user profile for initial UI hydration (enforces 12h TTL)
  */
 export function getCachedUserProfile(): AuthUser | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(USER_CACHE_KEY) || localStorage.getItem('agrimarket_user');
-    if (raw) return JSON.parse(raw) as AuthUser;
+    if (raw) {
+      const parsed = JSON.parse(raw) as AuthUser & { cachedAt?: number };
+      if (typeof parsed.cachedAt === 'number' && Date.now() - parsed.cachedAt > PROFILE_CACHE_TTL_MS) {
+        localStorage.removeItem(USER_CACHE_KEY);
+        localStorage.removeItem('agrimarket_user');
+        return null;
+      }
+      return parsed;
+    }
   } catch {
     // Graceful fallback
   }

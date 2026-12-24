@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as ExpoLinking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
@@ -159,7 +160,8 @@ export default function CheckoutScreen() {
         ]);
       } else if (order?.id) {
         try {
-          const pay = await buyerApi.initializeChapa(order.id);
+          const returnUrl = ExpoLinking.createURL('/(buyer)/orders');
+          const pay = await buyerApi.initializeChapa(order.id, returnUrl);
           const init = unwrapResponse<ChapaInitResponse>(pay);
           const url = init?.checkoutUrl || init?.paymentUrl || init?.url;
           if (url) {

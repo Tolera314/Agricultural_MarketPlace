@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import prisma from './config/prisma.js';
+import { getCleanEnv } from './config/env.js';
 import { getJwtSecret, type AuthPayload } from './middleware/requireAuth.js';
 import {
   ACTIVE_DELIVERY_JOB_STATUSES,
@@ -27,14 +28,19 @@ const ADMIN_FLEET_ROOM = 'admin:fleet';
 let ioInstance: SocketIOServer | null = null;
 let redisPubClient: any = null;
 let redisSubClient: any = null;
+let socketScalingMode: 'redis' | 'single_node' = 'single_node';
+
+export function getSocketScalingMode(): 'redis' | 'single_node' {
+  return socketScalingMode;
+}
 
 function isOriginAllowedForSocket(origin?: string): boolean {
   if (!origin) return true;
   const normalizedOrigin = origin.replace(/\/+$/, '');
-  const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');
-  const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  const configuredFrontend = getCleanEnv(process.env.FRONTEND_URL).replace(/\/+$/, '');
+  const extraAllowedOrigins = getCleanEnv(process.env.ALLOWED_ORIGINS)
     .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
+    .map((o) => getCleanEnv(o).replace(/\/+$/, ''))
     .filter(Boolean);
   const isDevOrTest = process.env.NODE_ENV !== 'production';
 
@@ -49,11 +55,27 @@ function isOriginAllowedForSocket(origin?: string): boolean {
     return true;
   }
 
+  const explicitHosts = new Set<string>();
   if (configuredFrontend && configuredFrontend.startsWith('https://')) {
     try {
-      const configuredHost = new URL(configuredFrontend).hostname;
+      explicitHosts.add(new URL(configuredFrontend).hostname);
+    } catch {
+      // ignore parsing error
+    }
+  }
+  for (const rawOrigin of [process.env.FRONTEND_URLS, process.env.CORS_ALLOWED_ORIGINS].filter(Boolean).join(',').split(',')) {
+    const cleaned = rawOrigin.trim();
+    if (!cleaned) continue;
+    try {
+      explicitHosts.add(new URL(cleaned).hostname);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (explicitHosts.size > 0) {
+    try {
       const incomingHost = new URL(normalizedOrigin).hostname;
-      if (incomingHost === configuredHost || incomingHost.endsWith('.' + configuredHost)) {
+      if (explicitHosts.has(incomingHost)) {
         return true;
       }
     } catch {
@@ -310,9 +332,16 @@ export async function initSocketServer(httpServer: HttpServer): Promise<SocketIO
       });
       await Promise.all([redisPubClient.connect(), redisSubClient.connect()]);
       io.adapter(createAdapter(redisPubClient, redisSubClient));
-      console.log('✅ Socket.IO distributed Redis adapter active');
+      socketScalingMode = 'redis';
+      console.log('✅ Socket.IO distributed Redis adapter active (socket_adapter=redis)');
     } catch (err: any) {
-      console.warn('⚠️  Socket.IO Redis adapter unavailable; falling back to single-node adapter:', err?.message);
+      socketScalingMode = 'single_node';
+      console.warn('⚠️  Socket.IO Redis adapter unavailable; falling back to single-node adapter (socket_adapter=single_node):', err?.message);
+    }
+  } else {
+    socketScalingMode = 'single_node';
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('⚠️  Socket.IO running with single-node adapter in production because REDIS_URL is unset (socket_adapter=single_node).');
     }
   }
 
@@ -755,6 +784,39 @@ export function emitChatStatus(params: {
     ...(params.readCount !== undefined ? { readCount: params.readCount } : {}),
     occurredAt: new Date().toISOString(),
   });
+}
+
+export function emitUserNotification(params: {
+  userId: string;
+  notification: {
+    id: string;
+    title: string;
+    message: string;
+    type: string;
+    metadata?: Record<string, any> | null;
+    createdAt?: Date | string;
+  };
+}) {
+  if (!ioInstance || !params.userId) return;
+  ioInstance.to(WORKER_ROOM(params.userId)).emit('notification:new', {
+    id: params.notification.id,
+    title: params.notification.title,
+    message: params.notification.message,
+    type: params.notification.type,
+    metadata: params.notification.metadata ?? null,
+    createdAt:
+      params.notification.createdAt instanceof Date
+        ? params.notification.createdAt.toISOString()
+        : params.notification.createdAt || new Date().toISOString(),
+  });
+}
+
+export function getSocketHealthStatus() {
+  return {
+    initialized: Boolean(ioInstance),
+    adapterMode: redisPubClient && redisSubClient ? 'redis' : 'single_node',
+    connectedClients: ioInstance?.engine?.clientsCount ?? 0,
+  };
 }
 
 export async function shutdownSocketServer(): Promise<void> {

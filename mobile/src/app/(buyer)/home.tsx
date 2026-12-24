@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -110,14 +111,7 @@ export default function BuyerHomeScreen() {
     const [d, f, p, o] = await Promise.all([
       user ? buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null) : Promise.resolve(null),
       buyerApi.farmers(gps?.latitude, gps?.longitude).catch(() => null),
-      buyerApi
-        .products({
-          limit: 10,
-          lat: gps?.latitude,
-          lng: gps?.longitude,
-          sortBy: 'distance',
-        })
-        .catch(() => null),
+      buyerApi.products({ limit: 8, lat: gps?.latitude, lng: gps?.longitude, sortBy: 'distance' }).catch(() => null),
       user ? buyerApi.orders().catch(() => null) : Promise.resolve(null),
     ]);
     return {
@@ -128,10 +122,7 @@ export default function BuyerHomeScreen() {
     };
   }, [user, gps]);
 
-  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
-    fetchHome,
-    'Failed to load marketplace.'
-  );
+  const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(fetchHome, 'Failed to load marketplace.');
 
   const detectNearbyGps = useCallback(async () => {
     const coords = await autoGeo.requestAndEnableLocation();
@@ -463,6 +454,8 @@ export default function BuyerHomeScreen() {
     </>
   );
 }
+
+// ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },

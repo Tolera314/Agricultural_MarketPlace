@@ -26,6 +26,11 @@ export const inMemoryAssetStore = new Map<
   { buffer: Buffer; mime: string; bytes: number; createdAt: string }
 >();
 
+/** In-memory media storage is strictly restricted to non-production test/offline runs. */
+export function isMemoryMediaFallbackAllowed(): boolean {
+  return process.env.NODE_ENV !== 'production' && process.env.ALLOW_MEMORY_MEDIA_FALLBACK !== 'false';
+}
+
 /**
  * Inspects binary magic numbers (file header signatures) directly from the Buffer
  * to prevent MIME spoofing, disguised binaries, or corrupted uploads.
@@ -172,7 +177,7 @@ export async function uploadToCloudinary(
         uploadOptions,
         (error?: any, result?: UploadApiResponse) => {
           if (error || !result) {
-            if (process.env.NODE_ENV === 'production') {
+            if (!isMemoryMediaFallbackAllowed()) {
               return reject(
                 new ServiceUnavailableError(
                   'Media storage service could not complete the upload. Please try again shortly.',
@@ -212,7 +217,7 @@ export async function uploadToCloudinary(
     });
   }
 
-  if (process.env.NODE_ENV === 'production') {
+  if (!isMemoryMediaFallbackAllowed()) {
     throw new ServiceUnavailableError(
       'Media upload storage is not configured in this production environment.',
       'CLOUDINARY_NOT_CONFIGURED'

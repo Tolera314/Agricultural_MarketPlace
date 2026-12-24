@@ -28,6 +28,7 @@ export async function servePostFallbackMedia(req: Request, res: Response, next: 
     res.setHeader('Content-Type', asset.mime);
     res.setHeader('Content-Length', asset.bytes);
     res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     return res.end(asset.buffer);
   } catch (err) {
     return next(err);

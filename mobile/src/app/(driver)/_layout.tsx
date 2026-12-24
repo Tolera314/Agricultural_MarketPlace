@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Redirect, Tabs } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useTabBadges } from '../../hooks/useTabBadges';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FloatingTabBar, type FloatingTabItemConfig } from '../../components/FloatingTabBar';
@@ -8,45 +9,46 @@ import { homeRouteForRole } from '../index';
 
 export default function DriverLayout() {
   const { user, isLoading } = useAuth();
+  const { t } = useLanguage();
   const badges = useTabBadges('DELIVERY_WORKER');
 
   const tabItems = useMemo<readonly FloatingTabItemConfig[]>(
     () => [
       {
         name: 'dashboard',
-        label: 'Home',
+        label: t('nav.home', 'Home'),
         icon: 'home-outline',
         activeIcon: 'home',
       },
       {
         name: 'intercity',
-        label: 'Freight',
+        label: t('nav.freight', 'Freight'),
         icon: 'bus-outline',
         activeIcon: 'bus',
       },
       {
         name: 'deliveries',
-        label: 'Trips',
+        label: t('nav.trips', 'Trips'),
         icon: 'bicycle-outline',
         activeIcon: 'bicycle',
         badgeCount: badges.activeDeliveries,
         isCenter: true,
-        accessibilityLabel: 'Active Deliveries',
+        accessibilityLabel: t('nav.deliveries', 'Active Deliveries'),
       },
       {
         name: 'earnings',
-        label: 'Earnings',
+        label: t('nav.earnings', 'Earnings'),
         icon: 'wallet-outline',
         activeIcon: 'wallet',
       },
       {
         name: 'profile',
-        label: 'Profile',
+        label: t('nav.profile', 'Profile'),
         icon: 'person-outline',
         activeIcon: 'person',
       },
     ],
-    [badges.activeDeliveries]
+    [badges.activeDeliveries, t]
   );
 
   if (isLoading) return <DashboardSkeleton />;
@@ -64,11 +66,11 @@ export default function DriverLayout() {
       screenOptions={{ headerShown: false }}
       tabBar={(props) => <FloatingTabBar {...props} items={tabItems} />}
     >
-      <Tabs.Screen name="dashboard" options={{ title: 'Home' }} />
-      <Tabs.Screen name="intercity" options={{ title: 'Freight' }} />
-      <Tabs.Screen name="deliveries" options={{ title: 'Trips' }} />
-      <Tabs.Screen name="earnings" options={{ title: 'Earnings' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+      <Tabs.Screen name="dashboard" options={{ title: t('nav.home', 'Home') }} />
+      <Tabs.Screen name="intercity" options={{ title: t('nav.freight', 'Freight') }} />
+      <Tabs.Screen name="deliveries" options={{ title: t('nav.trips', 'Trips') }} />
+      <Tabs.Screen name="earnings" options={{ title: t('nav.earnings', 'Earnings') }} />
+      <Tabs.Screen name="profile" options={{ title: t('nav.profile', 'Profile') }} />
       <Tabs.Screen name="incidents" options={{ href: null }} />
     </Tabs>
   );

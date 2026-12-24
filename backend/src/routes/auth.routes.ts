@@ -20,6 +20,8 @@ import {
   handleGoogleMobileCallback,
   handleUploadAvatar,
   handleDeleteAvatar,
+  handleRegisterPushToken,
+  handleUnregisterPushToken,
 } from "../controllers/auth.controller.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { handleSingleUpload, uploadMemoryImage } from "../middleware/upload.js";
@@ -64,5 +66,9 @@ router.get("/google/mobile-callback", handleGoogleMobileCallback);
 // Cloudinary Avatar Profile Management
 router.post("/profile/avatar", requireAuth, handleSingleUpload("avatar", uploadMemoryImage), handleUploadAvatar);
 router.delete("/profile/avatar", requireAuth, handleDeleteAvatar);
+
+// Mobile Push Notification Device Registry
+router.post("/push-token", apiRateLimiter, requireAuth, handleRegisterPushToken);
+router.delete("/push-token", apiRateLimiter, requireAuth, handleUnregisterPushToken);
 
 export default router;

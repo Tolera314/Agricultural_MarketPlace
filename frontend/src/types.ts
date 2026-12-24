@@ -41,7 +41,7 @@ export interface Product {
   availableQty: number;
   minimumOrder: number;
   harvestDate: string;
-  cultivationMethod: 'Certified Organic' | 'Regenerative' | 'Heirloom / Natural' | 'Pesticide-Free' | 'Pasture-Raised';
+  cultivationMethod: string;
   originCity: string;
   isIntercityEligible: boolean;
   image: string;

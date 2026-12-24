@@ -169,6 +169,7 @@ export function SupportAssistant({
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [aiAvailable, setAiAvailable] = useState(true);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const listRef = useRef<FlatList<MobileChatMessageItem>>(null);
@@ -176,6 +177,7 @@ export function SupportAssistant({
 
   const loadMetadata = useCallback(async () => {
     try {
+      setMetadataError(null);
       const [statusRes, suggRes] = await Promise.all([
         chatbotApi.status(isAuthenticated),
         chatbotApi.suggestions(language, isAuthenticated),
@@ -186,8 +188,8 @@ export function SupportAssistant({
         const convRes = await chatbotApi.listConversations();
         if (convRes?.conversations) setConversations(convRes.conversations);
       }
-    } catch {
-      // Keep assistant non-blocking even if backend status fetch fails
+    } catch (err: unknown) {
+      setMetadataError(getErrorMessage(err, 'Live assistant status could not be refreshed.'));
     }
   }, [isAuthenticated, language]);
 
@@ -437,6 +439,11 @@ export function SupportAssistant({
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
           ListHeaderComponent={
             <View style={styles.suggestions}>
+              {metadataError || !aiAvailable ? (
+                <Text style={[styles.suggTitle, { color: theme.warning, marginBottom: Spacing.xs }]}>
+                  {metadataError || 'Assistant AI is running in degraded mode — core marketplace guidance remains available.'}
+                </Text>
+              ) : null}
               <Text style={styles.suggTitle}>Suggested questions</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm }}>
                 {suggestions.map((q) => (

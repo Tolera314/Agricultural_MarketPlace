@@ -18,6 +18,7 @@ import { NotificationService } from './notification.service.js';
 import { geospatialService } from './geospatial.service.js';
 import { haversineMeters, locationService } from './location.service.js';
 import { resolveCategoryImage } from './category.service.js';
+import { estimateItemWeightKg } from '../utils/cargoWeight.js';
 import crypto from 'crypto';
 
 // ─── Mathematical Helpers ─────────────────────────────────────
@@ -133,7 +134,7 @@ export async function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: num
       quantity: Number(i.quantity),
       agreedUnitPrice: Number(i.agreedUnitPrice),
       subtotal: Number(i.subtotal),
-      imageUrl: (i.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
+      imageUrl: (i.listingSnapshot as any)?.imageUrl || null,
     })),
   }));
 
@@ -301,12 +302,18 @@ export async function searchProducts(options: {
   userLng?: number;
   minPrice?: number;
   maxPrice?: number;
+  page?: number;
   limit?: number;
 }) {
   const userLat = typeof options.userLat === 'number' && Number.isFinite(options.userLat) ? options.userLat : 9.0125;
   const userLng = typeof options.userLng === 'number' && Number.isFinite(options.userLng) ? options.userLng : 38.7636;
   const query = options.search?.toLowerCase().trim();
   const cat = options.category?.toLowerCase().trim();
+  const page = typeof options.page === 'number' && Number.isFinite(options.page) && options.page > 0 ? Math.floor(options.page) : 1;
+  const limit =
+    typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.min(100, Math.floor(options.limit))
+      : undefined;
 
   const andFilters: any[] = [
     { status: 'ACTIVE' },
@@ -342,7 +349,8 @@ export async function searchProducts(options: {
     andFilters.push({ pricePerUnit: priceRange });
   }
 
-  const dbListings = await prisma.productListing.findMany({
+  const isPriceSqlSort = options.sortBy === 'price_asc' || options.sortBy === 'price_desc';
+  const dbQueryArgs: any = {
     where: { AND: andFilters },
     include: {
       images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
@@ -350,22 +358,47 @@ export async function searchProducts(options: {
       farmer: { select: { id: true, fullName: true } },
       farmerProfile: { include: { market: { include: { city: true } } } },
     },
-  });
+  };
+
+  if (isPriceSqlSort) {
+    dbQueryArgs.orderBy = { pricePerUnit: options.sortBy === 'price_asc' ? 'asc' : 'desc' };
+    if (limit) {
+      dbQueryArgs.take = limit;
+      dbQueryArgs.skip = (page - 1) * limit;
+    } else {
+      dbQueryArgs.take = 100;
+    }
+  } else {
+    // Bounded query cap when in-process Haversine distance or composite rating sort is active
+    dbQueryArgs.orderBy = { createdAt: 'desc' };
+    dbQueryArgs.take = limit ? Math.min(250, Math.max(limit * page, 100)) : 250;
+  }
+
+  const dbListings = (await prisma.productListing.findMany(dbQueryArgs)) as Array<any>;
 
   if (dbListings.length === 0) return [];
 
   const farmerIds = Array.from(new Set(dbListings.map((l) => l.farmerId)));
   const ratingMap = await RatingService.getFarmerSummariesBatch(farmerIds);
+  const geoCache = new Map<string, Promise<{ cityName: string }>>();
 
   const mapped = await Promise.all(
     dbListings.map(async (l) => {
       const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
       const distanceRange = formatDistanceRangeKm(dist);
-      const geo = await resolveCityByCoordinatesOrName({
-        cityName: l.farmerProfile?.market?.city?.name,
-        latitude: l.pickupLatitude,
-        longitude: l.pickupLongitude,
-      });
+      const explicitCity = l.farmerProfile?.market?.city?.name;
+      const geoKey = explicitCity || `${l.pickupLatitude.toFixed(3)}:${l.pickupLongitude.toFixed(3)}`;
+      let geoPromise = geoCache.get(geoKey);
+      if (!geoPromise) {
+        geoPromise = explicitCity
+          ? Promise.resolve({ cityName: explicitCity })
+          : resolveCityByCoordinatesOrName({
+              latitude: l.pickupLatitude,
+              longitude: l.pickupLongitude,
+            });
+        geoCache.set(geoKey, geoPromise);
+      }
+      const geo = await geoPromise;
       const stockQty = Number(l.stockQuantity);
       const reservedQty = Number(l.reservedQuantity || 0);
       const rSummary = ratingMap.get(l.farmerId);
@@ -406,7 +439,10 @@ export async function searchProducts(options: {
         averageRating: rSummary?.averageRating ?? null,
         reviewsCount: ratingStats.reviewsCount,
         imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
-        images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
+        images: (l.images as Array<{ url: string; isPrimary: boolean }>).map((img) => ({
+          url: img.url,
+          isPrimary: img.isPrimary,
+        })),
         intercityEligible: l.intercityEligible,
         status: l.status,
       };
@@ -419,9 +455,12 @@ export async function searchProducts(options: {
     mapped.sort((a, b) => b.rating - a.rating || b.reviewsCount - a.reviewsCount || a.distanceKm - b.distanceKm);
   } else mapped.sort((a, b) => a.distanceKm - b.distanceKm);
 
-  return typeof options.limit === 'number' && options.limit > 0
-    ? mapped.slice(0, options.limit)
-    : mapped;
+  if (limit) {
+    if (isPriceSqlSort) return mapped;
+    const offset = (page - 1) * limit;
+    return mapped.slice(offset, offset + limit);
+  }
+  return mapped;
 }
 
 /** 3b. Single Product Details */
@@ -755,7 +794,7 @@ export async function calculateCheckout(
       pricePerUnit: price,
       quantity: item.quantity,
       subtotal: itemSubtotal,
-      imageUrl: listing.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+      imageUrl: listing.images?.[0]?.url || null,
       intercityEligible: Boolean(listing.intercityEligible),
       minBulkOrderQty: listing.minBulkOrderQty ? Number(listing.minBulkOrderQty) : undefined,
       handlingRequirement: listing.handlingRequirement || 'STANDARD_DRY',
@@ -794,7 +833,10 @@ export async function calculateCheckout(
     lng: 38.7613,
   };
 
-  const totalWeightKg = verifiedItems.reduce((acc, i) => acc + i.quantity, 0);
+  const totalWeightKg = verifiedItems.reduce(
+    (acc, i) => acc + estimateItemWeightKg(i.quantity, i.unit, i.cargoVolumePerUnitM3),
+    0
+  );
   const allIntercityEligible = verifiedItems.every((i) => i.intercityEligible);
   const maxMinBulkQty = verifiedItems.reduce((max, i) => Math.max(max, i.minBulkOrderQty || 0), 0) || undefined;
   const uniqueFarmerPickups = new Set(verifiedItems.map((i) => i.farmerId)).size || 1;
@@ -1231,13 +1273,22 @@ export async function createBuyerOrder(
 }
 
 /** 5b. Get Buyer Orders (PostgreSQL only) */
-export async function getBuyerOrders(ctx: BuyerContext, options: { status?: string | undefined } = {}) {
+export async function getBuyerOrders(
+  ctx: BuyerContext,
+  options: { status?: string | undefined; page?: number; limit?: number } = {}
+) {
   const where: any = {
     buyerId: ctx.userId,
   };
   if (options.status && options.status !== 'ALL') {
     where.status = options.status.toUpperCase();
   }
+
+  const limit =
+    typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+      ? Math.min(100, Math.floor(options.limit))
+      : undefined;
+  const page = typeof options.page === 'number' && Number.isFinite(options.page) && options.page > 0 ? Math.floor(options.page) : 1;
 
   const orders = await prisma.order.findMany({
     where,
@@ -1256,6 +1307,8 @@ export async function getBuyerOrders(ctx: BuyerContext, options: { status?: stri
       },
     },
     orderBy: { createdAt: 'desc' },
+    take: limit || 50,
+    skip: limit ? (page - 1) * limit : 0,
   });
 
   return orders.map((o) => ({
@@ -1289,7 +1342,7 @@ export async function getBuyerOrders(ctx: BuyerContext, options: { status?: stri
       agreedUnitPrice: Number(it.agreedUnitPrice),
       quantity: it.quantity,
       subtotal: Number(it.subtotal),
-      imageUrl: (it.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
+      imageUrl: (it.listingSnapshot as any)?.imageUrl || null,
       farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
     })),
     deliveryJob: o.deliveryJob
@@ -1369,7 +1422,7 @@ export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
       agreedUnitPrice: Number(it.agreedUnitPrice),
       quantity: it.quantity,
       subtotal: Number(it.subtotal),
-      imageUrl: (it.listingSnapshot as any)?.imageUrl || '/images/prod_tomatoes.jpg',
+      imageUrl: (it.listingSnapshot as any)?.imageUrl || null,
       farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
     })),
     deliveryJob: o.deliveryJob
@@ -1728,7 +1781,7 @@ export async function getProductFavorites(ctx: BuyerContext, userLat = 9.0125, u
       pricePerUnit: Number(l.pricePerUnit),
       unit: l.unit,
       stockQuantity: Number(l.stockQuantity),
-      imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
+      imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl) || null,
       categoryName: l.category?.name || 'Produce',
       farmerName: l.farmer.fullName,
       farmName: l.farmerProfile?.farmName || l.farmer.fullName,
@@ -1836,7 +1889,7 @@ function mapCartRows(
       farmerId: l.farmerId,
       farmerName: l.farmer?.fullName || 'Local Farmer',
       farmName: l.farmerProfile?.farmName || l.farmer?.fullName || 'Family Farm',
-      imageUrl: l.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+      imageUrl: l.images?.[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl) || null,
       images: (l.images || []).map((img: any) => ({ url: img.url, isPrimary: img.isPrimary })),
       quantity: Number(row.quantity),
     };
@@ -1912,7 +1965,11 @@ async function normalizeAndValidateCartInputs(
     const lid = typeof entry?.listingId === 'string' ? entry.listingId.trim() : '';
     const qty = Number(entry?.quantity);
     if (!lid || !Number.isFinite(qty) || qty <= 0) continue;
-    aggregated.set(lid, (aggregated.get(lid) || 0) + qty);
+    if (qty > 100000) {
+      warnings.push(`Capped unusually large cart quantity for item (${lid}).`);
+    }
+    const cleanQty = Number(Math.min(100000, qty).toFixed(2));
+    aggregated.set(lid, Number(((aggregated.get(lid) || 0) + cleanQty).toFixed(2)));
   }
 
   if (aggregated.size === 0) {

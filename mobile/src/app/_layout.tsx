@@ -1,17 +1,31 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { AuthProvider } from '../contexts/AuthContext';
+import { AuthProvider, useAuth } from '../contexts/AuthContext';
 import { CartProvider } from '../contexts/CartContext';
 import { LanguageProvider } from '../contexts/LanguageContext';
 import { ThemeProvider, useTheme } from '../contexts/ThemeContext';
 import { ToastProvider } from '../contexts/ToastContext';
+import { clearPushTokenOnSignOut, syncPushTokenForUser } from '../services/pushNotifications';
+
+function PushNotificationRegistrar() {
+  const { isAuthenticated, user } = useAuth();
+  useEffect(() => {
+    if (isAuthenticated && user?.id) {
+      void syncPushTokenForUser();
+    } else {
+      void clearPushTokenOnSignOut();
+    }
+  }, [isAuthenticated, user?.id]);
+  return null;
+}
 
 function AppNavigator() {
   const { colors, isDark } = useTheme();
   return (
     <ToastProvider>
+      <PushNotificationRegistrar />
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{

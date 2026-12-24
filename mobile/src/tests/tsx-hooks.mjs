@@ -89,6 +89,12 @@ const MOCK_MODULES = {
     export const useRouter = () => router;
     export const useLocalSearchParams = () => ({});
     export const useFocusEffect = () => {};
+    export const useSegments = () => ['shared', 'farmers'];
+    export const usePathname = () => '/shared/farmers';
+    export const Stack = Object.assign(
+      (p) => React.createElement('div', { 'data-stack': 'true' }, p.children),
+      { Screen: () => null }
+    );
   `,
   '@react-native-async-storage/async-storage': `
     const store = new Map();
