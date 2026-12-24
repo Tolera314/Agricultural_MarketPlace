@@ -1,14 +1,19 @@
-import React, { useCallback } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { farmerApi } from '../../services/farmerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { unwrapResponse } from '../../utils/format';
-import { Card, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
+import { getErrorMessage, unwrapResponse } from '../../utils/format';
+import { Button, Card, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
 import { Colors, FontSize, Spacing } from '../../constants/theme';
 import { FarmerEarnings } from '../../types';
 
 export default function FarmerEarningsScreen() {
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawDest, setWithdrawDest] = useState('');
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
+
   const fetchEarnings = useCallback(async () => {
     const res = await farmerApi.earnings();
     return unwrapResponse<FarmerEarnings>(res);
@@ -18,6 +23,36 @@ export default function FarmerEarningsScreen() {
     fetchEarnings,
     'Failed to load earnings.'
   );
+
+  const openWithdraw = () => {
+    setWithdrawAmount('');
+    setWithdrawDest(data?.payoutDestination?.account || data?.payoutDestination?.phone || '');
+    setWithdrawing(true);
+  };
+
+  const submitWithdraw = async () => {
+    const amt = Number(withdrawAmount);
+    if (!amt || amt <= 0) {
+      Alert.alert('Invalid amount', 'Enter a valid withdrawal amount.');
+      return;
+    }
+    const balance = Number(data?.availableBalance ?? 0);
+    if (amt > balance) {
+      Alert.alert('Insufficient balance', `Available balance is ETB ${balance.toLocaleString()}.`);
+      return;
+    }
+    setWithdrawBusy(true);
+    try {
+      await farmerApi.requestWithdrawal(amt, withdrawDest.trim() || 'Telebirr');
+      Alert.alert('Withdrawal initiated', `ETB ${amt.toLocaleString()} payout request submitted.`);
+      setWithdrawing(false);
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Withdrawal failed', getErrorMessage(e, 'Could not process withdrawal.'));
+    } finally {
+      setWithdrawBusy(false);
+    }
+  };
 
   if (loading && !data) return <LoadingView label="Loading earnings…" />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
@@ -71,6 +106,38 @@ export default function FarmerEarningsScreen() {
           </View>
         </Card>
       ) : null}
+
+      {withdrawing ? (
+        <Card>
+          <Text style={styles.sectionTitle}>Withdraw Funds</Text>
+          <Input
+            label="Amount (ETB)"
+            value={withdrawAmount}
+            onChangeText={setWithdrawAmount}
+            keyboardType="numeric"
+            placeholder="e.g. 5000"
+          />
+          <Input
+            label="Destination (phone / account)"
+            value={withdrawDest}
+            onChangeText={setWithdrawDest}
+            keyboardType="phone-pad"
+            placeholder="Telebirr or bank account"
+          />
+          <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+            <Button title="Cancel" variant="outline" onPress={() => setWithdrawing(false)} style={{ flex: 1 }} />
+            <Button title="Withdraw" onPress={submitWithdraw} loading={withdrawBusy} style={{ flex: 1 }} />
+          </View>
+        </Card>
+      ) : (
+        <Button
+          title="Withdraw Funds"
+          variant="secondary"
+          icon="arrow-up-circle-outline"
+          onPress={openWithdraw}
+          style={{ marginBottom: Spacing.md }}
+        />
+      )}
 
       <Text style={styles.sectionTitle}>Transactions</Text>
       {transactions.length === 0 ? (
