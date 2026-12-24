@@ -183,9 +183,18 @@ async function runAuthTests() {
   });
   assert(activeOtp !== null && activeOtp.code.length === 6, 'Stores 6-digit recovery OTP in database');
 
-  // Code verification
+  // Code verification consumes OTP and issues single-use resetToken
   const validCheck = await verifyPasswordResetCode(testPhone, activeOtp!.code);
-  assert(validCheck.valid === true, 'Verifies correct 6-digit recovery code');
+  assert(validCheck.valid === true && Boolean(validCheck.resetToken), 'Verifies recovery code and issues single-use resetToken');
+
+  // Reusing the already-consumed 6-digit code fails cleanly
+  let consumedOtpReusedRejected = false;
+  try {
+    await resetPasswordWithCode(testPhone, activeOtp!.code, 'TemporaryUnusedPass123!');
+  } catch (err: any) {
+    consumedOtpReusedRejected = err.status === 400;
+  }
+  assert(consumedOtpReusedRejected, 'Consumed 6-digit recovery OTP cannot be replayed on resetPasswordWithCode');
 
   let badCodeRejected = false;
   try {
@@ -201,8 +210,8 @@ async function runAuthTests() {
   console.log('\n--- 7. Password Reset, Session Revocation & Token Version Increment ---');
   const newPassword = 'BrandNewAgriPassword2026!@#';
 
-  const resetResult = await resetPasswordWithCode(testPhone, activeOtp!.code, newPassword);
-  assert(resetResult.success === true, 'Successfully resets password with verified code');
+  const resetResult = await resetPasswordWithCode(testPhone, validCheck.resetToken!, newPassword, validCheck.resetToken);
+  assert(resetResult.success === true, 'Successfully resets password with single-use resetToken');
 
   // Verify OTP is consumed
   const consumedOtp = await prisma.oTPVerification.findUnique({ where: { id: activeOtp!.id } });

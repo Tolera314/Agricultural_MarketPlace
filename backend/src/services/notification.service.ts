@@ -145,7 +145,9 @@ export class NotificationService {
   }
 
   private static get brevoSenderEmail(): string {
-    return getCleanEnv(process.env.BREVO_SENDER_EMAIL, 'tolefayiss@gmail.com');
+    const configured = getCleanEnv(process.env.BREVO_SENDER_EMAIL);
+    if (configured) return configured;
+    return process.env.NODE_ENV === 'production' ? '' : 'noreply@agrimarket.local';
   }
 
   private static get brevoSenderName(): string {
@@ -195,6 +197,10 @@ export class NotificationService {
     }
 
     if (!apiKey) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[Brevo Error] BREVO_API_KEY is missing in production; transactional email rejected.');
+        return { success: false, mocked: false, error: 'BREVO_NOT_CONFIGURED' };
+      }
       console.log(`\n======================================================`);
       console.log(`[Brevo Email Mock] To: ${name ? `${name} <${recipient}>` : recipient}`);
       console.log(`[Brevo Email Mock] Subject: ${subject}`);
@@ -297,6 +303,10 @@ export class NotificationService {
     const senderId = this.geezSmsSenderId;
 
     if (!token && !ethioKey) {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[SMS Error] SMS gateway token is missing in production; SMS delivery rejected.');
+        return { success: false, mocked: false, error: 'SMS_GATEWAY_NOT_CONFIGURED' };
+      }
       console.log(`\n======================================================`);
       console.log(`[Geez SMS Mock] Recipient: ***${cleanPhone.slice(-4)}`);
       console.log(`[Geez SMS Mock] Message: ${message}`);

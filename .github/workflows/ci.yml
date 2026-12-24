@@ -56,33 +56,8 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
-      - name: Enable PostGIS Extension on CI Database
-        run: printf "CREATE EXTENSION IF NOT EXISTS postgis;\n" | npx prisma db execute --stdin
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
-
-      - name: Push Prisma Schema to CI Database
-        run: npx prisma db push --accept-data-loss
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
-
-      - name: Install PostGIS Functions, Triggers & GiST Indexes
-        run: npx prisma db execute --file prisma/migrations/20261215_enable_postgis_geospatial/migration.sql
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
-
-      - name: Install Social Posts, Ratings & Reporting Database Constraints
-        run: npx prisma db execute --file prisma/migrations/20261218_add_farmer_posts_ratings_reporting/migration.sql
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
-
-      - name: Install Buyer Preferences & Cart Sync Database Constraints
-        run: npx prisma db execute --file prisma/migrations/20261221_buyer_preferences_and_cart/migration.sql
-        env:
-          DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
-
-      - name: Install AI Assistant FTS & Optional pgvector Indexes
-        run: npx prisma db execute --file prisma/migrations/20261222_add_ai_assistant_and_rag/migration.sql
+      - name: Sync Schema & Apply Ordered PostgreSQL Migrations (Fail-Closed on Data Loss)
+        run: npm run db:predeploy
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
 
@@ -96,7 +71,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC)
-        run: npm test
+        run: npm test && npm run test:phase0 && npm run test:notifications
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long

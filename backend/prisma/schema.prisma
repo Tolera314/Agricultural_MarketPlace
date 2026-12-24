@@ -353,9 +353,11 @@ model User {
   isVerified   Boolean            @default(false)
   onboardingStatus String         @default("COMPLETED")
   onboardingDraft  Json?
-  otpCode          String?
-  otpExpiresAt     DateTime?
-  tokenVersion     Int                @default(1)
+  otpCode           String?
+  otpExpiresAt      DateTime?
+  otpFailedAttempts Int                @default(0)
+  otpLockedUntil    DateTime?
+  tokenVersion      Int                @default(1)
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 
@@ -1177,7 +1179,8 @@ model RefreshToken {
   userId     String
   tokenHash  String   @unique
   family     String   @default(uuid())
-  isRevoked  Boolean  @default(false)
+  isRevoked  Boolean   @default(false)
+  revokedAt  DateTime?
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt

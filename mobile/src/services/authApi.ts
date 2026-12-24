@@ -70,7 +70,7 @@ export const authApi = {
     ),
 
   verifyResetCode: (identifier: string, code: string) =>
-    apiFetch<ApiResponse<null>>(
+    apiFetch<ApiResponse<{ valid: boolean; resetToken?: string; expiresInMinutes?: number }>>(
       '/api/auth/verify-reset-code',
       {
         method: 'POST',
@@ -79,12 +79,16 @@ export const authApi = {
       { auth: false }
     ),
 
-  resetPassword: (identifier: string, code: string, newPassword: string) =>
+  resetPassword: (identifier: string, codeOrResetToken: string, newPassword: string, resetToken?: string) =>
     apiFetch<ApiResponse<null>>(
       '/api/auth/reset-password',
       {
         method: 'POST',
-        body: JSON.stringify({ identifier, code, newPassword }),
+        body: JSON.stringify({
+          identifier,
+          ...(resetToken ? { resetToken } : { code: codeOrResetToken }),
+          newPassword,
+        }),
       },
       { auth: false }
     ),

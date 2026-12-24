@@ -9,6 +9,7 @@ import {
   getChapaWebhookUrl,
   resolvePaymentTarget,
   assertPaymentActorAccess,
+  isPaymentSimulationEnabled,
 } from '../services/payment.service.js';
 
 /**
@@ -189,10 +190,13 @@ export async function handleGetPaymentStatus(req: Request, res: Response, next: 
  */
 export async function handleSimulatePayment(req: Request, res: Response, next: NextFunction) {
   try {
-    if (process.env.NODE_ENV === 'production') {
+    if (!isPaymentSimulationEnabled()) {
       return res.status(403).json({
         success: false,
-        error: { message: 'Payment simulation endpoint is disabled in production.' },
+        error: {
+          code: 'SIMULATION_DISABLED',
+          message: 'Payment simulation endpoint is disabled. Explicit non-production PAYMENT_SIMULATION_ENABLED=true is required.',
+        },
       });
     }
 

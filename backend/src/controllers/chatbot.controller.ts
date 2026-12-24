@@ -59,6 +59,8 @@ export async function handleGetAssistantStatus(req: Request, res: Response, next
       success: true,
       data: {
         aiConfigured: isGroqConfigured(),
+        status: isGroqConfigured() ? 'OPERATIONAL' : 'DEGRADED',
+        degradedReason: isGroqConfigured() ? null : 'GROQ_API_KEY not configured',
         model: cfg.groqModel,
         embeddingProvider: cfg.embeddingProvider,
         knowledgeDocumentsIndexed: docsCount,

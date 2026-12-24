@@ -159,6 +159,47 @@ class HybridCacheService {
     return { available: false, provider: 'memory_fallback' };
   }
 
+  /**
+   * Fixed-window distributed counter increment via Upstash Redis REST API.
+   * Returns null when Redis is unconfigured or temporarily unavailable so the caller
+   * can fail over gracefully to its local in-memory window.
+   */
+  public async incrementWindowCounter(
+    key: string,
+    windowMs: number
+  ): Promise<{ count: number; resetAt: number; provider: 'upstash_rest' } | null> {
+    if (!this.isUpstashConfigured() || this.isRemoteInCooldown()) {
+      return null;
+    }
+
+    const redisKey = `rl:${key}`;
+    const safeWindowMs = Math.max(1000, Math.floor(windowMs));
+    const count = await this.executeUpstashCommand<number>(['INCR', redisKey]);
+    if (typeof count !== 'number' || !Number.isFinite(count)) {
+      return null;
+    }
+
+    let ttlMs = -1;
+    if (count === 1) {
+      await this.executeUpstashCommand(['PEXPIRE', redisKey, safeWindowMs]);
+      ttlMs = safeWindowMs;
+    } else {
+      const existingTtl = await this.executeUpstashCommand<number>(['PTTL', redisKey]);
+      if (typeof existingTtl === 'number' && existingTtl > 0) {
+        ttlMs = existingTtl;
+      } else {
+        await this.executeUpstashCommand(['PEXPIRE', redisKey, safeWindowMs]);
+        ttlMs = safeWindowMs;
+      }
+    }
+
+    return {
+      count,
+      resetAt: Date.now() + ttlMs,
+      provider: 'upstash_rest',
+    };
+  }
+
   public clearMemoryCacheForTests(): void {
     this.memoryStore.clear();
     this.lastRemoteFailureAt = 0;

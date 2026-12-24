@@ -8,7 +8,47 @@ import { getCleanEnv, getFrontendUrl } from "../config/env.js";
 import { getJwtSecret } from "../middleware/requireAuth.js";
 
 const SALT_ROUNDS = 12;
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+const PASSWORD_RESET_TOKEN_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
+
+function assertOtpNotLocked(user: { otpLockedUntil?: Date | null }) {
+  if (user.otpLockedUntil && user.otpLockedUntil > new Date()) {
+    const err = new Error(
+      "Too many invalid verification attempts. Please wait 15 minutes before requesting or trying another code."
+    );
+    (err as any).status = 429;
+    (err as any).code = "OTP_LOCKED";
+    (err as any).field = "otpCode";
+    throw err;
+  }
+}
+
+async function recordFailedOtpAttempt(userId: string, currentAttempts: number) {
+  const nextAttempts = currentAttempts + 1;
+  const lockedUntil = nextAttempts >= MAX_OTP_ATTEMPTS ? new Date(Date.now() + OTP_LOCKOUT_MS) : null;
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      otpFailedAttempts: nextAttempts,
+      ...(lockedUntil ? { otpLockedUntil: lockedUntil } : {}),
+    },
+  });
+  if (lockedUntil) {
+    const err = new Error(
+      "Too many invalid verification attempts. Verification has been locked for 15 minutes."
+    );
+    (err as any).status = 429;
+    (err as any).code = "OTP_LOCKED";
+    (err as any).field = "otpCode";
+    throw err;
+  }
+}
+
+function hashResetToken(rawToken: string): string {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+}
 export const STANDARD_SESSION_HOURS = Math.max(1, Number(process.env.STANDARD_SESSION_HOURS) || 24);
 export const REMEMBER_ME_REFRESH_DAYS = Math.max(1, Number(process.env.REFRESH_TOKEN_DAYS) || 30);
 
@@ -445,7 +485,10 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
     };
   }
 
+  assertOtpNotLocked(user);
+
   if (!user.otpCode || user.otpCode !== cleanCode) {
+    await recordFailedOtpAttempt(user.id, user.otpFailedAttempts ?? 0);
     const err = new Error("Invalid verification code. Please check your message or email and try again.");
     (err as any).status = 400;
     (err as any).field = "otpCode";
@@ -466,6 +509,8 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
       isVerified: true,
       otpCode: null,
       otpExpiresAt: null,
+      otpFailedAttempts: 0,
+      otpLockedUntil: null,
     },
     include: {
       userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
@@ -518,13 +563,15 @@ export async function resendOTPUser(identifier: string) {
     throw err;
   }
 
+  assertOtpNotLocked(user);
+
   const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
   const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { otpCode, otpExpiresAt },
+      data: { otpCode, otpExpiresAt, otpFailedAttempts: 0, otpLockedUntil: null },
     }),
     prisma.oTPVerification.create({
       data: {
@@ -627,7 +674,7 @@ export async function forgotPassword(identifier: string) {
     },
   });
 
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || (user.otpLockedUntil && user.otpLockedUntil > new Date())) {
     return {
       success: true,
       message: "If an account exists with this phone or email, a recovery code has been sent.",
@@ -638,7 +685,11 @@ export async function forgotPassword(identifier: string) {
   const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-  // Invalidate previous password reset OTPs
+  // Invalidate previous password reset OTPs and clear expired lockout counter
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { otpFailedAttempts: 0, otpLockedUntil: null },
+  });
   await prisma.oTPVerification.updateMany({
     where: { userId: user.id, purpose: "PASSWORD_RESET", isUsed: false },
     data: { isUsed: true },
@@ -694,6 +745,8 @@ export async function verifyPasswordResetCode(identifier: string, code: string) 
     throw err;
   }
 
+  assertOtpNotLocked(user);
+
   const otpRecord = await prisma.oTPVerification.findFirst({
     where: {
       userId: user.id,
@@ -706,22 +759,59 @@ export async function verifyPasswordResetCode(identifier: string, code: string) 
   });
 
   if (!otpRecord) {
+    await recordFailedOtpAttempt(user.id, user.otpFailedAttempts ?? 0);
     const err = new Error("Invalid or expired password reset code. Please request a new code.");
     (err as any).status = 400;
     throw err;
   }
 
+  // Consume the 6-digit OTP immediately and issue a single-use short-lived resetToken
+  const resetToken = crypto.randomBytes(32).toString("hex");
+  const resetTokenHash = hashResetToken(resetToken);
+  const resetTokenExpiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS);
+
+  await prisma.$transaction([
+    prisma.oTPVerification.update({
+      where: { id: otpRecord.id },
+      data: { isUsed: true },
+    }),
+    prisma.oTPVerification.updateMany({
+      where: { userId: user.id, purpose: "PASSWORD_RESET_TOKEN", isUsed: false },
+      data: { isUsed: true },
+    }),
+    prisma.oTPVerification.create({
+      data: {
+        userId: user.id,
+        code: resetTokenHash,
+        purpose: "PASSWORD_RESET_TOKEN",
+        expiresAt: resetTokenExpiresAt,
+      },
+    }),
+    prisma.user.update({
+      where: { id: user.id },
+      data: { otpFailedAttempts: 0, otpLockedUntil: null },
+    }),
+  ]);
+
   return {
     valid: true,
+    resetToken,
+    expiresInMinutes: 10,
     message: "Code verified. Please choose a new password.",
   };
 }
 
 /**
- * Reset Password with Verified Code
+ * Reset Password with Verified Reset Token (or unverified 6-digit OTP for direct single-step reset)
  */
-export async function resetPasswordWithCode(identifier: string, code: string, newPassword: string) {
-  const cleanCode = (code || "").trim();
+export async function resetPasswordWithCode(
+  identifier: string,
+  codeOrToken: string,
+  newPassword: string,
+  explicitResetToken?: string
+) {
+  const rawToken = (explicitResetToken || "").trim();
+  const cleanCode = (codeOrToken || "").trim();
 
   // Validate new password against policy
   const passCheck = validatePasswordStrength(newPassword);
@@ -748,18 +838,35 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
     throw err;
   }
 
-  const otpRecord = await prisma.oTPVerification.findFirst({
-    where: {
-      userId: user.id,
-      code: cleanCode,
-      purpose: "PASSWORD_RESET",
-      isUsed: false,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  assertOtpNotLocked(user);
+
+  const candidateToken = rawToken || (/^[a-f0-9]{64}$/i.test(cleanCode) ? cleanCode : "");
+  const otpRecord = candidateToken
+    ? await prisma.oTPVerification.findFirst({
+        where: {
+          userId: user.id,
+          code: hashResetToken(candidateToken),
+          purpose: "PASSWORD_RESET_TOKEN",
+          isUsed: false,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : await prisma.oTPVerification.findFirst({
+        where: {
+          userId: user.id,
+          code: cleanCode,
+          purpose: "PASSWORD_RESET",
+          isUsed: false,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: "desc" },
+      });
 
   if (!otpRecord) {
+    if (!candidateToken) {
+      await recordFailedOtpAttempt(user.id, user.otpFailedAttempts ?? 0);
+    }
     const err = new Error("Invalid or expired verification code.");
     (err as any).status = 400;
     throw err;
@@ -767,20 +874,30 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
 
   const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
 
-  // Atomically update password, consume OTP, revoke all active sessions, increment tokenVersion
+  // Atomically update password, consume token/OTP, clear lockout state, revoke active sessions, increment tokenVersion
   await prisma.$transaction([
     prisma.oTPVerification.update({
       where: { id: otpRecord.id },
       data: { isUsed: true },
     }),
+    prisma.oTPVerification.updateMany({
+      where: {
+        userId: user.id,
+        purpose: { in: ["PASSWORD_RESET", "PASSWORD_RESET_TOKEN"] },
+        isUsed: false,
+      },
+      data: { isUsed: true },
+    }),
     prisma.refreshToken.updateMany({
       where: { userId: user.id, isRevoked: false },
-      data: { isRevoked: true },
+      data: { isRevoked: true, revokedAt: new Date() },
     }),
     prisma.user.update({
       where: { id: user.id },
       data: {
         passwordHash,
+        otpFailedAttempts: 0,
+        otpLockedUntil: null,
         tokenVersion: { increment: 1 },
       },
     }),

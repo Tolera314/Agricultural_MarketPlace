@@ -98,6 +98,22 @@ function isMobileClient(req: Request): boolean {
   return String(req.headers["x-client-platform"] || "").toLowerCase() === "mobile";
 }
 
+function isCookieOnlyWebAuth(): boolean {
+  return getCleanEnv(process.env.COOKIE_ONLY_WEB_AUTH) === "true";
+}
+
+function buildAuthTokenPayload(
+  req: Request,
+  result: { accessToken?: string | null; refreshToken?: string | null }
+): Record<string, string> {
+  const mobile = isMobileClient(req);
+  const exposeAccessTokenInBody = mobile || !isCookieOnlyWebAuth();
+  return {
+    ...(exposeAccessTokenInBody && result.accessToken ? { accessToken: result.accessToken } : {}),
+    ...(mobile && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+  };
+}
+
 /**
  * POST /api/auth/register
  */
@@ -172,9 +188,7 @@ export async function handleRegister(req: Request, res: Response, next: NextFunc
         requiresVerification: result.requiresVerification,
         verificationChannel: result.verificationChannel,
         recipient: result.recipient,
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         user: result.user,
       },
     });
@@ -250,9 +264,7 @@ export async function handleLogin(req: Request, res: Response, next: NextFunctio
       success: true,
       message: "Login successful.",
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: Boolean(rememberMe),
         user: result.user,
       },
@@ -314,9 +326,7 @@ export async function handleRefreshToken(req: Request, res: Response, next: Next
     return res.status(200).json({
       success: true,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: result.isPersistent,
         user: result.user,
       },
@@ -420,9 +430,7 @@ export async function handleVerifyOTP(req: Request, res: Response, next: NextFun
       success: true,
       message: result.message,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
         user: result.user,
       },
@@ -548,16 +556,21 @@ export async function handleVerifyResetCode(req: Request, res: Response, next: N
  */
 export async function handleResetPassword(req: Request, res: Response, next: NextFunction) {
   try {
-    const { identifier, code, newPassword } = req.body;
+    const { identifier, code, resetToken, newPassword } = req.body;
 
-    if (!identifier || !code || !newPassword) {
+    if (!identifier || (!code && !resetToken) || !newPassword) {
       return res.status(400).json({
         success: false,
-        error: { message: "Identifier, verification code, and new password are required." },
+        error: { message: "Identifier, verification code or reset token, and new password are required." },
       });
     }
 
-    const result = await resetPasswordWithCode(identifier.trim(), code.trim(), newPassword);
+    const result = await resetPasswordWithCode(
+      identifier.trim(),
+      typeof code === "string" ? code.trim() : "",
+      newPassword,
+      typeof resetToken === "string" ? resetToken.trim() : undefined
+    );
 
     // Clear session cookies since all sessions are revoked on password change
     clearAuthCookies(res, req);
@@ -651,9 +664,7 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
       message: result.isNewUser ? "Welcome to AgriMarket! Account created with Google." : "Signed in with Google successfully.",
       isNewUser: result.isNewUser,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
         user: result.user,
         redirectUrl,
@@ -723,9 +734,7 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
       success: true,
       message: result.message,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
         user: result.user,
         redirectUrl: result.user.onboardingStatus === "COMPLETED" ? "/dashboard" : "/onboarding/select-role",
@@ -1024,9 +1033,7 @@ export async function handleChangePassword(req: Request, res: Response, next: Ne
       success: true,
       message: result.message,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
       },
     });

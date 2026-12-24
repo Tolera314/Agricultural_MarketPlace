@@ -28,6 +28,11 @@ const ADMIN_FLEET_ROOM = 'admin:fleet';
 let ioInstance: SocketIOServer | null = null;
 let redisPubClient: any = null;
 let redisSubClient: any = null;
+let socketScalingMode: 'redis' | 'single_node' = 'single_node';
+
+export function getSocketScalingMode(): 'redis' | 'single_node' {
+  return socketScalingMode;
+}
 
 function isOriginAllowedForSocket(origin?: string): boolean {
   if (!origin) return true;
@@ -311,9 +316,16 @@ export async function initSocketServer(httpServer: HttpServer): Promise<SocketIO
       });
       await Promise.all([redisPubClient.connect(), redisSubClient.connect()]);
       io.adapter(createAdapter(redisPubClient, redisSubClient));
-      console.log('✅ Socket.IO distributed Redis adapter active');
+      socketScalingMode = 'redis';
+      console.log('✅ Socket.IO distributed Redis adapter active (socket_adapter=redis)');
     } catch (err: any) {
-      console.warn('⚠️  Socket.IO Redis adapter unavailable; falling back to single-node adapter:', err?.message);
+      socketScalingMode = 'single_node';
+      console.warn('⚠️  Socket.IO Redis adapter unavailable; falling back to single-node adapter (socket_adapter=single_node):', err?.message);
+    }
+  } else {
+    socketScalingMode = 'single_node';
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('⚠️  Socket.IO running with single-node adapter in production because REDIS_URL is unset (socket_adapter=single_node).');
     }
   }
 

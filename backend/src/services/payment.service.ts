@@ -6,12 +6,33 @@ import { inventoryService } from './logistics/inventory.service.js';
 import { NotificationService } from './notification.service.js';
 import { getBackendUrl, getCleanEnv, getFrontendUrl } from '../config/env.js';
 
-const CHAPA_BASE_URL = getCleanEnv(process.env.CHAPA_BASE_URL, 'https://api.chapa.co/v1').replace(/\/+$/, '');
-const CHAPA_SECRET_KEY = getCleanEnv(process.env.CHAPA_SECRET_KEY, '');
-const CHAPA_PUBLIC_KEY = getCleanEnv(process.env.CHAPA_PUBLIC_KEY, '');
-const CHAPA_WEBHOOK_SECRET = getCleanEnv(process.env.CHAPA_WEBHOOK_SECRET, '');
 const BACKEND_URL = getBackendUrl();
 const FRONTEND_URL = getFrontendUrl();
+
+export function getChapaBaseUrl(): string {
+  return getCleanEnv(process.env.CHAPA_BASE_URL, 'https://api.chapa.co/v1').replace(/\/+$/, '');
+}
+
+export function getChapaSecretKey(): string {
+  return getCleanEnv(process.env.CHAPA_SECRET_KEY, '');
+}
+
+export function getChapaWebhookSecret(): string {
+  return getCleanEnv(process.env.CHAPA_WEBHOOK_SECRET, '');
+}
+
+/**
+ * Payment sandbox fallback is disabled by default even in non-production.
+ * Only explicit non-production opt-in (PAYMENT_SANDBOX_MODE=true) may initialize
+ * or verify transactions without a live CHASECK_* secret key.
+ */
+export function isPaymentSandboxEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && getCleanEnv(process.env.PAYMENT_SANDBOX_MODE) === 'true';
+}
+
+export function isPaymentSimulationEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && getCleanEnv(process.env.PAYMENT_SIMULATION_ENABLED) === 'true';
+}
 
 // Dynamic Webhook URL: Uses explicit CHAPA_WEBHOOK_URL if defined, otherwise resolves from BACKEND_URL
 export function getChapaWebhookUrl(): string {
@@ -231,8 +252,11 @@ export async function initializeChapaPayment(
     }, { maxWait: 15000, timeout: 30000 });
   };
 
+  const chapaSecretKey = getChapaSecretKey();
+  const chapaBaseUrl = getChapaBaseUrl();
+
   // 1. Real Chapa API integration when secret key is provided
-  if (CHAPA_SECRET_KEY && CHAPA_SECRET_KEY.startsWith('CHASECK')) {
+  if (chapaSecretKey && chapaSecretKey.startsWith('CHASECK')) {
     try {
       const payload = {
         amount: amountStr,
@@ -248,10 +272,10 @@ export async function initializeChapaPayment(
         'customization[description]': `Payment for order #${order.id.slice(-6).toUpperCase()}`,
       };
 
-      const response = await fetch(`${CHAPA_BASE_URL}/transaction/initialize`, {
+      const response = await fetch(`${chapaBaseUrl}/transaction/initialize`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${CHAPA_SECRET_KEY}`,
+          Authorization: `Bearer ${chapaSecretKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -272,7 +296,7 @@ export async function initializeChapaPayment(
         };
       }
       console.warn('[Chapa API Live Call Response Warning]:', resData);
-      if (process.env.NODE_ENV === 'production') {
+      if (!isPaymentSandboxEnabled()) {
         throw Object.assign(
           new Error(resData?.message || 'Unable to initialize Chapa payment session right now. Please try again.'),
           { status: 502, code: 'CHAPA_INIT_FAILED' }
@@ -281,21 +305,21 @@ export async function initializeChapaPayment(
     } catch (apiErr: any) {
       if (apiErr?.code === 'CHAPA_INIT_FAILED') throw apiErr;
       console.warn('[Chapa API Live Call Exception]:', apiErr?.message);
-      if (process.env.NODE_ENV === 'production') {
+      if (!isPaymentSandboxEnabled()) {
         throw Object.assign(
           new Error('Chapa payment gateway is temporarily unreachable. Please retry shortly.'),
           { status: 502, code: 'CHAPA_UNREACHABLE' }
         );
       }
     }
-  } else if (process.env.NODE_ENV === 'production') {
+  } else if (!isPaymentSandboxEnabled()) {
     throw Object.assign(
-      new Error('Chapa payment gateway is not configured in production environment.'),
+      new Error('Chapa payment gateway is not configured. Live CHASECK key is required unless explicit non-production PAYMENT_SANDBOX_MODE=true is enabled.'),
       { status: 500, code: 'CHAPA_NOT_CONFIGURED' }
     );
   }
 
-  // 2. Non-Production Sandbox Fallback Simulation
+  // 2. Explicit Non-Production Sandbox Fallback Simulation (gated by PAYMENT_SANDBOX_MODE=true)
   const simulatedCheckoutUrl = `${FRONTEND_URL}/checkout/simulate-chapa?tx_ref=${encodeURIComponent(txRef)}&orderId=${encodeURIComponent(order.id)}&amount=${amountStr}&returnUrl=${encodeURIComponent(finalReturnUrl)}`;
   await persistInitializedPayment('SIMULATED', { mode: 'sandbox_simulation', txRef });
 
@@ -317,10 +341,9 @@ export async function initializeChapaPayment(
 export function verifyChapaWebhookSignature(rawBody: Buffer | string, signature?: string): boolean {
   if (!signature) return false;
 
-  const candidateSecrets = [CHAPA_WEBHOOK_SECRET, CHAPA_SECRET_KEY].filter(Boolean);
+  const candidateSecrets = [getChapaWebhookSecret(), getChapaSecretKey()].filter(Boolean);
   if (candidateSecrets.length === 0) {
-    if (process.env.NODE_ENV === 'production') return false;
-    candidateSecrets.push('dev');
+    return false;
   }
 
   const cleanSig = signature.trim().toLowerCase();
@@ -398,14 +421,17 @@ export async function verifyTransactionWithChapaApi(
   expectedAmount?: number,
   expectedCurrency = 'ETB'
 ): Promise<ChapaVerificationResult> {
-  if (!CHAPA_SECRET_KEY || !CHAPA_SECRET_KEY.startsWith('CHASECK')) {
-    if (process.env.NODE_ENV === 'production') {
+  const chapaSecretKey = getChapaSecretKey();
+  const chapaBaseUrl = getChapaBaseUrl();
+
+  if (!chapaSecretKey || !chapaSecretKey.startsWith('CHASECK')) {
+    if (!isPaymentSandboxEnabled()) {
       return {
         isVerified: false,
-        error: 'Chapa gateway key is not configured for production verification.',
+        error: 'Chapa gateway key is not configured for payment verification.',
       };
     }
-    // In non-production sandbox without live secret key, accept valid txRef format
+    // In explicit non-production sandbox mode without live secret key, accept valid txRef format
     return {
       isVerified: true,
       status: 'success',
@@ -417,10 +443,10 @@ export async function verifyTransactionWithChapaApi(
   }
 
   try {
-    const response = await fetch(`${CHAPA_BASE_URL}/transaction/verify/${txRef}`, {
+    const response = await fetch(`${chapaBaseUrl}/transaction/verify/${txRef}`, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${CHAPA_SECRET_KEY}`,
+        Authorization: `Bearer ${chapaSecretKey}`,
         'Content-Type': 'application/json',
       },
     });
