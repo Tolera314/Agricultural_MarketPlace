@@ -1,0 +1,57 @@
+import { Router } from 'express';
+import { requireAuth, requireRole } from '../middleware/requireAuth.js';
+import { getDashboardOverview, getProducts, updateProductStatus, getFarmers, verifyFarmer, getBuyers, updateBuyerStatus, getWorkers, verifyWorker, getOrders, getOrderById, updateOrderStatus, handleRefundOrder, getIntercityRoutes, getIntercityApprovals, decideIntercityApproval, getMarketsAndCities, getTransactions, decideCashReconciliation, getReports, getSettings, updatePricingRule, getAuditLogs, getModerationReports, getModerationReportDetail, moderateReportAction, moderateReviewAction, getSupportTickets, updateSupportTicket, } from '../controllers/admin.controller.js';
+import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, } from '../controllers/category.controller.js';
+const router = Router();
+// Protect ALL admin routes with Auth & Role check (ADMIN or SUPERADMIN)
+router.use(requireAuth, requireRole('ADMIN', 'SUPERADMIN'));
+// Dashboard Overview
+router.get('/dashboard', getDashboardOverview);
+// Products Moderation
+router.get('/products', getProducts);
+router.patch('/products/:id/status', updateProductStatus);
+// Marketplace Categories Management (Shared with SuperAdmin)
+router.get('/categories', handleListCategories);
+router.post('/categories', handleCreateCategory);
+router.patch('/categories/:id', handleUpdateCategory);
+router.delete('/categories/:id', handleDeleteCategory);
+// Farmers Administration
+router.get('/farmers', getFarmers);
+router.patch('/farmers/:id/verify', verifyFarmer);
+// Buyers Administration
+router.get('/buyers', getBuyers);
+router.patch('/buyers/:id/status', updateBuyerStatus);
+// Delivery Workers Fleet
+router.get('/workers', getWorkers);
+router.patch('/workers/:id/verify', verifyWorker);
+// Orders Lifecycles
+router.get('/orders', getOrders);
+router.get('/orders/:id', getOrderById);
+router.patch('/orders/:id/status', updateOrderStatus);
+router.post('/orders/:id/refund', handleRefundOrder);
+// Intercity Trade Routes & Authorization
+router.get('/intercity/routes', getIntercityRoutes);
+router.get('/intercity/approvals', getIntercityApprovals);
+router.patch('/intercity/approvals/:id', decideIntercityApproval);
+// Geographic Markets & Cities
+router.get('/markets', getMarketsAndCities);
+// Financial Ledger & COD Reconciliation
+router.get('/transactions', getTransactions);
+router.patch('/transactions/reconciliations/:id', decideCashReconciliation);
+// Operational & Financial Reports
+router.get('/reports', getReports);
+// Platform Configuration & Pricing Rules
+router.get('/settings', getSettings);
+router.patch('/settings/pricing-rules/:id', updatePricingRule);
+// Immutable Audit Logs
+router.get('/audit-logs', getAuditLogs);
+// Private Safety & Content Moderation Queue
+router.get('/moderation/reports', getModerationReports);
+router.get('/moderation/reports/:reportId', getModerationReportDetail);
+router.patch('/moderation/reports/:reportId', moderateReportAction);
+router.patch('/moderation/reviews/:reviewId', moderateReviewAction);
+// Support Tickets Triage & Reply Queue
+router.get('/support-tickets', getSupportTickets);
+router.patch('/support-tickets/:id', updateSupportTicket);
+export default router;
+//# sourceMappingURL=admin.routes.js.map
