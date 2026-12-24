@@ -1,13 +1,14 @@
-'use client';
+"use client";
 
-import React, { useState } from 'react';
-import Link from 'next/link';
-import { ArrowRight, Sparkles, TrendingUp, Sprout } from 'lucide-react';
-import { MarketLocation, PublicMarketplaceOverview } from '@/types';
+import React, { useState } from "react";
+import Link from "next/link";
+import { ArrowRight, Sparkles, TrendingUp, Sprout } from "lucide-react";
+import { MarketLocation, PublicMarketplaceOverview } from "@/types";
+import { useT } from "@/context/LanguageContext";
 
 interface HeroProps {
   currentLocation?: MarketLocation | null;
-  featuredMarketPrice?: PublicMarketplaceOverview['featuredMarketPrice'] | null;
+  featuredMarketPrice?: PublicMarketplaceOverview["featuredMarketPrice"] | null;
   overviewLoading?: boolean;
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
@@ -24,6 +25,7 @@ export const Hero: React.FC<HeroProps> = ({
   onExploreClick,
   onStartSellingClick,
 }) => {
+  const t = useT();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -31,7 +33,11 @@ export const Hero: React.FC<HeroProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const displayCity = featuredMarketPrice?.cityName || currentLocation?.name || 'Ethiopia Marketplace';
+  const displayCity =
+    featuredMarketPrice?.cityName ||
+    currentLocation?.name ||
+    t("landing.hero.fallbackCity");
+
   const formattedPriceRange = featuredMarketPrice
     ? featuredMarketPrice.minPrice === featuredMarketPrice.maxPrice
       ? `ETB ${featuredMarketPrice.minPrice.toLocaleString()}`
@@ -40,10 +46,17 @@ export const Hero: React.FC<HeroProps> = ({
 
   const handleMarketCardClick = () => {
     if (featuredMarketPrice) {
-      showToast(`${featuredMarketPrice.productName} · ${formattedPriceRange}/${featuredMarketPrice.unit} in ${displayCity}`);
+      showToast(
+        t("landing.hero.toastProduct", {
+          product: featuredMarketPrice.productName,
+          price: formattedPriceRange ?? "",
+          unit: featuredMarketPrice.unit,
+          city: displayCity,
+        }),
+      );
       onSelectSuggestion(featuredMarketPrice.productName);
     } else {
-      showToast(`Live marketplace · ${displayCity}`);
+      showToast(t("landing.hero.toastLive", { city: displayCity }));
     }
     onExploreClick();
   };
@@ -187,7 +200,7 @@ export const Hero: React.FC<HeroProps> = ({
 
       <section
         id="hero"
-        aria-label="AgriMarket Hero Section"
+        aria-label={t("landing.hero.ariaSection")}
         className="agri-hero flex items-center relative transition-colors"
       >
         {/* Farm Background Photo */}
@@ -198,27 +211,28 @@ export const Hero: React.FC<HeroProps> = ({
 
         {/* Main Content Layout */}
         <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14 lg:py-20 flex flex-col lg:flex-row items-center justify-between">
-          
           {/* Left Column: Headline, Subtitle, and CTAs */}
           <div className="w-full lg:w-[54%] max-w-2xl text-left">
             {/* Pill Tag */}
             <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 text-[#0F7638] dark:text-[#34D399] text-[11px] sm:text-xs font-bold tracking-wide mb-3 sm:mb-5">
               <Sprout className="w-3.5 h-3.5 text-[#0F7638] dark:text-[#34D399]" />
-              <span>Ethiopian Agriculture Marketplace</span>
+              <span>{t("landing.hero.pill")}</span>
             </div>
 
             {/* Main Headline */}
             <h1 className="text-2xl xs:text-3xl sm:text-4xl md:text-5xl lg:text-[52px] font-extrabold text-[#111827] dark:text-[#F3FAF6] tracking-tight leading-[1.14] mb-3 sm:mb-4">
-              Better Prices.
+              {t("landing.hero.headline1")}
               <br />
-              Stronger Farmers.
+              {t("landing.hero.headline2")}
               <br />
-              <span className="text-[#0F7638] dark:text-[#34D399]">A Healthier Future.</span>
+              <span className="text-[#0F7638] dark:text-[#34D399]">
+                {t("landing.hero.headline3")}
+              </span>
             </h1>
 
             {/* Subtitle */}
             <p className="text-xs sm:text-base lg:text-lg text-[#374151] dark:text-[#A7BFB2] font-medium leading-relaxed max-w-lg mb-5 sm:mb-8">
-              Buy and sell agricultural products, get real-time market prices, receive weather alerts, and access expert tips — all in one trusted platform.
+              {t("landing.hero.subtitle")}
             </p>
 
             {/* CTA Buttons */}
@@ -227,9 +241,9 @@ export const Hero: React.FC<HeroProps> = ({
                 href="/signup"
                 prefetch={false}
                 className="inline-flex items-center justify-center gap-2 bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white font-bold text-xs sm:text-base px-6 sm:px-7 py-3 sm:py-3.5 rounded-full shadow-lg shadow-emerald-900/20 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
-                aria-label="Get started on AgriMarket"
+                aria-label={t("landing.hero.getStartedAria")}
               >
-                <span>Get Started</span>
+                <span>{t("landing.hero.getStarted")}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
 
@@ -237,9 +251,9 @@ export const Hero: React.FC<HeroProps> = ({
                 type="button"
                 onClick={onExploreClick}
                 className="inline-flex items-center justify-center border-2 border-[#15803D] dark:border-[#10B981] text-[#15803D] dark:text-[#34D399] hover:bg-emerald-50/80 dark:hover:bg-[#18352A] bg-white/80 dark:bg-[#0E1E19]/80 backdrop-blur-sm font-bold text-xs sm:text-base px-6 sm:px-7 py-3 sm:py-3.5 rounded-full transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                aria-label="Browse fresh agricultural products"
+                aria-label={t("landing.hero.exploreAria")}
               >
-                Explore Marketplace
+                {t("landing.hero.explore")}
               </button>
             </div>
 
@@ -250,12 +264,17 @@ export const Hero: React.FC<HeroProps> = ({
                 role="button"
                 tabIndex={0}
                 onClick={handleMarketCardClick}
-                onKeyDown={(e) => e.key === 'Enter' && handleMarketCardClick()}
-                aria-label="Tomato market price details"
+                onKeyDown={(e) => e.key === "Enter" && handleMarketCardClick()}
+                aria-label={t("landing.hero.cardAria")}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">Market Price (Today)</span>
-                  <div className="flex items-end gap-1 h-3.5" aria-hidden="true">
+                  <span className="text-[11px] font-semibold text-gray-500 dark:text-gray-400">
+                    {t("landing.hero.priceToday")}
+                  </span>
+                  <div
+                    className="flex items-end gap-1 h-3.5"
+                    aria-hidden="true"
+                  >
                     <span className="signal-bar h-1.5" />
                     <span className="signal-bar h-2.5" />
                     <span className="signal-bar h-3.5" />
@@ -279,7 +298,7 @@ export const Hero: React.FC<HeroProps> = ({
                             {featuredMarketPrice.productName}
                           </div>
                           <div className="text-sm sm:text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
-                            {formattedPriceRange}{' '}
+                            {formattedPriceRange}{" "}
                             <span className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
                               /{featuredMarketPrice.unit}
                             </span>
@@ -287,9 +306,11 @@ export const Hero: React.FC<HeroProps> = ({
                         </>
                       ) : (
                         <>
-                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">
+                            {t("landing.hero.directMarketplace")}
+                          </div>
                           <div className="text-sm font-extrabold text-[#111827] dark:text-white">
-                            Farm Gate Pricing
+                            {t("landing.hero.farmGate")}
                           </div>
                         </>
                       )}
@@ -298,7 +319,11 @@ export const Hero: React.FC<HeroProps> = ({
                   {featuredMarketPrice && (
                     <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md shrink-0">
                       <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                      <span>{featuredMarketPrice.listingsCount} live</span>
+                      <span>
+                        {t("landing.hero.liveCount", {
+                          n: featuredMarketPrice.listingsCount,
+                        })}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -313,12 +338,14 @@ export const Hero: React.FC<HeroProps> = ({
               role="button"
               tabIndex={0}
               onClick={handleMarketCardClick}
-              onKeyDown={(e) => e.key === 'Enter' && handleMarketCardClick()}
-              aria-label="Live market price details"
+              onKeyDown={(e) => e.key === "Enter" && handleMarketCardClick()}
+              aria-label={t("landing.hero.cardAria")}
             >
               <div className="flex items-center justify-between mb-2.5">
                 <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">
-                  {featuredMarketPrice ? 'Market Price (Live)' : 'Direct Harvest Catalog'}
+                  {featuredMarketPrice
+                    ? t("landing.hero.priceLive")
+                    : t("landing.hero.catalog")}
                 </span>
                 <div className="flex items-end gap-1 h-3.5" aria-hidden="true">
                   <span className="signal-bar h-1.5" />
@@ -344,7 +371,7 @@ export const Hero: React.FC<HeroProps> = ({
                           {featuredMarketPrice.productName}
                         </div>
                         <div className="text-base font-extrabold text-[#111827] dark:text-white whitespace-nowrap">
-                          {formattedPriceRange}{' '}
+                          {formattedPriceRange}{" "}
                           <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
                             /{featuredMarketPrice.unit}
                           </span>
@@ -352,9 +379,11 @@ export const Hero: React.FC<HeroProps> = ({
                       </>
                     ) : (
                       <>
-                        <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">Direct Marketplace</div>
+                        <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">
+                          {t("landing.hero.directMarketplace")}
+                        </div>
                         <div className="text-sm font-extrabold text-[#111827] dark:text-white">
-                          Explore Farm Listings
+                          {t("landing.hero.exploreListings")}
                         </div>
                       </>
                     )}
@@ -363,18 +392,23 @@ export const Hero: React.FC<HeroProps> = ({
                 {featuredMarketPrice && (
                   <div className="flex items-center gap-0.5 text-xs font-bold text-[#16A34A] dark:text-[#34D399] bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-md shrink-0">
                     <TrendingUp className="w-3.5 h-3.5 mr-0.5" />
-                    <span>{featuredMarketPrice.listingsCount} live</span>
+                    <span>
+                      {t("landing.hero.liveCount", {
+                        n: featuredMarketPrice.listingsCount,
+                      })}
+                    </span>
                   </div>
                 )}
               </div>
 
               <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-800 flex items-center justify-between text-[11px] text-gray-500 dark:text-gray-400">
                 <span>{displayCity}</span>
-                <span className="text-[#0F7638] dark:text-[#34D399] font-semibold hover:underline">Explore →</span>
+                <span className="text-[#0F7638] dark:text-[#34D399] font-semibold hover:underline">
+                  {t("landing.hero.exploreLink")} →
+                </span>
               </div>
             </div>
           </div>
-
         </div>
       </section>
     </>
