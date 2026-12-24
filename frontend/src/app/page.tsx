@@ -6,7 +6,6 @@ import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import {
   Hero,
-  VerifiedFarmers,
   ShopByCategory,
   HowItWorks,
   FreshAndSeasonalProducts,
@@ -20,7 +19,6 @@ import { MarketLocation, Product, PublicMarketplaceOverview } from '@/types';
 import { buyerApi } from '@/lib/buyerApi';
 import { useCart } from '@/context/CartContext';
 import { useAutoLocation } from '@/hooks/useAutoLocation';
-import { NearestFarmersPopup } from '@/components/location/NearestFarmersPopup';
 
 export default function Home() {
   const router = useRouter();
@@ -159,14 +157,7 @@ export default function Home() {
           onStartSellingClick={() => handleScrollTo('cta')}
         />
 
-        {/* 3. Verified Farmers Directory Preview + Search / Near Me */}
-        <VerifiedFarmers
-          cities={overview?.cities ?? []}
-          userCoords={autoGeo.coords}
-          onRequestLocation={autoGeo.requestAndEnableLocation}
-        />
-
-        {/* 4. Shop by Category */}
+        {/* 3. Shop by Category */}
         <ShopByCategory
           selectedCategory={selectedCategory}
           onSelectCategory={(cat) => {
@@ -234,20 +225,6 @@ export default function Home() {
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
         onClearCart={clearCart}
-      />
-
-      {/* 12. Auto Location Check & Nearest Farmers Popup */}
-      <NearestFarmersPopup
-        coords={autoGeo.coords}
-        status={autoGeo.status}
-        permissionState={autoGeo.permissionState}
-        error={autoGeo.error}
-        enablePromptOpen={autoGeo.enablePromptOpen}
-        nearestPopupOpen={autoGeo.nearestPopupOpen}
-        onEnableLocation={() => void autoGeo.requestAndEnableLocation()}
-        onDismissEnablePrompt={autoGeo.dismissEnablePrompt}
-        onCloseNearestPopup={autoGeo.closeNearestPopup}
-        onBrowseNearestProducts={() => handleScrollTo('products')}
       />
     </div>
   );

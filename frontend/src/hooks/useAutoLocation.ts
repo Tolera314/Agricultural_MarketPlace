@@ -54,8 +54,8 @@ export function clearAutoLocationCache() {
 }
 
 export function useAutoLocation(options?: { autoPromptIfDisabled?: boolean; showNearestOnAutoGrant?: boolean }) {
-  const autoPromptIfDisabled = options?.autoPromptIfDisabled ?? true;
-  const showNearestOnAutoGrant = options?.showNearestOnAutoGrant ?? true;
+  const autoPromptIfDisabled = options?.autoPromptIfDisabled ?? false;
+  const showNearestOnAutoGrant = options?.showNearestOnAutoGrant ?? false;
 
   const isSupported = typeof window !== 'undefined' && 'geolocation' in navigator;
 
@@ -174,7 +174,7 @@ export function useAutoLocation(options?: { autoPromptIfDisabled?: boolean; show
           res.onchange = () => {
             setPermissionState(res.state as BrowserPermissionState);
             if (res.state === 'granted') {
-              void captureCurrentPosition(true).catch(() => {});
+              void captureCurrentPosition(showNearestOnAutoGrant).catch(() => {});
             } else if (res.state === 'denied') {
               setStatus('denied');
             }
@@ -192,12 +192,11 @@ export function useAutoLocation(options?: { autoPromptIfDisabled?: boolean; show
 
   const requestAndEnableLocation = useCallback(async () => {
     try {
-      return await captureCurrentPosition(true);
+      return await captureCurrentPosition(showNearestOnAutoGrant);
     } catch {
-      setEnablePromptOpen(true);
       return null;
     }
-  }, [captureCurrentPosition]);
+  }, [captureCurrentPosition, showNearestOnAutoGrant]);
 
   const dismissEnablePrompt = useCallback(() => {
     setEnablePromptOpen(false);
