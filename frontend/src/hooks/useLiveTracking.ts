@@ -229,7 +229,7 @@ export function useLiveTracking(options: {
       socketRef.current = null;
       setSocketState('idle');
     };
-  }, [targetId, enabled, staleThresholdSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [targetId, enabled, staleThresholdSeconds]);
 
   // Fallback polling only while active & socket is neither connected nor actively handshaking
   useEffect(() => {
@@ -415,7 +415,7 @@ export function useWorkerLocationBroadcast(options: {
     return () => {
       geo.stopWatch();
     };
-  }, [enabled, deliveryJobId, shipmentId, updateIntervalMs, minMovementMeters]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [enabled, deliveryJobId, shipmentId, updateIntervalMs, minMovementMeters]);
 
   const manualFlushQueue = useCallback(async () => {
     const res = await flushGpsQueue();
