@@ -67,6 +67,12 @@ export const farmerApi = {
 
   earnings: () => apiFetch<Envelope<Record<string, unknown>>>('/api/farmer/earnings'),
 
+  requestWithdrawal: (amount: number, destination: string) =>
+    apiFetch<Envelope<Record<string, unknown>>>('/api/farmer/withdraw', {
+      method: 'POST',
+      body: JSON.stringify({ amount, destination }),
+    }),
+
   deliveries: () => apiFetch<Envelope<Record<string, unknown>[]>>('/api/farmer/deliveries'),
 
   reviews: () => apiFetch<Envelope<Review[]>>('/api/farmer/reviews'),
@@ -87,6 +93,19 @@ export const farmerApi = {
 
   verificationStatus: () =>
     apiFetch<Envelope<Record<string, unknown>>>('/api/onboarding/status').catch(() => null),
+
+  getSettings: () => apiFetch<Envelope<Record<string, unknown>>>('/api/farmer/settings'),
+
+  updateSettings: (data: {
+    smsOnNewOrder?: boolean;
+    courierArrivalNotice?: boolean;
+    marketIntelligenceUpdates?: boolean;
+    defaultPayout?: { method?: string; account?: string };
+  }) =>
+    apiFetch<Envelope<Record<string, unknown>>>('/api/farmer/settings', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 
   notifications: () =>
     apiFetch<Envelope<Notification[] | { notifications?: Notification[]; items?: Notification[] }>>(

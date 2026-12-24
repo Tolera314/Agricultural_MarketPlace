@@ -1,5 +1,5 @@
 import { ApiResponse } from '../types';
-import { apiFetch } from './api';
+import { apiFetch, appendUploadFile } from './api';
 
 export interface FarmerPostItem {
   id: string;
@@ -11,6 +11,7 @@ export interface FarmerPostItem {
   commentsCount?: number;
   likedByMe?: boolean;
   isLiked?: boolean;
+  activityCategory?: string | null;
   createdAt: string;
 }
 
@@ -55,7 +56,62 @@ export interface FarmerPostComment {
 
 export type ReportTargetType = 'FARMER' | 'DELIVERY_WORKER' | 'POST' | 'COMMENT';
 
+export const ACTIVITY_CATEGORIES = [
+  'LAND_PREPARATION',
+  'PLANTING',
+  'IRRIGATION',
+  'FERTILIZING',
+  'CROP_MANAGEMENT',
+  'HARVESTING',
+  'PRODUCT_PREPARATION',
+  'PROGRESS',
+  'GENERAL',
+] as const;
+
+export type FarmerPostPayload = {
+  contentType?: 'TEXT' | 'IMAGE';
+  textContent?: string | null;
+  imageUrl?: string | null;
+  imagePublicId?: string | null;
+  activityCategory?: string | null;
+};
+
 export const socialApi = {
+  uploadPostImage: async (fileUri: string, fileName: string, mimeType = 'image/jpeg') => {
+    const form = new FormData();
+    appendUploadFile(form, 'file', { uri: fileUri, name: fileName, type: mimeType });
+    return apiFetch<ApiResponse<{ imageUrl?: string; imagePublicId?: string }>>(
+      '/api/posts/upload-image',
+      { method: 'POST', body: form }
+    );
+  },
+
+  createPost: (payload: FarmerPostPayload) =>
+    apiFetch<ApiResponse<FarmerPostItem>>('/api/posts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getMyPosts: (cursor?: string | null, limit = 20) => {
+    const q = new URLSearchParams({ limit: String(limit) });
+    if (cursor) q.set('cursor', cursor);
+    return apiFetch<ApiResponse<{ posts?: FarmerPostItem[]; items?: FarmerPostItem[]; nextCursor?: string | null }>>(
+      `/api/posts/my?${q.toString()}`
+    );
+  },
+
+  updatePost: (postId: string, payload: FarmerPostPayload) =>
+    apiFetch<ApiResponse<FarmerPostItem>>(`/api/posts/${encodeURIComponent(postId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+
+  deletePost: (postId: string) =>
+    apiFetch<ApiResponse<{ id?: string; status?: string }>>(
+      `/api/posts/${encodeURIComponent(postId)}`,
+      { method: 'DELETE' }
+    ),
+
   getFarmerPosts: (farmerId: string, cursor?: string, limit = 10) => {
     const q = new URLSearchParams({ limit: String(limit) });
     if (cursor) q.set('cursor', cursor);

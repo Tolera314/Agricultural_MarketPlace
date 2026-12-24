@@ -142,6 +142,10 @@ export interface ProductListing {
   isFavorite?: boolean;
   isSaved?: boolean;
   intercityEligible?: boolean;
+  qualityGrade?: string | null;
+  minBulkOrderQty?: number | null;
+  cargoVolumePerUnitM3?: number | null;
+  handlingRequirement?: string | null;
   pickupLatitude?: number;
   pickupLongitude?: number;
   createdAt?: string;
@@ -835,11 +839,15 @@ export interface WorkerEarningsReport {
 
 export interface CashReconciliation {
   id: string;
+  jobId?: string;
   amount?: number;
   total?: number;
   codCollected?: number;
   status?: string;
   period?: string;
+  notes?: string | null;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
   createdAt?: string;
 }
 
@@ -931,6 +939,13 @@ export interface FarmerProductInput {
   status?: string;
   imageUrl?: string;
   imagePublicId?: string;
+  qualityGrade?: string;
+  minOrderQty?: number;
+  maxOrderQty?: number;
+  minBulkOrderQty?: number;
+  intercityEligible?: boolean;
+  handlingRequirement?: string;
+  cargoVolumePerUnitM3?: number;
 }
 
 export interface FarmerProfileUpdateInput {
@@ -945,10 +960,15 @@ export interface Review {
   id: string;
   rating: number;
   comment?: string | null;
+  review?: string | null;
   reply?: string | null;
+  repliedAt?: string | null;
   createdAt?: string;
+  date?: string;
+  buyer?: string;
   reviewerName?: string;
   productName?: string;
+  product?: string;
 }
 
 export interface BuyerDashboard {

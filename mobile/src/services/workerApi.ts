@@ -61,7 +61,14 @@ export const workerApi = {
 
   reportIncident: (
     jobId: string,
-    payload: { reason: string; description?: string; severity?: string }
+    payload: {
+      reasonCode: string;
+      description: string;
+      evidenceUrl?: string;
+      latitude?: number;
+      longitude?: number;
+      terminateJob?: boolean;
+    }
   ) =>
     apiFetch<Envelope<Record<string, unknown>>>(
       `/api/worker/deliveries/${encodeURIComponent(jobId)}/incident`,
@@ -94,11 +101,19 @@ export const workerApi = {
     ),
 
   reconciliations: () =>
-    apiFetch<Envelope<CashReconciliation[] | { reconciliations?: CashReconciliation[] }>>(
-      '/api/worker/reconciliations'
-    ),
+    apiFetch<
+      Envelope<
+        | CashReconciliation[]
+        | { reconciliations?: CashReconciliation[]; records?: CashReconciliation[]; pendingTotal?: number }
+      >
+    >('/api/worker/reconciliations'),
 
-  submitReconciliation: (data: { amount: number; reference?: string; notes?: string }) =>
+  submitReconciliation: (data: {
+    reconciliationIds: string[];
+    paymentService?: string;
+    referenceNumber?: string;
+    notes?: string;
+  }) =>
     apiFetch<Envelope<CashReconciliation>>('/api/worker/reconciliations/submit', {
       method: 'POST',
       body: JSON.stringify(data),
