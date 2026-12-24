@@ -487,23 +487,84 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
     const filenameWithoutExt = filename.replace(/\.[^/.]+$/, '');
     const publicId = `agrimarket/documents/${filenameWithoutExt}`;
 
-    // 1. In non-production tests only, serve fallback in-memory buffer if present
-    const memoryAsset = isMemoryMediaFallbackAllowed() ? inMemoryAssetStore.get(publicId) : undefined;
+    // Record privileged cross-user document access for accountability.
+    // Never log document contents or identity numbers.
+    if (isAdmin) {
+      try {
+        const forwarded = req.headers['x-forwarded-for'];
+        const ipAddress =
+          (typeof forwarded === 'string'
+            ? (forwarded.split(',')[0] || '').trim()
+            : req.socket.remoteAddress) || null;
+        const userAgent = req.headers['user-agent'] || null;
+
+        await prisma.auditLog.create({
+          data: {
+            actorId: userId,
+            action: AuditAction.VIEW,
+            entityType: 'VerificationDocument',
+            entityId: publicId,
+            newValue: { accessedByRole: userRole, filename },
+            ipAddress,
+            userAgent,
+          },
+        });
+      } catch (auditErr) {
+        console.warn(
+          '[Document Access Audit] Failed to record privileged document view:',
+          auditErr
+        );
+      }
+    }
+
+    // Serve in-memory fallback assets only when explicitly allowed.
+    const memoryAsset = isMemoryMediaFallbackAllowed()
+      ? inMemoryAssetStore.get(publicId)
+      : undefined;
+
     if (memoryAsset) {
       res.setHeader('Content-Type', memoryAsset.mime);
       res.setHeader('Content-Length', memoryAsset.bytes);
       res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       return res.end(memoryAsset.buffer);
     }
 
-    // 2. If Cloudinary is configured, redirect to the CDN asset URL
+    // 2. If Cloudinary is configured, stream the asset through this
+    // authenticated endpoint so the permanent public CDN URL is never exposed
+    // to the client (browser history, referer headers, or link sharing).
     if (isCloudinaryConfigured()) {
-      const redirectUrl = cloudinary.url(publicId, {
+      const remoteUrl = cloudinary.url(publicId, {
         secure: true,
         resource_type: isPdf ? 'raw' : 'image',
         format: isPdf ? 'pdf' : undefined,
       });
-      return res.redirect(302, redirectUrl);
+
+      try {
+        const upstream = await fetch(remoteUrl);
+        if (!upstream.ok || !upstream.body) {
+          return res.status(404).json({
+            success: false,
+            error: { field: 'filename', message: 'The requested document could not be found.' },
+          });
+        }
+
+        const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+        const buffer = Buffer.from(await upstream.arrayBuffer());
+
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Length', buffer.length);
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', `inline; filename="${filename.replace(/"/g, '')}"`);
+        return res.end(buffer);
+      } catch (proxyErr) {
+        console.warn('[Document Proxy] Failed to fetch asset from storage:', proxyErr);
+        return res.status(502).json({
+          success: false,
+          error: { field: 'filename', message: 'Document storage is temporarily unavailable. Please try again.' },
+        });
+      }
     }
 
     return res.status(404).json({

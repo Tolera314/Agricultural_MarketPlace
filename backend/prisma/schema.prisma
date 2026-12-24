@@ -386,6 +386,7 @@ enum AuditAction {
   PAYMENT_EVENT
   ADMIN_OVERRIDE
   MODERATE
+  VIEW
 }
 
 // ============================================================
