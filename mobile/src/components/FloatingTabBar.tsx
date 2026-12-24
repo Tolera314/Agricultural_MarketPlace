@@ -63,6 +63,8 @@ export function FloatingTabBar({
   const inactiveColor = isDark ? theme.textMuted : '#52606D';
   const inactiveIconColor = isDark ? theme.textMuted : '#5E6C7A';
   const pillBorderColor = isDark ? theme.border : 'rgba(7, 92, 59, 0.08)';
+  const orbBase = isDark ? '#059669' : '#065235';
+  const orbGlow = isDark ? '#10B981' : '#16A34A';
 
   const handlePress = (item: FloatingTabItemConfig, isFocused: boolean) => {
     const matched = state.routes.find((r) => r.name === item.name);
@@ -102,41 +104,38 @@ export function FloatingTabBar({
           const badge = formatBadgeCount(item.badgeCount);
           const iconName = isFocused ? item.activeIcon || item.icon : item.icon;
 
-          if (item.isCenter) {
+          // Dynamic focus orb: whichever tab the user touches receives the
+          // elevated emerald circular spotlight instead of locking it on Cart.
+          if (isFocused) {
             return (
-              <View key={item.name} style={styles.centerSlot}>
+              <View key={item.name} style={styles.activeSlot}>
                 <AnimatedPressable
-                  onPress={() => handlePress(item, isFocused)}
+                  onPress={() => handlePress(item, true)}
                   scaleTo={0.93}
                   accessibilityRole="tab"
-                  accessibilityState={{ selected: isFocused }}
+                  accessibilityState={{ selected: true }}
                   accessibilityLabel={item.accessibilityLabel || item.label}
-                  style={styles.centerButtonTouch}
+                  style={styles.activeButtonTouch}
                 >
                   <View
                     style={[
-                      styles.centerHalo,
+                      styles.activeHalo,
                       {
                         backgroundColor: pillSurface,
                         shadowColor: theme.primary,
-                        shadowOpacity: isFocused ? 0.34 : 0.22,
                       },
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.centerOrb,
-                        { backgroundColor: theme.primary },
-                      ]}
-                    >
+                    <View style={[styles.activeOrb, { backgroundColor: orbBase }]}>
+                      <View style={[styles.orbGlowTopRight, { backgroundColor: orbGlow }]} />
                       <View style={styles.orbSheen} />
-                      <Ionicons name={iconName} size={25} color="#FFFFFF" />
+                      <Ionicons name={iconName} size={23} color="#FFFFFF" />
                     </View>
 
                     {badge ? (
                       <View
                         style={[
-                          styles.centerBadge,
+                          styles.activeBadge,
                           {
                             backgroundColor: theme.danger,
                             borderColor: pillSurface,
@@ -148,11 +147,23 @@ export function FloatingTabBar({
                     ) : null}
                   </View>
 
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.activeLabel,
+                      {
+                        color: theme.primary,
+                      },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+
                   <View
                     style={[
-                      styles.centerActiveBar,
+                      styles.activeBar,
                       {
-                        backgroundColor: isFocused ? theme.primary : 'transparent',
+                        backgroundColor: theme.primary,
                       },
                     ]}
                   />
@@ -164,10 +175,10 @@ export function FloatingTabBar({
           return (
             <AnimatedPressable
               key={item.name}
-              onPress={() => handlePress(item, isFocused)}
+              onPress={() => handlePress(item, false)}
               scaleTo={0.95}
               accessibilityRole="tab"
-              accessibilityState={{ selected: isFocused }}
+              accessibilityState={{ selected: false }}
               accessibilityLabel={item.accessibilityLabel || item.label}
               style={styles.tabButton}
             >
@@ -175,7 +186,7 @@ export function FloatingTabBar({
                 <Ionicons
                   name={iconName}
                   size={21}
-                  color={isFocused ? theme.primary : inactiveIconColor}
+                  color={inactiveIconColor}
                 />
                 {badge ? (
                   <View
@@ -197,22 +208,14 @@ export function FloatingTabBar({
                 style={[
                   styles.label,
                   {
-                    color: isFocused ? theme.primary : inactiveColor,
-                    fontWeight: isFocused ? '800' : '600',
+                    color: inactiveColor,
                   },
                 ]}
               >
                 {item.label}
               </Text>
 
-              <View
-                style={[
-                  styles.activeBar,
-                  {
-                    backgroundColor: isFocused ? theme.primary : 'transparent',
-                  },
-                ]}
-              />
+              <View style={styles.inactiveBar} />
             </AnimatedPressable>
           );
         })}
@@ -230,9 +233,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    height: 64,
-    borderRadius: 32,
-    paddingHorizontal: 8,
+    height: 66,
+    borderRadius: 33,
+    paddingHorizontal: 6,
     borderWidth: Platform.OS === 'android' ? 0.8 : 0.6,
     shadowColor: '#052E16',
     shadowRadius: 16,
@@ -274,6 +277,79 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: FontSize.xs - 1,
+    fontWeight: '600',
+    marginTop: 2,
+    letterSpacing: 0.1,
+  },
+  inactiveBar: {
+    width: 22,
+    height: 3,
+    borderRadius: 2,
+    marginTop: 3,
+    backgroundColor: 'transparent',
+  },
+  activeSlot: {
+    flex: 1,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+  activeButtonTouch: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -24,
+  },
+  activeHalo: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    padding: 4,
+    position: 'relative',
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 12,
+  },
+  activeOrb: {
+    flex: 1,
+    width: '100%',
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  orbGlowTopRight: {
+    position: 'absolute',
+    top: -12,
+    right: -12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    opacity: 0.72,
+  },
+  orbSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '45%',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  activeBadge: {
+    position: 'absolute',
+    top: -1,
+    right: -1,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1.8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  activeLabel: {
+    fontSize: FontSize.xs - 1,
+    fontWeight: '800',
     marginTop: 2,
     letterSpacing: 0.1,
   },
@@ -281,61 +357,6 @@ const styles = StyleSheet.create({
     width: 24,
     height: 3,
     borderRadius: 2,
-    marginTop: 3,
-  },
-  centerSlot: {
-    width: 72,
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-  },
-  centerButtonTouch: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -24,
-  },
-  centerHalo: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
-    padding: 5,
-    position: 'relative',
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 12,
-  },
-  centerOrb: {
-    flex: 1,
-    width: '100%',
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  orbSheen: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '48%',
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  centerBadge: {
-    position: 'absolute',
-    top: 1,
-    right: 1,
-    minWidth: 19,
-    height: 19,
-    borderRadius: 10,
-    borderWidth: 1.8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  centerActiveBar: {
-    width: 20,
-    height: 3,
-    borderRadius: 2,
-    marginTop: 4,
+    marginTop: 2,
   },
 });
