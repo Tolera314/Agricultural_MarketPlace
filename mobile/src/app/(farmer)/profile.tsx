@@ -122,6 +122,7 @@ export default function FarmerProfileScreen() {
         <Text style={styles.sectionTitle}>Manage Farm</Text>
         <Divider />
         <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+          <Button title="Deliveries" variant="outline" icon="bicycle-outline" onPress={() => router.push('/(farmer)/deliveries')} />
           <Button title="Customer Reviews" variant="outline" icon="star-outline" onPress={() => router.push('/(farmer)/reviews')} />
           <Button title="Farm Activity Posts" variant="outline" icon="create-outline" onPress={() => router.push('/(farmer)/posts')} />
         </View>
