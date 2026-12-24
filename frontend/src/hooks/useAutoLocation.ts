@@ -156,7 +156,7 @@ export function useAutoLocation() {
     } catch {
       return null;
     }
-  }, [captureCurrentPosition, showNearestOnAutoGrant]);
+  }, [captureCurrentPosition]);
 
   return {
     coords,

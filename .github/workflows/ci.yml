@@ -2,9 +2,9 @@ name: AgriMarket CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, master, audit, cards, seed, fixonboarding, ci, security, deployment ]
+    branches: [ main, master, audit, audits, cards, seed, fixonboarding, ci, security, deployment ]
   pull_request:
-    branches: [ main, master, audit, cards ]
+    branches: [ main, master, audit, audits, cards ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
