@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "node --loader ts-node/esm --watch-path=src src/index.ts",
     "build": "prisma generate && tsc",
-    "prestart": "node -e \"if (!require('fs').existsSync('./dist/index.js')) { require('child_process').execSync('npx tsc', { stdio: 'inherit' }); }\"",
     "start": "node dist/index.js",
     "db:predeploy": "node scripts/predeploy-db.mjs",
     "test": "node --loader ts-node/esm src/tests/boundary.test.ts && node --loader ts-node/esm src/tests/auth.test.ts && node --loader ts-node/esm src/tests/location.test.ts && node --loader ts-node/esm src/tests/delivery.test.ts && node --loader ts-node/esm src/tests/onboarding.test.ts && node --loader ts-node/esm src/tests/cloudinary.test.ts && node --loader ts-node/esm src/tests/superadmin.test.ts && node --loader ts-node/esm src/tests/routes-auth.test.ts",
