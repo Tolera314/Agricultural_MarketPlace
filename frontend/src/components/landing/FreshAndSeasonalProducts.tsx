@@ -79,8 +79,16 @@ export const FreshAndSeasonalProducts: React.FC<FreshAndSeasonalProductsProps> =
         lng: userCoords?.longitude,
         sortBy: userCoords ? 'distance' : undefined,
       });
-      if (res?.data && Array.isArray(res.data)) {
-        const mapped: FeaturedProductItem[] = res.data.map((p: any) => ({
+      // Handle both { data: [...] } and { data: { data: [...] } } shapes
+      const rawProducts = Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.data?.data)
+        ? res.data.data
+        : Array.isArray(res?.data?.items)
+        ? res.data.items
+        : [];
+      if (rawProducts.length > 0) {
+        const mapped: FeaturedProductItem[] = rawProducts.map((p: any) => ({
           id: p.id,
           name: p.name || p.title || 'Farm Harvest',
           farmerId: p.farmerId || '',

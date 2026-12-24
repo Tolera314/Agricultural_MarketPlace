@@ -176,13 +176,14 @@ export function FloatingTabBar({
             <AnimatedPressable
               key={item.name}
               onPress={() => handlePress(item, false)}
-              scaleTo={0.95}
+              scaleTo={0.92}
+              pressedBg={isDark ? 'rgba(16,185,129,0.10)' : 'rgba(7,92,59,0.07)'}
               accessibilityRole="tab"
               accessibilityState={{ selected: false }}
               accessibilityLabel={item.accessibilityLabel || item.label}
               style={styles.tabButton}
             >
-              <View style={styles.iconBox}>
+              <View style={[styles.iconBox, { borderRadius: 14 }]}>
                 <Ionicons
                   name={iconName}
                   size={21}
@@ -226,8 +227,9 @@ export function FloatingTabBar({
 
 const styles = StyleSheet.create({
   dock: {
-    paddingTop: 28,
+    paddingTop: 32,
     paddingHorizontal: Spacing.md + 2,
+    overflow: 'visible',
   },
   pill: {
     flexDirection: 'row',
@@ -241,6 +243,7 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 6 },
     elevation: 10,
+    overflow: 'visible',
   },
   tabButton: {
     flex: 1,
@@ -249,6 +252,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 6,
     paddingBottom: 4,
+    borderRadius: 20,
   },
   iconBox: {
     position: 'relative',
@@ -293,6 +297,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'flex-start',
+    overflow: 'visible',
   },
   activeButtonTouch: {
     alignItems: 'center',
