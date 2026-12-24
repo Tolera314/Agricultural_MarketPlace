@@ -1,160 +1,225 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { farmerApi } from '../../services/farmerApi';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { farmerApi } from '../../services/farmerApi';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
-import { Button, Card, ErrorView, Input, LoadingView, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Spacing } from '../../constants/theme';
+import { ChipSelector } from '../../components/ChipSelector';
+import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader } from '../../components/ui';
+import { FontSize, Radius, Spacing, ThemeMode, useThemeColors } from '../../constants/theme';
+import { FarmerSettings } from '../../types';
 
-interface FarmerSettings {
-  smsOnNewOrder?: boolean;
-  courierArrivalNotice?: boolean;
-  marketIntelligenceUpdates?: boolean;
-  defaultPayout?: { method?: string; account?: string } | null;
-}
+const PAYOUT_METHOD_CHIPS = [
+  { value: 'TELEBIRR', label: 'Telebirr Mobile' },
+  { value: 'CBE', label: 'CBE Bank Account' },
+] as const;
 
-const PAYOUT_METHODS = ['TELEBIRR', 'CBE'];
-
-function ToggleRow({
-  label,
-  description,
-  value,
-  onChange,
-}: {
-  label: string;
-  description: string;
-  value: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <View style={styles.toggleRow}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.toggleLabel}>{label}</Text>
-        <Text style={styles.toggleDesc}>{description}</Text>
-      </View>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: Colors.primary }} />
-    </View>
-  );
-}
+const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
 
 export default function FarmerSettingsScreen() {
-  const fetchSettings = useCallback(async () => {
+  const theme = useThemeColors();
+  const { mode, setThemeMode } = useTheme();
+  const router = useRouter();
+  const { user } = useAuth();
+  const { showToast } = useToast();
+
+  const fetchSettings = useCallback(async (): Promise<FarmerSettings | null> => {
     const res = await farmerApi.getSettings();
     return unwrapResponse<FarmerSettings>(res);
   }, []);
 
-  const { data, loading, error, reload } = useAsyncResource(fetchSettings, 'Failed to load settings.');
+  const { data, loading, error, reload } = useAsyncResource(
+    fetchSettings,
+    'Failed to load farmer settings.'
+  );
 
-  const [smsOnNewOrder, setSmsOnNewOrder] = useState<boolean | null>(null);
-  const [courierArrivalNotice, setCourierArrivalNotice] = useState<boolean | null>(null);
-  const [marketIntelligenceUpdates, setMarketIntelligenceUpdates] = useState<boolean | null>(null);
-  const [payoutMethod, setPayoutMethod] = useState('TELEBIRR');
-  const [payoutAccount, setPayoutAccount] = useState('');
-  const [hydrated, setHydrated] = useState(false);
+  const [smsOnOrder, setSmsOnOrder] = useState(true);
+  const [courierNotice, setCourierNotice] = useState(true);
+  const [marketUpdates, setMarketUpdates] = useState(true);
+  const [payoutMethod, setPayoutMethod] = useState<'TELEBIRR' | 'CBE'>('TELEBIRR');
+  const [payoutAccount, setPayoutAccount] = useState(user?.phone || '');
   const [saving, setSaving] = useState(false);
 
-  React.useEffect(() => {
-    if (data && !hydrated) {
-      setSmsOnNewOrder(data.smsOnNewOrder ?? true);
-      setCourierArrivalNotice(data.courierArrivalNotice ?? true);
-      setMarketIntelligenceUpdates(data.marketIntelligenceUpdates ?? true);
-      setPayoutMethod(data.defaultPayout?.method || 'TELEBIRR');
-      setPayoutAccount(data.defaultPayout?.account || '');
-      setHydrated(true);
+  useEffect(() => {
+    if (data) {
+      setSmsOnOrder(data.smsOnNewOrder ?? true);
+      setCourierNotice(data.courierArrivalNotice ?? true);
+      setMarketUpdates(data.marketIntelligenceUpdates ?? true);
+      const method = String(data.defaultPayout?.method || 'TELEBIRR').toUpperCase();
+      setPayoutMethod(method === 'CBE' ? 'CBE' : 'TELEBIRR');
+      setPayoutAccount(data.defaultPayout?.account || user?.phone || '');
     }
-  }, [data, hydrated]);
+  }, [data, user?.phone]);
+
+  if (loading && !data) return <LoadingView label="Loading settings…" />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
   const save = async () => {
     setSaving(true);
     try {
       await farmerApi.updateSettings({
-        smsOnNewOrder: smsOnNewOrder ?? true,
-        courierArrivalNotice: courierArrivalNotice ?? true,
-        marketIntelligenceUpdates: marketIntelligenceUpdates ?? true,
+        smsOnNewOrder: smsOnOrder,
+        courierArrivalNotice: courierNotice,
+        marketIntelligenceUpdates: marketUpdates,
         defaultPayout: {
           method: payoutMethod,
-          account: payoutAccount.trim() || undefined,
+          account: payoutAccount.trim(),
         },
       });
-      Alert.alert('Saved', 'Farmer settings updated.');
-    } catch (e: unknown) {
-      Alert.alert('Save failed', getErrorMessage(e, 'Could not save settings.'));
+      showToast('Farmer preferences saved.', 'success');
+      reload();
+    } catch (e) {
+      showToast(getErrorMessage(e, 'Could not save preferences.'), 'error');
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading && !data) return <LoadingView label="Loading settings…" />;
-  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
-
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <ScreenHeader title="Farmer Settings" subtitle="Notification alerts and payout preferences" />
+    <ScrollView
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={styles.content}
+    >
+      <ScreenHeader
+        title="Farmer Settings"
+        subtitle="SMS alerts, default payout account & appearance"
+        right={
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={[styles.backBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <Ionicons name="arrow-back" size={18} color={theme.text} />
+          </TouchableOpacity>
+        }
+      />
 
-      <Card>
-        <Text style={styles.sectionTitle}>Order & Delivery Alerts</Text>
+      <Card style={{ marginBottom: Spacing.md }}>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Notifications &amp; SMS</Text>
+        <Divider />
         <ToggleRow
-          label="SMS on new order"
-          description="Get notified when a buyer places an order for your produce."
-          value={smsOnNewOrder ?? true}
-          onChange={setSmsOnNewOrder}
+          label="SMS on New Produce Order"
+          subtitle="Instant SMS alert when a buyer places a produce order"
+          value={smsOnOrder}
+          onChange={setSmsOnOrder}
         />
         <ToggleRow
-          label="Courier arrival notice"
-          description="Be alerted when a delivery worker is heading to your farm."
-          value={courierArrivalNotice ?? true}
-          onChange={setCourierArrivalNotice}
+          label="Courier Arrival Notice"
+          subtitle="Get alerted when a delivery worker approaches your gate"
+          value={courierNotice}
+          onChange={setCourierNotice}
         />
         <ToggleRow
-          label="Market intelligence updates"
-          description="Receive updates on prices, demand and marketplace activity."
-          value={marketIntelligenceUpdates ?? true}
-          onChange={setMarketIntelligenceUpdates}
+          label="Market Price Updates"
+          subtitle="Regional market intelligence updates for crops you sell"
+          value={marketUpdates}
+          onChange={setMarketUpdates}
         />
       </Card>
 
-      <Card>
-        <Text style={styles.sectionTitle}>Default Payout</Text>
-        <Text style={styles.fieldLabel}>Payout method</Text>
-        <View style={styles.chipRow}>
-          {PAYOUT_METHODS.map((m) => (
-            <Button
-              key={m}
-              title={m}
-              variant={payoutMethod === m ? 'primary' : 'outline'}
-              onPress={() => setPayoutMethod(m)}
-              style={styles.chipBtn}
-            />
-          ))}
+      <Card style={{ marginBottom: Spacing.md }}>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Default Payout Destination</Text>
+        <Divider />
+        <View style={{ marginBottom: Spacing.md }}>
+          <ChipSelector
+            options={PAYOUT_METHOD_CHIPS}
+            value={payoutMethod}
+            onChange={(next) => setPayoutMethod(next === 'CBE' ? 'CBE' : 'TELEBIRR')}
+          />
         </View>
         <Input
-          label={payoutMethod === 'TELEBIRR' ? 'Telebirr phone number' : 'CBE account number'}
+          label={payoutMethod === 'TELEBIRR' ? 'Telebirr Phone Number' : '13-Digit CBE Account Number'}
           value={payoutAccount}
           onChangeText={setPayoutAccount}
-          placeholder={payoutMethod === 'TELEBIRR' ? '+251 9...' : '1000...'}
-          keyboardType="phone-pad"
+          placeholder={payoutMethod === 'TELEBIRR' ? '+251 9XX XXX XXX' : '1000XXXXXXXXX'}
+          keyboardType={payoutMethod === 'CBE' ? 'number-pad' : 'phone-pad'}
+        />
+        <Button
+          title={saving ? 'Saving Preferences…' : 'Save Preferences'}
+          loading={saving}
+          onPress={() => void save()}
         />
       </Card>
 
-      <Button title="Save Settings" onPress={save} loading={saving} />
+      <Card style={{ marginBottom: Spacing.md }}>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Appearance</Text>
+        <Divider />
+        <ChipSelector
+          options={THEME_OPTIONS}
+          value={mode}
+          onChange={(next) => {
+            void setThemeMode(next);
+            showToast(`Theme switched to ${next}.`, 'info', 2000);
+          }}
+        />
+      </Card>
+
+      <Card>
+        <Button
+          title="Account Settings, Photo & Language"
+          variant="outline"
+          icon="settings-outline"
+          onPress={() => router.push('/shared/account-settings')}
+        />
+      </Card>
+
+      <View style={{ height: 100 }} />
     </ScrollView>
   );
 }
 
+function ToggleRow({
+  label,
+  subtitle,
+  value,
+  onChange,
+}: {
+  label: string;
+  subtitle: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const theme = useThemeColors();
+  return (
+    <View style={[styles.toggleRow, { borderBottomColor: theme.border }]}>
+      <View style={{ flex: 1, paddingRight: Spacing.md }}>
+        <Text style={[styles.toggleLabel, { color: theme.text }]}>{label}</Text>
+        <Text style={[styles.toggleSub, { color: theme.textSecondary }]}>{subtitle}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ false: theme.borderStrong, true: theme.primary }}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.md, paddingBottom: Spacing.xl, gap: Spacing.md },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, marginBottom: Spacing.sm },
+  screen: { flex: 1 },
+  content: { padding: Spacing.lg },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800' },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: Spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: Colors.border,
+    borderBottomWidth: 1,
   },
-  toggleLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
-  toggleDesc: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
-  fieldLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text, marginBottom: Spacing.xs },
-  chipRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
-  chipBtn: { flex: 1, paddingVertical: 6 },
+  toggleLabel: { fontSize: FontSize.sm, fontWeight: '700' },
+  toggleSub: { fontSize: 11, marginTop: 2 },
 });

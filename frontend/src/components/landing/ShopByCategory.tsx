@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { LayoutGrid, ArrowRight, RefreshCw } from "lucide-react";
 import { buyerApi } from "@/lib/buyerApi";
 import { useT } from "@/context/LanguageContext";
@@ -10,6 +11,7 @@ interface CategoryItem {
   name: string;
   slug?: string;
   count: string;
+  itemCount?: number;
   image: string;
 }
 
@@ -41,6 +43,7 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
           slug: c.slug,
           count:
             c.count || t("landing.shop.itemCount", { n: c.itemCount ?? 0 }),
+          itemCount: c.itemCount ?? 0,
           image: c.image || "/images/cat_vegetables.jpg",
         }));
       setCategories(filtered);
@@ -74,6 +77,29 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
         <p className="mt-1.5 sm:mt-2 text-xs sm:text-base text-[#4A675B] dark:text-[#88A89A] max-w-2xl mx-auto px-2">
           {t("landing.shop.subtitle")}
         </p>
+
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+          {selectedCategory !== "all" && (
+            <button
+              type="button"
+              onClick={() => onSelectCategory("all")}
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold border border-[#075C3B]/30 dark:border-[#10B981]/30 text-[#075C3B] dark:text-[#10B981] bg-[#E8F5E9] dark:bg-[#163327] hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              {t("landing.shop.showAll")}
+            </button>
+          )}
+          <Link
+            href={
+              selectedCategory !== "all"
+                ? `/products?category=${encodeURIComponent(selectedCategory)}`
+                : "/products"
+            }
+            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-bold bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] transition-colors shadow-xs"
+          >
+            <span>{t("landing.shop.openMarketplace")}</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       {/* Category Cards Grid */}
@@ -111,11 +137,11 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
             return (
               <button
                 key={cat.id}
-                onClick={() => onSelectCategory(cat.id)}
+                onClick={() => onSelectCategory(isSelected ? "all" : cat.id)}
                 className={`group text-left bg-white dark:bg-[#11221C] rounded-xl sm:rounded-2xl overflow-hidden border transition-all duration-200 hover:-translate-y-1 hover:shadow-md cursor-pointer flex flex-col ${
                   isSelected
-                    ? "border-[#2E7D32] dark:border-[#34D399] ring-2 ring-[#2E7D32]/20 dark:ring-[#34D399]/20 shadow-sm"
-                    : "border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#2E7D32]/50 dark:hover:border-[#34D399]/50"
+                    ? "border-[#075C3B] dark:border-[#10B981] ring-2 ring-[#075C3B]/25 dark:ring-[#10B981]/25 shadow-sm"
+                    : "border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#075C3B]/50 dark:hover:border-[#10B981]/50"
                 }`}
               >
                 <div className="w-full h-24 xs:h-28 sm:h-32 overflow-hidden bg-slate-100 dark:bg-slate-900 relative">
@@ -128,14 +154,14 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
                 </div>
                 <div className="p-2.5 sm:p-3.5 flex items-center justify-between flex-1">
                   <div className="min-w-0 pr-1">
-                    <span className="text-xs sm:text-sm font-bold text-[#18392B] dark:text-[#EDF7F1] group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399] transition-colors block truncate">
+                    <span className="text-xs sm:text-sm font-bold text-[#18392B] dark:text-[#EDF7F1] group-hover:text-[#075C3B] dark:group-hover:text-[#10B981] transition-colors block truncate">
                       {cat.name}
                     </span>
                     <span className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium block mt-0.5 truncate">
                       {cat.count}
                     </span>
                   </div>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#39745A] dark:text-[#34D399] group-hover:translate-x-1 transition-transform shrink-0" />
+                  <ArrowRight className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#10B981] group-hover:translate-x-1 transition-transform shrink-0" />
                 </div>
               </button>
             );

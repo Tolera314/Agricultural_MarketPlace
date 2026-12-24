@@ -1,9 +1,10 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { FreshnessState } from '../../types';
 import { formatFreshnessLabel } from '../../utils/location';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { useReducedMotion } from '../../utils/motion';
 
 export interface LocationStatusBadgeProps {
   freshness?: FreshnessState | null;
@@ -14,7 +15,10 @@ export interface LocationStatusBadgeProps {
   compact?: boolean;
 }
 
-const BADGE_STYLE: Record<string, { bg: string; fg: string; label: string; icon: keyof typeof Ionicons.glyphMap }> = {
+const BADGE_STYLE: Record<
+  string,
+  { bg: string; fg: string; label: string; icon: keyof typeof Ionicons.glyphMap }
+> = {
   LIVE: { bg: '#DCFCE7', fg: '#166534', label: 'Live GPS', icon: 'radio' },
   STALE: { bg: '#FEF3C7', fg: '#92400E', label: 'Stale GPS', icon: 'time-outline' },
   OFFLINE: { bg: '#FEE2E2', fg: '#991B1B', label: 'Offline', icon: 'cloud-offline-outline' },
@@ -30,24 +34,48 @@ export function LocationStatusBadge({
   backgroundActive,
   compact = false,
 }: LocationStatusBadgeProps) {
+  const theme = useThemeColors();
+  const reducedMotion = useReducedMotion();
   const key = String(freshness || 'UNAVAILABLE').toUpperCase();
   const cfg = BADGE_STYLE[key] ?? BADGE_STYLE.UNAVAILABLE;
+  const [pulseOpacity] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (key !== 'LIVE' || reducedMotion || typeof Animated?.loop !== 'function') {
+      pulseOpacity.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseOpacity, { toValue: 0.35, duration: 900, useNativeDriver: true }),
+        Animated.timing(pulseOpacity, { toValue: 1, duration: 900, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [key, pulseOpacity, reducedMotion]);
 
   return (
     <View style={styles.wrap}>
       <View style={[styles.pill, { backgroundColor: cfg.bg }]}>
-        <Ionicons name={cfg.icon} size={13} color={cfg.fg} />
+        <Animated.View style={{ opacity: key === 'LIVE' ? pulseOpacity : 1 }}>
+          <Ionicons name={cfg.icon} size={13} color={cfg.fg} />
+        </Animated.View>
         <Text style={[styles.pillText, { color: cfg.fg }]}>{cfg.label}</Text>
       </View>
 
       {typeof accuracyMeters === 'number' && Number.isFinite(accuracyMeters) && (
-        <View style={styles.metaPill}>
-          <Text style={styles.metaText}>±{Math.round(accuracyMeters)}m</Text>
+        <View style={[styles.metaPill, { backgroundColor: theme.surfaceAlt }]}>
+          <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+            ±{Math.round(accuracyMeters)}m
+          </Text>
         </View>
       )}
 
       {!compact && recordedAt ? (
-        <Text style={styles.timeText}>{formatFreshnessLabel(recordedAt)}</Text>
+        <Text style={[styles.timeText, { color: theme.textMuted }]}>
+          {formatFreshnessLabel(recordedAt)}
+        </Text>
       ) : null}
 
       {queuedCount > 0 && (
@@ -58,7 +86,9 @@ export function LocationStatusBadge({
       )}
 
       {!compact && backgroundActive === false && key === 'LIVE' ? (
-        <Text style={styles.bgNote}>Foreground tracking active (keep app open for continuous updates)</Text>
+        <Text style={[styles.bgNote, { color: theme.textMuted }]}>
+          Foreground tracking active (keep app open for continuous updates)
+        </Text>
       ) : null}
     </View>
   );
@@ -84,7 +114,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   metaPill: {
-    backgroundColor: Colors.surfaceAlt,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.full,
@@ -92,17 +121,14 @@ const styles = StyleSheet.create({
   metaText: {
     fontSize: FontSize.xs,
     fontWeight: '600',
-    color: Colors.textSecondary,
   },
   timeText: {
     fontSize: FontSize.xs,
-    color: Colors.textMuted,
     marginLeft: 2,
   },
   bgNote: {
     width: '100%',
     fontSize: FontSize.xs,
-    color: Colors.textMuted,
     marginTop: 2,
   },
 });

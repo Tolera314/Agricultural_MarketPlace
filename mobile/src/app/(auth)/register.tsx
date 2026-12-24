@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -107,6 +108,15 @@ export default function RegisterScreen() {
           <Text style={styles.note}>
             After registering you will verify your phone with a one-time code, then choose your role during onboarding.
           </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: Spacing.md, marginTop: Spacing.md }}>
+            <TouchableOpacity onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'terms' } })}>
+              <Text style={{ fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700' }}>Terms of Service</Text>
+            </TouchableOpacity>
+            <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>·</Text>
+            <TouchableOpacity onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'privacy' } })}>
+              <Text style={{ fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700' }}>Privacy Policy</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "node -e \"try{require('fs').rmSync('.next',{recursive:true,force:true})}catch{}\" && next dev --port 3000",
     "build": "next build",
     "start": "next start --port 3000",
     "lint": "next lint",
-    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs src/tests/social-reputation.test.mjs src/tests/buyer-flow.test.mjs src/tests/ai-assistant.test.mjs"
+    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs src/tests/social-reputation.test.mjs src/tests/buyer-flow.test.mjs src/tests/ai-assistant.test.mjs src/tests/i18n-completeness.test.mjs src/tests/legal-pages.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

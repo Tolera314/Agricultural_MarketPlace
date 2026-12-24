@@ -103,6 +103,113 @@ async function runTests() {
     });
     assert(txnRes.status === 200, 'Admin Transactions endpoint returns 200');
 
+    // =========================================================================
+    // 11. Admin Order Status Transition Enforcement (C4 regression suite)
+    // =========================================================================
+    let c4Buyer = await prisma.user.findFirst({ where: { role: 'BUYER' } });
+    if (!c4Buyer) {
+      c4Buyer = await prisma.user.create({
+        data: {
+          fullName: 'C4 Transition Test Buyer',
+          phone: `+251915${Math.floor(100000 + Math.random() * 900000)}`,
+          passwordHash: 'dummy_hash',
+          role: 'BUYER',
+        },
+      });
+    }
+
+    const c4OrderBase = {
+      buyerId: c4Buyer.id,
+      deliveryAddress: 'Bole, Addis Ababa',
+      deliveryLatitude: 9.0,
+      deliveryLongitude: 38.7,
+      productSubtotal: 100,
+      totalAmount: 100,
+    };
+
+    const patchOrderStatus = (orderId: string, status: string) =>
+      fetch(`${baseUrl}/api/admin/orders/${orderId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ status, reason: 'C4 transition matrix test' }),
+      });
+
+    // 11a. Invalid enum value rejected with 400
+    const invalidEnumOrder = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'CONFIRMED', paymentMethod: 'CHAPA', paymentStatus: 'COMPLETED' },
+    });
+    const badEnumRes = await patchOrderStatus(invalidEnumOrder.id, 'NOT_A_STATUS');
+    assert(badEnumRes.status === 400, '11a. Invalid order status enum rejected with 400');
+
+    // 11b. REFUNDED target rejected — refunds require payment workflow
+    const refundRes = await patchOrderStatus(invalidEnumOrder.id, 'REFUNDED');
+    assert(refundRes.status === 400, '11b. Admin cannot set REFUNDED without payment refund workflow (400)');
+
+    // 11c. Unpaid Chapa order cannot skip payment into fulfilment
+    const unpaidChapa = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'PENDING_PAYMENT', paymentMethod: 'CHAPA', paymentStatus: 'PENDING' },
+    });
+    const unpaidToConfirmed = await patchOrderStatus(unpaidChapa.id, 'CONFIRMED');
+    assert(unpaidToConfirmed.status === 409, '11c. PENDING_PAYMENT Chapa order cannot transition to CONFIRMED (409)');
+    const unpaidToDelivered = await patchOrderStatus(unpaidChapa.id, 'DELIVERED');
+    assert(unpaidToDelivered.status === 409, '11d. Unpaid Chapa order cannot jump to DELIVERED (409)');
+
+    // 11e. APPROVED but unpaid Chapa cannot be confirmed
+    const approvedUnpaid = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'APPROVED', paymentMethod: 'CHAPA', paymentStatus: 'PENDING' },
+    });
+    const approvedUnpaidRes = await patchOrderStatus(approvedUnpaid.id, 'CONFIRMED');
+    assert(approvedUnpaidRes.status === 409, '11e. APPROVED unpaid Chapa order cannot be CONFIRMED (409 PAYMENT_NOT_COMPLETED)');
+
+    // 11f. Paid Chapa order can be confirmed
+    const approvedPaid = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'APPROVED', paymentMethod: 'CHAPA', paymentStatus: 'COMPLETED' },
+    });
+    const paidConfirmRes = await patchOrderStatus(approvedPaid.id, 'CONFIRMED');
+    assert(paidConfirmRes.status === 200, '11f. APPROVED paid Chapa order transitions to CONFIRMED (200)');
+
+    // 11g. COD order may confirm with paymentStatus PENDING (pay on delivery)
+    const codApproved = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'APPROVED', paymentMethod: 'CASH_ON_DELIVERY', paymentStatus: 'PENDING' },
+    });
+    const codConfirmRes = await patchOrderStatus(codApproved.id, 'CONFIRMED');
+    assert(codConfirmRes.status === 200, '11g. COD order confirms with pending payment (200)');
+
+    // 11h. Forward fulfilment chain respects adjacency
+    const chainOrder = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'CONFIRMED', paymentMethod: 'CHAPA', paymentStatus: 'COMPLETED' },
+    });
+    const skipRes = await patchOrderStatus(chainOrder.id, 'IN_TRANSIT');
+    assert(skipRes.status === 409, '11h. CONFIRMED cannot skip to IN_TRANSIT (409 INVALID_ORDER_TRANSITION)');
+    const prepRes = await patchOrderStatus(chainOrder.id, 'PREPARING');
+    assert(prepRes.status === 200, '11i. CONFIRMED -> PREPARING allowed (200)');
+    const readyRes = await patchOrderStatus(chainOrder.id, 'READY_FOR_PICKUP');
+    assert(readyRes.status === 200, '11j. PREPARING -> READY_FOR_PICKUP allowed (200)');
+    const transitRes = await patchOrderStatus(chainOrder.id, 'IN_TRANSIT');
+    assert(transitRes.status === 200, '11k. READY_FOR_PICKUP -> IN_TRANSIT allowed (200)');
+    const deliveredRes = await patchOrderStatus(chainOrder.id, 'DELIVERED');
+    assert(deliveredRes.status === 200, '11l. IN_TRANSIT -> DELIVERED allowed (200)');
+
+    // 11m. Terminal state cannot transition
+    const terminalRes = await patchOrderStatus(chainOrder.id, 'CANCELLED');
+    assert(terminalRes.status === 409, '11m. DELIVERED terminal order rejects CANCELLED (409)');
+
+    // 11n. Same-status update is an idempotent no-op
+    const noopRes = await patchOrderStatus(chainOrder.id, 'DELIVERED');
+    assert(noopRes.status === 200, '11n. Same-status update succeeds idempotently (200)');
+
+    // 11o. DISPUTED order can resolve back into fulfilment
+    const disputedOrder = await prisma.order.create({
+      data: { ...c4OrderBase, status: 'DISPUTED', paymentMethod: 'CHAPA', paymentStatus: 'COMPLETED' },
+    });
+    const disputeResolveRes = await patchOrderStatus(disputedOrder.id, 'CONFIRMED');
+    assert(disputeResolveRes.status === 200, '11o. DISPUTED resolves back to CONFIRMED (200)');
+
+    // Cleanup C4 orders
+    await prisma.order.deleteMany({
+      where: { id: { in: [invalidEnumOrder.id, unpaidChapa.id, approvedUnpaid.id, approvedPaid.id, codApproved.id, chainOrder.id, disputedOrder.id] } },
+    });
+
     console.log(`\n--- Test Results: ${passed} passed, ${failed} failed ---`);
   } catch (err) {
     console.error('Test execution error:', err);

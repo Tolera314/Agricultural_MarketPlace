@@ -17,6 +17,7 @@ import { calculateOrderPricingBreakdown, getPlatformSettings } from './governanc
 import { NotificationService } from './notification.service.js';
 import { geospatialService } from './geospatial.service.js';
 import { haversineMeters, locationService } from './location.service.js';
+import { resolveCategoryImage } from './category.service.js';
 import crypto from 'crypto';
 
 // ─── Mathematical Helpers ─────────────────────────────────────
@@ -24,6 +25,23 @@ import crypto from 'crypto';
 /** Haversine formula: calculate straight-line distance in km between two lat/lng coordinates */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   return Number((haversineMeters(lat1, lon1, lat2, lon2) / 1000).toFixed(1));
+}
+
+/**
+ * Formats an exact kilometer measurement as an approximate range between two bounds
+ * so public product and farmer discovery communicates proximity without exposing exact GPS locations.
+ */
+export function formatDistanceRangeKm(distanceKm: number): string {
+  if (!Number.isFinite(distanceKm) || distanceKm < 0) return 'Distance unavailable';
+  if (distanceKm < 1) return '0–1 km';
+  if (distanceKm < 2) return '1–2 km';
+  if (distanceKm < 5) return '2–5 km';
+  if (distanceKm < 10) return '5–10 km';
+  if (distanceKm < 25) return '10–25 km';
+  if (distanceKm < 50) return '25–50 km';
+  if (distanceKm < 100) return '50–100 km';
+  const bandStart = Math.floor(distanceKm / 50) * 50;
+  return `${bandStart}–${bandStart + 50} km`;
 }
 
 export interface BuyerAddressInput {
@@ -160,11 +178,10 @@ export async function getNearbyFarmers(
   maxRadiusKm?: number,
   buyerId?: string
 ) {
-  const settings = await getPlatformSettings();
   const radiusKm =
     typeof maxRadiusKm === 'number' && Number.isFinite(maxRadiusKm) && maxRadiusKm > 0
       ? maxRadiusKm
-      : settings.policies.defaultServiceRadiusKm || parseInt(process.env.FARMER_SEARCH_RADIUS_KM || '35', 10);
+      : 2000;
 
   const nearbyResult = await geospatialService.findNearbyFarmers({
     latitude: userLat,
@@ -184,8 +201,20 @@ export async function getNearbyFarmers(
     include: {
       user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       productListings: {
-        where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
-        select: { id: true, name: true, pricePerUnit: true },
+        where: { status: 'ACTIVE', stockQuantity: { gt: 0 }, category: { isActive: true } },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          name: true,
+          pricePerUnit: true,
+          unit: true,
+          images: {
+            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+            take: 1,
+            select: { url: true },
+          },
+          category: { select: { slug: true, iconUrl: true } },
+        },
       },
       market: { include: { city: true } },
     },
@@ -211,10 +240,20 @@ export async function getNearbyFarmers(
       const f = profileMap.get(match.farmerProfileId);
       if (!f) return null;
       const dist = Number(match.straightLineDistanceKm.toFixed(1));
+      const distanceRange = formatDistanceRangeKm(dist);
       const prices = f.productListings.map((p) => Number(p.pricePerUnit));
+      const units = Array.from(
+        new Set(f.productListings.map((p) => (p.unit || '').trim()).filter(Boolean))
+      );
+      const unitSuffix = units.length === 1 ? `/${units[0]}` : '';
       const minPrice = prices.length ? Math.min(...prices) : 0;
       const maxPrice = prices.length ? Math.max(...prices) : 0;
       const productsList = f.productListings.map((p) => p.name);
+      const productThumbnails = f.productListings.slice(0, 6).map((p) => ({
+        id: p.id,
+        name: p.name,
+        imageUrl: p.images[0]?.url || resolveCategoryImage(p.category?.slug || '', p.category?.iconUrl),
+      }));
       const cityLabel = f.market?.city?.name || f.region || 'Ethiopia';
       const ratingStats = ratingMap.get(f.userId);
       const reviewsCount = ratingStats?.totalReviews || 0;
@@ -225,14 +264,18 @@ export async function getNearbyFarmers(
         profileId: f.id,
         name: f.user.fullName,
         farmName: f.farmName || f.user.fullName,
+        isVerified: f.verificationStatus === 'VERIFIED',
         locationName: cityLabel,
         distanceKm: dist,
         distanceDisplay: `${dist} km`,
-        locationSubtitle: `${dist} km • ${cityLabel}`,
+        distanceRangeDisplay: distanceRange,
+        locationSubtitle: `${distanceRange} · ${cityLabel}`,
         rating,
         averageRating: ratingStats?.averageRating ?? null,
         reviewsCount,
         productsList,
+        productThumbnails,
+        activeProductsCount: f.productListings.length,
         productsSummary: productsList.length ? productsList.join(', ') : 'No active produce listings',
         minPrice,
         maxPrice,
@@ -240,8 +283,8 @@ export async function getNearbyFarmers(
           prices.length === 0
             ? 'Price unavailable'
             : minPrice === maxPrice
-            ? `ETB ${minPrice} /kg`
-            : `ETB ${minPrice} - ${maxPrice} /kg`,
+            ? `ETB ${minPrice}${unitSuffix}`
+            : `ETB ${minPrice} - ${maxPrice}${unitSuffix}`,
         isSaved: savedSet.has(f.userId),
         avatarUrl: f.user.userProfile?.avatarUrl ?? null,
       };
@@ -265,7 +308,12 @@ export async function searchProducts(options: {
   const query = options.search?.toLowerCase().trim();
   const cat = options.category?.toLowerCase().trim();
 
-  const andFilters: any[] = [{ status: 'ACTIVE' }, { stockQuantity: { gt: 0 } }];
+  const andFilters: any[] = [
+    { status: 'ACTIVE' },
+    { stockQuantity: { gt: 0 } },
+    { category: { isActive: true } },
+    { farmerProfile: { verificationStatus: 'VERIFIED' } },
+  ];
 
   if (cat && cat !== 'all') {
     andFilters.push({
@@ -297,7 +345,7 @@ export async function searchProducts(options: {
   const dbListings = await prisma.productListing.findMany({
     where: { AND: andFilters },
     include: {
-      images: true,
+      images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
       category: true,
       farmer: { select: { id: true, fullName: true } },
       farmerProfile: { include: { market: { include: { city: true } } } },
@@ -312,6 +360,7 @@ export async function searchProducts(options: {
   const mapped = await Promise.all(
     dbListings.map(async (l) => {
       const dist = haversineKm(userLat, userLng, l.pickupLatitude, l.pickupLongitude);
+      const distanceRange = formatDistanceRangeKm(dist);
       const geo = await resolveCityByCoordinatesOrName({
         cityName: l.farmerProfile?.market?.city?.name,
         latitude: l.pickupLatitude,
@@ -333,6 +382,7 @@ export async function searchProducts(options: {
         farmName: l.farmerProfile?.farmName || l.farmer.fullName,
         categoryId: l.categoryId,
         categoryName: l.category?.name || 'Produce',
+        categorySlug: l.category?.slug || null,
         description: l.description || '',
         pricePerUnit: Number(l.pricePerUnit),
         price: Number(l.pricePerUnit),
@@ -345,15 +395,17 @@ export async function searchProducts(options: {
         cargoVolumePerUnitM3: l.cargoVolumePerUnitM3 || 0.003,
         handlingRequirement: l.handlingRequirement,
         originCity: geo.cityName,
-        pickupLatitude: l.pickupLatitude,
-        pickupLongitude: l.pickupLongitude,
         qualityGrade: l.qualityGrade,
+        harvestDate: l.harvestDate ? l.harvestDate.toISOString() : null,
+        farmerVerified: l.farmerProfile?.verificationStatus === 'VERIFIED',
         distanceKm: dist,
-        distanceDisplay: `${dist} km`,
+        distanceDisplay: distanceRange,
+        distanceRangeDisplay: distanceRange,
+        locationRangeDisplay: `${geo.cityName} (${distanceRange})`,
         rating: ratingStats.rating,
         averageRating: rSummary?.averageRating ?? null,
         reviewsCount: ratingStats.reviewsCount,
-        imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
+        imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
         images: l.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
         intercityEligible: l.intercityEligible,
         status: l.status,
@@ -377,9 +429,9 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
   const safeLat = typeof userLat === 'number' && Number.isFinite(userLat) ? userLat : 9.0125;
   const safeLng = typeof userLng === 'number' && Number.isFinite(userLng) ? userLng : 38.7636;
   const listing = await prisma.productListing.findFirst({
-    where: { id: productId, status: 'ACTIVE' },
+    where: { id: productId, status: 'ACTIVE', category: { isActive: true } },
     include: {
-      images: true,
+      images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
       category: true,
       farmer: { select: { id: true, fullName: true } },
       farmerProfile: { include: { market: { include: { city: true } } } },
@@ -400,13 +452,18 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
         farmerId: listing.farmerId,
         id: { not: listing.id },
         status: 'ACTIVE',
+        category: { isActive: true },
       },
       take: 4,
-      include: { images: true, category: true },
+      include: {
+        images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
+        category: true,
+      },
     }),
   ]);
 
   const dist = haversineKm(safeLat, safeLng, listing.pickupLatitude, listing.pickupLongitude);
+  const distanceRange = formatDistanceRangeKm(dist);
   const stockQty = Number(listing.stockQuantity);
   const reservedQty = Number(listing.reservedQuantity || 0);
 
@@ -424,6 +481,7 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
     },
     categoryId: listing.categoryId,
     categoryName: listing.category?.name || 'Produce',
+    categorySlug: listing.category?.slug || null,
     description: listing.description || '',
     pricePerUnit: Number(listing.pricePerUnit),
     price: Number(listing.pricePerUnit),
@@ -436,15 +494,17 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
     cargoVolumePerUnitM3: listing.cargoVolumePerUnitM3 || 0.003,
     handlingRequirement: listing.handlingRequirement,
     qualityGrade: listing.qualityGrade,
+    harvestDate: listing.harvestDate ? listing.harvestDate.toISOString() : null,
+    farmerVerified: listing.farmerProfile?.verificationStatus === 'VERIFIED',
     originCity: geo.cityName,
-    pickupLatitude: listing.pickupLatitude,
-    pickupLongitude: listing.pickupLongitude,
     distanceKm: dist,
-    distanceDisplay: `${dist} km`,
+    distanceDisplay: distanceRange,
+    distanceRangeDisplay: distanceRange,
+    locationRangeDisplay: `${geo.cityName} (${distanceRange})`,
     rating: ratingSummary.averageRating ?? 0,
     averageRating: ratingSummary.averageRating,
     reviewsCount: ratingSummary.totalReviews,
-    imageUrl: listing.images[0]?.url || '/images/prod_tomatoes.jpg',
+    imageUrl: listing.images[0]?.url || resolveCategoryImage(listing.category?.slug || '', listing.category?.iconUrl),
     images: listing.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
     intercityEligible: listing.intercityEligible,
     status: listing.status,
@@ -453,7 +513,7 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
       name: ol.name,
       pricePerUnit: Number(ol.pricePerUnit),
       unit: ol.unit,
-      imageUrl: ol.images[0]?.url || '/images/prod_tomatoes.jpg',
+      imageUrl: ol.images[0]?.url || resolveCategoryImage(ol.category?.slug || '', ol.category?.iconUrl),
       categoryName: ol.category?.name || 'Produce',
     })),
   };
@@ -474,8 +534,8 @@ export async function getFarmerProfile(
       user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       market: { include: { city: true } },
       productListings: {
-        where: { status: 'ACTIVE' },
-        include: { images: true, category: true },
+        where: { status: 'ACTIVE', category: { isActive: true } },
+        include: { images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] }, category: true },
       },
     },
   });
@@ -493,17 +553,32 @@ export async function getFarmerProfile(
   ]);
 
   const dist = haversineKm(safeLat, safeLng, profile.farmLatitude, profile.farmLongitude);
-  const products = profile.productListings.map((l) => ({
-    id: l.id,
-    name: l.name,
-    pricePerUnit: Number(l.pricePerUnit),
-    unit: l.unit,
-    stockQuantity: Number(l.stockQuantity),
-    imageUrl: l.images[0]?.url || '/images/prod_tomatoes.jpg',
-    categoryName: l.category?.name || 'Produce',
-    distanceKm: dist,
-    distanceDisplay: `${dist} km`,
-  }));
+  const distRange = formatDistanceRangeKm(dist);
+  const originCityName = profile.market?.city?.name || profile.region || 'Ethiopia';
+  const products = profile.productListings.map((l) => {
+    const stockQty = Number(l.stockQuantity);
+    const reservedQty = Number(l.reservedQuantity || 0);
+    return {
+      id: l.id,
+      name: l.name,
+      pricePerUnit: Number(l.pricePerUnit),
+      unit: l.unit,
+      stockQuantity: stockQty,
+      availableStock: Math.max(0, stockQty - reservedQty),
+      minOrderQty: Number(l.minOrderQty),
+      qualityGrade: l.qualityGrade,
+      harvestDate: l.harvestDate ? l.harvestDate.toISOString() : null,
+      description: l.description || '',
+      intercityEligible: l.intercityEligible,
+      originCity: originCityName,
+      farmerVerified: profile.verificationStatus === 'VERIFIED',
+      imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
+      categoryName: l.category?.name || 'Produce',
+      distanceKm: dist,
+      distanceDisplay: distRange,
+      distanceRangeDisplay: distRange,
+    };
+  });
 
   return {
     id: profile.userId,
@@ -518,6 +593,7 @@ export async function getFarmerProfile(
     verificationStatus: profile.verificationStatus,
     distanceKm: dist,
     distanceDisplay: `${dist} km`,
+    distanceRangeDisplay: distRange,
     rating: ratingSummary.averageRating ?? 0,
     averageRating: ratingSummary.averageRating,
     reviewsCount: ratingSummary.totalReviews,
@@ -531,23 +607,18 @@ export async function getFarmerProfile(
 
 /** 3d. Public Categories */
 export async function getCategories() {
-  const CATEGORY_IMAGE_MAP: Record<string, string> = {
-    vegetables: '/images/cat_vegetables.jpg',
-    fruits: '/images/cat_fruits.jpg',
-    'grains-cereals': '/images/cat_grains.jpg',
-    grains: '/images/cat_grains.jpg',
-    'coffee-spices': '/images/cat_coffee_spices.jpg',
-    livestock: '/images/cat_livestock.jpg',
-    'seeds-inputs': '/images/cat_seeds.jpg',
-    seeds: '/images/cat_seeds.jpg',
-  };
-
   const categories = await prisma.category.findMany({
     where: { isActive: true },
     include: {
       _count: {
         select: {
-          productListings: { where: { status: 'ACTIVE' } },
+          productListings: {
+            where: {
+              status: 'ACTIVE',
+              stockQuantity: { gt: 0 },
+              farmerProfile: { verificationStatus: 'VERIFIED' },
+            },
+          },
         },
       },
     },
@@ -561,6 +632,7 @@ export async function getCategories() {
       id: 'all',
       name: 'All Products',
       slug: 'all',
+      description: 'Browse every verified farm harvest across Ethiopia.',
       count: `${totalCount} Items`,
       itemCount: totalCount,
       image: '/images/cat_vegetables.jpg',
@@ -569,9 +641,10 @@ export async function getCategories() {
       id: c.id,
       name: c.name,
       slug: c.slug,
+      description: c.description,
       count: `${c._count.productListings} Items`,
       itemCount: c._count.productListings,
-      image: c.iconUrl || CATEGORY_IMAGE_MAP[c.slug] || '/images/cat_vegetables.jpg',
+      image: resolveCategoryImage(c.slug, c.iconUrl),
     })),
   ];
 }
@@ -1223,6 +1296,7 @@ export async function getBuyerOrders(ctx: BuyerContext, options: { status?: stri
       ? {
           id: o.deliveryJob.id,
           status: o.deliveryJob.status,
+          workerId: o.deliveryJob.assignedWorker || null,
           assignedWorkerName: o.deliveryJob.worker?.fullName || null,
           workerPhone: o.deliveryJob.worker?.phone || null,
           vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
@@ -1302,6 +1376,7 @@ export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
       ? {
           id: o.deliveryJob.id,
           status: o.deliveryJob.status,
+          workerId: o.deliveryJob.assignedWorker || null,
           assignedWorkerName: o.deliveryJob.worker?.fullName || null,
           workerPhone: o.deliveryJob.worker?.phone || null,
           vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
@@ -1987,16 +2062,26 @@ export async function getPublicMarketplaceOverview() {
     prisma.deliveryJob.count({ where: { status: { in: ['DELIVERED', 'FAILED', 'CANCELLED'] } } }),
     prisma.deliveryJob.count({ where: { status: 'DELIVERED' } }),
     prisma.productListing.findMany({
-      where: { status: 'ACTIVE', stockQuantity: { gt: 0 } },
+      where: {
+        status: 'ACTIVE',
+        stockQuantity: { gt: 0 },
+        farmerProfile: { verificationStatus: 'VERIFIED' },
+      },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: 60,
       select: {
         id: true,
         name: true,
         pricePerUnit: true,
         unit: true,
         qualityGrade: true,
+        createdAt: true,
         category: { select: { name: true } },
+        images: {
+          orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+          take: 1,
+          select: { url: true },
+        },
         farmerProfile: {
           select: {
             region: true,
@@ -2037,36 +2122,146 @@ export async function getPublicMarketplaceOverview() {
     activeFarmersCount: c.markets.reduce((sum, m) => sum + m._count.farmerProfiles, 0),
   }));
 
-  let featuredMarketPrice: {
+  const nowMs = Date.now();
+  const sevenDaysAgo = new Date(nowMs - 7 * 24 * 60 * 60 * 1000);
+  const thirtyDaysAgo = new Date(nowMs - 30 * 24 * 60 * 60 * 1000);
+  const listingIds = activeListings.map((l) => l.id);
+
+  const validOrderStats = new Map<string, { total: number; orders30d: number; recent7d: number }>();
+  if (listingIds.length > 0) {
+    const validItems = await prisma.orderItem.findMany({
+      where: {
+        listingId: { in: listingIds },
+        order: {
+          status: { notIn: ['DRAFT', 'CANCELLED', 'REFUNDED'] },
+          paymentStatus: { notIn: ['FAILED', 'REFUNDED'] },
+        },
+      },
+      select: {
+        listingId: true,
+        order: { select: { createdAt: true } },
+      },
+    });
+    for (const oi of validItems) {
+      const cur = validOrderStats.get(oi.listingId) ?? { total: 0, orders30d: 0, recent7d: 0 };
+      cur.total += 1;
+      if (oi.order.createdAt >= thirtyDaysAgo) {
+        cur.orders30d += 1;
+      }
+      if (oi.order.createdAt >= sevenDaysAgo) {
+        cur.recent7d += 1;
+      }
+      validOrderStats.set(oi.listingId, cur);
+    }
+  }
+
+  interface TrendingBucket {
     listingId: string;
     productName: string;
     categoryName: string;
     unit: string;
-    minPrice: number;
-    maxPrice: number;
+    prices: number[];
     listingsCount: number;
+    totalOrders: number;
+    orderCount: number;
+    recent7dOrders: number;
     cityName: string;
+    cityFromHub: boolean;
     qualityGrade: string;
-  } | null = null;
-
-  const primary = activeListings[0];
-  if (primary) {
-    const comparable = activeListings.filter(
-      (l) => l.unit === primary.unit && l.category?.name === primary.category?.name
-    );
-    const prices = (comparable.length > 0 ? comparable : [primary]).map((item) => Number(item.pricePerUnit));
-    featuredMarketPrice = {
-      listingId: primary.id,
-      productName: primary.name,
-      categoryName: primary.category?.name || 'Produce',
-      unit: primary.unit,
-      minPrice: Math.min(...prices),
-      maxPrice: Math.max(...prices),
-      listingsCount: comparable.length || 1,
-      cityName: primary.farmerProfile?.market?.city?.name || primary.farmerProfile?.region || 'Ethiopia',
-      qualityGrade: primary.qualityGrade,
-    };
+    imageUrl: string | null;
+    latestAtMs: number;
   }
+
+  const buckets = new Map<string, TrendingBucket>();
+  for (const item of activeListings) {
+    const cleanName = item.name.trim();
+    if (cleanName.length < 3) continue;
+    const key = `${cleanName.toLowerCase()}__${item.unit.trim().toLowerCase()}`;
+    const price = Number(item.pricePerUnit);
+    const hubCity = item.farmerProfile?.market?.city?.name?.trim() || null;
+    const regionCity = item.farmerProfile?.region?.trim() || null;
+    const cityName = hubCity || regionCity || 'Ethiopia';
+    const imageUrl = item.images?.[0]?.url ?? null;
+    const itemStats = validOrderStats.get(item.id) ?? { total: 0, orders30d: 0, recent7d: 0 };
+    const createdAtMs = item.createdAt ? new Date(item.createdAt).getTime() : 0;
+
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, {
+        listingId: item.id,
+        productName: cleanName,
+        categoryName: item.category?.name || 'Produce',
+        unit: item.unit,
+        prices: Number.isFinite(price) ? [price] : [],
+        listingsCount: 1,
+        totalOrders: itemStats.total,
+        orderCount: itemStats.orders30d,
+        recent7dOrders: itemStats.recent7d,
+        cityName,
+        cityFromHub: Boolean(hubCity),
+        qualityGrade: item.qualityGrade,
+        imageUrl,
+        latestAtMs: createdAtMs,
+      });
+    } else {
+      if (Number.isFinite(price)) existing.prices.push(price);
+      existing.listingsCount += 1;
+      existing.totalOrders += itemStats.total;
+      existing.orderCount += itemStats.orders30d;
+      existing.recent7dOrders += itemStats.recent7d;
+      if (!existing.cityFromHub && hubCity) {
+        existing.cityName = hubCity;
+        existing.cityFromHub = true;
+      } else if (existing.cityName === 'Ethiopia' && cityName !== 'Ethiopia') {
+        existing.cityName = cityName;
+      }
+      if (!existing.imageUrl && imageUrl) existing.imageUrl = imageUrl;
+      if (createdAtMs > existing.latestAtMs) existing.latestAtMs = createdAtMs;
+    }
+  }
+
+  const trendingProducts = Array.from(buckets.values())
+    .filter((b) => b.prices.length > 0)
+    .sort((a, b) => {
+      const scoreA = a.recent7dOrders * 5 + a.orderCount * 2 + a.totalOrders + a.listingsCount * 3;
+      const scoreB = b.recent7dOrders * 5 + b.orderCount * 2 + b.totalOrders + b.listingsCount * 3;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return b.latestAtMs - a.latestAtMs;
+    })
+    .slice(0, 6)
+    .map((b) => {
+      const minPrice = Math.min(...b.prices);
+      const maxPrice = Math.max(...b.prices);
+      const avgPrice = Math.round(b.prices.reduce((s, p) => s + p, 0) / b.prices.length);
+      const effectiveOrders = b.orderCount > 0 ? b.orderCount : b.totalOrders;
+      const trendSignal =
+        b.recent7dOrders >= 3
+          ? 'High Demand'
+          : effectiveOrders > 0
+          ? 'Popular Harvest'
+          : b.listingsCount >= 2
+          ? 'Multi-Farm Supply'
+          : 'Fresh Harvest';
+      return {
+        listingId: b.listingId,
+        productName: b.productName,
+        categoryName: b.categoryName,
+        unit: b.unit,
+        minPrice,
+        maxPrice,
+        avgPrice,
+        listingsCount: b.listingsCount,
+        orderCount: effectiveOrders,
+        recent7dOrders: b.recent7dOrders,
+        trendSignal,
+        cityName: b.cityName,
+        qualityGrade: b.qualityGrade,
+        imageUrl: b.imageUrl,
+      };
+    });
+
+  const hasActiveDemandTrends = trendingProducts.some((t) => t.orderCount > 0);
+  const featuredMarketPrice = trendingProducts[0] ?? null;
 
   const testimonials = rawReviews
     .filter((r) => typeof r.comment === 'string' && r.comment.trim().length > 0)
@@ -2104,7 +2299,9 @@ export async function getPublicMarketplaceOverview() {
       finishedDeliveriesCount,
     },
     cities,
+    hasActiveDemandTrends,
     featuredMarketPrice,
+    trendingProducts,
     testimonials,
   };
 }

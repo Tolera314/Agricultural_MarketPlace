@@ -27,6 +27,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { formatProductLocationRange } from '@/lib/distance';
 import { Product } from '@/types';
 import { ProductDetailSkeleton } from '@/components/ui/Skeleton';
 
@@ -84,48 +85,41 @@ export default function ProductDetailPage() {
 
   const toProduct = (): Product => {
     if (!productData) {
-      return {
-        id: productId,
-        name: 'Farm Harvest',
-        category: 'vegetables',
-        farmerId: 'farmer-1',
-        farmerName: 'Local Farmer',
-        farmName: 'Family Farm',
-        farmerLocation: '1.2 km away',
-        price: 60,
-        unit: 'kg',
-        availableQty: 100,
-        minimumOrder: 1,
-        harvestDate: 'Fresh Today',
-        cultivationMethod: 'Certified Organic',
-        originCity: 'Addis Ababa',
-        isIntercityEligible: true,
-        image: '/images/prod_tomatoes.jpg',
-        description: '',
-        storageNotes: '',
-      };
+      throw new Error('Cannot convert unavailable listing to cart item.');
     }
+
+    const formattedHarvestDate = productData.harvestDate
+      ? new Date(productData.harvestDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : 'Available Now';
 
     return {
       id: productData.id,
-      name: productData.name || productData.cropName || 'Fresh Harvest',
-      category: 'vegetables',
-      farmerId: productData.farmer?.id || productData.farmerId || 'farmer-1',
-      farmerName: productData.farmer?.name || productData.farmerName || 'Local Farmer',
-      farmName: productData.farmer?.farmName || productData.farmName || 'Family Farm',
-      farmerLocation: `${productData.distanceDisplay || '2.5 km'} away`,
-      price: productData.pricePerUnit || productData.price || 60,
+      name: productData.name || productData.cropName || 'Farm Harvest',
+      category: productData.categorySlug || productData.categoryName || 'produce',
+      farmerId: productData.farmer?.id || productData.farmerId || '',
+      farmerName: productData.farmer?.name || productData.farmerName || 'Verified Farmer',
+      farmName: productData.farmer?.farmName || productData.farmName || productData.farmerName || 'Verified Farm',
+      farmerLocation: formatProductLocationRange({
+        originCity: productData.originCity || productData.farmer?.locationName,
+        distanceKm: productData.distanceKm,
+        distanceRangeDisplay: productData.distanceRangeDisplay,
+      }),
+      price: Number(productData.pricePerUnit ?? productData.price ?? 0),
       unit: productData.unit || 'kg',
-      availableQty: productData.availableStock ?? productData.stockQuantity ?? 0,
-      minimumOrder: productData.minOrderQty || 1,
-      harvestDate: 'Fresh Morning Harvest',
+      availableQty: Number(productData.availableStock ?? productData.stockQuantity ?? 0),
+      minimumOrder: Number(productData.minOrderQty || 1),
+      harvestDate: formattedHarvestDate,
       cultivationMethod: productData.cultivationMethod || (productData.isOrganic ? 'Certified Organic' : 'Heirloom / Natural'),
       originCity: productData.originCity || productData.farmer?.locationName || 'Ethiopia',
       isIntercityEligible: Boolean(productData.intercityEligible),
       image:
         productData.imageUrl ||
         (productData.images && productData.images[0]?.url) ||
-        '/images/prod_tomatoes.jpg',
+        '/images/cat_vegetables.jpg',
       description: productData.description || '',
       storageNotes: 'Keep in cool, ventilated container.',
     };
@@ -294,7 +288,13 @@ export default function ProductDetailPage() {
                   <span>•</span>
                   <div className="flex items-center gap-1">
                     <MapPin className="w-3.5 h-3.5 text-[#2E7D32] dark:text-[#34D399]" />
-                    <span>{productData.distanceDisplay}</span>
+                    <span>
+                      {formatProductLocationRange({
+                        originCity: productData.originCity,
+                        distanceKm: productData.distanceKm,
+                        distanceRangeDisplay: productData.distanceRangeDisplay,
+                      })}
+                    </span>
                   </div>
                 </div>
               </div>

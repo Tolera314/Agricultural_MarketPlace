@@ -98,7 +98,6 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
           <Truck className="w-3.5 h-3.5 text-[#2E7D32] dark:text-[#34D399]" />
           <span>{t("landing.intercity.badge")}</span>
         </div>
-
         <h2 className="text-xl xs:text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#11382B] dark:text-[#E8F7EE] tracking-tight">
           {t("landing.intercity.title")}
         </h2>
@@ -172,19 +171,28 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
               <Truck className="w-3.5 h-3.5" />
               <span>{t("landing.intercity.portal")}</span>
             </Link>
+
+            {onLearnMore ? (
+              <button
+                type="button"
+                onClick={onLearnMore}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#075C3B] dark:text-[#34D399] hover:underline px-2 py-2 cursor-pointer"
+              >
+                <span>{t("landing.intercity.learnMoreEscrow")}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : null}
           </div>
         </div>
 
         {/* Right Column: Intercity Route Graphic */}
         <div className="lg:col-span-6 flex justify-center lg:justify-end mt-2 lg:mt-0">
-          <div className="relative w-full max-w-sm sm:max-w-[540px] rounded-2xl sm:rounded-3xl overflow-hidden bg-white/40 dark:bg-emerald-950/20 p-2 border border-[#E2EAE5]/60 dark:border-[#1E3A2F]">
-            <img
-              src={intercityRouteMap}
-              alt={t("landing.intercity.imgAlt")}
-              className="w-full h-auto object-contain drop-shadow-sm select-none rounded-xl sm:rounded-2xl"
-              loading="lazy"
-            />
-          </div>
+          <img
+            src={intercityRouteMap}
+            alt={t("landing.intercity.imgAlt")}
+            className="w-full max-w-md sm:max-w-[540px] h-auto object-contain select-none pointer-events-none"
+            loading="lazy"
+          />
         </div>
       </div>
 
@@ -214,7 +222,6 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
               </button>
             </div>
 
-            {/* Corridor List */}
             {loadingCorridors ? (
               <div className="py-12 text-center text-xs text-gray-500">
                 {t("landing.intercity.loading")}
@@ -294,7 +301,6 @@ export const ConnectAcrossCities: React.FC<ConnectAcrossCitiesProps> = ({
               </div>
             )}
 
-            {/* Pricing Policy Card */}
             <div className="bg-emerald-50/60 dark:bg-emerald-950/20 p-4 rounded-2xl border border-emerald-200/60 dark:border-emerald-800/40 text-xs text-emerald-950 dark:text-emerald-200 space-y-1.5">
               <div className="font-bold flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-emerald-600" />

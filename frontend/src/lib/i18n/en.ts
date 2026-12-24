@@ -115,6 +115,7 @@ export const EN_DICTIONARY = {
   "common.closeMenu": "Close menu",
   "admin.nav.dashboard": "Dashboard",
   "admin.nav.productManagement": "Product Management",
+  "admin.nav.categories": "Categories",
   "admin.nav.buyers": "Buyers",
   "admin.nav.deliveryWorkers": "Delivery Workers",
   "admin.nav.orders": "Orders",
@@ -992,6 +993,106 @@ export const EN_DICTIONARY = {
     "Click anywhere on map to adjust registered farm pickup pin",
   "onboarding.farmer.gpsDetecting":
     "Detecting real-world coordinates via device satellite fix. No manual typing needed...",
+  "legal.backHome": "Back to AgriMarket Home",
+  "legal.lastUpdated": "Last updated: {date}",
+  "legal.effectiveDate": "Effective date: {date}",
+  "legal.version": "Version {version}",
+  "legal.translationNotice":
+    "Section headings and page navigation are localized. The full authoritative legal text is currently published in English; Amharic and Afaan Oromoo translations of the full legal text are pending professional linguistic and legal review and will be published once verified.",
+  "legal.reviewNotice":
+    "This document is a working draft prepared for review by qualified Ethiopian legal counsel. It is provided for transparency and is not legal advice, nor a representation or warranty of legal compliance.",
+  "legal.tocAria": "Document table of contents",
+  "legal.tocTitle": "Contents",
+  "legal.backToTop": "Back to top",
+  "legal.backToTopAria": "Back to top of the document",
+  "legal.contactTitle": "Contact us",
+  "legal.contactPrivacyRole": "privacy questions, requests, and complaints",
+  "legal.contactSupportRole": "general support, orders, and disputes",
+  "legal.seeAlso": "See also our",
+  "legal.consentPrefix": "I have read and accept the",
+  "legal.and": "and",
+  "legal.consentVersion": "Document version {version} — effective {date}.",
+  "legal.errTermsAccept":
+    "Please review and accept the Terms of Service and Privacy Policy before continuing.",
+  "legal.readDocs": "Read the full documents:",
+  "privacy.title": "AgriMarket Privacy Policy",
+  "privacy.eyebrow": "Security & Privacy Safeguards",
+  "privacy.heading.intro": "Introduction and scope",
+  "privacy.heading.definitions": "Definitions",
+  "privacy.heading.information-collected": "Information we collect",
+  "privacy.heading.identity-contact":
+    "Personal identification and contact information",
+  "privacy.heading.farmer-kyc": "Farmer verification and KYC documents",
+  "privacy.heading.buyer-accounts": "Buyer and business account information",
+  "privacy.heading.worker-vehicle": "Delivery worker and vehicle information",
+  "privacy.heading.gps-location": "GPS coordinates and location tracking",
+  "privacy.heading.orders-transactions":
+    "Product listings, orders, and transaction records",
+  "privacy.heading.payments": "Payment information and Chapa processing",
+  "privacy.heading.communications":
+    "Communications, messages, and customer support",
+  "privacy.heading.devices-cookies":
+    "Device, browser, cookies, and technical information",
+  "privacy.heading.purposes": "Why we collect personal information",
+  "privacy.heading.use-of-information": "How we use information",
+  "privacy.heading.legal-bases":
+    "Legal bases and applicable legal requirements",
+  "privacy.heading.sharing": "How information is shared",
+  "privacy.heading.third-parties": "Third-party service providers",
+  "privacy.heading.payment-processor": "Payment processor responsibilities",
+  "privacy.heading.security": "Data storage and security",
+  "privacy.heading.retention": "Data retention and deletion",
+  "privacy.heading.rights": "User access, correction, and deletion rights",
+  "privacy.heading.location-consent":
+    "Location permission and withdrawal of consent",
+  "privacy.heading.account-closure":
+    "Account closure and consequences for stored records",
+  "privacy.heading.children": "Children's privacy",
+  "privacy.heading.cross-border": "Cross-border data transfers",
+  "privacy.heading.incidents": "Security incidents and breach response",
+  "privacy.heading.changes": "Changes to this Privacy Policy",
+  "privacy.heading.contact": "Contact and privacy complaints",
+  "terms.title": "Terms of Service",
+  "terms.eyebrow": "Platform Agreement & Standards",
+  "terms.heading.acceptance": "Introduction and acceptance",
+  "terms.heading.definitions": "Definitions",
+  "terms.heading.eligibility": "Eligibility and account registration",
+  "terms.heading.account-security": "Account accuracy and security",
+  "terms.heading.roles": "Platform roles and responsibilities",
+  "terms.heading.farmer-registration": "Farmer registration and verification",
+  "terms.heading.farmer-obligations": "Farmer obligations and product listings",
+  "terms.heading.listing-accuracy":
+    "Product descriptions, quality, quantities, and pricing",
+  "terms.heading.inventory": "Inventory and availability",
+  "terms.heading.buyer-responsibilities": "Buyer responsibilities",
+  "terms.heading.business-buyers": "Business and wholesale buyers",
+  "terms.heading.ordering": "Ordering and contract formation",
+  "terms.heading.payments-etb": "Payments and Ethiopian Birr",
+  "terms.heading.chapa": "Chapa payment processing",
+  "terms.heading.cod": "Cash-on-delivery",
+  "terms.heading.commissions": "Platform commissions and service fees",
+  "terms.heading.settlements": "Farmer settlements and payouts",
+  "terms.heading.delivery": "Delivery and logistics",
+  "terms.heading.gps-coordination": "GPS tracking and delivery coordination",
+  "terms.heading.proof-delivery": "Proof of delivery and OTP verification",
+  "terms.heading.cancellations": "Order cancellations",
+  "terms.heading.refunds": "Refunds and payment disputes",
+  "terms.heading.quality-complaints": "Product quality complaints",
+  "terms.heading.support-resolution": "Customer support and dispute resolution",
+  "terms.heading.messaging-conduct": "Messaging and user conduct",
+  "terms.heading.reviews": "Reviews and ratings",
+  "terms.heading.prohibited-use": "Fraud and prohibited activities",
+  "terms.heading.suspension": "Account restrictions and suspension",
+  "terms.heading.termination": "Account termination",
+  "terms.heading.intellectual-property": "Intellectual property",
+  "terms.heading.third-party-services": "Third-party services",
+  "terms.heading.availability": "Platform availability and maintenance",
+  "terms.heading.liability": "Limitation of liability",
+  "terms.heading.indemnification": "Indemnification",
+  "terms.heading.force-majeure": "Force majeure",
+  "terms.heading.governing-law": "Governing law and jurisdiction in Ethiopia",
+  "terms.heading.changes": "Changes to these Terms",
+  "terms.heading.contact": "Contact information",
 
   // ─── LANDING PAGE ────────────────────────────────────────────────────────────
   // Hero section
@@ -1150,6 +1251,48 @@ export const EN_DICTIONARY = {
   "landing.cta.getStarted": "Get Started",
   "landing.cta.learnMore": "Learn More",
   "landing.cta.imgAlt": "Farmer partner harvesting organic produce",
+
+  // New keys for main's Hero redesign and CommunityImpact expansion
+  // ⚠️ REVIEW: Amharic and Oromoo translations for the keys below (marked with
+  // "pending linguistic review") require professional review before production use.
+  "landing.hero.liveBadge": "Live",
+  "landing.hero.trendsTitle": "Live Market Trends",
+  "landing.hero.watchTitle": "Fresh Market Watch",
+  "landing.hero.trendsAria": "Live agricultural market price trends",
+  "landing.hero.imgAlt":
+    "Ethiopian farmer smiling with fresh agricultural produce",
+  "landing.hero.directFarmMarketplace": "Direct Farm Marketplace",
+  "landing.hero.verifiedCatalog": "Verified Harvest Catalog",
+  "landing.hero.orderSingle": "order",
+  "landing.hero.ordersMultiple": "orders",
+  "landing.shop.showAll": "Show All Categories",
+  "landing.shop.openMarketplace": "Open Marketplace Sidebar",
+  "landing.impact.badge": "About AgriMarket",
+  "landing.impact.headerTitle":
+    "Building a Transparent Agricultural Economy for Ethiopia",
+  "landing.impact.headerSubtitle":
+    "AgriMarket connects verified regional producers directly with households, retailers, and food businesses — combining real-time price visibility, secure Chapa settlements, and accountable local and inter-city delivery.",
+  "landing.impact.readMore": "Read Full About & Mission",
+  "landing.impact.p1Title": "Direct Farm-Gate Value",
+  "landing.impact.p1Desc":
+    "Farmers set transparent prices and retain stronger harvest margins by connecting directly with households, shops, and institutional buyers.",
+  "landing.impact.p2Title": "Verified Trust & Accountability",
+  "landing.impact.p2Desc":
+    "Identity checks, documented KYC onboarding, Chapa payment verification, and earned transaction reviews protect every order.",
+  "landing.impact.p3Title": "Smart Local & Inter-City Logistics",
+  "landing.impact.p3Desc":
+    "GPS-matched nearby deliveries and fixed-rate regional bulk corridors cut transit delays and reduce post-harvest spoilage.",
+  "landing.impact.aboutUs": "About Us",
+  "landing.impact.modalTitle": "AgriMarket Impact & Regional Reach",
+  "landing.impact.modalSubtitle":
+    "Live metrics from verified farmers, buyers, active listings, and regional trade hubs.",
+  "landing.impact.modalCloseAria": "Close impact dialog",
+  "landing.impact.modalClose": "Close",
+  "landing.impact.hubsTitle": "Active Ethiopian Agricultural Hubs ({count})",
+  "landing.impact.openReport": "Open Full About & Impact Report",
+  "landing.impact.farmerSingular": "farmer",
+  "landing.impact.farmerPlural": "farmers",
+  "landing.intercity.learnMoreEscrow": "Learn More About Escrow & Hubs",
 } as const;
 
 export type TranslationKey = keyof typeof EN_DICTIONARY;

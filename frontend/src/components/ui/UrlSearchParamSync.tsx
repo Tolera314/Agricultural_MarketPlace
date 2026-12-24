@@ -3,21 +3,33 @@
 import React, { Suspense, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 
-function SyncInner({ onSync }: { onSync: (value: string) => void }) {
+function SyncInner({
+  onSync,
+  paramName = 'search',
+}: {
+  onSync: (value: string) => void;
+  paramName?: string;
+}) {
   const searchParams = useSearchParams();
-  const q = searchParams?.get('search') || '';
+  const val = searchParams?.get(paramName) || '';
 
   useEffect(() => {
-    if (q) onSync(q);
-  }, [q, onSync]);
+    if (val) onSync(val);
+  }, [val, onSync]);
 
   return null;
 }
 
-export function UrlSearchParamSync({ onSync }: { onSync: (value: string) => void }) {
+export function UrlSearchParamSync({
+  onSync,
+  paramName = 'search',
+}: {
+  onSync: (value: string) => void;
+  paramName?: string;
+}) {
   return (
     <Suspense fallback={null}>
-      <SyncInner onSync={onSync} />
+      <SyncInner onSync={onSync} paramName={paramName} />
     </Suspense>
   );
 }

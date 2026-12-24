@@ -1,49 +1,42 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Tractor,
   MapPin,
-  Star,
   Search,
   ShieldCheck,
-  ArrowRight,
-  Sparkles,
-  ShoppingBag,
-  ExternalLink,
-  MessageSquare,
+  Navigation,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
-import { UserAvatar } from '@/components/ui/UserAvatar';
+import {
+  VerifiedFarmerCard,
+  VerifiedFarmerCardData,
+} from '@/components/marketplace/VerifiedFarmerCard';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
+import { useAutoLocation } from '@/hooks/useAutoLocation';
 
-interface DisplayFarmer {
-  id: string;
-  name: string;
-  farmName: string;
-  locationName: string;
-  distanceKm: number;
+interface DisplayFarmer extends VerifiedFarmerCardData {
   distanceDisplay: string;
-  rating: number;
-  reviewsCount: number;
   productsSummary: string;
-  priceRangeDisplay: string;
-  avatarUrl: string;
 }
 
 export default function FarmersDirectoryPage() {
   const router = useRouter();
   const { isCartDrawerOpen, setIsCartDrawerOpen, cart, updateQuantity, removeItem, clearCart } = useCart();
+  const autoGeo = useAutoLocation();
 
   const { user, isAuthenticated } = useAuth();
   const [farmers, setFarmers] = useState<DisplayFarmer[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCity, setSelectedCity] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,7 +47,7 @@ export default function FarmersDirectoryPage() {
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
 
-  const handleTalkWithFarmer = (farmer: DisplayFarmer, e: React.MouseEvent) => {
+  const handleTalkWithFarmer = (farmer: VerifiedFarmerCardData, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!isAuthenticated || !user) {
       setAuthRedirectUrl(`/dashboard/buyer?tab=messages&farmerId=${farmer.id}`);
@@ -78,13 +71,23 @@ export default function FarmersDirectoryPage() {
       if (res?.data && Array.isArray(res.data)) {
         const mapped: DisplayFarmer[] = res.data.map((f: any) => ({
           id: f.id,
-          name: f.name || 'Local Farmer',
-          farmName: f.farmName || f.name || 'Family Farm',
+          name: f.name || 'Verified Farmer',
+          farmName: f.farmName || f.name || 'Verified Farm',
+          isVerified: f.isVerified !== false,
           locationName: f.locationName || 'Ethiopia',
-          distanceKm: f.distanceKm ?? 0,
+          distanceKm: Number(f.distanceKm ?? 0),
           distanceDisplay: f.distanceDisplay || `${f.distanceKm ?? 0} km`,
+          distanceRangeDisplay: f.distanceRangeDisplay ?? null,
           rating: typeof f.rating === 'number' ? f.rating : 0,
-          reviewsCount: f.reviewsCount ?? 0,
+          reviewsCount: Number(f.reviewsCount ?? 0),
+          productsList: Array.isArray(f.productsList) ? f.productsList : [],
+          productThumbnails: Array.isArray(f.productThumbnails) ? f.productThumbnails : [],
+          activeProductsCount:
+            typeof f.activeProductsCount === 'number'
+              ? f.activeProductsCount
+              : Array.isArray(f.productsList)
+              ? f.productsList.length
+              : 0,
           productsSummary: f.productsSummary || (Array.isArray(f.productsList) ? f.productsList.join(', ') : 'No active listings'),
           priceRangeDisplay: f.priceRangeDisplay || 'Price unavailable',
           avatarUrl: f.avatarUrl || '',
@@ -102,36 +105,47 @@ export default function FarmersDirectoryPage() {
   };
 
   useEffect(() => {
-    loadFarmers();
-  }, []);
+    if (autoGeo.coords) {
+      const next = { lat: autoGeo.coords.latitude, lng: autoGeo.coords.longitude };
+      setCoords(next);
+      setGpsStatus('Ranked from your live GPS location');
+      void loadFarmers(next);
+      return;
+    }
+    void loadFarmers();
+  }, [autoGeo.coords]);
 
-  const handleToggleGps = () => {
+  const handleToggleGps = async () => {
     if (coords) {
       setCoords(null);
       setGpsStatus(null);
-      loadFarmers(null);
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('GPS is unavailable in this browser.');
+      void loadFarmers(null);
       return;
     }
     setGpsStatus('Locating...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        setCoords(next);
-        setGpsStatus('Ranked from your GPS location');
-        loadFarmers(next);
-      },
-      () => {
-        setGpsStatus('Location permission denied. Using default market center.');
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    const detected = await autoGeo.requestAndEnableLocation();
+    if (detected) {
+      const next = { lat: detected.latitude, lng: detected.longitude };
+      setCoords(next);
+      setGpsStatus('Ranked from your GPS location');
+      void loadFarmers(next);
+    } else {
+      setGpsStatus('Location access disabled. Please enable GPS to locate nearest farmers.');
+    }
   };
 
+  const cityCounts = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    farmers.forEach((f) => {
+      if (f.locationName) {
+        counts.set(f.locationName, (counts.get(f.locationName) || 0) + 1);
+      }
+    });
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+  }, [farmers]);
+
   const filteredFarmers = farmers.filter((f) => {
+    if (selectedCity !== 'all' && f.locationName !== selectedCity) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
     return (
@@ -167,165 +181,151 @@ export default function FarmersDirectoryPage() {
           </p>
         </div>
 
-        {/* Search Bar */}
-        <div className="bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] p-4 sm:p-5 mb-8 shadow-xs space-y-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-4 h-4 text-[#638275] dark:text-[#7A9C8D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        {/* Search & City Filter Bar */}
+        <div className="rounded-3xl md:rounded-full bg-white dark:bg-[#0B1D15] border border-[#DCE7E0] dark:border-[#183829] p-2 sm:p-2.5 mb-6 shadow-sm">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2">
+            <div className="relative flex-1 flex items-center">
+              <Search className="w-4 h-4 text-[#638275] dark:text-[#7A9C8D] absolute left-4 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search farmers by name, farm name, or produce..."
-                className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-2 focus:ring-[#2E7D32]"
+                placeholder="Search farmers by name, farm name, city, or produce..."
+                className="w-full pl-11 pr-9 py-2.5 text-xs sm:text-sm rounded-full border border-[#E5EDE4] dark:border-[#193829] bg-[#FAF8F5] dark:bg-[#091812] text-[#252B26] dark:text-[#F3FAF6] focus:outline-none focus:ring-2 focus:ring-[#075C3B] dark:focus:ring-[#10B981]"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-3 p-1 text-[#638275] hover:text-[#11382B] dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={handleToggleGps}
-              className={`px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors cursor-pointer ${
-                coords
-                  ? 'border-[#2E7D32] bg-[#E8F5E9] dark:bg-[#163327] text-[#173F35] dark:text-[#34D399]'
-                  : 'border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#FAF8F5] dark:bg-[#0B1512] text-[#173F35] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#163327]'
-              }`}
-            >
-              {coords ? 'GPS Active (Clear)' : 'Near Me (Use GPS)'}
-            </button>
-            {searchQuery && (
+            <div className="flex items-center gap-2 shrink-0">
+              {cityCounts.length > 0 && (
+                <div className="relative flex-1 md:flex-none">
+                  <MapPin className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#10B981] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={selectedCity}
+                    onChange={(e) => setSelectedCity(e.target.value)}
+                    aria-label="Filter by city"
+                    className="w-full md:w-auto appearance-none pl-9 pr-8 py-2.5 text-xs font-bold rounded-full bg-[#FAF8F5] dark:bg-[#091812] text-[#11382B] dark:text-[#E8F7EE] border border-[#DCE7E0] dark:border-[#193829] focus:outline-none focus:ring-2 focus:ring-[#075C3B] dark:focus:ring-[#10B981] cursor-pointer"
+                  >
+                    <option value="all">All Cities</option>
+                    {cityCounts.map(([city]) => (
+                      <option key={city} value={city}>
+                        {city}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#638275] dark:text-[#7A9C8D] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              )}
               <button
-                onClick={() => setSearchQuery('')}
-                className="px-3 py-2 text-xs text-[#638275] hover:text-[#11382B] dark:hover:text-white cursor-pointer"
+                type="button"
+                onClick={handleToggleGps}
+                className={`px-4 py-2.5 text-xs font-bold rounded-full inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  coords
+                    ? 'bg-[#05482E] ring-2 ring-[#10B981]/50 text-white dark:bg-[#10B981] dark:text-[#042117]'
+                    : 'bg-[#075C3B] hover:bg-[#05482E] text-white dark:bg-[#10B981] dark:hover:bg-[#059669] dark:text-[#042117]'
+                }`}
               >
-                Clear
+                <span>{coords ? 'Near Me Active' : 'Near Me'}</span>
+                <Navigation className="w-3.5 h-3.5" />
               </button>
-            )}
+            </div>
           </div>
-          {gpsStatus && <p className="text-[11px] text-[#4A675B] dark:text-[#88A89A]">{gpsStatus}</p>}
         </div>
+        {gpsStatus && <p className="text-[11px] text-[#4A675B] dark:text-[#88A89A] -mt-3 mb-5 px-2">{gpsStatus}</p>}
 
         {/* Nearest-First Ranking Indicator */}
         <div className="flex items-center justify-between text-xs text-[#638275] dark:text-[#7A9C8D] mb-5">
           <span>
-            Ranked by <strong className="font-semibold text-[#11382B] dark:text-[#EDF7F1]">Proximity (Nearest First)</strong> from your market zone
+            Showing <strong className="font-semibold text-[#11382B] dark:text-[#EDF7F1]">{filteredFarmers.length}</strong> verified producer{filteredFarmers.length === 1 ? '' : 's'} sorted <strong className="font-semibold text-[#11382B] dark:text-[#EDF7F1]">Nearest First</strong>
           </span>
-          <span className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399]">
+          <span className="flex items-center gap-1 text-[#075C3B] dark:text-[#10B981]">
             <ShieldCheck className="w-3.5 h-3.5" />
             Verified Identity &amp; Land Ownership
           </span>
         </div>
 
+        {cityCounts.length > 1 && !isLoading && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-6 scrollbar-none">
+            <button
+              type="button"
+              onClick={() => setSelectedCity('all')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                selectedCity === 'all'
+                  ? 'bg-[#075C3B] text-white dark:bg-[#10B981] dark:text-[#042117]'
+                  : 'bg-white dark:bg-[#11221C] text-[#4A675B] dark:text-[#88A89A] border border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#075C3B]/40'
+              }`}
+            >
+              All Regions ({farmers.length})
+            </button>
+            {cityCounts.map(([city, count]) => {
+              const active = selectedCity === city;
+              return (
+                <button
+                  key={city}
+                  type="button"
+                  onClick={() => setSelectedCity(city)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#075C3B] text-white dark:bg-[#10B981] dark:text-[#042117]'
+                      : 'bg-white dark:bg-[#11221C] text-[#4A675B] dark:text-[#88A89A] border border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#075C3B]/40'
+                  }`}
+                >
+                  {city} ({count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Farmers Grid */}
+        {roleNotice && (
+          <div className="mb-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-4 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+            {roleNotice}
+          </div>
+        )}
         {isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <div key={idx} className="h-52 rounded-2xl bg-slate-100 dark:bg-[#11221C] animate-pulse border border-[#E2EAE5] dark:border-[#1E3A2F]" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="h-44 rounded-2xl bg-slate-100 dark:bg-[#0C2017] animate-pulse border border-[#E2EAE5] dark:border-[#193829]" />
             ))}
           </div>
         ) : error ? (
-          <div className="text-center py-14 bg-white dark:bg-[#11221C] rounded-2xl border border-rose-200 dark:border-rose-800/50 space-y-3">
+          <div className="text-center py-14 bg-white dark:bg-[#0C2017] rounded-2xl border border-rose-200 dark:border-rose-800/50 space-y-3">
             <h3 className="font-bold text-rose-700 dark:text-rose-300 text-base">Unable to load verified farmers</h3>
             <p className="text-xs text-[#638275] dark:text-[#7A9C8D] max-w-sm mx-auto">{error}</p>
             <button
               onClick={() => loadFarmers()}
-              className="px-4 py-2 rounded-xl bg-[#2E7D32] hover:bg-[#1B5E20] text-white text-xs font-bold cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] text-xs font-bold cursor-pointer"
             >
               Retry
             </button>
           </div>
         ) : filteredFarmers.length === 0 ? (
-          <div className="text-center py-14 bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] space-y-2">
+          <div className="text-center py-14 bg-white dark:bg-[#0C2017] rounded-2xl border border-[#E2EAE5] dark:border-[#193829] space-y-2">
             <h3 className="font-bold text-[#11382B] dark:text-[#EDF7F1] text-base">No verified farmers found</h3>
             <p className="text-xs text-[#638275] dark:text-[#7A9C8D] max-w-sm mx-auto">
-              {searchQuery.trim()
-                ? 'Try clearing or adjusting your search query.'
+              {searchQuery.trim() || selectedCity !== 'all'
+                ? 'Try clearing or adjusting your search query or city filter.'
                 : 'No verified farmers are currently registered within your service area.'}
             </p>
           </div>
         ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filteredFarmers.map((farmer) => (
-            <div
+            <VerifiedFarmerCard
               key={farmer.id}
-              onClick={() => router.push(`/farmers/${farmer.id}`)}
-              className="group bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#2E7D32]/50 dark:hover:border-[#34D399]/50 hover:shadow-lg transition-all p-5 cursor-pointer flex flex-col justify-between"
-            >
-              <div>
-                {/* Farmer Info Header */}
-                <div className="flex items-start gap-4">
-                  <UserAvatar
-                    src={farmer.avatarUrl}
-                    name={farmer.name}
-                    size="lg"
-                    className="w-16 h-16 rounded-2xl shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-bold text-base text-[#11382B] dark:text-[#EDF7F1] group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399] transition-colors truncate">
-                        {farmer.farmName}
-                      </h3>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2E7D32] dark:text-[#34D399] bg-[#E8F5E9] dark:bg-[#163327] px-2 py-0.5 rounded-full shrink-0">
-                        <ShieldCheck className="w-3 h-3" />
-                        Verified
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5">
-                      Operated by {farmer.name}
-                    </p>
-
-                    <div className="flex items-center gap-3 text-xs text-[#638275] dark:text-[#7A9C8D] mt-2">
-                      <div className="flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-[#2E7D32] dark:text-[#34D399]" />
-                        <span>{farmer.distanceDisplay}</span>
-                        <span>•</span>
-                        <span>{farmer.locationName}</span>
-                      </div>
-                      <div className="flex items-center gap-1 text-[#2E7D32] dark:text-[#34D399] font-bold">
-                        <Star className={`w-3.5 h-3.5 ${farmer.reviewsCount > 0 ? 'fill-amber-400 text-amber-400' : 'text-zinc-300 dark:text-zinc-600'}`} />
-                        {farmer.reviewsCount > 0 ? (
-                          <>
-                            <span>{farmer.rating}</span>
-                            <span className="text-[#89A398] dark:text-[#5F8372] font-normal">
-                              ({farmer.reviewsCount})
-                            </span>
-                          </>
-                        ) : (
-                          <span className="text-[#89A398] dark:text-[#5F8372] font-normal">No ratings yet</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Produce Summary */}
-                <div className="mt-4 pt-4 border-t border-[#F0F5F2] dark:border-[#1E3A2F] space-y-2">
-                  <div className="text-xs">
-                    <span className="font-bold text-[#11382B] dark:text-[#EDF7F1]">Active Harvests: </span>
-                    <span className="text-[#4A675B] dark:text-[#88A89A]">{farmer.productsSummary}</span>
-                  </div>
-                  <div className="text-xs">
-                    <span className="font-bold text-[#11382B] dark:text-[#EDF7F1]">Price Range: </span>
-                    <span className="text-[#2E7D32] dark:text-[#34D399] font-semibold">{farmer.priceRangeDisplay}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Action Button Bar */}
-              <div className="mt-5 pt-3 border-t border-[#F0F5F2] dark:border-[#1E3A2F] flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={(e) => handleTalkWithFarmer(farmer, e)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#2E7D32] dark:text-[#34D399] hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200/60 dark:border-emerald-800/60 text-xs font-bold transition-all cursor-pointer shadow-2xs"
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>Talk with Farmer</span>
-                </button>
-                <div className="flex items-center gap-1 text-xs font-semibold text-[#2E7D32] dark:text-[#34D399]">
-                  <span>Explore Harvests</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-            </div>
+              farmer={farmer}
+              onCardClick={(f) => router.push(`/farmers/${f.id}`)}
+              onTalkWithFarmer={handleTalkWithFarmer}
+            />
           ))}
         </div>
         )}

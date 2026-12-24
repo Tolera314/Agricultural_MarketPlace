@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
 import { locationApi } from '../../services/locationApi';
+import { useCart } from '../../contexts/CartContext';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { extractList, unwrapResponse } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView } from '../../components/ui';
@@ -28,6 +29,8 @@ interface BrowseData {
 export default function BuyerBrowseScreen() {
   const theme = useThemeColors();
   const router = useRouter();
+  const { addItem } = useCart();
+  const autoGeo = useAutoLocationDiscovery();
   const params = useLocalSearchParams<{ category?: string }>();
   const [tab, setTab] = useState<Tab>('products');
   const [query, setQuery] = useState('');
@@ -35,7 +38,7 @@ export default function BuyerBrowseScreen() {
   const [maxPrice, setMaxPrice] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<SortOption>('distance');
-  const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
+  const gps = autoGeo.gps;
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [showMap, setShowMap] = useState(false);
   const [selectedFarmer, setSelectedFarmer] = useState<FarmerSummary | null>(null);
@@ -44,21 +47,6 @@ export default function BuyerBrowseScreen() {
   const debouncedQuery = useDebouncedValue(query, 350);
   const debouncedMin = useDebouncedValue(minPrice, 350);
   const debouncedMax = useDebouncedValue(maxPrice, 350);
-
-  useEffect(() => {
-    let active = true;
-    Location.getForegroundPermissionsAsync()
-      .then((perm) => (perm.status === 'granted' ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) : null))
-      .then((pos) => {
-        if (active && pos) {
-          setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const fetchMarketplace = useCallback(async (): Promise<BrowseData> => {
     const parsedMin = debouncedMin.trim() !== '' && Number.isFinite(Number(debouncedMin)) ? Number(debouncedMin) : undefined;
@@ -118,14 +106,7 @@ export default function BuyerBrowseScreen() {
   }
 
   const detectGps = async () => {
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-    } catch {
-      // Ignore transient GPS read error
-    }
+    await autoGeo.requestAndEnableLocation();
   };
 
   const mapMarkers: MapMarkerItem[] = [
@@ -295,7 +276,7 @@ export default function BuyerBrowseScreen() {
           data={products}
           keyExtractor={(p) => p.id}
           numColumns={2}
-          columnWrapperStyle={{ gap: Spacing.md }}
+          columnWrapperStyle={{ gap: Spacing.md, alignItems: 'flex-start' }}
           contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
           ListEmptyComponent={<EmptyState icon="leaf-outline" title="No products found" subtitle="Try a different search or category." />}
@@ -304,6 +285,26 @@ export default function BuyerBrowseScreen() {
               product={item}
               showFarmer
               onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: item.id } })}
+              onAddToCart={() => {
+                const imgs = item.images;
+                const firstImg =
+                  Array.isArray(imgs) && imgs.length > 0
+                    ? typeof imgs[0] === 'string'
+                      ? imgs[0]
+                      : imgs[0]?.url || null
+                    : item.imageUrl || null;
+                addItem(
+                  {
+                    listingId: item.id,
+                    name: item.name,
+                    unitPrice: item.pricePerUnit,
+                    unit: item.unit || 'kg',
+                    imageUrl: firstImg,
+                    farmerName: item.farmName || item.farmerName,
+                  },
+                  1
+                );
+              }}
               onFavorite={async () => {
                 try {
                   await buyerApi.toggleFavorite(item.id);

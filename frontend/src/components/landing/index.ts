@@ -1,4 +1,5 @@
 export { Hero } from './Hero';
+export { VerifiedFarmers } from './VerifiedFarmers';
 export { ShopByCategory } from './ShopByCategory';
 export { HowItWorks } from './HowItWorks';
 export { FreshAndSeasonalProducts } from './FreshAndSeasonalProducts';

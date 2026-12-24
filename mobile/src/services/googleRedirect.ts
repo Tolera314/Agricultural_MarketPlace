@@ -2,6 +2,7 @@ import type { Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import { homeRouteForRole } from '../app/index';
+import { sanitizeInternalRedirect } from '../utils/navigation';
 import type { Role } from '../types';
 
 /**
@@ -113,13 +114,8 @@ export function resolvePostGoogleRoute(
   redirect?: string | null
 ): Href {
   const safeRedirect =
-    redirect &&
-    redirect.startsWith('/') &&
-    !redirect.startsWith('//') &&
-    !redirect.includes('://') &&
-    user.role === 'BUYER' &&
-    user.onboardingStatus !== 'PENDING_ROLE'
-      ? (redirect as Href)
+    user.role === 'BUYER' && user.onboardingStatus !== 'PENDING_ROLE'
+      ? sanitizeInternalRedirect(redirect, ['/(buyer)/', '/shared/'])
       : null;
   return safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus);
 }

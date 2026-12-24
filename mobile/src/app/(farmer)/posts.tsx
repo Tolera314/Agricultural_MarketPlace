@@ -1,129 +1,145 @@
 import React, { useCallback, useState } from 'react';
 import {
   Alert,
-  FlatList,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
-import {
-  ACTIVITY_CATEGORIES,
-  FarmerPostItem,
-  socialApi,
-} from '../../services/socialApi';
+import { useToast } from '../../contexts/ToastContext';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { farmerApi } from '../../services/farmerApi';
+import { FarmerPostComment, FarmerPostItem, socialApi } from '../../services/socialApi';
+import { ActivityCategory, FarmerDashboard } from '../../types';
+import { FARMER_ACTIVITY_CATEGORIES } from '../../utils/farmerValidation';
 import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
-import { Button, Card, EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { BottomSheetModal } from '../../components/BottomSheetModal';
+import { ChipSelector } from '../../components/ChipSelector';
+import { FarmerPostComposer } from '../../components/social/FarmerPostComposer';
+import { Button, Card, EmptyState, ErrorView, Input, LoadingView, ScreenHeader } from '../../components/ui';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
-const CATEGORY_LABELS: Record<string, string> = {
-  LAND_PREPARATION: 'Land Prep',
-  PLANTING: 'Planting',
-  IRRIGATION: 'Irrigation',
-  FERTILIZING: 'Fertilizing',
-  CROP_MANAGEMENT: 'Crop Care',
-  HARVESTING: 'Harvesting',
-  PRODUCT_PREPARATION: 'Packaging',
-  PROGRESS: 'Progress',
-  GENERAL: 'General',
-};
-
-function formatDate(iso?: string) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+interface PostsPayload {
+  isVerified: boolean;
+  verificationStatus: string;
+  posts: FarmerPostItem[];
+  nextCursor: string | null;
 }
 
 export default function FarmerPostsScreen() {
-  const [text, setText] = useState('');
-  const [category, setCategory] = useState<string>('GENERAL');
-  const [image, setImage] = useState<{ uri: string; name: string; type: string } | null>(null);
-  const [posting, setPosting] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const theme = useThemeColors();
+  const router = useRouter();
+  const { showToast } = useToast();
 
-  const fetchPosts = useCallback(async (): Promise<FarmerPostItem[]> => {
-    const res = await socialApi.getMyPosts(null, 30);
-    return extractList<FarmerPostItem>(res, 'posts', 'items', 'data');
+  const [extraPosts, setExtraPosts] = useState<FarmerPostItem[]>([]);
+  const [cursorOverride, setCursorOverride] = useState<string | null | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [editTarget, setEditTarget] = useState<FarmerPostItem | null>(null);
+  const [editText, setEditText] = useState('');
+  const [editCategory, setEditCategory] = useState<ActivityCategory>('HARVESTING');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [commentsPost, setCommentsPost] = useState<FarmerPostItem | null>(null);
+  const [comments, setComments] = useState<FarmerPostComment[]>([]);
+  const [loadingComments, setLoadingComments] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+
+  const fetchPosts = useCallback(async (): Promise<PostsPayload> => {
+    const [dashRes, postsRes] = await Promise.all([
+      farmerApi.dashboard().catch(() => null),
+      socialApi.getMyPosts(undefined, 12),
+    ]);
+    const dash = unwrapResponse<FarmerDashboard>(dashRes);
+    const prof = dash?.profile;
+    const verStatus = String(prof?.verificationStatus || 'PENDING').toUpperCase();
+    const pageData = unwrapResponse<{
+      items?: FarmerPostItem[];
+      posts?: FarmerPostItem[];
+      nextCursor?: string | null;
+    }>(postsRes);
+
+    setExtraPosts([]);
+    setCursorOverride(undefined);
+
+    return {
+      isVerified: Boolean(prof?.isVerified) || verStatus === 'VERIFIED',
+      verificationStatus: verStatus,
+      posts: extractList<FarmerPostItem>(postsRes, 'items', 'posts'),
+      nextCursor: pageData?.nextCursor ?? null,
+    };
   }, []);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchPosts,
-    'Failed to load your posts.'
+    'Failed to load farm activity posts.'
   );
-  const items = data ?? [];
 
-  const resetComposer = () => {
-    setText('');
-    setImage(null);
-    setCategory('GENERAL');
-    setEditingId(null);
-  };
+  if (loading && !data) return <LoadingView label="Loading farm updates…" />;
+  if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
-  const pickImage = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert('Permission needed', 'Allow photo access to attach a post image.');
-      return;
-    }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      quality: 0.8,
-      allowsEditing: true,
-      aspect: [4, 3],
-    });
-    if (!res.canceled && res.assets[0]) {
-      const a = res.assets[0];
-      setImage({ uri: a.uri, name: a.fileName || 'post.jpg', type: a.mimeType || 'image/jpeg' });
-    }
-  };
+  const combinedMap = new Map<string, FarmerPostItem>();
+  [...(data?.posts ?? []), ...extraPosts].forEach((p) => {
+    combinedMap.set(p.id, p);
+  });
+  const posts = Array.from(combinedMap.values());
+  const nextCursor = cursorOverride !== undefined ? cursorOverride : data?.nextCursor ?? null;
 
-  const publish = async () => {
-    const content = text.trim();
-    if (!content && !image) {
-      Alert.alert('Empty post', 'Write something or attach a photo.');
-      return;
-    }
-    setPosting(true);
+  const handleLoadMore = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
     try {
-      let imageUrl: string | undefined;
-      let imagePublicId: string | undefined;
-      if (image) {
-        const up = await socialApi.uploadPostImage(image.uri, image.name, image.type);
-        const d = unwrapResponse<{ imageUrl?: string; imagePublicId?: string }>(up);
-        imageUrl = d?.imageUrl;
-        imagePublicId = d?.imagePublicId;
-      }
-      const payload = {
-        contentType: imageUrl ? ('IMAGE' as const) : ('TEXT' as const),
-        textContent: content || null,
-        imageUrl: imageUrl || null,
-        imagePublicId: imagePublicId || null,
-        activityCategory: category,
-      };
-      if (editingId) {
-        await socialApi.updatePost(editingId, payload);
-      } else {
-        await socialApi.createPost(payload);
-      }
-      resetComposer();
-      reload();
-    } catch (e: unknown) {
-      Alert.alert('Post failed', getErrorMessage(e, 'Could not publish your post.'));
+      const res = await socialApi.getMyPosts(nextCursor, 12);
+      const pageData = unwrapResponse<{ nextCursor?: string | null }>(res);
+      const more = extractList<FarmerPostItem>(res, 'items', 'posts');
+      setExtraPosts((prev) => [...prev, ...more]);
+      setCursorOverride(pageData?.nextCursor ?? null);
+    } catch (e) {
+      showToast(getErrorMessage(e, 'Could not load older posts.'), 'error');
     } finally {
-      setPosting(false);
+      setLoadingMore(false);
     }
   };
 
-  const remove = (post: FarmerPostItem) => {
-    Alert.alert('Delete post', 'Remove this activity post permanently?', [
+  const openEdit = (post: FarmerPostItem) => {
+    setEditTarget(post);
+    setEditText(post.textContent || '');
+    const cat = String(post.activityCategory || 'HARVESTING').toUpperCase() as ActivityCategory;
+    setEditCategory(
+      FARMER_ACTIVITY_CATEGORIES.some((c) => c.value === cat) ? cat : 'HARVESTING'
+    );
+  };
+
+  const saveEdit = async () => {
+    if (!editTarget) return;
+    if (editTarget.contentType === 'TEXT' && !editText.trim()) {
+      showToast('Text update cannot be empty.', 'warning');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await socialApi.updatePost(editTarget.id, {
+        activityCategory: editCategory,
+        textContent: editText.trim() || null,
+      });
+      showToast('Post updated.', 'success');
+      setEditTarget(null);
+      reload();
+    } catch (e) {
+      showToast(getErrorMessage(e, 'Could not update post.'), 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const confirmDelete = (post: FarmerPostItem) => {
+    Alert.alert('Delete post?', 'This removes the farm update permanently.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -131,181 +147,291 @@ export default function FarmerPostsScreen() {
         onPress: async () => {
           try {
             await socialApi.deletePost(post.id);
+            showToast('Post deleted.', 'success');
             reload();
-          } catch (e: unknown) {
-            Alert.alert('Delete failed', getErrorMessage(e, 'Could not delete post.'));
+          } catch (e) {
+            showToast(getErrorMessage(e, 'Could not delete post.'), 'error');
           }
         },
       },
     ]);
   };
 
-  const startEdit = (post: FarmerPostItem) => {
-    setEditingId(post.id);
-    setText(post.textContent || '');
-    setCategory(post.activityCategory || 'GENERAL');
-    setImage(null);
+  const openComments = async (post: FarmerPostItem) => {
+    setCommentsPost(post);
+    setReplyText('');
+    setComments([]);
+    setLoadingComments(true);
+    try {
+      const res = await socialApi.getPostComments(post.id, 30);
+      setComments(extractList<FarmerPostComment>(res, 'items', 'comments'));
+    } catch (e) {
+      showToast(getErrorMessage(e, 'Could not load comments.'), 'error');
+    } finally {
+      setLoadingComments(false);
+    }
   };
 
-  if (loading && !data) return <LoadingView label="Loading posts…" />;
-  if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
+  const submitComment = async () => {
+    if (!commentsPost || !replyText.trim() || sendingReply) return;
+    setSendingReply(true);
+    try {
+      const res = await socialApi.createPostComment(commentsPost.id, replyText.trim());
+      const createdPayload = unwrapResponse<{ comment?: FarmerPostComment } & Partial<FarmerPostComment>>(res);
+      const created =
+        createdPayload?.comment ??
+        (createdPayload?.id ? (createdPayload as FarmerPostComment) : null);
+      if (created) {
+        setComments((prev) => [...prev, created]);
+      } else {
+        const refreshed = await socialApi.getPostComments(commentsPost.id, 30);
+        setComments(extractList<FarmerPostComment>(refreshed, 'items', 'comments'));
+      }
+      setReplyText('');
+      reload();
+    } catch (e) {
+      showToast(getErrorMessage(e, 'Could not send reply.'), 'error');
+    } finally {
+      setSendingReply(false);
+    }
+  };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <FlatList
-        style={styles.screen}
-        contentContainerStyle={styles.content}
-        data={items}
-        keyExtractor={(p) => p.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
-        ListHeaderComponent={
-          <View>
-            <ScreenHeader
-              title="Farm Activity Posts"
-              subtitle="Share harvest progress and farm updates with buyers"
-            />
-            <Card>
-              <Text style={styles.composerTitle}>{editingId ? 'Edit post' : 'New post'}</Text>
-              <TextInput
-                style={styles.composerInput}
-                placeholder="e.g. Harvesting 2 tons of maize today…"
-                placeholderTextColor={Colors.textMuted}
-                value={text}
-                onChangeText={setText}
-                multiline
-              />
-              {image ? (
-                <View style={styles.imageWrap}>
-                  <Image source={{ uri: image.uri }} style={styles.imagePreview} />
-                  <TouchableOpacity style={styles.removeImage} onPress={() => setImage(null)}>
-                    <Ionicons name="close-circle" size={22} color={Colors.danger} />
-                  </TouchableOpacity>
+    <ScrollView
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
+      }
+    >
+      <ScreenHeader
+        title="Farm Activity Posts"
+        subtitle="Publish harvest updates visible on your public profile"
+        right={
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={[styles.backBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          >
+            <Ionicons name="arrow-back" size={18} color={theme.text} />
+          </TouchableOpacity>
+        }
+      />
+
+      <FarmerPostComposer
+        isVerified={Boolean(data?.isVerified)}
+        verificationStatus={data?.verificationStatus}
+        onPostPublished={() => reload()}
+      />
+
+      <Text style={[styles.sectionTitle, { color: theme.text }]}>
+        Published Updates ({posts.length})
+      </Text>
+
+      {posts.length === 0 ? (
+        <EmptyState
+          icon="leaf-outline"
+          title="No farm updates yet"
+          subtitle="Share your first harvesting, planting, or crop progress post above."
+        />
+      ) : (
+        <View style={styles.listGap}>
+          {posts.map((post) => {
+            const likes = post.likeCount ?? post.likesCount ?? 0;
+            const commentCnt = post.commentCount ?? post.commentsCount ?? 0;
+            const categoryLabel = post.activityCategory
+              ? String(post.activityCategory).replace(/_/g, ' ')
+              : 'FARM UPDATE';
+
+            return (
+              <Card key={post.id} style={styles.postCard}>
+                <View style={styles.postHead}>
+                  <View style={[styles.stagePill, { backgroundColor: theme.primaryTint }]}>
+                    <Text style={[styles.stageText, { color: theme.primary }]}>
+                      {categoryLabel}
+                    </Text>
+                  </View>
+                  <Text style={[styles.dateText, { color: theme.textMuted }]}>
+                    {new Date(post.createdAt).toLocaleDateString()}
+                  </Text>
                 </View>
-              ) : (
-                <TouchableOpacity style={styles.attachBtn} onPress={pickImage}>
-                  <Ionicons name="image-outline" size={16} color={Colors.primary} />
-                  <Text style={styles.attachText}>Attach photo</Text>
-                </TouchableOpacity>
-              )}
-              <View style={styles.chipRow}>
-                {ACTIVITY_CATEGORIES.map((c) => (
+
+                {post.textContent ? (
+                  <Text style={[styles.bodyText, { color: theme.text }]}>{post.textContent}</Text>
+                ) : null}
+
+                {post.imageUrl ? (
+                  <Image
+                    source={{ uri: post.imageUrl }}
+                    style={[styles.postImage, { backgroundColor: theme.surfaceAlt }]}
+                    contentFit="cover"
+                  />
+                ) : null}
+
+                <View style={[styles.actionsRow, { borderTopColor: theme.border }]}>
                   <TouchableOpacity
-                    key={c}
-                    style={[styles.chip, category === c && styles.chipActive]}
-                    onPress={() => setCategory(c)}
+                    style={styles.statAction}
+                    onPress={async () => {
+                      await socialApi.togglePostLike(post.id).catch(() => {});
+                      reload();
+                    }}
                   >
-                    <Text style={[styles.chipText, category === c && styles.chipTextActive]}>
-                      {CATEGORY_LABELS[c] || c}
+                    <Ionicons
+                      name={post.viewerHasLiked || post.likedByMe ? 'heart' : 'heart-outline'}
+                      size={16}
+                      color={theme.primary}
+                    />
+                    <Text style={[styles.statText, { color: theme.textSecondary }]}>{likes}</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.statAction}
+                    onPress={() => void openComments(post)}
+                  >
+                    <Ionicons name="chatbubble-outline" size={15} color={theme.primary} />
+                    <Text style={[styles.statText, { color: theme.textSecondary }]}>
+                      {commentCnt} Comments
                     </Text>
                   </TouchableOpacity>
-                ))}
-              </View>
-              <View style={styles.composerActions}>
-                {editingId ? (
-                  <Button title="Cancel" variant="outline" onPress={resetComposer} style={styles.actionBtn} />
-                ) : null}
-                <Button
-                  title={editingId ? 'Save Changes' : 'Publish'}
-                  onPress={publish}
-                  loading={posting}
-                  icon={editingId ? 'checkmark' : 'paper-plane-outline'}
-                  style={styles.actionBtn}
-                />
-              </View>
-            </Card>
-          </View>
-        }
-        ListEmptyComponent={
-          <EmptyState
-            icon="leaf-outline"
-            title="No posts yet"
-            subtitle="Share your first farm activity update to build buyer trust."
+
+                  <View style={{ flex: 1 }} />
+
+                  <TouchableOpacity onPress={() => openEdit(post)} style={styles.iconAction}>
+                    <Ionicons name="create-outline" size={17} color={theme.text} />
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => confirmDelete(post)} style={styles.iconAction}>
+                    <Ionicons name="trash-outline" size={17} color={theme.danger} />
+                  </TouchableOpacity>
+                </View>
+              </Card>
+            );
+          })}
+
+          {nextCursor ? (
+            <Button
+              title={loadingMore ? 'Loading…' : 'Load Older Posts'}
+              variant="outline"
+              loading={loadingMore}
+              onPress={() => void handleLoadMore()}
+            />
+          ) : null}
+        </View>
+      )}
+
+      <BottomSheetModal
+        visible={Boolean(editTarget)}
+        title="Edit Farm Post"
+        onClose={() => setEditTarget(null)}
+        footer={
+          <Button
+            title={savingEdit ? 'Saving…' : 'Save Changes'}
+            loading={savingEdit}
+            onPress={() => void saveEdit()}
           />
         }
-        renderItem={({ item }) => (
-          <Card>
-            <View style={styles.postHeader}>
-              <View style={{ flex: 1 }}>
-                {item.activityCategory ? (
-                  <Text style={styles.category}>{CATEGORY_LABELS[item.activityCategory] || item.activityCategory}</Text>
-                ) : null}
-                <Text style={styles.postDate}>{formatDate(item.createdAt)}</Text>
-              </View>
-              <View style={styles.engageRow}>
-                <Ionicons name="heart-outline" size={14} color={Colors.textMuted} />
-                <Text style={styles.engageText}>{item.likesCount ?? 0}</Text>
-                <Ionicons name="chatbubble-outline" size={14} color={Colors.textMuted} style={{ marginLeft: 8 }} />
-                <Text style={styles.engageText}>{item.commentsCount ?? 0}</Text>
-              </View>
+      >
+        <Text style={[styles.label, { color: theme.text }]}>Activity Stage</Text>
+        <ChipSelector
+          options={FARMER_ACTIVITY_CATEGORIES}
+          value={editCategory}
+          onChange={setEditCategory}
+          horizontal
+        />
+        <Input
+          label="Caption / Update"
+          value={editText}
+          onChangeText={setEditText}
+          multiline
+          numberOfLines={4}
+          maxLength={1500}
+          style={{ minHeight: 88, textAlignVertical: 'top' }}
+        />
+      </BottomSheetModal>
+
+      <BottomSheetModal
+        visible={Boolean(commentsPost)}
+        title="Post Comments"
+        subtitle={commentsPost?.textContent?.slice(0, 50) || undefined}
+        onClose={() => setCommentsPost(null)}
+        footer={
+          <View style={styles.replyRow}>
+            <View style={{ flex: 1 }}>
+              <Input
+                placeholder="Write a reply to buyers…"
+                value={replyText}
+                onChangeText={setReplyText}
+                style={{ marginBottom: 0 }}
+              />
             </View>
-            {item.imageUrl ? <Image source={{ uri: item.imageUrl }} style={styles.postImage} /> : null}
-            {item.textContent ? <Text style={styles.postText}>{item.textContent}</Text> : null}
-            <View style={styles.postActions}>
-              <TouchableOpacity onPress={() => startEdit(item)}>
-                <Text style={styles.actionLink}>Edit</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => remove(item)}>
-                <Text style={[styles.actionLink, { color: Colors.danger }]}>Delete</Text>
-              </TouchableOpacity>
-            </View>
-          </Card>
+            <Button
+              title={sendingReply ? '…' : 'Reply'}
+              loading={sendingReply}
+              disabled={!replyText.trim() || sendingReply}
+              onPress={() => void submitComment()}
+            />
+          </View>
+        }
+      >
+        {loadingComments ? (
+          <Text style={[styles.muted, { color: theme.textSecondary }]}>Loading comments…</Text>
+        ) : comments.length === 0 ? (
+          <Text style={[styles.muted, { color: theme.textMuted }]}>No comments yet.</Text>
+        ) : (
+          <View style={styles.commentsList}>
+            {comments.map((c) => (
+              <View
+                key={c.id}
+                style={[styles.commentRow, { backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}
+              >
+                <Text style={[styles.commentAuthor, { color: theme.text }]}>
+                  {c.author?.fullName || 'User'}
+                </Text>
+                <Text style={[styles.commentText, { color: theme.textSecondary }]}>{c.content}</Text>
+              </View>
+            ))}
+          </View>
         )}
-      />
-    </KeyboardAvoidingView>
+      </BottomSheetModal>
+
+      <View style={{ height: 100 }} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.md, paddingBottom: Spacing.xl, gap: Spacing.md, flexGrow: 1 },
-  composerTitle: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.text, marginBottom: Spacing.sm },
-  composerInput: {
+  screen: { flex: 1 },
+  content: { padding: Spacing.lg },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radius.sm,
-    padding: Spacing.sm,
-    fontSize: FontSize.sm,
-    color: Colors.text,
-    minHeight: 80,
-    textAlignVertical: 'top',
-    marginBottom: Spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  imageWrap: { marginBottom: Spacing.sm, alignSelf: 'flex-start' },
-  imagePreview: { width: 120, height: 90, borderRadius: Radius.sm },
-  removeImage: { position: 'absolute', top: -8, right: -8, backgroundColor: Colors.surface, borderRadius: 12 },
-  attachBtn: {
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', marginTop: Spacing.lg, marginBottom: Spacing.sm },
+  listGap: { gap: Spacing.md },
+  postCard: { gap: Spacing.sm },
+  postHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  stagePill: { borderRadius: Radius.full, paddingHorizontal: 10, paddingVertical: 4 },
+  stageText: { fontSize: 10, fontWeight: '800', textTransform: 'uppercase' },
+  dateText: { fontSize: FontSize.xs },
+  bodyText: { fontSize: FontSize.sm, lineHeight: 20 },
+  postImage: { width: '100%', height: 190, borderRadius: Radius.lg },
+  actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radius.sm,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
-    marginBottom: Spacing.sm,
+    gap: Spacing.md,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
   },
-  attachText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: Spacing.sm },
-  chip: {
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 999,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-  },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.xs, color: Colors.textMuted, fontWeight: '600' },
-  chipTextActive: { color: '#fff' },
-  composerActions: { flexDirection: 'row', gap: Spacing.sm, justifyContent: 'flex-end' },
-  actionBtn: { flex: 1 },
-  postHeader: { flexDirection: 'row', alignItems: 'center' },
-  category: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary, textTransform: 'uppercase' },
-  postDate: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
-  engageRow: { flexDirection: 'row', alignItems: 'center' },
-  engageText: { fontSize: FontSize.xs, color: Colors.textMuted, marginLeft: 3 },
-  postImage: { width: '100%', height: 180, borderRadius: Radius.sm, marginTop: Spacing.sm },
-  postText: { fontSize: FontSize.sm, color: Colors.text, marginTop: Spacing.sm, lineHeight: 21 },
-  postActions: { flexDirection: 'row', gap: Spacing.lg, marginTop: Spacing.sm, justifyContent: 'flex-end' },
-  actionLink: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
+  statAction: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statText: { fontSize: FontSize.xs, fontWeight: '700' },
+  iconAction: { padding: 4 },
+  label: { fontSize: FontSize.sm, fontWeight: '600' },
+  muted: { fontSize: FontSize.xs },
+  commentsList: { gap: Spacing.xs },
+  commentRow: { borderWidth: 1, borderRadius: Radius.lg, padding: Spacing.md, gap: 2 },
+  commentAuthor: { fontSize: FontSize.xs, fontWeight: '800' },
+  commentText: { fontSize: FontSize.xs, lineHeight: 17 },
+  replyRow: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.sm },
 });

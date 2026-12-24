@@ -55,7 +55,8 @@ router.get('/notifications', getNotifications);
 router.patch('/notifications/:id/read', markWorkerNotificationRead);
 router.post('/support', submitWorkerSupportTicket);
 
-// Operational Dispatch action
-router.post('/dispatch/:orderId', dispatchOrderAction);
+// Operational Dispatch action — administrative only; delivery workers must never
+// self-dispatch orders (enforced here in addition to the service-level payment gate).
+router.post('/dispatch/:orderId', requireRole('ADMIN', 'SUPERADMIN'), dispatchOrderAction);
 
 export default router;

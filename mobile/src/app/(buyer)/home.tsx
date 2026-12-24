@@ -1,21 +1,30 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
+import { useToast } from '../../contexts/ToastContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
+import { useReducedMotion } from '../../utils/motion';
 import { extractList, unwrapResponse } from '../../utils/format';
 import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { BuyerDashboard, CategoryItem, FarmerSummary, Order, ProductListing } from '../../types';
 
-const FALLBACK_CATEGORIES: { label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+interface CategoryChipData {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  image?: string | null;
+}
+
+const FALLBACK_CATEGORIES: CategoryChipData[] = [
   { label: 'Vegetables', icon: 'nutrition-outline' },
   { label: 'Fruits', icon: 'flower-outline' },
   { label: 'Grains', icon: 'grid-outline' },
@@ -39,7 +48,7 @@ interface HomeData {
   farmers: FarmerSummary[];
   products: ProductListing[];
   orders: Order[];
-  categories: { label: string; icon: keyof typeof Ionicons.glyphMap }[];
+  categories: CategoryChipData[];
 }
 
 function timeGreeting(): string {
@@ -50,55 +59,95 @@ function timeGreeting(): string {
 }
 
 export default function BuyerHomeScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+  const { showToast } = useToast();
   const { user } = useAuth();
-  const { count: cartCount } = useCart();
-  const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
-  const radiusKm = 10;
+  const { count: cartCount, addItem } = useCart();
+  const autoGeo = useAutoLocationDiscovery();
+  const gps = autoGeo.gps;
+  const [cartScale] = useState(() => new Animated.Value(1));
+  const prevCartCountRef = useRef(cartCount);
 
   useEffect(() => {
-    let active = true;
-    Location.getForegroundPermissionsAsync()
-      .then((perm) =>
-        perm.status === 'granted'
-          ? Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-          : null
-      )
-      .then((pos) => {
-        if (active && pos) {
-          setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+    if (
+      cartCount > prevCartCountRef.current &&
+      !reducedMotion &&
+      typeof Animated?.sequence === 'function'
+    ) {
+      Animated.sequence([
+        Animated.spring(cartScale, {
+          toValue: 1.28,
+          useNativeDriver: true,
+          friction: 4,
+          tension: 180,
+        }),
+        Animated.spring(cartScale, {
+          toValue: 1,
+          useNativeDriver: true,
+          friction: 6,
+          tension: 140,
+        }),
+      ]).start();
+    }
+    prevCartCountRef.current = cartCount;
+  }, [cartCount, cartScale, reducedMotion]);
 
   const fetchHome = useCallback(async (): Promise<HomeData> => {
     const [d, f, p, o, c] = await Promise.all([
       user ? buyerApi.dashboard(gps?.latitude, gps?.longitude).catch(() => null) : Promise.resolve(null),
-      buyerApi.farmers(gps?.latitude, gps?.longitude, gps ? radiusKm : undefined).catch(() => null),
-      buyerApi.products({ limit: 10 }).catch(() => null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude).catch(() => null),
+      buyerApi
+        .products({
+          limit: 10,
+          lat: gps?.latitude,
+          lng: gps?.longitude,
+          sortBy: 'distance',
+        })
+        .catch(() => null),
       user ? buyerApi.orders().catch(() => null) : Promise.resolve(null),
       buyerApi.categories().catch(() => null),
     ]);
-    const rawCats = extractList<CategoryItem | string>(c, 'categories')
-      .map((item) => (typeof item === 'string' ? item : item.name))
-      .filter((name) => Boolean(name) && name.toLowerCase() !== 'all');
-    const categories =
-      rawCats.length > 0
-        ? rawCats.map((label) => ({ label, icon: iconForCategory(label) }))
+    const dashData = unwrapResponse<BuyerDashboard>(d);
+    const catList = extractList<CategoryItem | string>(c, 'categories')
+      .filter((item) => {
+        const label = typeof item === 'string' ? item : item.name;
+        return Boolean(label) && label.toLowerCase() !== 'all';
+      });
+    const popularByName = new Map<string, string | null>();
+    const popularList = (dashData as { popularCategories?: CategoryItem[] } | null)?.popularCategories;
+    if (Array.isArray(popularList)) {
+      popularList.forEach((pc) => {
+        if (pc?.name && pc?.image) {
+          popularByName.set(pc.name.toLowerCase(), pc.image);
+        }
+      });
+    }
+    const categories: CategoryChipData[] =
+      catList.length > 0
+        ? catList.map((item) => {
+            const label = typeof item === 'string' ? item : item.name;
+            const img =
+              (typeof item !== 'string' ? item.image : null) ??
+              popularByName.get(label.toLowerCase()) ??
+              null;
+            return {
+              label,
+              icon: iconForCategory(label),
+              image: img && /^https?:\/\//i.test(img) ? img : null,
+            };
+          })
         : FALLBACK_CATEGORIES;
     return {
-      dash: unwrapResponse<BuyerDashboard>(d),
+      dash: dashData,
       farmers: extractList<FarmerSummary>(f, 'farmers'),
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
       categories,
     };
-  }, [user, gps, radiusKm]);
+  }, [user, gps]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,
@@ -106,14 +155,34 @@ export default function BuyerHomeScreen() {
   );
 
   const detectNearbyGps = async () => {
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') return;
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setGps({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
-    } catch {
-      // Keep default catalog browse when GPS is declined.
+    const coords = await autoGeo.requestAndEnableLocation();
+    if (coords) {
+      showToast('GPS updated to find nearest farmers.', 'success', 2200);
+    } else if (autoGeo.errorMessage) {
+      showToast(autoGeo.errorMessage, 'warning', 2800);
     }
+  };
+
+  const handleQuickAddToCart = (p: ProductListing) => {
+    const imgs = p.images;
+    const firstImg =
+      Array.isArray(imgs) && imgs.length > 0
+        ? typeof imgs[0] === 'string'
+          ? imgs[0]
+          : imgs[0]?.url || null
+        : p.imageUrl || null;
+    addItem(
+      {
+        listingId: p.id,
+        name: p.name,
+        unitPrice: p.pricePerUnit,
+        unit: p.unit || 'kg',
+        imageUrl: firstImg,
+        farmerName: p.farmName || p.farmerName,
+      },
+      1
+    );
+    showToast(`Added ${p.name} to cart`, 'success', 2200);
   };
 
   if (loading && !data) return <DashboardSkeleton />;
@@ -133,37 +202,54 @@ export default function BuyerHomeScreen() {
 
   return (
     <ScrollView
-      style={styles.screen}
+      style={[styles.screen, { backgroundColor: theme.background }]}
       contentContainerStyle={[
         styles.content,
         { paddingTop: Math.max(insets.top + Spacing.sm, Spacing.lg) },
       ]}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
     >
       <View style={styles.headerRow}>
         <Avatar uri={user?.avatarUrl} name={user?.fullName || 'Guest'} size={44} />
         <View style={{ flex: 1, marginLeft: Spacing.md }}>
-          <Text style={styles.greeting}>
+          <Text style={[styles.greeting, { color: theme.text }]}>
             {user ? `Hello, ${user.fullName?.split(' ')[0] || 'Buyer'}` : `${timeGreeting()}, Guest`}
           </Text>
-          <TouchableOpacity onPress={detectNearbyGps} style={styles.locPill} activeOpacity={0.8}>
-            <Ionicons name="location" size={12} color={gps ? Colors.success : Colors.primary} />
-            <Text style={styles.locPillText}>{gps ? 'GPS Active · Near You' : 'Enable GPS Nearby'}</Text>
+          <TouchableOpacity
+            onPress={() => (gps ? router.push('/shared/farmers') : void detectNearbyGps())}
+            style={styles.locPill}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="location" size={12} color={gps ? theme.success : theme.primary} />
+            <Text style={[styles.locPillText, { color: theme.textSecondary }]}>
+              {gps ? 'GPS Active · Near You' : 'Enable GPS Nearby'}
+            </Text>
           </TouchableOpacity>
         </View>
         <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/(buyer)/cart')}>
-            <Ionicons name="cart-outline" size={20} color={Colors.text} />
+          <TouchableOpacity
+            style={[styles.iconBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => router.push('/(buyer)/cart')}
+          >
+            <Ionicons name="cart-outline" size={20} color={theme.text} />
             {cartCount > 0 ? (
-              <View style={styles.cartBadge}>
+              <Animated.View
+                style={[
+                  styles.cartBadge,
+                  { backgroundColor: theme.danger, transform: [{ scale: cartScale }] },
+                ]}
+              >
                 <Text style={styles.cartBadgeText}>{cartCount}</Text>
-              </View>
+              </Animated.View>
             ) : null}
           </TouchableOpacity>
           {user ? (
-            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
-              <Ionicons name="notifications-outline" size={20} color={Colors.text} />
-              {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+            <TouchableOpacity
+              style={[styles.iconBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              onPress={() => router.push('/shared/notifications')}
+            >
+              <Ionicons name="notifications-outline" size={20} color={theme.text} />
+              {unreadCount > 0 ? <View style={[styles.unreadDot, { backgroundColor: theme.danger }]} /> : null}
             </TouchableOpacity>
           ) : (
             <TouchableOpacity
@@ -171,7 +257,7 @@ export default function BuyerHomeScreen() {
                 paddingHorizontal: Spacing.md,
                 paddingVertical: 8,
                 borderRadius: Radius.full,
-                backgroundColor: Colors.primary,
+                backgroundColor: theme.primary,
               }}
               onPress={() => router.push('/(auth)/login')}
             >
@@ -181,10 +267,14 @@ export default function BuyerHomeScreen() {
         </View>
       </View>
 
-      <TouchableOpacity style={styles.searchBar} onPress={() => router.push('/(buyer)/browse')} activeOpacity={0.85}>
-        <Ionicons name="search" size={17} color={Colors.textMuted} />
-        <Text style={styles.searchText}>Search fresh produce, farmers, categories…</Text>
-        <Ionicons name="options-outline" size={16} color={Colors.primary} />
+      <TouchableOpacity
+        style={[styles.searchBar, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        onPress={() => router.push('/(buyer)/browse')}
+        activeOpacity={0.85}
+      >
+        <Ionicons name="search" size={17} color={theme.textMuted} />
+        <Text style={[styles.searchText, { color: theme.textMuted }]}>Search fresh produce, farmers, categories…</Text>
+        <Ionicons name="options-outline" size={16} color={theme.primary} />
       </TouchableOpacity>
 
       <View style={styles.heroCard}>
@@ -213,11 +303,19 @@ export default function BuyerHomeScreen() {
         {categoryList.map((c) => (
           <TouchableOpacity
             key={c.label}
-            style={styles.catChip}
+            style={[styles.catChip, { backgroundColor: theme.surface, borderColor: theme.border }]}
             onPress={() => router.push({ pathname: '/(buyer)/browse', params: { category: c.label } })}
           >
-            <Ionicons name={c.icon} size={17} color={Colors.primary} />
-            <Text style={styles.catText}>{c.label}</Text>
+            {c.image ? (
+              <Image
+                source={{ uri: c.image }}
+                style={{ width: 22, height: 22, borderRadius: 11 }}
+                contentFit="cover"
+              />
+            ) : (
+              <Ionicons name={c.icon} size={17} color={theme.primary} />
+            )}
+            <Text style={[styles.catText, { color: theme.text }]}>{c.label}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
@@ -255,19 +353,46 @@ export default function BuyerHomeScreen() {
         </TouchableOpacity>
       ) : null}
 
+      <TouchableOpacity
+        style={[
+          styles.mapPreviewCard,
+          { backgroundColor: theme.surface, borderColor: theme.border },
+        ]}
+        activeOpacity={0.85}
+        onPress={() => router.push('/shared/farmers')}
+      >
+        <View style={[styles.mapPreviewBadge, { backgroundColor: theme.primaryTint }]}>
+          <Ionicons name="map-outline" size={20} color={theme.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.mapPreviewTitle, { color: theme.text }]}>
+            Nearby Farmers Map Preview
+          </Text>
+          <Text style={[styles.mapPreviewSub, { color: theme.textSecondary }]}>
+            {farmers.length > 0
+              ? `${farmers.length} verified producer${farmers.length === 1 ? '' : 's'} mapped near ${gps ? 'your GPS location' : 'Ethiopia hubs'}`
+              : 'Inspect regional growers, farm-gate distances & direct chat'}
+          </Text>
+        </View>
+        <View style={[styles.mapPreviewCta, { backgroundColor: theme.primaryTint }]}>
+          <Text style={[styles.mapPreviewCtaText, { color: theme.primary }]}>Open Map</Text>
+          <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+        </View>
+      </TouchableOpacity>
+
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Farmers Near You</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Farmers Near You</Text>
         <View style={styles.sectionActions}>
           <TouchableOpacity onPress={detectNearbyGps}>
-            <Text style={styles.seeAll}>{gps ? 'Refresh GPS' : 'Use GPS'}</Text>
+            <Text style={[styles.seeAll, { color: theme.primary }]}>{gps ? 'Refresh GPS' : 'Use GPS'}</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/shared/farmers')}>
-            <Text style={styles.seeAll}>Map & All</Text>
+            <Text style={[styles.seeAll, { color: theme.primary }]}>Map & All</Text>
           </TouchableOpacity>
         </View>
       </View>
       {farmers.length === 0 ? (
-        <Text style={styles.muted}>No verified farmers in your area yet.</Text>
+        <Text style={[styles.muted, { color: theme.textMuted }]}>No verified farmers in your area yet.</Text>
       ) : (
         <View style={{ gap: Spacing.sm }}>
           {farmers.slice(0, 4).map((f) => {
@@ -291,18 +416,23 @@ export default function BuyerHomeScreen() {
       )}
 
       <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
-        <Text style={styles.sectionTitle}>Fresh This Week</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Fresh This Week</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/browse')}>
-          <Text style={styles.seeAll}>Browse all</Text>
+          <Text style={[styles.seeAll, { color: theme.primary }]}>Browse all</Text>
         </TouchableOpacity>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.sm }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: Spacing.md, paddingBottom: Spacing.sm, alignItems: 'flex-start' }}
+      >
         {products.slice(0, 10).map((p) => (
           <ProductCard
             key={p.id}
             product={p}
             showFarmer
             onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: p.id } })}
+            onAddToCart={() => handleQuickAddToCart(p)}
             onFavorite={async () => {
               try {
                 await buyerApi.toggleFavorite(p.id);
@@ -314,15 +444,15 @@ export default function BuyerHomeScreen() {
       </ScrollView>
 
       <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
-        <Text style={styles.sectionTitle}>Recent Orders</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Orders</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/orders')}>
-          <Text style={styles.seeAll}>See all</Text>
+          <Text style={[styles.seeAll, { color: theme.primary }]}>See all</Text>
         </TouchableOpacity>
       </View>
       {orders.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Ionicons name="bag-handle-outline" size={26} color={Colors.textMuted} />
-          <Text style={styles.muted}>No orders yet — explore harvests from the Market tab.</Text>
+        <View style={[styles.emptyCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Ionicons name="bag-handle-outline" size={26} color={theme.textMuted} />
+          <Text style={[styles.muted, { color: theme.textMuted }]}>No orders yet — explore harvests from the Market tab.</Text>
         </View>
       ) : (
         <View style={{ gap: Spacing.sm }}>
@@ -452,6 +582,33 @@ const styles = StyleSheet.create({
   },
   catText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text },
   statsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
+  mapPreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  mapPreviewBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mapPreviewTitle: { fontSize: FontSize.sm, fontWeight: '800' },
+  mapPreviewSub: { fontSize: FontSize.xs, marginTop: 2, lineHeight: 16 },
+  mapPreviewCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+  },
+  mapPreviewCtaText: { fontSize: FontSize.xs, fontWeight: '800' },
   trackSpotlight: {
     flexDirection: 'row',
     alignItems: 'center',

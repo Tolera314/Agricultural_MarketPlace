@@ -1,12 +1,14 @@
-import React, { useCallback } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect } from 'react';
+import { AppState, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { messageApi } from '../services/messageApi';
+import { subscribeChatEvents } from '../services/socketClient';
 import { useAsyncResource } from '../hooks/useAsyncResource';
 import { extractList } from '../utils/format';
+import { AnimatedPressable } from './AnimatedPressable';
 import { Avatar, EmptyState, ErrorView, LoadingView, ScreenHeader } from './ui';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { Conversation } from '../types';
 
 export function ConversationListView({
@@ -18,6 +20,7 @@ export function ConversationListView({
   emptySubtitle: string;
   fallbackName?: string;
 }) {
+  const theme = useThemeColors();
   const router = useRouter();
   const fetchConversations = useCallback(async (): Promise<Conversation[]> => {
     const res = await messageApi.conversations();
@@ -28,13 +31,31 @@ export function ConversationListView({
     fetchConversations,
     'Failed to load conversations.'
   );
+
+  useEffect(() => {
+    const unsub = subscribeChatEvents({
+      onConversationUpdated: () => refresh(),
+      onReconnect: () => refresh(),
+    });
+    const appSub =
+      typeof AppState?.addEventListener === 'function'
+        ? AppState.addEventListener('change', (next) => {
+            if (next === 'active') refresh();
+          })
+        : undefined;
+    return () => {
+      unsub();
+      appSub?.remove();
+    };
+  }, [refresh]);
+
   const items = data ?? [];
 
   if (loading && !data) return <LoadingView label="Loading messages…" />;
   if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="Messages" subtitle={subtitle} />
       </View>
@@ -43,7 +64,7 @@ export function ConversationListView({
         keyExtractor={(c) => c.id}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
         }
         ListEmptyComponent={
           <EmptyState icon="chatbubbles-outline" title="No conversations" subtitle={emptySubtitle} />
@@ -58,27 +79,27 @@ export function ConversationListView({
             fallbackName;
           const preview = item.lastMessageText || item.lastMessage || 'No messages yet';
           return (
-            <TouchableOpacity
-              style={styles.row}
+            <AnimatedPressable
+              style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.border }]}
               onPress={() =>
                 router.push({ pathname: '/shared/messages/[id]', params: { id: item.id } })
               }
             >
               <Avatar uri={item.partnerAvatarUrl} name={name} size={44} />
               <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                <Text style={styles.name}>{name}</Text>
-                <Text style={styles.preview} numberOfLines={1}>
+                <Text style={[styles.name, { color: theme.text }]}>{name}</Text>
+                <Text style={[styles.preview, { color: theme.textSecondary }]} numberOfLines={1}>
                   {preview}
                 </Text>
               </View>
               {item.unreadCount ? (
-                <View style={styles.badge}>
+                <View style={[styles.badge, { backgroundColor: theme.primary }]}>
                   <Text style={styles.badgeText}>{item.unreadCount}</Text>
                 </View>
               ) : (
-                <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+                <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
               )}
-            </TouchableOpacity>
+            </AnimatedPressable>
           );
         }}
       />
@@ -87,22 +108,19 @@ export function ConversationListView({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.md,
     marginBottom: Spacing.sm,
   },
-  name: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
-  preview: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
+  name: { fontSize: FontSize.md, fontWeight: '700' },
+  preview: { fontSize: FontSize.xs, marginTop: 2 },
   badge: {
-    backgroundColor: Colors.primary,
     borderRadius: Radius.full,
     minWidth: 20,
     height: 20,

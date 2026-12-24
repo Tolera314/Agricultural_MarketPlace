@@ -2,20 +2,6 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
 /**
- * Public routes accessible without authentication
- */
-const PUBLIC_ROUTES = [
-  '/',
-  '/login',
-  '/signup',
-  '/forgot-password',
-  '/reset-password',
-  '/verify-otp',
-  '/auth/google/callback',
-  '/offline',
-];
-
-/**
  * Routes that strictly require authentication
  */
 const PROTECTED_PREFIXES = ['/dashboard', '/onboarding'];
@@ -101,12 +87,12 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for the ones starting with:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
+     * Match all request paths except static/internal Next.js and media paths:
+     * - _next/ (static chunks, css, image optimizer, hmr)
+     * - api/ (rewritten API proxy)
+     * - icons/, images/, fonts/, favicon.ico, icon.svg, manifest.webmanifest, sw.js
      */
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    '/((?!_next/|api/|icons/|images/|fonts/|favicon\\.ico|icon\\.svg|manifest\\.webmanifest|sw\\.js).*)',
   ],
 };
 

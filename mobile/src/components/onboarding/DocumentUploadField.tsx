@@ -4,6 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { onboardingApi } from '../../services/onboardingApi';
+import { inferUploadMetadata, MAX_MEDIA_BYTES, validateMediaAsset } from '../../services/mediaUpload';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { UploadedDocumentResult } from '../../types';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
@@ -48,15 +49,17 @@ export function DocumentUploadField({
     }
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.85,
+      quality: 0.78,
     });
     if (res.canceled || !res.assets[0]) return;
     const asset = res.assets[0];
-    await uploadFile(
-      asset.uri,
-      asset.fileName || `doc-${Date.now()}.jpg`,
-      asset.mimeType || 'image/jpeg'
-    );
+    const validationErr = validateMediaAsset(asset, { maxBytes: MAX_MEDIA_BYTES, label: 'Document photo' });
+    if (validationErr) {
+      Alert.alert('Invalid file', validationErr);
+      return;
+    }
+    const meta = inferUploadMetadata(asset, 'doc');
+    await uploadFile(meta.uri, meta.name, meta.type);
   };
 
   const pickPdf = async () => {
@@ -66,11 +69,19 @@ export function DocumentUploadField({
     });
     if (res.canceled || !res.assets[0]) return;
     const asset = res.assets[0];
-    await uploadFile(
-      asset.uri,
-      asset.name || `doc-${Date.now()}.pdf`,
-      asset.mimeType || 'application/pdf'
+    const validationErr = validateMediaAsset(
+      { fileSize: asset.size, mimeType: asset.mimeType },
+      { maxBytes: MAX_MEDIA_BYTES, allowPdf: true, label: 'KYC document' }
     );
+    if (validationErr) {
+      Alert.alert('Invalid document', validationErr);
+      return;
+    }
+    const meta = inferUploadMetadata(
+      { uri: asset.uri, name: asset.name, mimeType: asset.mimeType },
+      'doc'
+    );
+    await uploadFile(meta.uri, meta.name, meta.type);
   };
 
   return (

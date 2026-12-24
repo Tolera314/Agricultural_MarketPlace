@@ -33,6 +33,7 @@ export interface ApiError {
   field?: string;
   code?: string;
   status?: number;
+  retryAfterSeconds?: number;
 }
 
 export interface ApiResponse<T = unknown> {
@@ -136,16 +137,21 @@ export interface ProductListing {
   locationName?: string | null;
   distanceKm?: number | null;
   distanceDisplay?: string | null;
+  distanceRangeDisplay?: string | null;
+  locationRangeDisplay?: string | null;
+  minOrderQty?: number | null;
+  minBulkOrderQty?: number | null;
+  qualityGrade?: string | null;
+  handlingRequirement?: string | null;
+  cargoVolumePerUnitM3?: number | null;
+  harvestDate?: string | null;
+  farmerVerified?: boolean;
   rating?: number | null;
   averageRating?: number | null;
   reviewsCount?: number | null;
   isFavorite?: boolean;
   isSaved?: boolean;
   intercityEligible?: boolean;
-  qualityGrade?: string | null;
-  minBulkOrderQty?: number | null;
-  cargoVolumePerUnitM3?: number | null;
-  handlingRequirement?: string | null;
   pickupLatitude?: number;
   pickupLongitude?: number;
   createdAt?: string;
@@ -167,10 +173,13 @@ export interface FarmerSummary {
   locationName?: string;
   distanceKm?: number | null;
   distanceDisplay?: string | null;
+  distanceRangeDisplay?: string | null;
   rating?: number | null;
   averageRating?: number | null;
   reviewsCount?: number | null;
   productsSummary?: string;
+  productThumbnails?: { id: string; name: string; imageUrl?: string | null }[];
+  activeProductsCount?: number;
   priceRangeDisplay?: string;
   bio?: string | null;
   description?: string | null;
@@ -285,6 +294,14 @@ export interface Order {
   pricePerUnit?: number;
   deliveryAddress?: AddressLike | string | null;
   deliveryJobId?: string | null;
+  deliveryJob?: {
+    id: string;
+    status?: string;
+    workerId?: string | null;
+    assignedWorkerName?: string | null;
+    workerPhone?: string | null;
+    vehicleType?: string | null;
+  } | null;
   deliveryOtp?: string | null;
   tradeType?: string | null;
   fulfillmentType?: string | null;
@@ -641,17 +658,26 @@ export interface Conversation {
 
 export interface ChatMessage {
   id: string;
+  conversationId?: string;
   senderId?: string;
   content?: string;
   message?: string;
   text?: string;
   createdAt?: string;
   isRead?: boolean;
+  readAt?: string | null;
+  clientMessageId?: string;
+  deliveryStatus?: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 }
 
 export interface ConversationDetailResponse {
   conversation?: Conversation;
   messages?: ChatMessage[];
+  pagination?: {
+    hasMoreOlder?: boolean;
+    nextBeforeCursor?: string | null;
+    syncedAt?: string;
+  };
 }
 
 export interface Notification {
@@ -682,30 +708,49 @@ export type DeliveryStatusFilter =
   | 'EN_ROUTE'
   | 'DELIVERED';
 
+export interface DeliveryEventSummary {
+  id: string;
+  status: string;
+  notes?: string | null;
+  imageUrl?: string | null;
+  occurredAt: string;
+}
+
 export interface DeliveryJob {
   id: string;
   orderId?: string;
   orderNumber?: string;
+  tradeType?: string;
   status?: string;
+  paymentMethod?: string;
   pickupAddress?: AddressLike | string | null;
   dropoffAddress?: AddressLike | string | null;
   deliveryAddress?: AddressLike | string | null;
   pickup?: AddressLike | string | null;
   dropoff?: AddressLike | string | null;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  dropoffLatitude?: number | null;
+  dropoffLongitude?: number | null;
   customerName?: string;
   buyerName?: string;
   recipientName?: string;
+  farmerName?: string;
   customerPhone?: string;
   buyerPhone?: string;
   recipientPhone?: string;
   product?: string;
+  quantityKg?: number | null;
   items?: OrderItem[];
   orderItems?: OrderItem[];
   codAmount?: number;
+  cashCollected?: number | null;
   totalAmount?: number;
   deliveryFee?: number;
   distanceKm?: number;
   estimatedDistanceKm?: number | null;
+  proofOfDeliveryUrl?: string | null;
+  events?: DeliveryEventSummary[];
   createdAt?: string;
   updatedAt?: string;
   acceptedAt?: string | null;
@@ -796,6 +841,31 @@ export interface WorkerProfileUpdateInput {
   vehicleType?: string;
   vehiclePlate?: string;
   vehicleCapacityKg?: number;
+  usableCargoVolumeM3?: number | null;
+  hasRefrigeration?: boolean;
+  operatingCities?: string[];
+  latitude?: number;
+  longitude?: number;
+  consentGranted?: boolean;
+}
+
+export type WorkerIncidentReasonCode =
+  | 'FARMER_UNAVAILABLE'
+  | 'BUYER_UNAVAILABLE'
+  | 'ADDRESS_INACCESSIBLE'
+  | 'QUANTITY_MISMATCH'
+  | 'DAMAGED_GOODS'
+  | 'VEHICLE_BREAKDOWN'
+  | 'BUYER_REFUSED'
+  | 'OTHER';
+
+export interface WorkerIncidentInput {
+  reasonCode: WorkerIncidentReasonCode | string;
+  description: string;
+  evidenceUrl?: string;
+  latitude?: number;
+  longitude?: number;
+  terminateJob?: boolean;
 }
 
 export interface WorkerDashboard {
@@ -839,16 +909,29 @@ export interface WorkerEarningsReport {
 
 export interface CashReconciliation {
   id: string;
-  jobId?: string;
+  jobId?: string | null;
   amount?: number;
   total?: number;
   codCollected?: number;
   status?: string;
-  period?: string;
   notes?: string | null;
+  period?: string;
   submittedAt?: string | null;
   reviewedAt?: string | null;
   createdAt?: string;
+}
+
+export interface CashReconciliationsPayload {
+  pendingTotal?: number;
+  records?: CashReconciliation[];
+  reconciliations?: CashReconciliation[];
+}
+
+export interface SubmitCashReconciliationInput {
+  reconciliationIds: string[];
+  paymentService: 'Telebirr' | 'CBE Birr' | 'Bank Deposit' | string;
+  referenceNumber: string;
+  notes?: string;
 }
 
 // ─── Farmer & Buyer Dashboards ────────────────────────────────────
@@ -936,39 +1019,194 @@ export interface FarmerProductInput {
   pricePerUnit: number;
   unit: string;
   stockQuantity?: number;
-  status?: string;
-  imageUrl?: string;
-  imagePublicId?: string;
-  qualityGrade?: string;
   minOrderQty?: number;
-  maxOrderQty?: number;
   minBulkOrderQty?: number;
+  qualityGrade?: string;
   intercityEligible?: boolean;
   handlingRequirement?: string;
   cargoVolumePerUnitM3?: number;
+  status?: string;
+  imageUrl?: string;
+  imagePublicId?: string;
 }
 
 export interface FarmerProfileUpdateInput {
+  fullName?: string;
   farmName?: string;
   farmDescription?: string;
   phone?: string;
   region?: string;
   woreda?: string;
+  specialties?: string[];
+  farmLatitude?: number;
+  farmLongitude?: number;
+}
+
+export interface FarmerWithdrawalInput {
+  amount: number;
+  destination: string;
+  accountNumber?: string;
+}
+
+export interface FarmerWithdrawalResult {
+  id: string;
+  reference: string;
+  amount: number;
+  destination: string;
+  status: string;
+  date: string;
+  remainingBalance: number;
+}
+
+export interface FarmerSettings {
+  smsOnNewOrder: boolean;
+  courierArrivalNotice: boolean;
+  marketIntelligenceUpdates: boolean;
+  defaultPayout: {
+    method: 'TELEBIRR' | 'CBE' | string;
+    account: string;
+  };
+}
+
+export interface FarmerLocalDelivery {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  product: string;
+  quantity: string;
+  courierName: string;
+  courierPhone?: string | null;
+  vehicle: string;
+  origin: string;
+  destination: string;
+  pickupLatitude?: number | null;
+  pickupLongitude?: number | null;
+  dropoffLatitude?: number | null;
+  dropoffLongitude?: number | null;
+  status: string;
+  eta: string;
+  trackingActive?: boolean;
 }
 
 export interface Review {
   id: string;
+  buyer?: string;
+  product?: string;
   rating: number;
+  date?: string;
   comment?: string | null;
-  review?: string | null;
   reply?: string | null;
   repliedAt?: string | null;
   createdAt?: string;
-  date?: string;
-  buyer?: string;
   reviewerName?: string;
   productName?: string;
-  product?: string;
+}
+
+export type ReportTargetType = 'FARMER' | 'DELIVERY_WORKER' | 'POST' | 'COMMENT';
+
+export type ReportReasonCategory =
+  | 'FRAUD_OR_SUSPICIOUS'
+  | 'FAKE_PRODUCE'
+  | 'DELIVERY_MISCONDUCT'
+  | 'MISLEADING_INFO'
+  | 'UNPROFESSIONAL_BEHAVIOR'
+  | 'HARASSMENT_OR_ABUSE'
+  | 'INAPPROPRIATE_CONTENT'
+  | 'OTHER';
+
+export type ActivityCategory =
+  | 'LAND_PREPARATION'
+  | 'PLANTING'
+  | 'IRRIGATION'
+  | 'FERTILIZING'
+  | 'CROP_MANAGEMENT'
+  | 'HARVESTING'
+  | 'PRODUCT_PREPARATION'
+  | 'PROGRESS'
+  | 'GENERAL';
+
+export interface IntercityShipmentPickup {
+  id: string;
+  shipmentId?: string;
+  orderId?: string;
+  pickupSequence: number;
+  pickupAddress: string;
+  collectedQuantityKg?: number;
+  packageCount?: number;
+  cargoCondition?: string;
+  photoEvidenceUrl?: string | null;
+  notes?: string | null;
+  driverConfirmed?: boolean;
+  farmerConfirmed?: boolean;
+  farmerConfirmedAt?: string | null;
+  scheduledTime?: string | null;
+  status?: string;
+  shipment?: {
+    id?: string;
+    trackingNumber?: string;
+    originCityName?: string;
+    destinationCityName?: string;
+    scheduledPickupDate?: string | null;
+    requiredCategory?: string;
+    worker?: {
+      fullName?: string;
+      phone?: string | null;
+      deliveryProfile?: {
+        vehiclePlate?: string;
+        vehicleType?: string;
+        hasRefrigeration?: boolean;
+      } | null;
+    } | null;
+  };
+}
+
+export interface IntercityShipment {
+  id: string;
+  trackingNumber: string;
+  status: string;
+  originCityName?: string;
+  destinationCityName?: string;
+  requiredCategory?: string;
+  totalCargoWeightKg?: number;
+  totalCargoVolumeM3?: number;
+  totalTransportCost?: number;
+  requiresColdChain?: boolean;
+  isCompatibleWithVehicle?: boolean;
+  vehicleCompatibilityHint?: string | null;
+  scheduledPickupDate?: string | null;
+  estimatedArrivalDate?: string | null;
+  pickups?: IntercityShipmentPickup[];
+  events?: { id?: string; status: string; title?: string; description?: string | null; occurredAt: string }[];
+  incidents?: {
+    id: string;
+    type?: string;
+    severity?: string;
+    title?: string;
+    description?: string | null;
+    estimatedDelayHours?: number | null;
+    status?: string;
+    createdAt?: string;
+  }[];
+}
+
+export interface WorkerFreightEarnings {
+  summary?: {
+    totalEarned?: number;
+    pendingSettlement?: number;
+    eligibleForPayout?: number;
+    heldDisputed?: number;
+  };
+  settlements?: {
+    id: string;
+    transportAmount?: number;
+    netCarrierPayout?: number;
+    status: string;
+    shipment?: {
+      trackingNumber?: string;
+      originCityName?: string;
+      destinationCityName?: string;
+    };
+  }[];
 }
 
 export interface BuyerDashboard {

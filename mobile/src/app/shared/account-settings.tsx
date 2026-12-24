@@ -4,30 +4,39 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { authApi } from '../../services/authApi';
 import { getLanguageMeta } from '../../lib/i18n';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
+import {
+  inferUploadMetadata,
+  MAX_AVATAR_BYTES as SHARED_MAX_AVATAR_BYTES,
+  validateMediaAsset,
+} from '../../services/mediaUpload';
 import { Avatar, Button, Card, Divider, Input, ScreenHeader } from '../../components/ui';
+import { ChipSelector } from '../../components/ChipSelector';
 import { LanguageSelector } from '../../components/LanguageSelector';
 import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
-import { Colors, FontSize, Spacing } from '../../constants/theme';
+import { LocationConsentCard } from '../../components/location/LocationConsentCard';
+import { FontSize, Spacing, ThemeMode, useThemeColors } from '../../constants/theme';
 import { AuthTokensPayload, AuthUser } from '../../types';
 
-export const MAX_AVATAR_BYTES = 3 * 1024 * 1024;
-const ALLOWED_AVATAR_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+];
+
+export const MAX_AVATAR_BYTES = SHARED_MAX_AVATAR_BYTES;
 
 export function validateAvatarAsset(asset: { fileSize?: number | null; mimeType?: string | null }): string | null {
-  if (typeof asset.fileSize === 'number' && asset.fileSize > MAX_AVATAR_BYTES) {
-    return 'Profile photo must be 3 MB or smaller.';
-  }
-  if (asset.mimeType && !ALLOWED_AVATAR_MIMES.has(asset.mimeType.toLowerCase())) {
-    return 'Only JPEG, PNG, or WebP images are supported.';
-  }
-  return null;
+  return validateMediaAsset(asset, { maxBytes: MAX_AVATAR_BYTES, label: 'Profile photo' });
 }
 
 export default function AccountSettingsScreen() {
   const router = useRouter();
+  const theme = useThemeColors();
+  const { mode: themeMode, setThemeMode } = useTheme();
   const { user, refreshUser, updateUserState, adoptSession, logout } = useAuth();
   const { language: preferredLanguage, t } = useLanguage();
 
@@ -86,11 +95,7 @@ export default function AccountSettingsScreen() {
 
     setAvatarBusy(true);
     try {
-      await authApi.uploadAvatar({
-        uri: asset.uri,
-        name: asset.fileName || `avatar-${Date.now()}.jpg`,
-        type: asset.mimeType || 'image/jpeg',
-      });
+      await authApi.uploadAvatar(inferUploadMetadata(asset, 'avatar'));
       await refreshUser();
       Alert.alert('Updated', 'Profile photo updated.');
     } catch (e: unknown) {
@@ -190,11 +195,15 @@ export default function AccountSettingsScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
       <ScreenHeader title="Account Settings" subtitle="Photo, contact identity, and security" />
 
       <Card>
-        <Text style={styles.sectionTitle}>Profile Photo</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Profile Photo</Text>
         <Divider />
         <View style={styles.avatarRow}>
           <Avatar uri={user?.avatarUrl} name={user?.fullName} size={64} />
@@ -208,7 +217,7 @@ export default function AccountSettingsScreen() {
       </Card>
 
       <Card style={{ marginTop: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Personal Details</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Personal Details</Text>
         <Divider />
         <Input label="Full Name *" value={fullName} onChangeText={setFullName} placeholder="Full name" />
         <Input label="Phone Number" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+2519..." />
@@ -217,9 +226,9 @@ export default function AccountSettingsScreen() {
       </Card>
 
       <Card style={{ marginTop: Spacing.md }}>
-        <Text style={styles.sectionTitle}>{t('settings.preferencesTitle')}</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('settings.preferencesTitle')}</Text>
         <Divider />
-        <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, marginBottom: Spacing.sm }}>
+        <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary, marginBottom: Spacing.sm }}>
           {t('settings.languageHint')}
         </Text>
         <View style={{ marginBottom: Spacing.sm }}>
@@ -236,17 +245,17 @@ export default function AccountSettingsScreen() {
           />
         </View>
         {getLanguageMeta(preferredLanguage).notice ? (
-          <Text style={{ fontSize: FontSize.xs, color: '#92400E', marginBottom: Spacing.sm }}>
+          <Text style={{ fontSize: FontSize.xs, color: theme.warning, marginBottom: Spacing.sm }}>
             {getLanguageMeta(preferredLanguage).notice}
           </Text>
         ) : null}
         <Divider />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 }}>
           <View style={{ flex: 1, paddingRight: Spacing.sm }}>
-            <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: Colors.text }}>
+            <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: theme.text }}>
               {t('settings.smsTitle')}
             </Text>
-            <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary }}>
+            <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary }}>
               {t('settings.smsHint')}
             </Text>
           </View>
@@ -256,10 +265,19 @@ export default function AccountSettingsScreen() {
             onValueChange={(val) => void saveSmsPreference(val)}
           />
         </View>
+        <Divider />
+        <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: theme.text, marginBottom: Spacing.xs }}>
+          Appearance
+        </Text>
+        <ChipSelector
+          options={THEME_OPTIONS}
+          value={themeMode}
+          onChange={(next) => void setThemeMode(next)}
+        />
       </Card>
 
       <Card style={{ marginTop: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Change Password</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Change Password</Text>
         <Divider />
         <Input label="Current Password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry placeholder="Required for password accounts" />
         <Input label="New Password *" value={newPassword} onChangeText={setNewPassword} secureTextEntry placeholder="8+ chars, uppercase, digit, symbol" />
@@ -268,12 +286,38 @@ export default function AccountSettingsScreen() {
       </Card>
 
       <Card style={{ marginTop: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Connected Sign-In</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Connected Sign-In</Text>
         <Divider />
-        <Text style={styles.hint}>
+        <Text style={[styles.hint, { color: theme.textSecondary }]}>
           Link your Google account so you can also sign in with Google using the same verified email.
         </Text>
         <GoogleAuthButton mode="link" onLinked={() => void refreshUser()} />
+      </Card>
+
+      <LocationConsentCard source="ACCOUNT_SETTINGS" onUpdated={() => void refreshUser()} />
+
+      <Card style={{ marginTop: Spacing.md }}>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Legal &amp; Platform Trust</Text>
+        <Divider />
+        <Text style={[styles.hint, { color: theme.textSecondary }]}>
+          Review how AgriMarket protects location data, governs trade, and operates across Ethiopia.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: Spacing.sm, flexWrap: 'wrap' }}>
+          <Button
+            title="Privacy Policy"
+            variant="outline"
+            icon="shield-checkmark-outline"
+            onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'privacy' } })}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Terms"
+            variant="outline"
+            icon="document-text-outline"
+            onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'terms' } })}
+            style={{ flex: 1 }}
+          />
+        </View>
       </Card>
 
       <Button
@@ -289,10 +333,10 @@ export default function AccountSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800' },
   avatarRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.lg },
   avatarBtns: { flex: 1, gap: Spacing.sm },
-  hint: { fontSize: FontSize.xs, color: Colors.textSecondary, marginBottom: Spacing.md },
+  hint: { fontSize: FontSize.xs, marginBottom: Spacing.md },
 });

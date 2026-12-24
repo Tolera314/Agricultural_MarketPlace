@@ -333,6 +333,134 @@ async function runRouteProtectionTests() {
       await prisma.user.delete({ where: { id: secUser.id } });
     }
 
+    // =========================================================================
+    // 9. ADMIN & SUPERADMIN CATEGORY CRUD, RBAC & PUBLIC SYNC
+    // =========================================================================
+    console.log('\n--- 9. Admin & SuperAdmin Category Management CRUD + Sync ---');
+    const catSuffix = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const catBuyer = await prisma.user.create({
+      data: {
+        fullName: 'Category Test Buyer',
+        phone: `+251931${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `cat.buyer.${catSuffix}@agrimarket.local`,
+        role: 'BUYER',
+        isActive: true,
+        isVerified: true,
+        tokenVersion: 1,
+      },
+    });
+    const catAdmin = await prisma.user.create({
+      data: {
+        fullName: 'Category Test Admin',
+        phone: `+251932${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `cat.admin.${catSuffix}@agrimarket.local`,
+        role: 'ADMIN',
+        isActive: true,
+        isVerified: true,
+        tokenVersion: 1,
+      },
+    });
+    const catSuperadmin = await prisma.user.create({
+      data: {
+        fullName: 'Category Test SuperAdmin',
+        phone: `+251933${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `cat.super.${catSuffix}@agrimarket.local`,
+        role: 'SUPERADMIN',
+        isActive: true,
+        isVerified: true,
+        tokenVersion: 1,
+      },
+    });
+
+    const createdCatIds: string[] = [];
+    try {
+      const buyerCatTok = jwt.sign({ sub: catBuyer.id, role: 'BUYER', tokenVersion: 1 }, JWT_SECRET, { expiresIn: '1h' });
+      const adminCatTok = jwt.sign({ sub: catAdmin.id, role: 'ADMIN', tokenVersion: 1 }, JWT_SECRET, { expiresIn: '1h' });
+      const superCatTok = jwt.sign({ sub: catSuperadmin.id, role: 'SUPERADMIN', tokenVersion: 1 }, JWT_SECRET, { expiresIn: '1h' });
+
+      const anonAdminCats = await makeRequest(server, 'GET', '/api/admin/categories');
+      assert(anonAdminCats.status === 401, 'Anonymous GET /api/admin/categories rejected with 401');
+
+      const buyerCreateCat = await makeRequest(
+        server,
+        'POST',
+        '/api/admin/categories',
+        { Authorization: `Bearer ${buyerCatTok}` },
+        { name: `Forbidden Herb ${catSuffix}` }
+      );
+      assert(buyerCreateCat.status === 403, 'BUYER blocked from POST /api/admin/categories with 403');
+
+      const adminSuperCats = await makeRequest(server, 'GET', '/api/superadmin/categories', {
+        Authorization: `Bearer ${adminCatTok}`,
+      });
+      assert(adminSuperCats.status === 403, 'Ordinary ADMIN blocked from /api/superadmin/categories with 403');
+
+      // Admin creates category -> visible in public /api/buyer/categories
+      const createdByAdmin = await makeRequest(
+        server,
+        'POST',
+        '/api/admin/categories',
+        { Authorization: `Bearer ${adminCatTok}` },
+        {
+          name: `Test Herbs ${catSuffix}`,
+          description: 'Fresh aromatic herbs for testing',
+          iconUrl: '/images/cat_coffee_spices.jpg',
+          isActive: true,
+        }
+      );
+      assert(createdByAdmin.status === 201 && Boolean(createdByAdmin.body?.data?.id), 'Admin can create category (201)');
+      const testCatId = createdByAdmin.body?.data?.id;
+      if (testCatId) createdCatIds.push(testCatId);
+
+      const publicCatsAfterCreate = await makeRequest(server, 'GET', '/api/buyer/categories');
+      const visibleInPublic =
+        Array.isArray(publicCatsAfterCreate.body?.data) &&
+        publicCatsAfterCreate.body.data.some((c: any) => c.id === testCatId);
+      assert(visibleInPublic, 'Created category immediately syncs to public /api/buyer/categories');
+
+      // SuperAdmin updates same category to inactive -> hidden from public buyer catalog, still visible in admin list
+      const updatedBySuper = await makeRequest(
+        server,
+        'PATCH',
+        `/api/superadmin/categories/${testCatId}`,
+        { Authorization: `Bearer ${superCatTok}` },
+        { name: `Test Herbs Updated ${catSuffix}`, isActive: false }
+      );
+      assert(
+        updatedBySuper.status === 200 && updatedBySuper.body?.data?.isActive === false,
+        'SuperAdmin updates unified category visibility and name (200)'
+      );
+
+      const publicCatsAfterHide = await makeRequest(server, 'GET', '/api/buyer/categories');
+      const hiddenFromPublic =
+        Array.isArray(publicCatsAfterHide.body?.data) &&
+        !publicCatsAfterHide.body.data.some((c: any) => c.id === testCatId);
+      assert(hiddenFromPublic, 'Deactivated category disappears from public /api/buyer/categories');
+
+      // Admin lists categories including inactive -> finds updated record
+      const adminListRes = await makeRequest(server, 'GET', '/api/admin/categories', {
+        Authorization: `Bearer ${adminCatTok}`,
+      });
+      const visibleInAdmin =
+        Array.isArray(adminListRes.body?.data) &&
+        adminListRes.body.data.some(
+          (c: any) => c.id === testCatId && c.name === `Test Herbs Updated ${catSuffix}` && c.isActive === false
+        );
+      assert(visibleInAdmin, 'Admin sees inactive category updates made by SuperAdmin');
+
+      // SuperAdmin deletes unused category cleanly
+      const deleteBySuper = await makeRequest(server, 'DELETE', `/api/superadmin/categories/${testCatId}`, {
+        Authorization: `Bearer ${superCatTok}`,
+      });
+      assert(deleteBySuper.status === 200 && deleteBySuper.body?.data?.deletedId === testCatId, 'SuperAdmin deletes unused category cleanly (200)');
+    } finally {
+      if (createdCatIds.length > 0) {
+        await prisma.auditLog.deleteMany({ where: { entityType: 'Category', entityId: { in: createdCatIds } } }).catch(() => {});
+        await prisma.category.deleteMany({ where: { id: { in: createdCatIds } } }).catch(() => {});
+      }
+      await prisma.user.deleteMany({ where: { id: { in: [catBuyer.id, catAdmin.id, catSuperadmin.id] } } }).catch(() => {});
+    }
+
     console.log(`\n📋 Route Protection & RBAC Results: ${passed} passed, ${failed} failed.\n`);
     if (failed > 0) process.exit(1);
   } finally {

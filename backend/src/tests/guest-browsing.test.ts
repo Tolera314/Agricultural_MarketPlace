@@ -200,7 +200,14 @@ async function runGuestBrowsingUnitTests() {
       const firstProduct = res.data?.data?.[0];
       assert(firstProduct && !('farmerPhone' in firstProduct), 'Sanitizes farmerPhone from product list');
       assert(firstProduct && !('phone' in firstProduct), 'Sanitizes private phone from product list');
+      assert(firstProduct && !('pickupLatitude' in firstProduct), 'Omits exact pickupLatitude from public product list');
+      assert(firstProduct && !('pickupLongitude' in firstProduct), 'Omits exact pickupLongitude from public product list');
       assert(firstProduct?.distanceKm !== undefined, 'Includes location-based distance');
+      assert(
+        typeof firstProduct?.distanceRangeDisplay === 'string' &&
+          /\d+[–-]\d+\s*km/i.test(firstProduct.distanceRangeDisplay),
+        'Includes approximate distanceRangeDisplay range between bounds on product card payload'
+      );
     }
 
     // =========================================================================
@@ -239,6 +246,32 @@ async function runGuestBrowsingUnitTests() {
       assert(firstFarmer && !('phone' in firstFarmer), 'Sanitizes private phone from farmer directory');
       assert(firstFarmer?.farmName, 'Returns public farm name');
       assert(firstFarmer?.distanceDisplay, 'Returns public distance display');
+      assert(
+        typeof firstFarmer?.distanceRangeDisplay === 'string' &&
+          /\d+[–-]\d+\s*km/i.test(firstFarmer.distanceRangeDisplay),
+        'Includes approximate distanceRangeDisplay on farmer directory'
+      );
+      const testFarmerEntry = res.data?.data?.find((f: any) => f.id === testFarmerId);
+      assert(
+        Boolean(
+          testFarmerEntry &&
+            Array.isArray(testFarmerEntry.productThumbnails) &&
+            testFarmerEntry.productThumbnails.length >= 2 &&
+            typeof testFarmerEntry.activeProductsCount === 'number'
+        ),
+        'Returns real productThumbnails and activeProductsCount for farmer showcase cards'
+      );
+
+      // Query from Bahir Dar (~320km north) without radius clamp -> still finds verified farmers across Ethiopia sorted nearest-first
+      const regionalReq = createMockReq({ query: { lat: '11.5936', lng: '37.3908' } });
+      const regionalRes = createMockRes();
+      await handleGetNearbyFarmers(regionalReq, regionalRes as unknown as Response, () => {});
+      assert(
+        regionalRes.statusCode === 200 &&
+          Array.isArray(regionalRes.data?.data) &&
+          regionalRes.data.data.some((f: any) => f.id === testFarmerId),
+        'Nationwide farmer directory query without radius returns distant verified farmers sorted nearest-first'
+      );
     }
 
     // =========================================================================
@@ -258,16 +291,59 @@ async function runGuestBrowsingUnitTests() {
     }
 
     // =========================================================================
-    // 5. Public Categories Taxonomy
+    // 5. Public Categories Taxonomy & Inactive Category Filtering
     // =========================================================================
     console.log('\n--- 5. Public Categories Taxonomy ---');
     {
-      const req = createMockReq({});
-      const res = createMockRes();
-      await handleGetCategories(req, res as unknown as Response, () => {});
+      const hiddenCat = await prisma.category.create({
+        data: {
+          name: `Hidden Test Cat ${tag}`,
+          slug: `hidden-test-cat-${tag}`,
+          isActive: false,
+        },
+      });
+      tempCategoryIds.push(hiddenCat.id);
 
-      assert(res.statusCode === 200, 'Guests can fetch agricultural categories (200 OK)');
-      assert(Array.isArray(res.data?.data) && res.data.data.length >= 4, 'Returns full agricultural category taxonomy from DB');
+      const hiddenListing = await prisma.productListing.create({
+        data: {
+          farmerId: testFarmerId,
+          farmerProfileId: testFarmerProfileId,
+          categoryId: hiddenCat.id,
+          name: `Hidden Cat Produce ${tag}`,
+          pricePerUnit: 85,
+          unit: 'kg',
+          stockQuantity: 25,
+          minOrderQty: 1,
+          status: 'ACTIVE',
+          pickupLatitude: 9.0185,
+          pickupLongitude: 38.765,
+        },
+      });
+
+      try {
+        const req = createMockReq({});
+        const res = createMockRes();
+        await handleGetCategories(req, res as unknown as Response, () => {});
+
+        assert(res.statusCode === 200, 'Guests can fetch agricultural categories (200 OK)');
+        assert(Array.isArray(res.data?.data) && res.data.data.length >= 4, 'Returns full agricultural category taxonomy from DB');
+        assert(
+          !res.data.data.some((c: any) => c.id === hiddenCat.id),
+          'Excludes inactive categories from /api/buyer/categories'
+        );
+
+        const prodReq = createMockReq({ query: { search: `Hidden Cat Produce ${tag}` } });
+        const prodRes = createMockRes();
+        await handleSearchProducts(prodReq, prodRes as unknown as Response, () => {});
+        assert(
+          prodRes.statusCode === 200 &&
+            Array.isArray(prodRes.data?.data) &&
+            !prodRes.data.data.some((p: any) => p.id === hiddenListing.id),
+          'Excludes listings under inactive categories from /api/buyer/products'
+        );
+      } finally {
+        await prisma.productListing.delete({ where: { id: hiddenListing.id } }).catch(() => {});
+      }
     }
 
     // =========================================================================
