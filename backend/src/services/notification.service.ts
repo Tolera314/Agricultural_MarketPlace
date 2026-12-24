@@ -790,8 +790,85 @@ export class NotificationService {
           console.warn('[NotificationService] Email delivery warning:', err?.message || err)
         );
       }
+
+      // Non-blocking mobile push notification delivery via Expo Push API
+      this.sendExpoPushNotification({
+        userId: user.id,
+        title: params.title,
+        body: params.message,
+        data: {
+          type: params.type,
+          actionPath,
+          ...(params.metadata || {}),
+        },
+      }).catch((err) =>
+        console.warn('[NotificationService] Expo push delivery warning:', err?.message || err)
+      );
     } catch (err: any) {
       console.warn('[NotificationService] Logistics notification skipped:', err?.message || err);
     }
+  }
+
+  /**
+   * Sends push notifications to a user's active mobile Expo tokens via Expo Push API v2
+   * and automatically deactivates unregistered tokens.
+   */
+  public static async sendExpoPushNotification(params: {
+    userId: string;
+    title: string;
+    body: string;
+    data?: Record<string, any>;
+  }): Promise<{ sent: number }> {
+    const tokens = await prisma.devicePushToken.findMany({
+      where: { userId: params.userId, isActive: true },
+      select: { id: true, token: true },
+      take: 10,
+    });
+    if (tokens.length === 0) return { sent: 0 };
+
+    const expoTokens = tokens.filter(
+      (t) => t.token.startsWith('ExponentPushToken[') || t.token.startsWith('ExpoPushToken[')
+    );
+    if (expoTokens.length === 0) return { sent: 0 };
+
+    const messages = expoTokens.map((t) => ({
+      to: t.token,
+      sound: 'default',
+      title: params.title,
+      body: params.body,
+      data: params.data || {},
+    }));
+
+    const res = await fetch('https://exp.host/--/api/v2/push/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(messages),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    const json = (await res.json().catch(() => ({}))) as {
+      data?: Array<{ status?: string; details?: { error?: string } }>;
+    };
+
+    if (Array.isArray(json?.data)) {
+      const deadIds: string[] = [];
+      json.data.forEach((ticket, idx) => {
+        if (ticket?.status === 'error' && ticket?.details?.error === 'DeviceNotRegistered') {
+          const dead = expoTokens[idx];
+          if (dead) deadIds.push(dead.id);
+        }
+      });
+      if (deadIds.length > 0) {
+        await prisma.devicePushToken.updateMany({
+          where: { id: { in: deadIds } },
+          data: { isActive: false },
+        });
+      }
+    }
+
+    return { sent: expoTokens.length };
   }
 }

@@ -2,11 +2,10 @@
  * AgriMarket - Centralized Dynamic API Configuration
  *
  * Sourced dynamically from NEXT_PUBLIC_API_URL in .env.
- * Automatically resolves production backend URL when hosted on Vercel/Render,
- * preventing 'localhost:5000' ERR_CONNECTION_REFUSED on remote browsers.
+ * Removes hardcoded third-party backend origins from client bundles: hosted
+ * browsers use explicit NEXT_PUBLIC_API_URL or fall back cleanly to same-origin
+ * Next.js /api proxy routes when unset.
  */
-
-export const DEFAULT_PRODUCTION_API_URL = 'https://agricultural-marketplace-hthx.onrender.com';
 
 export function resolveApiBaseUrl(): string {
   const envUrl = process.env.NEXT_PUBLIC_API_URL?.trim();
@@ -23,13 +22,12 @@ export function resolveApiBaseUrl(): string {
       return cleanEnv || 'http://localhost:5000';
     }
 
-    // Hosted in the cloud (e.g. *.vercel.app, *.onrender.com)
-    // Never allow a stale 'localhost' or empty string to break hosted fetch calls
     if (cleanEnv && !cleanEnv.includes('localhost') && !cleanEnv.includes('127.0.0.1')) {
       return cleanEnv;
     }
 
-    return DEFAULT_PRODUCTION_API_URL;
+    // Hosted origin without explicit NEXT_PUBLIC_API_URL uses relative `/api/*` rewrite
+    return '';
   }
 
   // 2. Server-side / SSR / Build-time
@@ -38,7 +36,7 @@ export function resolveApiBaseUrl(): string {
   }
 
   if (process.env.NODE_ENV === 'production') {
-    return DEFAULT_PRODUCTION_API_URL;
+    return '';
   }
 
   return cleanEnv || 'http://localhost:5000';

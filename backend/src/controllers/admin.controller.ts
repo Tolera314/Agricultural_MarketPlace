@@ -180,6 +180,32 @@ export async function updateOrderStatus(req: Request, res: Response, next: NextF
   }
 }
 
+export async function handleRefundOrder(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const adminId = req.auth?.sub!;
+    const { amount, reason, disputeId } = req.body || {};
+
+    if (!id) {
+      return res.status(400).json({ success: false, error: { message: 'Order ID is required.' } });
+    }
+
+    const result = await AdminService.refundOrder(id, adminId, {
+      ...(amount !== undefined && amount !== null && amount !== '' ? { amount: Number(amount) } : {}),
+      reason: String(reason || ''),
+      ...(typeof disputeId === 'string' && disputeId.trim() ? { disputeId: disputeId.trim() } : {}),
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `Order payment updated to ${result.payment.status}.`,
+      data: result,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getIntercityRoutes(req: Request, res: Response, next: NextFunction) {
   try {
     const routes = await AdminService.getIntercityRoutes();

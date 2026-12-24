@@ -104,6 +104,11 @@ app.use(
   })
 );
 
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.vary('Origin');
+  next();
+});
+
 app.use(cookieParser());
 
 // Configure Content-Security-Policy dynamically based on environment

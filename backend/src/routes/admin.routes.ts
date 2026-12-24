@@ -13,6 +13,7 @@ import {
   getOrders,
   getOrderById,
   updateOrderStatus,
+  handleRefundOrder,
   getIntercityRoutes,
   getIntercityApprovals,
   decideIntercityApproval,
@@ -69,6 +70,7 @@ router.patch('/workers/:id/verify', verifyWorker);
 router.get('/orders', getOrders);
 router.get('/orders/:id', getOrderById);
 router.patch('/orders/:id/status', updateOrderStatus);
+router.post('/orders/:id/refund', handleRefundOrder);
 
 // Intercity Trade Routes & Authorization
 router.get('/intercity/routes', getIntercityRoutes);

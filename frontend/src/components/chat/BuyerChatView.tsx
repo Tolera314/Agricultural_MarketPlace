@@ -97,7 +97,7 @@ export function BuyerChatView({
     };
   }, [initialFarmerId, loadConversations, onClearInitialFarmer]);
 
-  // 2. Fetch messages for selected conversation
+  // 2. Fetch messages for selected conversation and mark incoming messages read
   const loadMessages = useCallback(async (convId: string, isSilent = false) => {
     if (!isSilent) setLoadingMessages(true);
     try {
@@ -105,6 +105,17 @@ export function BuyerChatView({
       if (res && res.messages) {
         setMessages(res.messages);
         setActivePartner(res.conversation);
+        const hasUnread = res.messages.some((m) => !m.isRead && m.sender?.role !== 'BUYER');
+        if (!isSilent || hasUnread) {
+          messageApi
+            .markAsRead(convId)
+            .then(() => {
+              setConversations((prev) =>
+                prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+              );
+            })
+            .catch(() => {});
+        }
         if (!isSilent) {
           setTimeout(scrollToBottom, 100);
         }

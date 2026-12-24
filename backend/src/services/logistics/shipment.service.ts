@@ -1268,12 +1268,48 @@ export const shipmentService = {
         });
       }
 
-      await tx.order.update({
-        where: { id: dispute.orderId },
-        data: {
-          status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
-        },
-      });
+      const isRefundDecision =
+        data.decision === 'FULL_REFUND' || data.decision === 'PARTIAL_REFUND';
+      if (isRefundDecision && refundAmt > 0) {
+        const linkedPayment = await tx.payment.findUnique({ where: { orderId: dispute.orderId } });
+        if (linkedPayment && linkedPayment.status !== 'REFUNDED') {
+          const totalPaid = Number(linkedPayment.amount || 0);
+          const cumulativeRefund = Math.min(totalPaid, Number(linkedPayment.refundAmount || 0) + refundAmt);
+          const nextPayStatus = data.decision === 'FULL_REFUND' || cumulativeRefund + 0.001 >= totalPaid
+            ? 'REFUNDED'
+            : 'PARTIALLY_REFUNDED';
+          await tx.payment.update({
+            where: { id: linkedPayment.id },
+            data: {
+              status: nextPayStatus,
+              refundAmount: cumulativeRefund,
+              refundedAt: new Date(),
+              refundReason: data.resolutionNotes,
+            },
+          });
+          await tx.order.update({
+            where: { id: dispute.orderId },
+            data: {
+              paymentStatus: nextPayStatus,
+              status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
+            },
+          });
+        } else {
+          await tx.order.update({
+            where: { id: dispute.orderId },
+            data: {
+              status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
+            },
+          });
+        }
+      } else {
+        await tx.order.update({
+          where: { id: dispute.orderId },
+          data: {
+            status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
+          },
+        });
+      }
 
       await tx.auditLog.create({
         data: {

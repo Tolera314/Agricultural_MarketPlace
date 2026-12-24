@@ -29,10 +29,13 @@ export const REFRESH_COOKIE_NAME = "agrimarket_refresh";
 
 function clearAuthCookies(res: Response, req?: Request) {
   const secureCookie = resolveCookieSecurity(req);
+  const sameSiteMode: "none" | "lax" = getCleanEnv(process.env.COOKIE_ONLY_WEB_AUTH) === "true"
+    ? "lax"
+    : (secureCookie ? "none" : "lax");
   const baseClearOpts = {
     httpOnly: true,
     secure: secureCookie,
-    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    sameSite: sameSiteMode,
     path: "/",
   };
   res.clearCookie(REFRESH_COOKIE_NAME, baseClearOpts);
@@ -59,10 +62,13 @@ export function resolveCookieSecurity(req?: Request): boolean {
 
 export function getRefreshCookieOptions(expires?: Date, persistent = Boolean(expires), req?: Request) {
   const secureCookie = resolveCookieSecurity(req);
+  const sameSiteMode: "none" | "lax" = isCookieOnlyWebAuth()
+    ? "lax"
+    : (secureCookie ? "none" : "lax");
   return {
     httpOnly: true,
     secure: secureCookie,
-    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    sameSite: sameSiteMode,
     path: "/",
     ...(persistent ? (expires ? { expires } : { maxAge: 7 * 24 * 60 * 60 * 1000 }) : {}),
   };
@@ -73,10 +79,13 @@ export function getRefreshCookieOptions(expires?: Date, persistent = Boolean(exp
  */
 export function getAccessCookieOptions(expires?: Date, req?: Request) {
   const secureCookie = resolveCookieSecurity(req);
+  const sameSiteMode: "none" | "lax" = isCookieOnlyWebAuth()
+    ? "lax"
+    : (secureCookie ? "none" : "lax");
   return {
     httpOnly: true,
     secure: secureCookie,
-    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    sameSite: sameSiteMode,
     path: "/",
     ...(expires ? { expires } : { maxAge: 15 * 60 * 1000 }), // 15 minutes
   };
@@ -1132,6 +1141,79 @@ export async function handleUpdatePreferences(req: Request, res: Response, next:
         },
       });
     }
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/auth/push-token
+ * Registers or refreshes an Expo push notification token for the authenticated user.
+ */
+export async function handleRegisterPushToken(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: "Authentication required." } });
+    }
+    const { token, platform } = req.body || {};
+    const cleanToken = typeof token === "string" ? token.trim() : "";
+    if (!cleanToken || cleanToken.length < 16 || cleanToken.length > 256) {
+      return res.status(400).json({
+        success: false,
+        error: { field: "token", message: "Valid push notification token is required." },
+      });
+    }
+    const cleanPlatform =
+      typeof platform === "string" && ["ios", "android", "web"].includes(platform.trim().toLowerCase())
+        ? platform.trim().toLowerCase()
+        : "android";
+
+    const saved = await prisma.devicePushToken.upsert({
+      where: { token: cleanToken },
+      create: {
+        userId,
+        token: cleanToken,
+        platform: cleanPlatform,
+        isActive: true,
+        lastSeenAt: new Date(),
+      },
+      update: {
+        userId,
+        platform: cleanPlatform,
+        isActive: true,
+        lastSeenAt: new Date(),
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { id: saved.id, platform: saved.platform, isActive: saved.isActive },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * DELETE /api/auth/push-token
+ * Deactivates the device's Expo push token on sign-out.
+ */
+export async function handleUnregisterPushToken(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: "Authentication required." } });
+    }
+    const rawToken = req.body?.token || req.query?.token;
+    const cleanToken = typeof rawToken === "string" ? rawToken.trim() : "";
+    if (cleanToken) {
+      await prisma.devicePushToken.updateMany({
+        where: { userId, token: cleanToken },
+        data: { isActive: false },
+      });
+    }
+    return res.status(200).json({ success: true });
+  } catch (error) {
     return next(error);
   }
 }

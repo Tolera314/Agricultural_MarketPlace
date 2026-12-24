@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -687,13 +687,17 @@ function BuyerDashboardContent(props: any) {
     };
   }, [cart, selectedAddressId, addresses]);
 
+  const checkoutIdempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
   const cartCalculations = useMemo(() => {
+    const subtotal = cart.reduce((sum, item) => sum + item.pricePerUnit * item.quantity, 0);
     if (checkoutPreview) {
       return {
-        subtotal: Number(checkoutPreview.productSubtotal || 0),
+        quotationReady: true,
+        subtotal: Number(checkoutPreview.productSubtotal ?? subtotal),
         deliveryFee: Number(checkoutPreview.deliveryFee || 0),
         platformCommission: Number(checkoutPreview.platformCommission || 0),
-        total: Number(checkoutPreview.totalAmount || 0),
+        total: Number(checkoutPreview.totalAmount ?? subtotal),
         fulfillmentType: checkoutPreview.fulfillmentType,
         isFulfillable: checkoutPreview.isFulfillable !== false,
         unfulfillableReason: checkoutPreview.unfulfillableReason,
@@ -701,15 +705,12 @@ function BuyerDashboardContent(props: any) {
         transportBreakdown: checkoutPreview.transportBreakdown || null,
       };
     }
-    const subtotal = cart.reduce((sum, item) => sum + item.pricePerUnit * item.quantity, 0);
-    const deliveryFee = 0;
-    const platformCommission = Math.round(subtotal * 0.05);
-    const total = subtotal + platformCommission;
     return {
+      quotationReady: false,
       subtotal,
-      deliveryFee,
-      platformCommission,
-      total,
+      deliveryFee: null as number | null,
+      platformCommission: null as number | null,
+      total: null as number | null,
       fulfillmentType: 'LOCAL_DELIVERY',
       isFulfillable: true,
       unfulfillableReason: undefined,
@@ -759,23 +760,36 @@ function BuyerDashboardContent(props: any) {
       return;
     }
 
-    if (checkoutPreviewError || cartCalculations.isFulfillable === false) {
+    if (loadingCheckoutPreview || !cartCalculations.quotationReady || checkoutPreviewError || cartCalculations.isFulfillable === false) {
       showNotification(
         cartCalculations.unfulfillableReason ||
           checkoutPreviewError ||
-          'Please resolve delivery quotation issues before ordering.',
+          'Please wait for the live delivery & fee quotation before placing your order.',
         'error'
       );
       return;
     }
 
     const deliveryAddressStr = `${selectedAddr.streetAddress}, ${selectedAddr.city}`;
+    const checkoutFingerprint = [
+      selectedAddr.id,
+      paymentMethod,
+      ...cart.map((c) => `${c.listingId}:${c.quantity}`).sort(),
+    ].join('|');
+
+    if (!checkoutIdempotencyRef.current || checkoutIdempotencyRef.current.fingerprint !== checkoutFingerprint) {
+      const stableKey =
+        typeof globalThis.crypto?.randomUUID === 'function'
+          ? `idemp-${globalThis.crypto.randomUUID()}`
+          : `idemp-${Date.now()}-${checkoutFingerprint.length}`;
+      checkoutIdempotencyRef.current = { fingerprint: checkoutFingerprint, key: stableKey };
+    }
 
     setIsCheckingOut(true);
     setChapaInitError(null);
     setPendingPaymentOrderId(null);
     try {
-      const idempotencyKey = `idemp-${Date.now()}-${Math.random()}`;
+      const idempotencyKey = checkoutIdempotencyRef.current.key;
       const res = await buyerApi.createOrder({
         items: cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
         deliveryAddress: deliveryAddressStr,
@@ -790,6 +804,7 @@ function BuyerDashboardContent(props: any) {
       });
 
       if (res?.data) {
+        checkoutIdempotencyRef.current = null;
         setConfirmedOrderRef(res.data.orderNumber || `#AGRI-${res.data.id?.slice(-6)?.toUpperCase()}`);
         sharedCartCtx.clearCart();
         fetchAllData();
@@ -2298,7 +2313,13 @@ function BuyerDashboardContent(props: any) {
                         ? 'Inter-City Fixed Freight:'
                         : 'Local Courier Delivery:'}
                     </span>
-                    <span>{loadingCheckoutPreview ? '...' : `ETB ${cartCalculations.deliveryFee}`}</span>
+                    <span>
+                      {loadingCheckoutPreview
+                        ? '...'
+                        : cartCalculations.deliveryFee !== null
+                        ? `ETB ${cartCalculations.deliveryFee}`
+                        : 'Quoted at checkout'}
+                    </span>
                   </div>
                   {cartCalculations.isFulfillable === false && cartCalculations.unfulfillableReason && (
                     <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
@@ -2307,11 +2328,23 @@ function BuyerDashboardContent(props: any) {
                   )}
                   <div className="flex justify-between text-[#517663] dark:text-[#88B8A0]">
                     <span>Platform Fee (5%):</span>
-                    <span>ETB {cartCalculations.platformCommission}</span>
+                    <span>
+                      {loadingCheckoutPreview
+                        ? '...'
+                        : cartCalculations.platformCommission !== null
+                        ? `ETB ${cartCalculations.platformCommission}`
+                        : 'Quoted at checkout'}
+                    </span>
                   </div>
                   <div className="flex justify-between font-bold text-sm text-[#075C3B] dark:text-[#34D399] pt-1 border-t border-[#E5EDE7] dark:border-[#132A20]">
                     <span>Total Amount:</span>
-                    <span>ETB {cartCalculations.total}</span>
+                    <span>
+                      {loadingCheckoutPreview
+                        ? '...'
+                        : cartCalculations.total !== null
+                        ? `ETB ${cartCalculations.total}`
+                        : `ETB ${cartCalculations.subtotal} + quote`}
+                    </span>
                   </div>
                 </div>
 
@@ -2327,7 +2360,13 @@ function BuyerDashboardContent(props: any) {
                   <button
                     form="checkoutForm"
                     type="submit"
-                    disabled={isCheckingOut || cartCalculations.isFulfillable === false}
+                    disabled={
+                      isCheckingOut ||
+                      loadingCheckoutPreview ||
+                      !cartCalculations.quotationReady ||
+                      Boolean(checkoutPreviewError) ||
+                      cartCalculations.isFulfillable === false
+                    }
                     className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
                   >
                     {isCheckingOut ? (
@@ -2335,7 +2374,11 @@ function BuyerDashboardContent(props: any) {
                     ) : (
                       <>
                         <ShieldCheck className="w-4 h-4" />
-                        <span>Confirm Order (ETB {cartCalculations.total})</span>
+                        <span>
+                          {cartCalculations.total !== null
+                            ? `Confirm Order (ETB ${cartCalculations.total})`
+                            : 'Awaiting Quote...'}
+                        </span>
                       </>
                     )}
                   </button>

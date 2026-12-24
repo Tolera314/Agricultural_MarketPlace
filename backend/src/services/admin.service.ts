@@ -1,5 +1,5 @@
 import prisma from '../config/prisma.js';
-import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
+import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, PaymentStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
 import { NotificationService } from './notification.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
@@ -914,6 +914,209 @@ export class AdminService {
 
     if (!order) throw new Error('Order not found.');
     return order;
+  }
+
+  /**
+   * Transactional Admin Refund Workflow (`POST /api/admin/orders/:id/refund`).
+   * Atomically updates Payment, Order, TransportSettlement, reserved stock (if pre-commit),
+   * and optional open Dispute state while notifying buyer and affected farmers.
+   */
+  static async refundOrder(
+    orderId: string,
+    adminId: string,
+    params: { amount?: number; reason: string; disputeId?: string }
+  ) {
+    const cleanReason = String(params.reason || '').trim();
+    if (cleanReason.length < 3) {
+      throw new BusinessRuleError(
+        'Refund reason of at least 3 characters is required.',
+        'INVALID_REFUND_REASON',
+        'reason',
+        400
+      );
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        payment: true,
+        items: {
+          include: {
+            listing: { select: { farmerId: true, name: true } },
+          },
+        },
+        disputes: { where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } } },
+        settlements: true,
+      },
+    });
+
+    if (!order) {
+      throw new BusinessRuleError('Order not found.', 'ORDER_NOT_FOUND', 'orderId', 404);
+    }
+
+    if (!order.payment) {
+      throw new BusinessRuleError(
+        'Order has no recorded payment transaction to refund.',
+        'PAYMENT_NOT_FOUND',
+        'orderId',
+        400
+      );
+    }
+
+    if (order.payment.status === PaymentStatus.REFUNDED || order.status === OrderStatus.REFUNDED) {
+      throw new BusinessRuleError(
+        'Order has already been fully refunded.',
+        'ALREADY_REFUNDED',
+        'orderId',
+        409
+      );
+    }
+
+    if (
+      order.payment.status !== PaymentStatus.COMPLETED &&
+      order.payment.status !== PaymentStatus.PARTIALLY_REFUNDED
+    ) {
+      throw new BusinessRuleError(
+        `Cannot issue refund while payment status is ${order.payment.status}.`,
+        'PAYMENT_NOT_REFUNDABLE',
+        'status',
+        409
+      );
+    }
+
+    const paidTotal = Number(order.payment.amount ?? order.totalAmount);
+    const alreadyRefunded = Number(order.payment.refundAmount ?? 0);
+    const remainingRefundable = Math.max(0, Number((paidTotal - alreadyRefunded).toFixed(4)));
+    if (remainingRefundable <= 0) {
+      throw new BusinessRuleError('No refundable balance remaining on this order.', 'ZERO_REFUNDABLE_BALANCE', 'amount', 409);
+    }
+
+    const requestedAmount =
+      params.amount !== undefined && params.amount !== null ? Number(params.amount) : remainingRefundable;
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount > remainingRefundable + 0.001) {
+      throw new BusinessRuleError(
+        `Refund amount must be between 0.01 and ${remainingRefundable.toFixed(2)} ETB.`,
+        'INVALID_REFUND_AMOUNT',
+        'amount',
+        400
+      );
+    }
+
+    const clampedRefund = Math.min(requestedAmount, remainingRefundable);
+    const cumulativeRefund = Number((alreadyRefunded + clampedRefund).toFixed(4));
+    const isFullRefund = cumulativeRefund + 0.001 >= paidTotal;
+    const nextPaymentStatus = isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedPayment = await tx.payment.update({
+        where: { id: order.payment!.id },
+        data: {
+          status: nextPaymentStatus,
+          refundAmount: cumulativeRefund,
+          refundedAt: new Date(),
+          refundReason: cleanReason,
+        },
+      });
+
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: {
+          paymentStatus: nextPaymentStatus,
+          ...(isFullRefund ? { status: OrderStatus.REFUNDED } : {}),
+        },
+      });
+
+      // If inter-city order was still pre-confirmation (`PENDING_APPROVAL`) with active stock reservation, release it on full refund
+      if (isFullRefund && order.status === OrderStatus.PENDING_APPROVAL) {
+        for (const item of order.items) {
+          await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+        }
+        await tx.adminApproval.updateMany({
+          where: { orderId, status: ApprovalStatus.PENDING },
+          data: {
+            status: ApprovalStatus.REJECTED,
+            decisionAt: new Date(),
+            decisionNotes: `Refund issued: ${cleanReason}`,
+          },
+        });
+      }
+
+      for (const s of order.settlements) {
+        const nextSettlementStatus = isFullRefund ? 'REFUNDED' : s.status === 'ON_HOLD_DISPUTE' ? 'ELIGIBLE_FOR_PAYOUT' : s.status;
+        const nextAdjustment = Number(s.adjustmentAmount || 0) + clampedRefund;
+        const nextCarrierPayout = Math.max(0, Number(s.netCarrierPayout) - clampedRefund);
+        await tx.transportSettlement.update({
+          where: { id: s.id },
+          data: {
+            status: nextSettlementStatus,
+            adjustmentAmount: nextAdjustment,
+            netCarrierPayout: nextCarrierPayout,
+            notes: `Refund processed (ETB ${clampedRefund.toFixed(2)}): ${cleanReason}`,
+          },
+        });
+      }
+
+      if (params.disputeId || (isFullRefund && order.disputes.length > 0)) {
+        await tx.dispute.updateMany({
+          where: params.disputeId
+            ? { id: params.disputeId, orderId }
+            : { orderId, status: { in: ['OPEN', 'UNDER_REVIEW'] } },
+          data: {
+            status: 'RESOLVED',
+            resolution: `Refund issued (ETB ${clampedRefund.toFixed(2)}): ${cleanReason}`,
+            resolvedAt: new Date(),
+            resolvedById: sanitizeActorId(adminId),
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: sanitizeActorId(adminId),
+          action: AuditAction.PAYMENT_EVENT,
+          entityType: 'Order',
+          entityId: orderId,
+          previousValue: {
+            orderStatus: order.status,
+            paymentStatus: order.payment!.status,
+            refundAmount: alreadyRefunded,
+          },
+          newValue: {
+            orderStatus: updatedOrder.status,
+            paymentStatus: updatedPayment.status,
+            refundAmount: cumulativeRefund,
+          },
+          reason: cleanReason,
+        },
+      });
+
+      return { order: updatedOrder, payment: updatedPayment };
+    });
+
+    const shortId = orderId.slice(-6).toUpperCase();
+    NotificationService.notifyUserLogisticsEvent({
+      userId: order.buyerId,
+      title: isFullRefund ? `Refund Issued for Order #${shortId}` : `Partial Refund Issued for Order #${shortId}`,
+      message: `A refund of ETB ${clampedRefund.toLocaleString()} has been recorded for order #${shortId}. Reason: ${cleanReason}`,
+      type: 'ORDER_REFUNDED',
+      metadata: { orderId, refundAmount: clampedRefund, isFullRefund },
+      sendEmail: true,
+    });
+
+    const farmerIds = Array.from(
+      new Set(order.items.map((it) => it.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `Order #${shortId} Refund Adjustment`,
+        message: `An administrator recorded a ${isFullRefund ? 'full' : 'partial'} refund (ETB ${clampedRefund.toLocaleString()}) on order #${shortId}.`,
+        type: 'ORDER_REFUNDED',
+        metadata: { orderId, refundAmount: clampedRefund, isFullRefund },
+      });
+    }
+
+    return result;
   }
 
   static async updateOrderStatus(orderId: string, status: OrderStatus, reason: string, adminId: string) {

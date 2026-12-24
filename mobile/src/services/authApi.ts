@@ -159,6 +159,21 @@ export const authApi = {
   deleteAvatar: () =>
     apiFetch<ApiResponse<null>>('/api/auth/profile/avatar', { method: 'DELETE' }),
 
+  registerPushToken: (token: string, platform: string) =>
+    apiFetch<ApiResponse<{ id: string; platform: string; isActive: boolean }>>(
+      '/api/auth/push-token',
+      {
+        method: 'POST',
+        body: JSON.stringify({ token, platform }),
+      }
+    ),
+
+  unregisterPushToken: (token: string) =>
+    apiFetch<ApiResponse<null>>('/api/auth/push-token', {
+      method: 'DELETE',
+      body: JSON.stringify({ token }),
+    }),
+
   logoutAll: () =>
     apiFetch<ApiResponse<null>>('/api/auth/logout-all', { method: 'POST' }, { retry: false }),
 

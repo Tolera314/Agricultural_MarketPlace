@@ -604,28 +604,30 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
     throw Object.assign(new Error('Valid real delivery job IDs are required to accept a corridor batch.'), { status: 400 });
   }
 
-  // Atomic database assignment for real jobs
+  // Atomic concurrency-safe batch assignment inside transaction
   return await prisma.$transaction(async tx => {
-    const jobs = await tx.deliveryJob.findMany({
-      where: { id: { in: realJobIds } },
+    const claimedSlot = await tx.deliveryWorkerProfile.updateMany({
+      where: {
+        userId: workerId,
+        availability: 'ONLINE',
+        activeJobCount: { lte: 3 - realJobIds.length },
+      },
+      data: { activeJobCount: { increment: realJobIds.length } },
     });
-
-    for (const j of jobs) {
-      if (j.status !== 'BROADCASTING' && j.status !== 'UNASSIGNED') {
-        throw Object.assign(new Error(`Delivery job ${j.id.slice(0, 8)} is no longer available.`), { status: 409 });
-      }
+    if (claimedSlot.count === 0) {
+      throw Object.assign(
+        new Error('Accepting this batch would exceed maximum active limit (3) or worker is offline.'),
+        { status: 409 }
+      );
     }
 
-    // Invalidate competing pending offers
-    await tx.deliveryOffer.updateMany({
-      where: { jobId: { in: realJobIds }, status: 'PENDING' },
-      data: { status: 'WITHDRAWN' },
-    });
-
-    // Assign jobs to worker
     const now = new Date();
-    await tx.deliveryJob.updateMany({
-      where: { id: { in: realJobIds } },
+    const claimedJobs = await tx.deliveryJob.updateMany({
+      where: {
+        id: { in: realJobIds },
+        assignedWorker: null,
+        status: { in: ['BROADCASTING', 'UNASSIGNED'] },
+      },
       data: {
         status: 'ASSIGNED',
         assignedWorker: workerId,
@@ -633,10 +635,17 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
       },
     });
 
-    // Increment worker active job count
-    await tx.deliveryWorkerProfile.update({
-      where: { userId: workerId },
-      data: { activeJobCount: { increment: realJobIds.length } },
+    if (claimedJobs.count !== realJobIds.length) {
+      throw Object.assign(
+        new Error('One or more delivery jobs in this batch are no longer available.'),
+        { status: 409 }
+      );
+    }
+
+    // Invalidate competing pending offers
+    await tx.deliveryOffer.updateMany({
+      where: { jobId: { in: realJobIds }, status: 'PENDING' },
+      data: { status: 'WITHDRAWN' },
     });
 
     // Create event logs

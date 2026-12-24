@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
-import { RatingTargetRole } from '@prisma/client';
+import { CargoHandlingRequirement, QualityGrade, RatingTargetRole } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import { getPlatformSettings } from '../services/governance.service.js';
 import { NotificationService } from '../services/notification.service.js';
@@ -8,6 +8,94 @@ import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.s
 import { assertValidCoordinatePair } from '../services/geospatial.service.js';
 import { locationService, ACTIVE_DELIVERY_JOB_STATUSES } from '../services/location.service.js';
 import { RatingService } from '../services/rating.service.js';
+
+const VALID_QUALITY_GRADES = new Set<string>(Object.values(QualityGrade));
+const VALID_HANDLING_REQS = new Set<string>(Object.values(CargoHandlingRequirement));
+
+function validateListingTextAndEnums(params: {
+  name?: unknown;
+  description?: unknown;
+  unit?: unknown;
+  qualityGrade?: unknown;
+  handlingRequirement?: unknown;
+  requireName?: boolean;
+}): {
+  error?: { field: string; message: string };
+  cleanName?: string;
+  cleanDescription?: string | null;
+  cleanUnit?: string;
+  cleanQualityGrade?: QualityGrade;
+  cleanHandlingRequirement?: CargoHandlingRequirement;
+} {
+  let cleanName: string | undefined;
+  if (params.name !== undefined || params.requireName) {
+    if (typeof params.name !== 'string' || params.name.trim().length < 2 || params.name.trim().length > 140) {
+      return {
+        error: { field: 'name', message: 'Product name must be between 2 and 140 characters.' },
+      };
+    }
+    cleanName = params.name.trim();
+  }
+
+  let cleanDescription: string | null | undefined;
+  if (params.description !== undefined) {
+    if (params.description === null) {
+      cleanDescription = null;
+    } else if (typeof params.description !== 'string' || params.description.trim().length > 2000) {
+      return {
+        error: { field: 'description', message: 'Description must be text under 2000 characters.' },
+      };
+    } else {
+      cleanDescription = params.description.trim() || null;
+    }
+  }
+
+  let cleanUnit: string | undefined;
+  if (params.unit !== undefined) {
+    if (typeof params.unit !== 'string' || params.unit.trim().length < 1 || params.unit.trim().length > 24) {
+      return {
+        error: { field: 'unit', message: 'Unit must be between 1 and 24 characters.' },
+      };
+    }
+    cleanUnit = params.unit.trim();
+  }
+
+  let cleanQualityGrade: QualityGrade | undefined;
+  if (params.qualityGrade !== undefined) {
+    const normalizedGrade = String(params.qualityGrade).trim().toUpperCase();
+    if (!VALID_QUALITY_GRADES.has(normalizedGrade)) {
+      return {
+        error: {
+          field: 'qualityGrade',
+          message: `Invalid qualityGrade. Allowed: ${Array.from(VALID_QUALITY_GRADES).join(', ')}`,
+        },
+      };
+    }
+    cleanQualityGrade = normalizedGrade as QualityGrade;
+  }
+
+  let cleanHandlingRequirement: CargoHandlingRequirement | undefined;
+  if (params.handlingRequirement !== undefined) {
+    const normalizedReq = String(params.handlingRequirement).trim().toUpperCase();
+    if (!VALID_HANDLING_REQS.has(normalizedReq)) {
+      return {
+        error: {
+          field: 'handlingRequirement',
+          message: `Invalid handlingRequirement. Allowed: ${Array.from(VALID_HANDLING_REQS).join(', ')}`,
+        },
+      };
+    }
+    cleanHandlingRequirement = normalizedReq as CargoHandlingRequirement;
+  }
+
+  return {
+    ...(cleanName !== undefined ? { cleanName } : {}),
+    ...(cleanDescription !== undefined ? { cleanDescription } : {}),
+    ...(cleanUnit !== undefined ? { cleanUnit } : {}),
+    ...(cleanQualityGrade !== undefined ? { cleanQualityGrade } : {}),
+    ...(cleanHandlingRequirement !== undefined ? { cleanHandlingRequirement } : {}),
+  };
+}
 
 /**
  * GET /api/farmer/dashboard
@@ -358,7 +446,22 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       });
     }
 
-    // Resolve category by exact id, slug, or name; fallback to first active category
+    const validatedFields = validateListingTextAndEnums({
+      name,
+      description,
+      unit,
+      qualityGrade,
+      handlingRequirement,
+      requireName: true,
+    });
+    if (validatedFields.error) {
+      return res.status(400).json({
+        success: false,
+        error: validatedFields.error,
+      });
+    }
+
+    // Reject explicit invalid categoryId rather than silently reassigning; fall back only when omitted
     let resolvedCategoryId: string | undefined;
     if (categoryId && String(categoryId).trim()) {
       const catMatch = await prisma.category.findFirst({
@@ -370,10 +473,18 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
           ],
         },
       });
-      resolvedCategoryId = catMatch?.id;
+      if (!catMatch) {
+        return res.status(400).json({
+          success: false,
+          error: { field: 'categoryId', message: 'Selected product category was not found.' },
+        });
+      }
+      resolvedCategoryId = catMatch.id;
     }
     if (!resolvedCategoryId) {
-      const defaultCategory = await prisma.category.findFirst();
+      const defaultCategory =
+        (await prisma.category.findFirst({ where: { isActive: true } })) ||
+        (await prisma.category.findFirst());
       if (!defaultCategory) {
         return res.status(400).json({
           success: false,
@@ -399,20 +510,20 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
         farmerId,
         farmerProfileId: profile.id,
         categoryId: resolvedCategoryId,
-        name: String(name).trim(),
-        description: description || null,
+        name: validatedFields.cleanName!,
+        description: validatedFields.cleanDescription ?? null,
         pricePerUnit: parsedPrice,
-        unit,
+        unit: validatedFields.cleanUnit || 'kg',
         stockQuantity: parsedStock,
         minOrderQty: parsedMinQty,
         maxOrderQty: maxOrderQty ? Number(maxOrderQty) : null,
         minBulkOrderQty: minBulkOrderQty ? Number(minBulkOrderQty) : null,
-        qualityGrade,
+        qualityGrade: validatedFields.cleanQualityGrade || QualityGrade.UNGRADED,
         intercityEligible: Boolean(intercityEligible),
-        handlingRequirement: handlingRequirement as any,
+        handlingRequirement: validatedFields.cleanHandlingRequirement || CargoHandlingRequirement.STANDARD_DRY,
         cargoVolumePerUnitM3: cargoVolumePerUnitM3 ? Number(cargoVolumePerUnitM3) : null,
         pickupLatitude: validatedPickup ? validatedPickup.latitude : profile.farmLatitude,
-        pickupLongitude: pickupLongitude ?? profile.farmLongitude,
+        pickupLongitude: validatedPickup ? validatedPickup.longitude : profile.farmLongitude,
         status: targetStatus as any,
         ...(cleanImageUrl
           ? {
@@ -515,6 +626,21 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       imagePublicId,
     } = req.body;
 
+    const validatedFields = validateListingTextAndEnums({
+      ...(name !== undefined ? { name } : {}),
+      ...(description !== undefined ? { description } : {}),
+      ...(unit !== undefined ? { unit } : {}),
+      ...(qualityGrade !== undefined ? { qualityGrade } : {}),
+      ...(handlingRequirement !== undefined ? { handlingRequirement } : {}),
+      requireName: false,
+    });
+    if (validatedFields.error) {
+      return res.status(400).json({
+        success: false,
+        error: validatedFields.error,
+      });
+    }
+
     const validatedPickup =
       pickupLatitude !== undefined || pickupLongitude !== undefined
         ? assertValidCoordinatePair(pickupLatitude, pickupLongitude, 'pickup coordinates')
@@ -531,7 +657,13 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
           ],
         },
       });
-      if (matchedCat) nextCategoryId = matchedCat.id;
+      if (!matchedCat) {
+        return res.status(400).json({
+          success: false,
+          error: { field: 'categoryId', message: 'Selected product category was not found.' },
+        });
+      }
+      nextCategoryId = matchedCat.id;
     }
 
     const cleanImageUrl =
@@ -551,6 +683,17 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       if (!Number.isFinite(s) || s < 0) {
         return res.status(400).json({ success: false, error: { field: 'stockQuantity', message: 'Stock quantity cannot be negative.' } });
       }
+      const reservedQty = Number(existing.reservedQuantity || 0);
+      if (s < reservedQty) {
+        return res.status(409).json({
+          success: false,
+          error: {
+            code: 'STOCK_BELOW_RESERVED',
+            field: 'stockQuantity',
+            message: `Stock quantity cannot be reduced below reserved order quantity (${reservedQty}).`,
+          },
+        });
+      }
     }
     if (status !== undefined && !['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED'].includes(String(status))) {
       return res.status(400).json({ success: false, error: { field: 'status', message: 'Invalid listing status.' } });
@@ -559,17 +702,17 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     const updated = await prisma.productListing.update({
       where: { id: listingId },
       data: {
-        ...(name && { name: String(name).trim() }),
-        ...(description !== undefined && { description }),
+        ...(validatedFields.cleanName !== undefined && { name: validatedFields.cleanName }),
+        ...(validatedFields.cleanDescription !== undefined && { description: validatedFields.cleanDescription }),
         ...(nextCategoryId && { categoryId: nextCategoryId }),
         ...(pricePerUnit !== undefined && { pricePerUnit: Number(pricePerUnit) }),
         ...(stockQuantity !== undefined && { stockQuantity: Number(stockQuantity) }),
-        ...(unit && { unit }),
+        ...(validatedFields.cleanUnit !== undefined && { unit: validatedFields.cleanUnit }),
         ...(status && { status }),
-        ...(qualityGrade && { qualityGrade }),
+        ...(validatedFields.cleanQualityGrade && { qualityGrade: validatedFields.cleanQualityGrade }),
         ...(intercityEligible !== undefined && { intercityEligible: Boolean(intercityEligible) }),
         ...(minBulkOrderQty !== undefined && { minBulkOrderQty: Number(minBulkOrderQty) }),
-        ...(handlingRequirement && { handlingRequirement: handlingRequirement as any }),
+        ...(validatedFields.cleanHandlingRequirement && { handlingRequirement: validatedFields.cleanHandlingRequirement }),
         ...(cargoVolumePerUnitM3 !== undefined && { cargoVolumePerUnitM3: Number(cargoVolumePerUnitM3) }),
         ...(validatedPickup && {
           pickupLatitude: validatedPickup.latitude,
@@ -630,12 +773,50 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
       });
     }
 
-    await prisma.productListing.delete({
-      where: { id: listingId },
-    });
+    const [orderItemCount, reviewCount] = await Promise.all([
+      prisma.orderItem.count({ where: { listingId } }),
+      prisma.review.count({ where: { listingId } }),
+    ]);
+
+    await prisma.buyerCartItem.deleteMany({ where: { listingId } });
+
+    if (orderItemCount > 0 || reviewCount > 0 || Number(existing.reservedQuantity || 0) > 0) {
+      await prisma.productListing.update({
+        where: { id: listingId },
+        data: {
+          status: 'REMOVED',
+          stockQuantity: 0,
+        },
+      });
+      return res.json({
+        success: true,
+        softDeleted: true,
+        message: 'Product archived from marketplace (historical orders preserved).',
+      });
+    }
+
+    try {
+      await prisma.productListing.delete({
+        where: { id: listingId },
+      });
+    } catch (delErr: any) {
+      if (delErr?.code === 'P2003') {
+        await prisma.productListing.update({
+          where: { id: listingId },
+          data: { status: 'REMOVED', stockQuantity: 0 },
+        });
+        return res.json({
+          success: true,
+          softDeleted: true,
+          message: 'Product archived from marketplace (historical orders preserved).',
+        });
+      }
+      throw delErr;
+    }
 
     return res.json({
       success: true,
+      softDeleted: false,
       message: 'Product deleted successfully.',
     });
   } catch (error) {

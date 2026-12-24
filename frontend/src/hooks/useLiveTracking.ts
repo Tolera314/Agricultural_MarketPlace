@@ -108,12 +108,14 @@ export function useLiveTracking(options: {
   useEffect(() => {
     if (!targetId || !enabled || typeof window === 'undefined') return;
 
-    const token = getAccessToken();
     const baseUrl = getApiBaseUrl();
     setSocketState('connecting');
 
     const socket = io(baseUrl, {
-      auth: token ? { token } : undefined,
+      auth: (cb) => {
+        const liveToken = getAccessToken();
+        cb(liveToken ? { token: liveToken } : {});
+      },
       withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnection: true,

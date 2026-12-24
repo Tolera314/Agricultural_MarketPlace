@@ -69,6 +69,15 @@ export default function ProductsCatalogPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const searchRequestSeqRef = React.useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
@@ -142,13 +151,14 @@ export default function ProductsCatalogPage() {
   }, []);
 
   const loadProducts = React.useCallback(async () => {
+    const requestSeq = ++searchRequestSeqRef.current;
     setIsLoading(true);
     setError(null);
     try {
       const parsedMin = minPrice.trim() !== '' && Number.isFinite(Number(minPrice)) ? Number(minPrice) : undefined;
       const parsedMax = maxPrice.trim() !== '' && Number.isFinite(Number(maxPrice)) ? Number(maxPrice) : undefined;
       const res = await buyerApi.searchProducts({
-        search: searchQuery || undefined,
+        search: debouncedSearchQuery || undefined,
         category: selectedCategory !== 'all' ? selectedCategory : undefined,
         minPrice: parsedMin,
         maxPrice: parsedMax,
@@ -156,6 +166,7 @@ export default function ProductsCatalogPage() {
         lng: coords?.lng,
         sortBy,
       });
+      if (requestSeq !== searchRequestSeqRef.current) return;
 
       if (res?.data && Array.isArray(res.data)) {
         const mapped: DisplayListing[] = res.data.map((item: any) => {
@@ -196,12 +207,15 @@ export default function ProductsCatalogPage() {
         setProducts([]);
       }
     } catch (err: any) {
+      if (requestSeq !== searchRequestSeqRef.current) return;
       setProducts([]);
       setError(err?.message || 'Unable to load farm products from marketplace server.');
     } finally {
-      setIsLoading(false);
+      if (requestSeq === searchRequestSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [searchQuery, selectedCategory, minPrice, maxPrice, coords, sortBy]);
+  }, [debouncedSearchQuery, selectedCategory, minPrice, maxPrice, coords, sortBy]);
 
   useEffect(() => {
     if (autoGeo.coords) {
@@ -291,7 +305,7 @@ export default function ProductsCatalogPage() {
           year: 'numeric',
         })
       : 'Available Now',
-    cultivationMethod: item.qualityGrade === 'A' ? 'Certified Organic' : 'Heirloom / Natural',
+    cultivationMethod: item.qualityGrade ? `Grade ${item.qualityGrade}` : 'Standard Harvest',
     originCity: item.originCity || '',
     isIntercityEligible: !!item.intercityEligible,
     image: item.imageUrl,

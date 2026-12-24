@@ -66,12 +66,14 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgrespassword@localhost:5432/final_project?schema=public
           ALLOW_PRODUCTION_SEED: 'true'
+          SEED_ADMIN_PASSWORD: ci-admin-seed-password-2026
+          SEED_USER_PASSWORD: ci-user-seed-password-2026
 
       - name: Backend Typecheck
         run: npx tsc --noEmit
 
       - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC)
-        run: npm test && npm run test:phase0 && npm run test:notifications
+        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:notifications
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long

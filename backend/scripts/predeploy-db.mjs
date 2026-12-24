@@ -23,6 +23,9 @@ export const ORDERED_IDEMPOTENT_MIGRATIONS = [
   'prisma/migrations/20261221_buyer_preferences_and_cart/migration.sql',
   'prisma/migrations/20261222_add_ai_assistant_and_rag/migration.sql',
   'prisma/migrations/20261224_add_phase0_security_columns/migration.sql',
+  'prisma/migrations/20261224_phase1_integrity_constraints/migration.sql',
+  'prisma/migrations/20261224_phase1_hotpath_indexes/migration.sql',
+  'prisma/migrations/20261224_phase1_push_tokens/migration.sql',
 ];
 
 function runPrisma(args, input) {

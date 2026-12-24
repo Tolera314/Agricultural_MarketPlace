@@ -6,7 +6,7 @@ import { CartProvider } from '@/context/CartContext';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { PwaRegistrar } from '@/components/pwa/PwaRegistrar';
 import { PwaInstallPrompt } from '@/components/pwa/PwaInstallPrompt';
-import { ChatbotWidget } from '@/components/chatbot/ChatbotWidget';
+import { LazyChatbotWidget } from '@/components/chatbot/LazyChatbotWidget';
 
 export const metadata: Metadata = {
   title: 'AgriMarket — Location-Based Agricultural Marketplace',
@@ -91,7 +91,7 @@ export default function RootLayout({
                 <PwaRegistrar />
                 <PwaInstallPrompt />
                 {children}
-                <ChatbotWidget />
+                <LazyChatbotWidget />
               </CartProvider>
             </LanguageProvider>
           </AuthProvider>

@@ -404,6 +404,7 @@ model User {
   reportsReviewed          Report[]                  @relation("ReportReviewer")
   chatConversations        AiChatConversation[]      @relation("UserAiChatConversations")
   indexedKnowledgeDocs     KnowledgeDocument[]       @relation("UserIndexedKnowledge")
+  pushTokens               DevicePushToken[]         @relation("UserPushTokens")
 
   @@index([role])
   @@index([phone])
@@ -656,6 +657,7 @@ model ProductListing {
   @@index([farmerId])
   @@index([categoryId])
   @@index([status])
+  @@index([status, categoryId])
   @@index([pickupLatitude, pickupLongitude])
   @@map("product_listings")
 }
@@ -796,6 +798,7 @@ model Order {
   @@index([buyerId])
   @@index([status])
   @@index([tradeType])
+  @@index([createdAt])
   @@map("orders")
 }
 
@@ -830,7 +833,7 @@ model Payment {
   amount           Decimal       @db.Decimal(14, 4)
   status           PaymentStatus @default(PENDING)
   paymentMethod    PaymentMethod
-  gatewayReference String?
+  gatewayReference String?       @unique
   gatewayResponse  Json?
   idempotencyKey   String?       @unique
   paidAt           DateTime?
@@ -945,6 +948,7 @@ model CashReconciliation {
   worker      User                 @relation("WorkerReconciliations", fields: [workerId], references: [id])
 
   @@index([workerId, status])
+  @@index([jobId])
   @@map("cash_reconciliations")
 }
 
@@ -998,6 +1002,7 @@ model Review {
   order            Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
   listing          ProductListing?   @relation(fields: [listingId], references: [id])
 
+  @@unique([reviewerId, orderId, targetUserId, targetRole])
   @@index([listingId])
   @@index([orderId])
   @@index([targetUserId, targetRole, status, createdAt(sort: Desc)])
@@ -1916,4 +1921,21 @@ model AiChatMessage {
 
   @@index([conversationId, createdAt(sort: Asc)])
   @@map("ai_chat_messages")
+}
+
+/// Registered mobile Expo push notification device tokens for real-time delivery alerts.
+model DevicePushToken {
+  id         String   @id @default(uuid())
+  userId     String
+  token      String   @unique
+  platform   String   @default("android")
+  isActive   Boolean  @default(true)
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user       User     @relation("UserPushTokens", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@map("device_push_tokens")
 }

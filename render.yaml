@@ -53,15 +53,11 @@ services:
         sync: false
       - key: GEEZ_SMS_SENDER_ID
         value: "AgriMarket"
-      - key: CHAPA_MODE
-        value: live
       - key: CHAPA_BASE_URL
         value: https://api.chapa.co/v1
       - key: CHAPA_PUBLIC_KEY
         sync: false
       - key: CHAPA_SECRET_KEY
-        sync: false
-      - key: CHAPA_ENCRYPTION_KEY
         sync: false
       - key: CHAPA_WEBHOOK_SECRET
         sync: false

@@ -213,22 +213,32 @@ export default function FarmerEarningsPage(props: any) {
           </div>
 
           <div className="divide-y divide-gray-100 dark:divide-white/5">
-            {earningsData.transactions.map((tx) => (
-              <div key={tx.id} className="py-3 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold text-gray-800 dark:text-white">{tx.type}</div>
-                  <div className="text-[11px] text-gray-400">{tx.orderId} · {tx.date}</div>
-                </div>
-                <div className="text-right">
-                  <div className={`font-black ${tx.amount.startsWith('-') ? 'text-gray-700 dark:text-gray-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                    {tx.amount}
+            {earningsData.transactions.map((tx) => {
+              const isDebit =
+                typeof tx.amount === 'number'
+                  ? tx.amount < 0
+                  : String(tx.amount ?? '').trim().startsWith('-');
+              const displayAmount =
+                typeof tx.amount === 'number'
+                  ? `${tx.amount < 0 ? '-' : '+'} ETB ${Math.abs(tx.amount).toLocaleString()}`
+                  : String(tx.amount ?? 'ETB 0');
+              return (
+                <div key={tx.id} className="py-3 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold text-gray-800 dark:text-white">{tx.type}</div>
+                    <div className="text-[11px] text-gray-400">{tx.orderId} · {tx.date}</div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300">
-                    {tx.status}
-                  </span>
+                  <div className="text-right">
+                    <div className={`font-black ${isDebit ? 'text-gray-700 dark:text-gray-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {displayAmount}
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300">
+                      {tx.status}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

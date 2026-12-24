@@ -66,6 +66,17 @@ export default function FarmerMessagesPage(props: any) {
       if (res && res.messages) {
         setMessages(res.messages);
         setActivePartner(res.conversation);
+        const hasUnread = res.messages.some((m) => !m.isRead && m.sender?.role !== 'FARMER');
+        if (!isSilent || hasUnread) {
+          messageApi
+            .markAsRead(convId)
+            .then(() => {
+              setConversations((prev) =>
+                prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+              );
+            })
+            .catch(() => {});
+        }
         if (!isSilent) setTimeout(scrollToBottom, 100);
       }
     } catch (err) {

@@ -493,11 +493,26 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
         throw Object.assign(new Error('This delivery job has already been accepted by another worker.'), { status: 409 });
       }
 
-      // Mark this offer accepted
-      await tx.deliveryOffer.update({
-        where: { id: offerId },
+      // Atomically claim worker slot inside transaction (prevents parallel requests exceeding activeJobCount = 3)
+      const claimedSlot = await tx.deliveryWorkerProfile.updateMany({
+        where: { userId: workerId, availability: 'ONLINE', activeJobCount: { lt: 3 } },
+        data: { activeJobCount: { increment: 1 } },
+      });
+      if (claimedSlot.count === 0) {
+        throw Object.assign(
+          new Error('Maximum active delivery limit (3) reached or worker offline.'),
+          { status: 409 }
+        );
+      }
+
+      // Conditional claim on offer so double-taps cannot race
+      const claimedOffer = await tx.deliveryOffer.updateMany({
+        where: { id: offerId, workerId, status: 'PENDING', expiresAt: { gte: new Date() } },
         data: { status: 'ACCEPTED', respondedAt: new Date() },
       });
+      if (claimedOffer.count === 0) {
+        throw Object.assign(new Error('Offer has expired or is no longer pending.'), { status: 409 });
+      }
 
       // Invalidate competing offers for the same job atomically
       await tx.deliveryOffer.updateMany({
@@ -505,21 +520,24 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
         data: { status: 'WITHDRAWN' },
       });
 
-      // Assign job to worker
-      const job = await tx.deliveryJob.update({
-        where: { id: offer.jobId },
+      // Conditional atomic claim on job itself (prevents two workers winning broadcast simultaneously)
+      const claimedJob = await tx.deliveryJob.updateMany({
+        where: {
+          id: offer.jobId,
+          assignedWorker: null,
+          status: { in: ['BROADCASTING', 'UNASSIGNED'] },
+        },
         data: {
           status: 'ASSIGNED',
           assignedWorker: workerId,
           acceptedAt: new Date(),
         },
       });
+      if (claimedJob.count === 0) {
+        throw Object.assign(new Error('This delivery job has already been accepted by another worker.'), { status: 409 });
+      }
 
-      // Increment active job count
-      await tx.deliveryWorkerProfile.update({
-        where: { userId: workerId },
-        data: { activeJobCount: { increment: 1 } },
-      });
+      const job = await tx.deliveryJob.findUniqueOrThrow({ where: { id: offer.jobId } });
 
       // Log event
       await tx.deliveryEvent.create({
