@@ -24,7 +24,7 @@ export default function BuyerLayout() {
       },
       {
         name: 'browse',
-        label: t('nav.market', 'Market'),
+        label: t('nav.market', 'Marketplace'),
         icon: 'storefront-outline',
         activeIcon: 'storefront',
       },
