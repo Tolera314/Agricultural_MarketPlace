@@ -12,7 +12,7 @@ services:
     rootDir: backend
     plan: free
     region: frankfurt
-    buildCommand: npm install --prefer-npm && npm run build
+    buildCommand: npm ci && npm run build
     preDeployCommand: npm run db:predeploy
     startCommand: npm start
     healthCheckPath: /health
