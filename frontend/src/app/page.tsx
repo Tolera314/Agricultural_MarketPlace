@@ -18,10 +18,12 @@ import {
 import { MarketLocation, Product, PublicMarketplaceOverview } from '@/types';
 import { buyerApi } from '@/lib/buyerApi';
 import { useCart } from '@/context/CartContext';
+import { useAutoLocation } from '@/hooks/useAutoLocation';
 
 export default function Home() {
   const router = useRouter();
   const { cart, addToCart, updateQuantity, removeItem, clearCart, isCartDrawerOpen, setIsCartDrawerOpen, totalCartCount } = useCart();
+  const autoGeo = useAutoLocation();
 
   const [overview, setOverview] = useState<PublicMarketplaceOverview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -36,54 +38,6 @@ export default function Home() {
         if (!active) return;
         const payload = res?.data ?? res;
         if (!payload?.stats) return;
-
-        // If backend returned <= 1 trending product (or legacy featured-only shape),
-        // enrich cleanly from live active products so Hero displays multi-product trends.
-        const currentTrends = Array.isArray(payload.trendingProducts)
-          ? payload.trendingProducts
-          : [];
-        if (currentTrends.length <= 1) {
-          try {
-            const prodsRes = await buyerApi.searchProducts({ limit: 12 });
-            const rawList = Array.isArray(prodsRes?.data) ? prodsRes.data : [];
-            const seen = new Set<string>();
-            const enriched = [];
-
-            for (const p of rawList) {
-              const name = String(p?.name || p?.title || '').trim();
-              const unit = String(p?.unit || 'kg').trim();
-              const price = Number(p?.pricePerUnit ?? p?.price ?? 0);
-              if (name.length < 3 || !Number.isFinite(price) || price <= 0) continue;
-              const bucketKey = `${name.toLowerCase()}__${unit.toLowerCase()}`;
-              if (seen.has(bucketKey)) continue;
-              seen.add(bucketKey);
-              enriched.push({
-                listingId: p.id,
-                productName: name,
-                categoryName: p.categoryName || 'Produce',
-                unit,
-                minPrice: price,
-                maxPrice: price,
-                avgPrice: price,
-                listingsCount: 1,
-                orderCount: typeof p.ordersCount === 'number' ? p.ordersCount : 0,
-                trendSignal: 'Fresh Harvest',
-                cityName: p.originCity || payload?.cities?.[0]?.name || 'Ethiopia',
-                qualityGrade: p.qualityGrade || 'A',
-                imageUrl: p.imageUrl || p.images?.[0]?.url || p.images?.[0]?.imageUrl || null,
-              });
-              if (enriched.length >= 6) break;
-            }
-
-            if (active && enriched.length > 0) {
-              payload.trendingProducts = enriched;
-              payload.featuredMarketPrice = enriched[0];
-            }
-          } catch {
-            // Keep backend payload as-is on fallback fetch failure
-          }
-        }
-
         if (active) {
           setOverview(payload);
         }
@@ -173,6 +127,7 @@ export default function Home() {
         <FreshAndSeasonalProducts
           searchQuery={searchQuery}
           selectedCategory={selectedCategory}
+          userCoords={autoGeo.coords}
           onClearFilters={() => {
             setSearchQuery('');
             setSelectedCategory('all');

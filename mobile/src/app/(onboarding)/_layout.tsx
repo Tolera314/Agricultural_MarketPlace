@@ -2,9 +2,10 @@ import React from 'react';
 import { Redirect, Stack } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { DashboardSkeleton } from '../../components/dashboard';
-import { Colors } from '../../constants/theme';
+import { useThemeColors } from '../../constants/theme';
 
 export default function OnboardingLayout() {
+  const theme = useThemeColors();
   const { user, isLoading } = useAuth();
 
   if (isLoading) return <DashboardSkeleton />;
@@ -14,7 +15,7 @@ export default function OnboardingLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: Colors.background },
+        contentStyle: { backgroundColor: theme.background },
       }}
     />
   );

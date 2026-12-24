@@ -9,6 +9,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 
 let buyer1Token = '';
 let workerToken = '';
+let adminToken = '';
 
 async function warmupDatabase() {
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -246,8 +247,13 @@ async function runBuyerTests() {
     inTransitOrderId = inTransitOrder.id;
     createdOrderIds.push(inTransitOrderId);
 
+    process.env.PAYMENT_SANDBOX_MODE = process.env.PAYMENT_SANDBOX_MODE || 'true';
+    process.env.PAYMENT_SIMULATION_ENABLED = process.env.PAYMENT_SIMULATION_ENABLED || 'true';
+    process.env.CHAPA_WEBHOOK_SECRET = process.env.CHAPA_WEBHOOK_SECRET || 'test_chapa_webhook_secret_phase0';
+
     buyer1Token = jwt.sign({ sub: testBuyerId, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
     workerToken = jwt.sign({ sub: `test-worker-${tag}`, role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
+    adminToken = jwt.sign({ sub: `test-admin-${tag}`, role: 'ADMIN' }, JWT_SECRET, { expiresIn: '1h' });
   } catch (setupErr) {
     console.error('Failed to seed buyer test fixtures:', setupErr);
     process.exit(1);
@@ -732,7 +738,7 @@ async function runBuyerTests() {
       const txRef1 = init1.body?.data?.txRef;
 
       // Simulate gateway failure webhook on attempt 1
-      const secret = (process.env.CHAPA_WEBHOOK_SECRET || process.env.CHAPA_SECRET_KEY || 'dev').split('#')[0]!.trim();
+      const secret = (process.env.CHAPA_WEBHOOK_SECRET || process.env.CHAPA_SECRET_KEY || '').split('#')[0]!.trim();
       const failBody = { tx_ref: txRef1, status: 'failed', event: 'charge.failed' };
       const failSig = crypto.createHmac('sha256', secret).update(JSON.stringify(failBody)).digest('hex');
       const whRes = await makeRequest(server, 'POST', '/api/payment/chapa/webhook', { 'x-chapa-signature': failSig }, failBody);
@@ -746,11 +752,18 @@ async function runBuyerTests() {
         { orderId: ordId }
       );
       const txRef2 = retryInit.body?.data?.txRef;
-      const simRes = await makeRequest(
+      const buyerSimRes = await makeRequest(
         server,
         'POST',
         '/api/payment/simulate-success',
         { Authorization: `Bearer ${buyer1Token}` },
+        { txRef: txRef2 }
+      );
+      const simRes = await makeRequest(
+        server,
+        'POST',
+        '/api/payment/simulate-success',
+        { Authorization: `Bearer ${adminToken}` },
         { txRef: txRef2 }
       );
 
@@ -762,10 +775,11 @@ async function runBuyerTests() {
           whRes.status === 200 &&
           retryInit.status === 200 &&
           txRef2 !== txRef1 &&
+          buyerSimRes.status === 403 &&
           simRes.status === 200 &&
           simRes.body?.data?.orderId === ordId,
-        '19. All digital methods normalize to CHAPA and failed Chapa payments can retry cleanly on the same order',
-        JSON.stringify({ ordStatus: ordRes.status, method: ordRes.body?.data?.paymentMethod, wh: whRes.status, retry: retryInit.status, sim: simRes.status })
+        '19. All digital methods normalize to CHAPA, simulation rejects BUYER (403), and failed Chapa payments retry cleanly under ADMIN sandbox',
+        JSON.stringify({ ordStatus: ordRes.status, method: ordRes.body?.data?.paymentMethod, wh: whRes.status, retry: retryInit.status, buyerSim: buyerSimRes.status, sim: simRes.status })
       );
     }
 

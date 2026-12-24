@@ -66,7 +66,7 @@ export async function handleDeleteCategory(req: Request, res: Response, next: Ne
     const deleted = await CategoryService.deleteCategory(id, actorId);
     return res.json({
       success: true,
-      message: `Category "${deleted.name}" removed successfully.`,
+      message: `Category "${deleted.name}" deactivated successfully.`,
       data: deleted,
     });
   } catch (err) {

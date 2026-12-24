@@ -13,6 +13,7 @@ import {
   getOrders,
   getOrderById,
   updateOrderStatus,
+  handleRefundOrder,
   getIntercityRoutes,
   getIntercityApprovals,
   decideIntercityApproval,
@@ -27,6 +28,8 @@ import {
   getModerationReportDetail,
   moderateReportAction,
   moderateReviewAction,
+  getSupportTickets,
+  updateSupportTicket,
 } from '../controllers/admin.controller.js';
 import {
   handleListCategories,
@@ -69,6 +72,7 @@ router.patch('/workers/:id/verify', verifyWorker);
 router.get('/orders', getOrders);
 router.get('/orders/:id', getOrderById);
 router.patch('/orders/:id/status', updateOrderStatus);
+router.post('/orders/:id/refund', handleRefundOrder);
 
 // Intercity Trade Routes & Authorization
 router.get('/intercity/routes', getIntercityRoutes);
@@ -97,5 +101,9 @@ router.get('/moderation/reports', getModerationReports);
 router.get('/moderation/reports/:reportId', getModerationReportDetail);
 router.patch('/moderation/reports/:reportId', moderateReportAction);
 router.patch('/moderation/reviews/:reviewId', moderateReviewAction);
+
+// Support Tickets Triage & Reply Queue
+router.get('/support-tickets', getSupportTickets);
+router.patch('/support-tickets/:id', updateSupportTicket);
 
 export default router;

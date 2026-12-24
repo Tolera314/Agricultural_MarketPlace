@@ -11,6 +11,7 @@ import { paymentApi } from '@/lib/paymentApi';
 import { ETHIOPIAN_CITIES } from '@/lib/logisticsApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
 import { useT } from '@/context/LanguageContext';
+import { SmartImage } from '@/components/ui/SmartImage';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -306,9 +307,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         key={item.product.id}
                         className="bg-white dark:bg-[#11221C] p-3.5 rounded-2xl border border-[#E5EDE4] dark:border-[#1E3A2F] flex items-center gap-3 shadow-2xs"
                       >
-                        <img
-                          src={item.product.image}
+                        <SmartImage
+                          src={item.product.image || '/images/cat_vegetables.jpg'}
                           alt={item.product.name}
+                          width={56}
+                          height={56}
                           className="w-14 h-14 rounded-xl object-cover border border-[#E5EDE4] dark:border-[#1E3A2F] shrink-0"
                         />
                         <div className="flex-1 min-w-0">

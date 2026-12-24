@@ -7,12 +7,13 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Href, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
 import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
+import { sanitizeInternalRedirect } from '../../utils/navigation';
 import { homeRouteForRole } from '../index';
 
 export default function VerifyOtpScreen() {
@@ -40,8 +41,8 @@ export default function VerifyOtpScreen() {
         const adopted = await adoptSession(data);
         const nextUser = adopted ?? data.user;
         const safeRedirect =
-          redirect && redirect.startsWith('/') && !redirect.startsWith('//') && nextUser?.role === 'BUYER'
-            ? (redirect as Href)
+          nextUser?.role === 'BUYER'
+            ? sanitizeInternalRedirect(redirect, ['/(buyer)/', '/shared/'])
             : null;
         router.replace(safeRedirect ?? homeRouteForRole(nextUser?.role, nextUser?.onboardingStatus));
       } else {

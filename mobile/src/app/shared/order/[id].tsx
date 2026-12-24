@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useToast } from '../../../contexts/ToastContext';
 import { buyerApi } from '../../../services/buyerApi';
 import { farmerApi } from '../../../services/farmerApi';
 import { workerApi } from '../../../services/workerApi';
@@ -12,7 +13,9 @@ import { logisticsApi, type BuyerShipmentResponse } from '../../../services/logi
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
+import { RatingModal, type RatingModalTarget } from '../../../components/RatingModal';
+import { ReportModal, type ReportModalTarget } from '../../../components/ReportModal';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
 import { DeliveryJob, DeliveryTrackingSnapshot, Order } from '../../../types';
 import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
 
@@ -49,8 +52,13 @@ const STEP_LABELS: Record<(typeof STEPS)[number], string> = {
 export default function OrderDetailScreen() {
   const { id, tracking } = useLocalSearchParams<{ id: string; tracking?: string }>();
   const router = useRouter();
+  const theme = useThemeColors();
+  const { showToast } = useToast();
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
+
+  const [ratingTarget, setRatingTarget] = useState<RatingModalTarget | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
 
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyOtp, setVerifyOtp] = useState('');
@@ -153,7 +161,7 @@ export default function OrderDetailScreen() {
   };
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
       <ScreenHeader
         title={order.orderNumber || `Order ${String(order.id).slice(0, 8)}`}
         subtitle={order.createdAt ? new Date(order.createdAt).toLocaleString() : undefined}
@@ -363,7 +371,31 @@ export default function OrderDetailScreen() {
         {order.buyerName ? <Info label="Buyer" value={order.buyerName} /> : null}
         {order.buyerPhone ? <Info label="Buyer phone" value={order.buyerPhone} /> : null}
         {order.farmerName ? <Info label="Farmer" value={order.farmerName} /> : null}
-        {order.driverName ? <Info label="Driver" value={order.driverName} /> : null}
+        {(() => {
+          const workerId = order.deliveryJob?.workerId ?? shipment?.worker?.id ?? null;
+          const workerLabel =
+            order.deliveryJob?.assignedWorkerName || shipment?.worker?.fullName || order.driverName;
+          if (!workerLabel) return null;
+          if (workerId) {
+            return (
+              <TouchableOpacity
+                style={styles.infoRow}
+                onPress={() =>
+                  router.push({ pathname: '/shared/worker/[id]', params: { id: workerId } })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`View courier profile for ${workerLabel}`}
+              >
+                <Text style={[styles.infoLabel, { color: theme.textMuted }]}>Courier</Text>
+                <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 4 }}>
+                  <Text style={[styles.infoValue, { flex: 0, color: theme.primary }]}>{workerLabel}</Text>
+                  <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+                </View>
+              </TouchableOpacity>
+            );
+          }
+          return <Info label="Driver" value={workerLabel} />;
+        })()}
         {order.paymentMethod ? <Info label="Payment" value={order.paymentMethod.replace(/_/g, ' ')} /> : null}
         {order.paymentStatus ? (
           <View style={styles.infoRow}>
@@ -388,71 +420,147 @@ export default function OrderDetailScreen() {
       {isBuyer && (upperStatus === 'DELIVERED' || upperStatus === 'PARTIALLY_DELIVERED') && (
         <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
           <Button
-            title="Rate Farmer or Driver"
+            title="Rate or Update Review"
             variant="outline"
             icon="star-outline"
             loading={busy}
             onPress={() => {
-              const promptStars = (label: string, onPick: (stars: number) => void) => {
-                Alert.alert(`Rate ${label}`, 'Select a star rating (1 to 5):', [
-                  { text: '5 ★ Excellent', onPress: () => onPick(5) },
-                  { text: '4 ★ Good', onPress: () => onPick(4) },
-                  { text: '3 ★ Okay', onPress: () => onPick(3) },
-                  { text: '2 ★ Poor', onPress: () => onPick(2) },
-                  { text: '1 ★ Very Poor', onPress: () => onPick(1) },
-                  { text: 'Cancel', style: 'cancel' },
-                ]);
-              };
               void (async () => {
+                setBusy(true);
                 try {
                   const res = await socialApi.getOrderRatingEligibility(order.id);
                   const elig = unwrapResponse<{
-                    farmer?: { targetUserId: string; canRate: boolean; name?: string } | null;
-                    deliveryWorker?: { targetUserId: string; canRate: boolean; name?: string } | null;
+                    eligible?: boolean;
+                    farmer?: {
+                      targetUserId: string;
+                      name?: string;
+                      canRate: boolean;
+                      listingId?: string | null;
+                      existingRating?: { id: string; rating: number; comment?: string | null } | null;
+                    } | null;
+                    deliveryWorker?: {
+                      targetUserId: string;
+                      name?: string;
+                      canRate: boolean;
+                      existingRating?: { id: string; rating: number; comment?: string | null } | null;
+                    } | null;
                   }>(res);
-                  const actions: { text: string; onPress?: () => void; style?: 'cancel' }[] = [];
-                  if (elig?.farmer?.canRate && elig.farmer.targetUserId) {
-                    const tid = elig.farmer.targetUserId;
-                    actions.push({
-                      text: `Rate ${elig.farmer.name || 'Farmer'}`,
-                      onPress: () =>
-                        promptStars(elig.farmer?.name || 'Farmer', (stars) =>
-                          void act(
-                            () => socialApi.submitFarmerRating({ orderId: order.id, targetUserId: tid, rating: stars }),
-                            `Farmer rated ${stars}★!`
-                          )
-                        ),
+
+                  const candidates: RatingModalTarget[] = [];
+                  if (elig?.farmer?.targetUserId && (elig.farmer.canRate || elig.farmer.existingRating)) {
+                    candidates.push({
+                      orderId: order.id,
+                      targetUserId: elig.farmer.targetUserId,
+                      targetRole: 'FARMER',
+                      targetName: elig.farmer.name || order.farmerName || 'Farmer',
+                      listingId: elig.farmer.listingId ?? null,
+                      existingRating: elig.farmer.existingRating ?? null,
                     });
                   }
-                  if (elig?.deliveryWorker?.canRate && elig.deliveryWorker.targetUserId) {
-                    const wid = elig.deliveryWorker.targetUserId;
-                    actions.push({
-                      text: `Rate ${elig.deliveryWorker.name || 'Driver'}`,
-                      onPress: () =>
-                        promptStars(elig.deliveryWorker?.name || 'Driver', (stars) =>
-                          void act(
-                            () => socialApi.submitDeliveryWorkerRating({ orderId: order.id, targetUserId: wid, rating: stars }),
-                            `Delivery worker rated ${stars}★!`
-                          )
-                        ),
+                  if (
+                    elig?.deliveryWorker?.targetUserId &&
+                    (elig.deliveryWorker.canRate || elig.deliveryWorker.existingRating)
+                  ) {
+                    candidates.push({
+                      orderId: order.id,
+                      targetUserId: elig.deliveryWorker.targetUserId,
+                      targetRole: 'DELIVERY_WORKER',
+                      targetName:
+                        elig.deliveryWorker.name ||
+                        order.deliveryJob?.assignedWorkerName ||
+                        order.driverName ||
+                        'Courier',
+                      existingRating: elig.deliveryWorker.existingRating ?? null,
                     });
                   }
-                  if (actions.length === 0) {
-                    Alert.alert('Ratings', 'You have already rated all eligible participants for this order.');
+
+                  if (candidates.length === 0) {
+                    showToast('Ratings are not available for this order yet.', 'info');
                     return;
                   }
-                  actions.push({ text: 'Cancel', style: 'cancel' });
-                  Alert.alert('Submit Rating', 'Choose who to rate for this completed order:', actions);
+                  if (candidates.length === 1) {
+                    setRatingTarget(candidates[0]);
+                    return;
+                  }
+                  Alert.alert('Select Participant to Rate', 'Choose whose rating to submit or edit:', [
+                    { text: 'Cancel', style: 'cancel' },
+                    ...candidates.map((cand) => ({
+                      text: `${cand.targetRole === 'DELIVERY_WORKER' ? 'Courier' : 'Farmer'}: ${cand.targetName}${cand.existingRating ? ' (Edit)' : ''}`,
+                      onPress: () => setRatingTarget(cand),
+                    })),
+                  ]);
                 } catch (e: unknown) {
-                  Alert.alert('Error', getErrorMessage(e, 'Could not load rating options.'));
+                  showToast(getErrorMessage(e, 'Could not load rating options.'), 'error');
+                } finally {
+                  setBusy(false);
                 }
               })();
             }}
           />
           <Button
-            title="Report Order Issue"
+            title="Report Participant Issue"
             variant="outline"
             icon="flag-outline"
+            onPress={() => {
+              void (async () => {
+                const reportChoices: ReportModalTarget[] = [];
+                const workerId = order.deliveryJob?.workerId ?? shipment?.worker?.id ?? null;
+                let farmerTargetId: string | null = null;
+                try {
+                  const res = await socialApi.getOrderRatingEligibility(order.id);
+                  const elig = unwrapResponse<{
+                    farmer?: { targetUserId?: string; name?: string } | null;
+                  }>(res);
+                  farmerTargetId = elig?.farmer?.targetUserId ?? null;
+                } catch {
+                  farmerTargetId = null;
+                }
+                if (farmerTargetId) {
+                  reportChoices.push({
+                    targetType: 'FARMER',
+                    targetId: farmerTargetId,
+                    targetLabel: order.farmerName || 'Farmer',
+                    relatedOrderId: order.id,
+                  });
+                }
+                if (workerId) {
+                  reportChoices.push({
+                    targetType: 'DELIVERY_WORKER',
+                    targetId: workerId,
+                    targetLabel:
+                      order.deliveryJob?.assignedWorkerName ||
+                      shipment?.worker?.fullName ||
+                      order.driverName ||
+                      'Delivery Courier',
+                    relatedOrderId: order.id,
+                  });
+                }
+                if (reportChoices.length === 0) {
+                  router.push({ pathname: '/shared/support', params: { orderId: order.id } });
+                  return;
+                }
+                if (reportChoices.length === 1) {
+                  setReportTarget(reportChoices[0]);
+                  return;
+                }
+                Alert.alert('Report Concern', 'Select who this moderation report relates to:', [
+                  { text: 'Cancel', style: 'cancel' },
+                  ...reportChoices.map((choice) => ({
+                    text: `${choice.targetType === 'DELIVERY_WORKER' ? 'Courier' : 'Farmer'}: ${choice.targetLabel}`,
+                    onPress: () => setReportTarget(choice),
+                  })),
+                  {
+                    text: 'Open Order Support Ticket',
+                    onPress: () => router.push({ pathname: '/shared/support', params: { orderId: order.id } }),
+                  },
+                ]);
+              })();
+            }}
+          />
+          <Button
+            title="Open Support Ticket"
+            variant="ghost"
+            icon="help-buoy-outline"
             onPress={() => router.push({ pathname: '/shared/support', params: { orderId: order.id } })}
           />
         </View>
@@ -704,6 +812,25 @@ export default function OrderDetailScreen() {
           </Card>
         </View>
       </Modal>
+
+      <RatingModal
+        visible={Boolean(ratingTarget)}
+        target={ratingTarget}
+        onClose={() => setRatingTarget(null)}
+        onSubmitted={() => {
+          showToast('Thank you! Your rating has been saved.', 'success');
+          void reload();
+        }}
+      />
+
+      <ReportModal
+        visible={Boolean(reportTarget)}
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onSubmitted={() => {
+          showToast('Report submitted for moderation review.', 'success');
+        }}
+      />
     </ScrollView>
   );
 }

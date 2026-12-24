@@ -30,11 +30,18 @@ const nextConfig: NextConfig = {
         hostname: 'res.cloudinary.com',
         pathname: '/**',
       },
+      {
+        protocol: 'https',
+        hostname: '*.googleusercontent.com',
+        pathname: '/**',
+      },
     ],
   },
   env: {
     NEXT_PUBLIC_API_URL: resolvedApiUrl,
-    NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "223577954617-t6a485t3ej0cgjjkiks5s4oggigoku80.apps.googleusercontent.com",
+    ...(process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
+      ? { NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID.split('#')[0].trim() }
+      : {}),
     ...(resolvedMapStyleUrl ? { NEXT_PUBLIC_MAP_STYLE_URL: resolvedMapStyleUrl } : {}),
   },
   async headers() {

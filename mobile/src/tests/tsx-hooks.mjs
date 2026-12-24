@@ -10,9 +10,20 @@ const MOCK_MODULES = {
   'react-native': `
     import React from 'react';
     export const Platform = { OS: 'android' };
-    export const StyleSheet = { create: (s) => s, absoluteFill: {} };
+    export const StyleSheet = { create: (s) => s, absoluteFill: {}, absoluteFillObject: {} };
     export const useColorScheme = () => 'light';
     export const Linking = { openURL: async () => true, openSettings: async () => {}, canOpenURL: async () => true };
+    export const Share = { share: async () => ({ action: 'sharedAction' }) };
+    export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => {} }) };
+    export const AccessibilityInfo = {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => {} }),
+    };
+    export const UIManager = { setLayoutAnimationEnabledExperimental: () => {} };
+    export const LayoutAnimation = {
+      configureNext: () => {},
+      Presets: { easeInEaseOut: {} },
+    };
     export const View = (p) => React.createElement('div', p, p.children);
     export const ScrollView = (p) => React.createElement('div', p, p.children);
     export const FlatList = (p) =>
@@ -31,15 +42,19 @@ const MOCK_MODULES = {
     export const ActivityIndicator = () => React.createElement('span', { 'data-loading': 'true' });
     export const TextInput = (p) => React.createElement('input', p);
     export const Switch = (p) => React.createElement('input', { type: 'checkbox', checked: Boolean(p.value) });
+    export const RefreshControl = (p) => React.createElement('div', p);
     export const Alert = { alert: () => {} };
     class AnimVal {
       constructor(v) { this.val = v; }
+      setValue(v) { this.val = v; }
     }
     export const Animated = {
       Value: AnimVal,
       View: (p) => React.createElement('div', p, p.children),
-      timing: () => ({ start: () => {} }),
-      sequence: () => ({ start: () => {} }),
+      timing: () => ({ start: (cb) => cb?.({ finished: true }) }),
+      spring: () => ({ start: (cb) => cb?.({ finished: true }) }),
+      parallel: () => ({ start: (cb) => cb?.({ finished: true }) }),
+      sequence: () => ({ start: (cb) => cb?.({ finished: true }) }),
       loop: () => ({ start: () => {}, stop: () => {} }),
     };
     export const Easing = { inOut: (f) => f, ease: (t) => t };
@@ -74,6 +89,12 @@ const MOCK_MODULES = {
     export const useRouter = () => router;
     export const useLocalSearchParams = () => ({});
     export const useFocusEffect = () => {};
+    export const useSegments = () => ['shared', 'farmers'];
+    export const usePathname = () => '/shared/farmers';
+    export const Stack = Object.assign(
+      (p) => React.createElement('div', { 'data-stack': 'true' }, p.children),
+      { Screen: () => null }
+    );
   `,
   '@react-native-async-storage/async-storage': `
     const store = new Map();
@@ -117,7 +138,9 @@ const MOCK_MODULES = {
   `,
   'expo-image-picker': `
     export const requestMediaLibraryPermissionsAsync = async () => ({ granted: true });
+    export const requestCameraPermissionsAsync = async () => ({ granted: true });
     export const launchImageLibraryAsync = async () => ({ canceled: true, assets: [] });
+    export const launchCameraAsync = async () => ({ canceled: true, assets: [] });
   `,
   'expo-web-browser': `
     export const maybeCompleteAuthSession = () => {};

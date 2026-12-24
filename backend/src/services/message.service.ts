@@ -1,5 +1,31 @@
 import prisma from '../config/prisma.js';
 import { ValidationError, NotFoundError, ForbiddenError, BusinessRuleError } from '../utils/errors.js';
+import { emitChatMessage, emitChatStatus, emitUserNotification } from '../socket.js';
+
+const CLIENT_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const MAX_IDEMPOTENCY_ENTRIES = 2000;
+const clientMessageCache = new Map<string, { message: any; expiresAt: number }>();
+
+function getCachedIdempotentMessage(cacheKey: string): any | null {
+  const entry = clientMessageCache.get(cacheKey);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    clientMessageCache.delete(cacheKey);
+    return null;
+  }
+  return entry.message;
+}
+
+function setCachedIdempotentMessage(cacheKey: string, message: any): void {
+  if (clientMessageCache.size >= MAX_IDEMPOTENCY_ENTRIES) {
+    const oldestKey = clientMessageCache.keys().next().value;
+    if (oldestKey) clientMessageCache.delete(oldestKey);
+  }
+  clientMessageCache.set(cacheKey, {
+    message,
+    expiresAt: Date.now() + CLIENT_IDEMPOTENCY_TTL_MS,
+  });
+}
 
 export interface ParticipantInfo {
   id: string;
@@ -59,6 +85,28 @@ export class MessageService {
       throw new NotFoundError('User account', 'NOT_FOUND', 'auth');
     }
 
+    const participantInclude = {
+      buyer: {
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          userProfile: { select: { avatarUrl: true } },
+        },
+      },
+      farmer: {
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          userProfile: { select: { avatarUrl: true } },
+          farmerProfile: { select: { id: true, farmName: true, verificationStatus: true } },
+        },
+      },
+    };
+
     // Look for existing conversation
     let conversation = await prisma.conversation.findUnique({
       where: {
@@ -67,59 +115,37 @@ export class MessageService {
           farmerId,
         },
       },
-      include: {
-        buyer: {
-          select: {
-            id: true,
-            fullName: true,
-            phone: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
-          },
-        },
-        farmer: {
-          select: {
-            id: true,
-            fullName: true,
-            phone: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
-            farmerProfile: { select: { id: true, farmName: true, verificationStatus: true } },
-          },
-        },
-      },
+      include: participantInclude,
     });
 
     if (!conversation) {
-      conversation = await prisma.conversation.create({
-        data: {
-          buyerId,
-          farmerId,
-          lastMessageText: initialMessage ? initialMessage.trim().slice(0, 100) : null,
-          lastMessageAt: new Date(),
-        },
-        include: {
-          buyer: {
-            select: {
-              id: true,
-              fullName: true,
-              phone: true,
-              role: true,
-              userProfile: { select: { avatarUrl: true } },
-            },
+      try {
+        conversation = await prisma.conversation.create({
+          data: {
+            buyerId,
+            farmerId,
+            lastMessageText: initialMessage ? initialMessage.trim().slice(0, 100) : null,
+            lastMessageAt: new Date(),
           },
-          farmer: {
-            select: {
-              id: true,
-              fullName: true,
-              phone: true,
-              role: true,
-              userProfile: { select: { avatarUrl: true } },
-              farmerProfile: { select: { id: true, farmName: true, verificationStatus: true } },
+          include: participantInclude,
+        });
+      } catch (err: any) {
+        // Recover gracefully from concurrent P2002 creation race
+        if (err?.code === 'P2002') {
+          conversation = await prisma.conversation.findUnique({
+            where: {
+              buyerId_farmerId: {
+                buyerId,
+                farmerId,
+              },
             },
-          },
-        },
-      });
+            include: participantInclude,
+          });
+        }
+        if (!conversation) {
+          throw err;
+        }
+      }
     }
 
     // If an initial message was supplied, persist it
@@ -149,7 +175,13 @@ export class MessageService {
           message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
           type: 'DIRECT_MESSAGE',
           channel: 'IN_APP',
-          metadata: { conversationId: conversation.id, buyerId },
+          status: 'SENT',
+          sentAt: new Date(),
+          metadata: {
+            conversationId: conversation.id,
+            buyerId,
+            actionPath: `/shared/messages/${conversation.id}`,
+          },
         },
       }).catch((err) => console.warn('[Message Notification Error]', err));
     }
@@ -244,9 +276,14 @@ export class MessageService {
   }
 
   /**
-   * Retrieves conversation details and message history
+   * Retrieves conversation details and message history (supports cursor `before` pagination and `after` delta sync)
    */
-  static async getConversationMessages(conversationId: string, userId: string, role: string) {
+  static async getConversationMessages(
+    conversationId: string,
+    userId: string,
+    role: string,
+    options: { limit?: number; before?: string; after?: string } = {}
+  ) {
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
       include: {
@@ -284,33 +321,93 @@ export class MessageService {
       throw new ForbiddenError('You do not have permission to view this conversation.');
     }
 
-    // Fetch messages (oldest to newest)
-    const messages = await prisma.chatMessage.findMany({
-      where: { conversationId },
-      orderBy: { createdAt: 'asc' },
-      take: 100,
-      select: {
-        id: true,
-        conversationId: true,
-        senderId: true,
-        content: true,
-        isRead: true,
-        readAt: true,
-        createdAt: true,
-        sender: {
-          select: {
-            id: true,
-            fullName: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
-          },
+    const messageSelect = {
+      id: true,
+      conversationId: true,
+      senderId: true,
+      content: true,
+      isRead: true,
+      readAt: true,
+      createdAt: true,
+      sender: {
+        select: {
+          id: true,
+          fullName: true,
+          role: true,
+          userProfile: { select: { avatarUrl: true } },
         },
       },
-    });
+    } as const;
+
+    const rawLimit = Number(options.limit);
+    const take = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 100;
+
+    let messages: any[] = [];
+    let hasMoreOlder = false;
+    let nextBeforeCursor: string | null = null;
+
+    if (options.after) {
+      let afterDate: Date | null = null;
+      const parsedAfter = new Date(options.after);
+      if (!Number.isNaN(parsedAfter.getTime())) {
+        afterDate = parsedAfter;
+      } else {
+        const anchor = await prisma.chatMessage.findFirst({
+          where: { id: options.after, conversationId },
+          select: { createdAt: true },
+        });
+        if (anchor) afterDate = anchor.createdAt;
+      }
+
+      messages = await prisma.chatMessage.findMany({
+        where: {
+          conversationId,
+          ...(afterDate ? { createdAt: { gt: afterDate } } : {}),
+        },
+        orderBy: { createdAt: 'asc' },
+        take: 100,
+        select: messageSelect,
+      });
+    } else {
+      let beforeDate: Date | null = null;
+      if (options.before) {
+        const parsedBefore = new Date(options.before);
+        if (!Number.isNaN(parsedBefore.getTime())) {
+          beforeDate = parsedBefore;
+        } else {
+          const anchor = await prisma.chatMessage.findFirst({
+            where: { id: options.before, conversationId },
+            select: { createdAt: true },
+          });
+          if (anchor) beforeDate = anchor.createdAt;
+        }
+      }
+
+      const descRows = await prisma.chatMessage.findMany({
+        where: {
+          conversationId,
+          ...(beforeDate ? { createdAt: { lt: beforeDate } } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: take + 1,
+        select: messageSelect,
+      });
+
+      hasMoreOlder = descRows.length > take;
+      const pageRows = hasMoreOlder ? descRows.slice(0, take) : descRows;
+      messages = pageRows.reverse();
+      if (hasMoreOlder && messages.length > 0) {
+        const oldest = messages[0];
+        nextBeforeCursor =
+          oldest.createdAt instanceof Date
+            ? oldest.createdAt.toISOString()
+            : String(oldest.createdAt);
+      }
+    }
 
     // Auto mark partner's messages as read if opened by participant
     if (isParticipant) {
-      await prisma.chatMessage.updateMany({
+      const readRes = await prisma.chatMessage.updateMany({
         where: {
           conversationId,
           senderId: { not: userId },
@@ -321,6 +418,14 @@ export class MessageService {
           readAt: new Date(),
         },
       });
+      if (readRes.count > 0) {
+        emitChatStatus({
+          conversationId,
+          status: 'read',
+          actorId: userId,
+          readCount: readRes.count,
+        });
+      }
     }
 
     const isBuyer = conversation.buyerId === userId;
@@ -340,13 +445,23 @@ export class MessageService {
         createdAt: conversation.createdAt,
       },
       messages,
+      pagination: {
+        hasMoreOlder,
+        nextBeforeCursor,
+        syncedAt: new Date().toISOString(),
+      },
     };
   }
 
   /**
-   * Sends a message within a conversation
+   * Sends a message within a conversation (idempotent when clientMessageId is supplied)
    */
-  static async sendMessage(conversationId: string, senderId: string, content: string) {
+  static async sendMessage(
+    conversationId: string,
+    senderId: string,
+    content: string,
+    options: { clientMessageId?: string } = {}
+  ) {
     if (!content || typeof content !== 'string' || content.trim().length === 0) {
       throw new ValidationError('Message content cannot be empty.', 'content');
     }
@@ -354,6 +469,15 @@ export class MessageService {
     const trimmed = content.trim();
     if (trimmed.length > 2000) {
       throw new ValidationError('Message content exceeds the 2,000 character limit.', 'content');
+    }
+
+    const clientMessageId = options.clientMessageId?.trim().slice(0, 120) || undefined;
+    const cacheKey = clientMessageId ? `${conversationId}:${senderId}:${clientMessageId}` : null;
+    if (cacheKey) {
+      const existing = getCachedIdempotentMessage(cacheKey);
+      if (existing) {
+        return existing;
+      }
     }
 
     const conversation = await prisma.conversation.findUnique({
@@ -368,46 +492,92 @@ export class MessageService {
       throw new ForbiddenError('You are not authorized to send messages in this conversation.');
     }
 
-    const message = await prisma.chatMessage.create({
-      data: {
-        conversationId,
-        senderId,
-        content: trimmed,
-      },
-      include: {
-        sender: {
-          select: {
-            id: true,
-            fullName: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
+    const message = await prisma.$transaction(async (tx) => {
+      const createdMessage = await tx.chatMessage.create({
+        data: {
+          conversationId,
+          senderId,
+          content: trimmed,
+        },
+        include: {
+          sender: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+              userProfile: { select: { avatarUrl: true } },
+            },
           },
         },
-      },
+      });
+
+      await tx.conversation.update({
+        where: { id: conversationId },
+        data: {
+          lastMessageText: trimmed.slice(0, 100),
+          lastMessageAt: new Date(),
+        },
+      });
+
+      return createdMessage;
     });
 
-    await prisma.conversation.update({
-      where: { id: conversationId },
-      data: {
-        lastMessageText: trimmed.slice(0, 100),
-        lastMessageAt: new Date(),
-      },
+    const recipientId = conversation.buyerId === senderId ? conversation.farmerId : conversation.buyerId;
+    const payload = {
+      ...message,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      deliveryStatus: 'sent' as const,
+    };
+
+    if (cacheKey) {
+      setCachedIdempotentMessage(cacheKey, payload);
+    }
+
+    // Broadcast real-time event without duplicating persistence logic
+    emitChatMessage({
+      conversationId,
+      recipientId,
+      message: payload,
     });
 
     // Notify recipient
-    const recipientId = conversation.buyerId === senderId ? conversation.farmerId : conversation.buyerId;
-    await prisma.notification.create({
-      data: {
-        userId: recipientId,
-        title: `New message from ${message.sender.fullName}`,
-        message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
-        type: 'DIRECT_MESSAGE',
-        channel: 'IN_APP',
-        metadata: { conversationId, senderId },
-      },
-    }).catch((err) => console.warn('[Message Notification Error]', err));
+    const msgNotif = await prisma.notification
+      .create({
+        data: {
+          userId: recipientId,
+          title: `New message from ${message.sender.fullName}`,
+          message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
+          type: 'DIRECT_MESSAGE',
+          channel: 'IN_APP',
+          status: 'SENT',
+          sentAt: new Date(),
+          metadata: {
+            conversationId,
+            senderId,
+            actionPath: `/shared/messages/${conversationId}`,
+          },
+        },
+      })
+      .catch((err) => {
+        console.warn('[Message Notification Error]', err);
+        return null;
+      });
 
-    return message;
+    if (msgNotif) {
+      emitUserNotification({
+        userId: recipientId,
+        notification: {
+          id: msgNotif.id,
+          title: msgNotif.title,
+          message: msgNotif.message,
+          type: msgNotif.type,
+          metadata: (msgNotif.metadata as Record<string, any> | null) ?? null,
+          createdAt: msgNotif.createdAt,
+        },
+      });
+    }
+
+    return payload;
   }
 
   /**
@@ -438,6 +608,15 @@ export class MessageService {
         readAt: new Date(),
       },
     });
+
+    if (updated.count > 0) {
+      emitChatStatus({
+        conversationId,
+        status: 'read',
+        actorId: userId,
+        readCount: updated.count,
+      });
+    }
 
     return { readCount: updated.count };
   }

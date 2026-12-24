@@ -2,23 +2,66 @@
 
 import React, { useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { ShieldCheck, CheckCircle2, ArrowRight, Loader2, CreditCard, Smartphone } from 'lucide-react';
+import Link from 'next/link';
+import { ShieldCheck, ShieldAlert, CheckCircle2, ArrowRight, Loader2, CreditCard, Smartphone } from 'lucide-react';
 import { paymentApi } from '@/lib/paymentApi';
 import { RouteGuard } from '@/components/auth/RouteGuard';
+
+const SANDBOX_UI_ENABLED =
+  process.env.NODE_ENV !== 'production' && process.env.NEXT_PUBLIC_PAYMENT_SIMULATION_ENABLED === 'true';
 
 function SimulateChapaContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const txRef = searchParams.get('tx_ref') || `AGRI-TEST-${Date.now()}`;
-  const orderId = searchParams.get('orderId') || '';
-  const amount = searchParams.get('amount') || '1,250.00';
+  const txRef = (searchParams.get('tx_ref') || '').trim();
+  const orderId = (searchParams.get('orderId') || '').trim();
+  const amount = (searchParams.get('amount') || '').trim();
 
   const [selectedMethod, setSelectedMethod] = useState<'telebirr' | 'cbebirr' | 'card'>('telebirr');
-  const [phoneOrCard, setPhoneOrCard] = useState('0911000111');
   const [isProcessing, setIsProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (!SANDBOX_UI_ENABLED) {
+    return (
+      <div className="min-h-screen bg-[#F4F7F5] dark:bg-[#07130D] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white dark:bg-[#0E2018] rounded-3xl shadow-xl border border-[#E1EBE4] dark:border-[#1E3A2F] p-6 text-center space-y-4">
+          <ShieldAlert className="w-12 h-12 text-rose-500 mx-auto" />
+          <h2 className="text-lg font-bold text-[#1E2923] dark:text-white">Payment Simulation Disabled</h2>
+          <p className="text-xs text-[#68766C] dark:text-[#88A89A]">
+            Chapa sandbox simulation is disabled in this environment. Use the live Chapa checkout gateway for real payments.
+          </p>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[#007A5A] text-white text-xs font-bold"
+          >
+            Return to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!txRef || !amount) {
+    return (
+      <div className="min-h-screen bg-[#F4F7F5] dark:bg-[#07130D] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white dark:bg-[#0E2018] rounded-3xl shadow-xl border border-[#E1EBE4] dark:border-[#1E3A2F] p-6 text-center space-y-4">
+          <ShieldAlert className="w-12 h-12 text-amber-500 mx-auto" />
+          <h2 className="text-lg font-bold text-[#1E2923] dark:text-white">Missing Payment Session</h2>
+          <p className="text-xs text-[#68766C] dark:text-[#88A89A]">
+            A valid tx_ref and initialized order amount are required to run sandbox confirmation.
+          </p>
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-[#007A5A] text-white text-xs font-bold"
+          >
+            Return to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,19 +161,6 @@ function SimulateChapaContent() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold mb-1">
-                  {selectedMethod === 'card' ? 'Card Number (Demo)' : 'Phone Number'}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={phoneOrCard}
-                  onChange={(e) => setPhoneOrCard(e.target.value)}
-                  className="w-full text-xs p-3 rounded-xl border border-[#E1EBE4] dark:border-[#1E3A2F] bg-white dark:bg-[#11221C] focus:outline-none focus:ring-1 focus:ring-[#007A5A]"
-                />
-              </div>
-
               <div className="p-3 bg-[#FAF8F5] dark:bg-[#11241C] rounded-xl text-[11px] text-[#68766C] dark:text-[#88A89A] space-y-1">
                 <div className="flex justify-between">
                   <span>Reference:</span>
@@ -138,7 +168,7 @@ function SimulateChapaContent() {
                 </div>
                 <div className="flex justify-between">
                   <span>Mode:</span>
-                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Sandbox Test Verification</span>
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">Admin Sandbox Verification</span>
                 </div>
               </div>
 
@@ -169,7 +199,7 @@ function SimulateChapaContent() {
 
 export default function SimulateChapaPage() {
   return (
-    <RouteGuard allowedRoles={['BUYER', 'ADMIN', 'SUPERADMIN']}>
+    <RouteGuard allowedRoles={['ADMIN', 'SUPERADMIN']}>
       <Suspense fallback={<div className="min-h-screen flex items-center justify-center">Loading Chapa Gateway...</div>}>
         <SimulateChapaContent />
       </Suspense>

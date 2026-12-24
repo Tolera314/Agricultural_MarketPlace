@@ -15,6 +15,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { messageApi, ConversationSummary, ChatMessageItem } from '@/lib/messageApi';
+import { createAuthenticatedSocket } from '@/lib/socketClient';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useDashboardSidebar } from '@/context/SidebarContext';
 
@@ -31,8 +32,11 @@ export default function FarmerMessagesPage(props: any) {
   const [inputText, setInputText] = useState('');
   const [searchFilter, setSearchFilter] = useState('');
   const [mobileShowThread, setMobileShowThread] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const socketRef = useRef<ReturnType<typeof createAuthenticatedSocket> | null>(null);
+  const activeConversationRef = useRef<string | null>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -66,6 +70,17 @@ export default function FarmerMessagesPage(props: any) {
       if (res && res.messages) {
         setMessages(res.messages);
         setActivePartner(res.conversation);
+        const hasUnread = res.messages.some((m) => !m.isRead && m.sender?.role !== 'FARMER');
+        if (!isSilent || hasUnread) {
+          messageApi
+            .markAsRead(convId)
+            .then(() => {
+              setConversations((prev) =>
+                prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+              );
+            })
+            .catch(() => {});
+        }
         if (!isSilent) setTimeout(scrollToBottom, 100);
       }
     } catch (err) {
@@ -76,6 +91,7 @@ export default function FarmerMessagesPage(props: any) {
   }, []);
 
   useEffect(() => {
+    activeConversationRef.current = selectedConversationId;
     if (selectedConversationId) {
       loadMessages(selectedConversationId);
     } else {
@@ -84,24 +100,137 @@ export default function FarmerMessagesPage(props: any) {
     }
   }, [selectedConversationId, loadMessages]);
 
-  // Polling every 4s
+  // Real-time Socket.IO connection for direct farmer messaging & read receipts
   useEffect(() => {
-    if (!selectedConversationId) return;
-    const interval = setInterval(() => {
-      loadMessages(selectedConversationId, true);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [selectedConversationId, loadMessages]);
+    const socket = createAuthenticatedSocket();
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setSocketConnected(true);
+      const convId = activeConversationRef.current;
+      if (convId) {
+        socket.emit('chat:join', { conversationId: convId });
+        loadMessages(convId, true);
+      }
+      loadConversations(activeConversationRef.current || undefined);
+    });
+
+    socket.on('disconnect', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on('chat:message', (payload: { conversationId?: string; message?: ChatMessageItem & { clientMessageId?: string } }) => {
+      const incoming = payload?.message;
+      const convId = payload?.conversationId || incoming?.conversationId;
+      if (!incoming || !convId) return;
+
+      if (convId === activeConversationRef.current) {
+        setMessages((prev) => {
+          const exists = prev.some(
+            (m) =>
+              m.id === incoming.id ||
+              (incoming.clientMessageId && (m as any).clientMessageId === incoming.clientMessageId)
+          );
+          if (exists) {
+            return prev.map((m) =>
+              m.id === incoming.id ||
+              (incoming.clientMessageId && (m as any).clientMessageId === incoming.clientMessageId)
+                ? incoming
+                : m
+            );
+          }
+          return [...prev, incoming];
+        });
+        setTimeout(scrollToBottom, 50);
+
+        if (incoming.sender?.role !== 'FARMER' && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          socket.emit('chat:read', { conversationId: convId });
+          messageApi.markAsRead(convId).catch(() => {});
+        }
+      }
+
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                lastMessageText: incoming.content.slice(0, 100),
+                lastMessageAt: incoming.createdAt,
+                unreadCount:
+                  convId === activeConversationRef.current || incoming.sender?.role === 'FARMER'
+                    ? 0
+                    : (c.unreadCount || 0) + 1,
+              }
+            : c
+        )
+      );
+    });
+
+    socket.on('chat:status', (payload: { conversationId?: string; status?: string }) => {
+      if (payload?.conversationId === activeConversationRef.current && payload?.status === 'read') {
+        setMessages((prev) => prev.map((m) => (m.isRead ? m : { ...m, isRead: true })));
+      }
+    });
+
+    socket.on('chat:conversation:updated', () => {
+      loadConversations(activeConversationRef.current || undefined);
+    });
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketConnected(false);
+    };
+  }, [loadConversations, loadMessages]);
+
+  // Join/leave active room cleanly
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!socket || !selectedConversationId) return;
+    if (socket.connected) {
+      socket.emit('chat:join', { conversationId: selectedConversationId });
+    }
+    return () => {
+      if (socket.connected) {
+        socket.emit('chat:leave', { conversationId: selectedConversationId });
+      }
+    };
+  }, [selectedConversationId]);
+
+  // Visibility-aware fallback delta sync only while Socket.IO is disconnected
+  useEffect(() => {
+    if (!selectedConversationId || socketConnected) return;
+    const syncIfVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        loadMessages(selectedConversationId, true);
+      }
+    };
+    const interval = setInterval(syncIfVisible, 30000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', syncIfVisible);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', syncIfVisible);
+      }
+    };
+  }, [selectedConversationId, socketConnected, loadMessages]);
 
   const handleSend = async () => {
     if (!selectedConversationId || !inputText.trim() || sending) return;
 
     const textToSend = inputText.trim();
+    const clientMessageId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `msg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     setInputText('');
     setSending(true);
 
-    const tempMessage: ChatMessageItem = {
-      id: `temp-${Date.now()}`,
+    const tempMessage: ChatMessageItem & { clientMessageId?: string } = {
+      id: `temp-${clientMessageId}`,
+      clientMessageId,
       conversationId: selectedConversationId,
       senderId: 'me',
       content: textToSend,
@@ -112,8 +241,8 @@ export default function FarmerMessagesPage(props: any) {
     setTimeout(scrollToBottom, 50);
 
     try {
-      const saved = await messageApi.sendMessage(selectedConversationId, textToSend);
-      setMessages((prev) => prev.map((m) => (m.id === tempMessage.id ? saved : m)));
+      const saved = await messageApi.sendMessage(selectedConversationId, textToSend, clientMessageId);
+      setMessages((prev) => prev.map((m) => (m.id === tempMessage.id || m.id === saved.id ? saved : m)));
       loadConversations(selectedConversationId);
     } catch (err: any) {
       alert(err?.message || 'Failed to send message.');

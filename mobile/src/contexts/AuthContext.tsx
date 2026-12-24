@@ -3,6 +3,8 @@ import { authApi, LoginInput, RegisterInput } from '../services/authApi';
 import { clearSession, isValidStoredUser, loadSession, saveSession } from '../services/storage';
 import { setSessionExpiredHandler, setTokensRefreshedHandler } from '../services/api';
 import { disconnectSocket } from '../services/socketClient';
+import { clearOfflineActionsForUser, flushOfflineActions } from '../services/offlineActionQueue';
+import { resetMobileAutoLocationSession } from '../services/autoLocationSession';
 import { AuthTokensPayload, AuthUser } from '../types';
 import { unwrapResponse } from '../utils/format';
 
@@ -28,6 +30,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const userIdRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+    if (user?.id) {
+      void flushOfflineActions(user.id).catch(() => {});
+    }
+  }, [user?.id]);
 
   useEffect(() => {
     let active = true;
@@ -57,8 +67,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
     setSessionExpiredHandler(() => {
+      const prevId = userIdRef.current;
       disconnectSocket();
       clearSession().catch(() => {});
+      if (prevId) clearOfflineActionsForUser(prevId).catch(() => {});
+      resetMobileAutoLocationSession();
       setUser(null);
     });
     setTokensRefreshedHandler(async (tokens) => {
@@ -128,11 +141,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    const prevId = userIdRef.current;
     disconnectSocket();
     try {
       await authApi.logout();
     } finally {
       await clearSession();
+      if (prevId) await clearOfflineActionsForUser(prevId);
+      resetMobileAutoLocationSession();
       setUser(null);
     }
   }, []);

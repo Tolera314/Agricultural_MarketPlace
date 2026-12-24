@@ -1,15 +1,55 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Redirect, Tabs } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useTabBadges } from '../../hooks/useTabBadges';
 import { DashboardSkeleton } from '../../components/dashboard';
-import { Colors, FontSize } from '../../constants/theme';
+import { FloatingTabBar, type FloatingTabItemConfig } from '../../components/FloatingTabBar';
 import { homeRouteForRole } from '../index';
 
 export default function DriverLayout() {
   const { user, isLoading } = useAuth();
-  const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
+  const badges = useTabBadges('DELIVERY_WORKER');
+
+  const tabItems = useMemo<readonly FloatingTabItemConfig[]>(
+    () => [
+      {
+        name: 'dashboard',
+        label: t('nav.home', 'Home'),
+        icon: 'home-outline',
+        activeIcon: 'home',
+      },
+      {
+        name: 'intercity',
+        label: t('nav.freight', 'Freight'),
+        icon: 'bus-outline',
+        activeIcon: 'bus',
+      },
+      {
+        name: 'deliveries',
+        label: t('nav.trips', 'Trips'),
+        icon: 'bicycle-outline',
+        activeIcon: 'bicycle',
+        badgeCount: badges.activeDeliveries,
+        isCenter: true,
+        accessibilityLabel: t('nav.deliveries', 'Active Deliveries'),
+      },
+      {
+        name: 'earnings',
+        label: t('nav.earnings', 'Earnings'),
+        icon: 'wallet-outline',
+        activeIcon: 'wallet',
+      },
+      {
+        name: 'profile',
+        label: t('nav.profile', 'Profile'),
+        icon: 'person-outline',
+        activeIcon: 'person',
+      },
+    ],
+    [badges.activeDeliveries, t]
+  );
 
   if (isLoading) return <DashboardSkeleton />;
   if (!user) return <Redirect href="/(auth)/login" />;
@@ -23,48 +63,15 @@ export default function DriverLayout() {
 
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textMuted,
-        tabBarLabelStyle: { fontSize: FontSize.xs, fontWeight: '700' },
-        tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
-          height: 58 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: Math.max(insets.bottom, 8),
-        },
-      }}
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => <FloatingTabBar {...props} items={tabItems} />}
     >
-      <Tabs.Screen
-        name="dashboard"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
-        name="deliveries"
-        options={{
-          title: 'Deliveries',
-          tabBarIcon: ({ color, size }) => <Ionicons name="bicycle" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
-        name="earnings"
-        options={{
-          title: 'Earnings',
-          tabBarIcon: ({ color, size }) => <Ionicons name="cash" size={size} color={color as string} />,
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => <Ionicons name="person" size={size} color={color as string} />,
-        }}
-      />
+      <Tabs.Screen name="dashboard" options={{ title: t('nav.home', 'Home') }} />
+      <Tabs.Screen name="intercity" options={{ title: t('nav.freight', 'Freight') }} />
+      <Tabs.Screen name="deliveries" options={{ title: t('nav.trips', 'Trips') }} />
+      <Tabs.Screen name="earnings" options={{ title: t('nav.earnings', 'Earnings') }} />
+      <Tabs.Screen name="profile" options={{ title: t('nav.profile', 'Profile') }} />
+      <Tabs.Screen name="incidents" options={{ href: null }} />
     </Tabs>
   );
 }

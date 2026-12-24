@@ -19,8 +19,14 @@ import {
   chatbotApi,
   type MobileChatConversation,
   type MobileChatMessageItem,
+  type MobileChatStreamMeta,
+  type MobileChatTurnResult,
 } from '../services/chatbotApi';
 import { getErrorMessage } from '../utils/format';
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const STREAMING_MSG_ID = '__streaming__';
 
 const DEFAULT_FALLBACK_SUGGESTIONS = [
   'How do I place an order?',
@@ -28,12 +34,14 @@ const DEFAULT_FALLBACK_SUGGESTIONS = [
   'How does delivery tracking work?',
 ];
 
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
 function welcomeForRole(role: string, lang: SupportedLanguage): string {
   if (lang === 'am') {
     return 'ሰላም! እኔ የAgriMarket AI ረዳት ነኝ። ስለ ትዕዛዞች፣ ምርቶች፣ የChapa ክፍያ እና አቅርቦት ይጠይቁኝ።';
   }
   if (lang === 'om') {
-    return 'Akkam! Ani Gargaaraa AI AgriMarket ti. Waa’ee ajajaa, oomishaa, Chapa fi geejjibaa na gaafadhu.';
+    return 'Akkam! Ani Gargaaraa AI AgriMarket ti. Waa\'ee ajajaa, oomishaa, Chapa fi geejjibaa na gaafadhu.';
   }
   if (role === 'farmer') {
     return 'Hello! I am the AgriMarket Assistant. Ask me about your active listings, low stock, pending orders, verification, or policies.';
@@ -58,7 +66,14 @@ function formatSafeMobileSource(ref: { title: string; sectionHeading?: string | 
   return cleanTitle || 'AgriMarket Help Guide';
 }
 
-function renderInlineMarkdown(line: string, baseColor: string, codeBg: string, codeColor: string) {
+// ─── Inline markdown renderer ─────────────────────────────────────────────────
+
+function renderInlineMarkdown(
+  line: string,
+  baseColor: string,
+  codeBg: string,
+  codeColor: string
+) {
   const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
@@ -105,7 +120,9 @@ function FormattedBubbleContent({
   const baseColor = isDark ? Colors.darkText : Colors.text;
   const codeBg = isDark ? '#132A20' : '#EBF7F0';
   const codeColor = isDark ? Colors.primaryDarkTheme : Colors.primaryDark;
-  const lines = String(content || '').replace(/\r\n/g, '\n').split('\n');
+  const lines = String(content || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n');
 
   return (
     <View style={{ gap: 4 }}>
@@ -122,7 +139,7 @@ function FormattedBubbleContent({
             </Text>
           );
         }
-        const bulletMatch = trimmed.match(/^[-*]\s+(.+)$/);
+        const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
         if (bulletMatch) {
           return (
             <Text key={`li-${index}`} style={[styles.bubbleText, { color: baseColor, paddingLeft: 6 }]}>
@@ -141,6 +158,100 @@ function FormattedBubbleContent({
   );
 }
 
+// ─── Streaming indicator (three animated dots) ────────────────────────────────
+
+function TypingDots({ color }: { color: string }) {
+  const [frame, setFrame] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setFrame((f) => (f + 1) % 4), 480);
+    return () => clearInterval(id);
+  }, []);
+  const dots = '.'.repeat(frame);
+  return (
+    <Text style={[styles.bubbleText, { color, minWidth: 20 }]}>
+      Thinking{dots}
+    </Text>
+  );
+}
+
+// ─── History item with inline rename ─────────────────────────────────────────
+
+function HistoryItem({
+  conv,
+  isActive,
+  onPress,
+  onRename,
+  onDelete,
+}: {
+  conv: MobileChatConversation;
+  isActive: boolean;
+  onPress: () => void;
+  onRename: (newTitle: string) => void;
+  onDelete: () => void;
+}) {
+  const theme = useThemeColors();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(conv.title);
+
+  const commitRename = () => {
+    setEditing(false);
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== conv.title) onRename(trimmed);
+    else setDraft(conv.title);
+  };
+
+  return (
+    <View
+      style={[
+        styles.historyItem,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+        isActive && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
+      ]}
+    >
+      {editing ? (
+        <TextInput
+          style={[styles.historyRenameInput, { color: theme.text, borderColor: theme.primary, backgroundColor: theme.surfaceAlt }]}
+          value={draft}
+          onChangeText={setDraft}
+          onBlur={commitRename}
+          onSubmitEditing={commitRename}
+          autoFocus
+          returnKeyType="done"
+          selectTextOnFocus
+        />
+      ) : (
+        <TouchableOpacity style={{ flex: 1 }} onPress={onPress} activeOpacity={0.75}>
+          <Text style={[styles.historyTitle, { color: theme.text }]} numberOfLines={1}>
+            {conv.title}
+          </Text>
+          {conv.lastMessagePreview ? (
+            <Text style={[styles.historyPreview, { color: theme.textSecondary }]} numberOfLines={1}>
+              {conv.lastMessagePreview}
+            </Text>
+          ) : null}
+        </TouchableOpacity>
+      )}
+
+      <View style={styles.historyActions}>
+        <TouchableOpacity
+          onPress={() => { setEditing(true); setDraft(conv.title); }}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 4 }}
+        >
+          <Ionicons name="pencil-outline" size={15} color={theme.textMuted} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onDelete}
+          hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+        >
+          <Ionicons name="trash-outline" size={15} color={theme.danger} />
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
+
 export function SupportAssistant({
   role = 'buyer',
   busy = false,
@@ -152,6 +263,7 @@ export function SupportAssistant({
 }) {
   const theme = useThemeColors();
   const { user, isAuthenticated } = useAuth();
+
   const [language, setLanguage] = useState<SupportedLanguage>(() =>
     normalizeLanguage(user?.preferredLanguage)
   );
@@ -169,13 +281,28 @@ export function SupportAssistant({
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [aiAvailable, setAiAvailable] = useState(true);
+  const [metadataError, setMetadataError] = useState<string | null>(null);
   const [input, setInput] = useState('');
-  const [sending, setSending] = useState(false);
+
+  // Streaming state
+  const [streaming, setStreaming] = useState(false);
+  const [streamingToken, setStreamingToken] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+
   const listRef = useRef<FlatList<MobileChatMessageItem>>(null);
   const nextIdRef = useRef(1);
 
+  const allocId = (prefix: 'u' | 'a') => {
+    const id = `${prefix}-${nextIdRef.current}`;
+    nextIdRef.current += 1;
+    return id;
+  };
+
+  // ── Metadata load ────────────────────────────────────────────────────────
+
   const loadMetadata = useCallback(async () => {
     try {
+      setMetadataError(null);
       const [statusRes, suggRes] = await Promise.all([
         chatbotApi.status(isAuthenticated),
         chatbotApi.suggestions(language, isAuthenticated),
@@ -186,8 +313,8 @@ export function SupportAssistant({
         const convRes = await chatbotApi.listConversations();
         if (convRes?.conversations) setConversations(convRes.conversations);
       }
-    } catch {
-      // Keep assistant non-blocking even if backend status fetch fails
+    } catch (err: unknown) {
+      setMetadataError(getErrorMessage(err, 'Live assistant status could not be refreshed.'));
     }
   }, [isAuthenticated, language]);
 
@@ -195,44 +322,40 @@ export function SupportAssistant({
     loadMetadata();
   }, [loadMetadata]);
 
-  const allocId = (prefix: 'u' | 'a') => {
-    const id = `${prefix}-${nextIdRef.current}`;
-    nextIdRef.current += 1;
-    return id;
-  };
+  // ── Conversation actions ─────────────────────────────────────────────────
 
   const changeLanguage = (nextLang: SupportedLanguage) => {
     setLanguage(nextLang);
     if (messages.length <= 1) {
-      setMessages([
-        {
-          id: 'welcome',
-          role: 'ASSISTANT',
-          content: welcomeForRole(role, nextLang),
-          language: nextLang,
-          createdAt: new Date().toISOString(),
-        },
-      ]);
+      setMessages([{
+        id: 'welcome',
+        role: 'ASSISTANT',
+        content: welcomeForRole(role, nextLang),
+        language: nextLang,
+        createdAt: new Date().toISOString(),
+      }]);
     }
   };
 
   const startNewConversation = () => {
+    // Cancel any in-progress stream
+    abortRef.current?.abort();
     setConversationId(null);
     setShowHistory(false);
-    setMessages([
-      {
-        id: 'welcome',
-        role: 'ASSISTANT',
-        content: welcomeForRole(role, language),
-        language,
-        createdAt: new Date().toISOString(),
-      },
-    ]);
+    setStreaming(false);
+    setStreamingToken('');
+    setMessages([{
+      id: 'welcome',
+      role: 'ASSISTANT',
+      content: welcomeForRole(role, language),
+      language,
+      createdAt: new Date().toISOString(),
+    }]);
   };
 
   const loadConversation = async (id: string) => {
     setShowHistory(false);
-    setSending(true);
+    setStreaming(true);
     try {
       const data = await chatbotApi.getConversationMessages(id);
       if (data) {
@@ -240,15 +363,13 @@ export function SupportAssistant({
         setMessages(
           data.messages.length > 0
             ? data.messages
-            : [
-                {
-                  id: 'welcome',
-                  role: 'ASSISTANT',
-                  content: welcomeForRole(role, language),
-                  language,
-                  createdAt: new Date().toISOString(),
-                },
-              ]
+            : [{
+                id: 'welcome',
+                role: 'ASSISTANT',
+                content: welcomeForRole(role, language),
+                language,
+                createdAt: new Date().toISOString(),
+              }]
         );
       }
     } catch (e: unknown) {
@@ -264,57 +385,138 @@ export function SupportAssistant({
         },
       ]);
     } finally {
-      setSending(false);
+      setStreaming(false);
     }
   };
 
+  const handleRename = async (id: string, newTitle: string) => {
+    try {
+      await chatbotApi.renameConversation(id, newTitle);
+      setConversations((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, title: newTitle } : c))
+      );
+    } catch {
+      // silent — rename is non-critical
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      await chatbotApi.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      if (conversationId === id) startNewConversation();
+    } catch {
+      // silent
+    }
+  };
+
+  const stopStream = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+    setStreamingToken('');
+  };
+
+  // ── Send with SSE streaming ───────────────────────────────────────────────
+
   const send = async (text?: string) => {
     const content = (text ?? input).trim();
-    if (!content || sending) return;
+    if (!content || streaming) return;
     if (!text) setInput('');
     setShowHistory(false);
 
-    const nowIso = new Date().toISOString();
+    const userMsgId = allocId('u');
     setMessages((m) => [
       ...m,
-      { id: allocId('u'), role: 'USER', content, language, createdAt: nowIso },
+      { id: userMsgId, role: 'USER', content, language, createdAt: new Date().toISOString() },
     ]);
-    setSending(true);
+
+    // Start streaming
+    setStreaming(true);
+    setStreamingToken('');
+
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
+    // Accumulate tokens into a ref so we can read the final value in onDone
+    let accumulated = '';
 
     try {
-      const res = await chatbotApi.sendMessage(
+      const result = await chatbotApi.streamMessage(
+        { message: content, conversationId, language },
         {
-          message: content,
-          conversationId,
-          language,
-        },
-        isAuthenticated
-      );
-      if (res) {
-        if (res.conversationId) {
-          setConversationId(res.conversationId);
-        }
-        setMessages((m) => [
-          ...m,
-          {
-            id: res.messageId || allocId('a'),
-            role: 'ASSISTANT',
-            content: res.reply,
-            language: res.language,
-            sourceReferences: res.sourceReferences,
-            toolsUsed: res.toolsUsed,
-            metadata: res.retrievedAt ? { retrievedAt: res.retrievedAt } : null,
-            createdAt: res.createdAt,
+          onMeta: (meta: MobileChatStreamMeta) => {
+            if (meta.conversationId) setConversationId(meta.conversationId);
           },
-        ]);
-        if (isAuthenticated) {
-          chatbotApi.listConversations().then((c) => c && setConversations(c.conversations)).catch(() => {});
-        }
+          onToken: (token: string) => {
+            accumulated += token;
+            setStreamingToken(accumulated);
+            listRef.current?.scrollToEnd({ animated: false });
+          },
+          onDone: (finalResult: MobileChatTurnResult) => {
+            if (finalResult.conversationId) setConversationId(finalResult.conversationId);
+          },
+          onError: (msg: string) => {
+            // Handled in catch below after re-throw
+          },
+        },
+        isAuthenticated,
+        ctrl.signal
+      );
+
+      // Stream completed — commit the final message
+      setStreamingToken('');
+      setStreaming(false);
+      abortRef.current = null;
+
+      setMessages((m) => [
+        ...m,
+        {
+          id: result.messageId || allocId('a'),
+          role: 'ASSISTANT',
+          content: result.reply || accumulated,
+          language: result.language,
+          sourceReferences: result.sourceReferences,
+          toolsUsed: result.toolsUsed,
+          metadata: result.retrievedAt ? { retrievedAt: result.retrievedAt } : null,
+          createdAt: result.createdAt,
+        },
+      ]);
+
+      if (isAuthenticated) {
+        chatbotApi
+          .listConversations()
+          .then((c) => c && setConversations(c.conversations))
+          .catch(() => {});
       }
     } catch (e: unknown) {
-      if (!text && !input) {
-        setInput(content);
+      if ((e as Error)?.name === 'AbortError') {
+        // User stopped stream — if we have partial content, commit it
+        setStreaming(false);
+        setStreamingToken('');
+        abortRef.current = null;
+        if (accumulated.trim()) {
+          setMessages((m) => [
+            ...m,
+            {
+              id: allocId('a'),
+              role: 'ASSISTANT',
+              content: accumulated.trim() + '\n\n*(response stopped)*',
+              language,
+              createdAt: new Date().toISOString(),
+            },
+          ]);
+        }
+        return;
       }
+
+      setStreaming(false);
+      setStreamingToken('');
+      abortRef.current = null;
+
+      // Restore draft so user can retry without retyping
+      if (!text) setInput(content);
+
       setMessages((m) => [
         ...m,
         {
@@ -330,8 +532,6 @@ export function SupportAssistant({
           retryPrompt: content,
         },
       ]);
-    } finally {
-      setSending(false);
     }
   };
 
@@ -353,22 +553,33 @@ export function SupportAssistant({
     ]);
   };
 
+  // ── Render ────────────────────────────────────────────────────────────────
+
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: theme.background }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={90}
     >
+      {/* ── Toolbar ── */}
       <View style={[styles.toolbar, { backgroundColor: theme.surface, borderBottomColor: theme.border }]}>
         <View style={styles.statusRow}>
           <View
             style={[
               styles.statusDot,
-              { backgroundColor: aiAvailable === false ? Colors.warning : aiAvailable ? theme.primary : Colors.textMuted },
+              {
+                backgroundColor:
+                  aiAvailable === false
+                    ? Colors.warning
+                    : aiAvailable
+                    ? theme.primary
+                    : Colors.textMuted,
+              },
             ]}
           />
           <Text style={[styles.statusLabel, { color: theme.text }]}>AI Assistant</Text>
         </View>
+
         <View style={styles.toolbarActions}>
           {(['en', 'am', 'om'] as const).map((code) => (
             <TouchableOpacity
@@ -391,44 +602,49 @@ export function SupportAssistant({
               </Text>
             </TouchableOpacity>
           ))}
+
           {isAuthenticated ? (
             <TouchableOpacity style={styles.iconBtn} onPress={() => setShowHistory((v) => !v)}>
-              <Ionicons name="time-outline" size={18} color={theme.primary} />
+              <Ionicons
+                name={showHistory ? 'chatbubble-outline' : 'time-outline'}
+                size={18}
+                color={theme.primary}
+              />
             </TouchableOpacity>
           ) : null}
+
           <TouchableOpacity style={styles.iconBtn} onPress={startNewConversation}>
             <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
           </TouchableOpacity>
         </View>
       </View>
 
+      {/* ── Conversation history panel ── */}
       {showHistory ? (
-        <ScrollView style={[styles.historyWrap, { backgroundColor: theme.background }]} contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm }}>
-          <Text style={styles.suggTitle}>Previous Conversations</Text>
+        <ScrollView
+          style={[styles.historyWrap, { backgroundColor: theme.background }]}
+          contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm }}
+        >
+          <Text style={[styles.suggTitle, { color: theme.textMuted }]}>Previous Conversations</Text>
           {conversations.length === 0 ? (
             <Text style={{ fontSize: FontSize.sm, color: theme.textSecondary }}>
               No saved AI conversations yet.
             </Text>
           ) : (
             conversations.map((c) => (
-              <TouchableOpacity
+              <HistoryItem
                 key={c.id}
-                style={[
-                  styles.historyItem,
-                  { backgroundColor: theme.surface, borderColor: theme.border },
-                  c.id === conversationId && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
-                ]}
+                conv={c}
+                isActive={c.id === conversationId}
                 onPress={() => loadConversation(c.id)}
-              >
-                <Text style={[styles.historyTitle, { color: theme.text }]} numberOfLines={1}>{c.title}</Text>
-                {c.lastMessagePreview ? (
-                  <Text style={[styles.historyPreview, { color: theme.textSecondary }]} numberOfLines={1}>{c.lastMessagePreview}</Text>
-                ) : null}
-              </TouchableOpacity>
+                onRename={(newTitle) => handleRename(c.id, newTitle)}
+                onDelete={() => handleDelete(c.id)}
+              />
             ))
           )}
         </ScrollView>
       ) : (
+        /* ── Message list ── */
         <FlatList
           ref={listRef}
           data={messages}
@@ -437,15 +653,28 @@ export function SupportAssistant({
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
           ListHeaderComponent={
             <View style={styles.suggestions}>
-              <Text style={styles.suggTitle}>Suggested questions</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm }}>
+              {metadataError || !aiAvailable ? (
+                <Text style={[styles.suggTitle, { color: theme.warning, marginBottom: Spacing.xs }]}>
+                  {metadataError ||
+                    'Assistant AI is running in degraded mode — core marketplace guidance remains available.'}
+                </Text>
+              ) : null}
+              <Text style={[styles.suggTitle, { color: theme.textMuted }]}>Suggested questions</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: Spacing.sm }}
+              >
                 {suggestions.map((q) => (
                   <TouchableOpacity
                     key={q}
                     style={[styles.suggChip, { backgroundColor: theme.primaryTint }]}
                     onPress={() => send(q)}
+                    disabled={streaming}
                   >
-                    <Text style={[styles.suggText, { color: theme.primary }]} numberOfLines={1}>{q}</Text>
+                    <Text style={[styles.suggText, { color: theme.primary }]} numberOfLines={1}>
+                      {q}
+                    </Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
@@ -459,7 +688,7 @@ export function SupportAssistant({
                   item.role === 'USER'
                     ? [styles.bubbleUser, { backgroundColor: theme.primary }]
                     : item.isError
-                    ? styles.bubbleError
+                    ? [styles.bubbleError, { borderColor: theme.warning }]
                     : [styles.bubbleBot, { backgroundColor: theme.surface, borderColor: theme.border }],
                 ]}
               >
@@ -470,16 +699,24 @@ export function SupportAssistant({
                   primaryOnDarkText={theme.primaryOnDarkText}
                 />
                 {item.toolsUsed && item.toolsUsed.length > 0 ? (
-                  <Text style={[styles.metaText, { color: theme.textSecondary }]}>Verified live marketplace data</Text>
+                  <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+                    Verified live marketplace data
+                  </Text>
                 ) : null}
                 {item.sourceReferences && item.sourceReferences.length > 0 ? (
                   <View style={styles.sourcesRow}>
                     {item.sourceReferences.slice(0, 3).map((s, idx) => (
                       <View
                         key={`src-${idx}`}
-                        style={[styles.sourceChip, { borderColor: theme.primary + '55', backgroundColor: theme.primaryTint }]}
+                        style={[
+                          styles.sourceChip,
+                          { borderColor: theme.primary + '55', backgroundColor: theme.primaryTint },
+                        ]}
                       >
-                        <Text style={[styles.sourceChipText, { color: theme.primary }]} numberOfLines={1}>
+                        <Text
+                          style={[styles.sourceChipText, { color: theme.primary }]}
+                          numberOfLines={1}
+                        >
                           {formatSafeMobileSource(s)}
                         </Text>
                       </View>
@@ -487,7 +724,11 @@ export function SupportAssistant({
                   </View>
                 ) : null}
                 {item.isError && item.retryPrompt ? (
-                  <TouchableOpacity style={styles.retryBtn} onPress={() => send(item.retryPrompt)}>
+                  <TouchableOpacity
+                    style={styles.retryBtn}
+                    onPress={() => send(item.retryPrompt)}
+                    disabled={streaming}
+                  >
                     <Text style={styles.retryText}>Retry</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -496,18 +737,60 @@ export function SupportAssistant({
           )}
           ListFooterComponent={
             <>
-              {sending ? (
+              {/* Live streaming bubble */}
+              {streaming && streamingToken ? (
                 <View style={[styles.bubbleWrap, styles.bubbleWrapBot]}>
-                  <View style={[styles.bubble, styles.bubbleBot, { backgroundColor: theme.surface, borderColor: theme.border, flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-                    <ActivityIndicator size="small" color={theme.primary} />
-                    <Text style={[styles.bubbleText, { color: theme.text }]}>Thinking...</Text>
+                  <View
+                    style={[
+                      styles.bubble,
+                      styles.bubbleBot,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <FormattedBubbleContent
+                      content={streamingToken}
+                      isUser={false}
+                      isDark={theme.isDark}
+                      primaryOnDarkText={theme.primaryOnDarkText}
+                    />
+                    {/* Blinking cursor */}
+                    <Text style={{ color: theme.primary, fontWeight: '800', marginTop: 2 }}>▌</Text>
                   </View>
                 </View>
               ) : null}
+
+              {/* Typing indicator — shown while streaming with no tokens yet */}
+              {streaming && !streamingToken ? (
+                <View style={[styles.bubbleWrap, styles.bubbleWrapBot]}>
+                  <View
+                    style={[
+                      styles.bubble,
+                      styles.bubbleBot,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                      },
+                    ]}
+                  >
+                    <ActivityIndicator size="small" color={theme.primary} />
+                    <TypingDots color={theme.text} />
+                  </View>
+                </View>
+              ) : null}
+
               {onEscalate ? (
-                <TouchableOpacity style={[styles.escalateBtn, { borderColor: theme.primary }]} onPress={escalate} disabled={busy}>
+                <TouchableOpacity
+                  style={[styles.escalateBtn, { borderColor: theme.primary }]}
+                  onPress={escalate}
+                  disabled={busy || streaming}
+                >
                   <Ionicons name="headset-outline" size={15} color={theme.primary} />
-                  <Text style={[styles.escalateText, { color: theme.primary }]}>Contact human support</Text>
+                  <Text style={[styles.escalateText, { color: theme.primary }]}>
+                    Contact human support
+                  </Text>
                 </TouchableOpacity>
               ) : null}
             </>
@@ -515,28 +798,56 @@ export function SupportAssistant({
         />
       )}
 
-      <View style={[styles.inputBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
+      {/* ── Input bar ── */}
+      <View
+        style={[
+          styles.inputBar,
+          { backgroundColor: theme.surface, borderTopColor: theme.border },
+        ]}
+      >
         <TextInput
-          style={[styles.input, { backgroundColor: theme.surfaceAlt, color: theme.text }]}
+          style={[
+            styles.input,
+            { backgroundColor: theme.surfaceAlt, color: theme.text, borderColor: theme.border },
+          ]}
           placeholder="Ask about orders, prices, or policies…"
           placeholderTextColor={theme.textMuted}
           value={input}
           onChangeText={setInput}
-          onSubmitEditing={() => send()}
+          onSubmitEditing={() => void send()}
           returnKeyType="send"
           multiline
+          editable={!streaming}
         />
-        <TouchableOpacity
-          style={[styles.sendBtn, { backgroundColor: theme.primary }]}
-          onPress={() => send()}
-          disabled={sending || !input.trim()}
-        >
-          <Ionicons name="send" size={16} color={theme.primaryOnDarkText} />
-        </TouchableOpacity>
+
+        {streaming ? (
+          /* Stop button while streaming */
+          <TouchableOpacity
+            style={[styles.sendBtn, { backgroundColor: theme.danger }]}
+            onPress={stopStream}
+          >
+            <Ionicons name="stop" size={16} color="#fff" />
+          </TouchableOpacity>
+        ) : (
+          /* Send button */
+          <TouchableOpacity
+            style={[
+              styles.sendBtn,
+              { backgroundColor: theme.primary },
+              !input.trim() && { opacity: 0.45 },
+            ]}
+            onPress={() => void send()}
+            disabled={!input.trim()}
+          >
+            <Ionicons name="send" size={16} color={theme.primaryOnDarkText} />
+          </TouchableOpacity>
+        )}
       </View>
     </KeyboardAvoidingView>
   );
 }
+
+// ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
   toolbar: {
@@ -545,72 +856,77 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-    backgroundColor: Colors.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
-  statusLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text },
+  statusLabel: { fontSize: FontSize.xs, fontWeight: '700' },
   toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   langBtn: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: Radius.sm,
-    backgroundColor: Colors.surfaceAlt,
   },
-  langBtnActive: { backgroundColor: Colors.primary },
-  langText: { fontSize: 11, fontWeight: '700', color: Colors.textSecondary },
-  langTextActive: { color: '#fff' },
+  langText: { fontSize: 11, fontWeight: '700' },
   iconBtn: { padding: 4 },
-  historyWrap: { flex: 1, backgroundColor: Colors.background },
+
+  historyWrap: { flex: 1 },
   historyItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
     padding: Spacing.md,
     borderRadius: Radius.lg,
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    marginBottom: Spacing.sm,
   },
-  historyItemActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
-  historyTitle: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
-  historyPreview: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
+  historyTitle: { fontSize: FontSize.sm, fontWeight: '700' },
+  historyPreview: { fontSize: FontSize.xs, marginTop: 2 },
+  historyRenameInput: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    borderWidth: 1,
+    borderRadius: Radius.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  historyActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+
   list: { padding: Spacing.lg, paddingBottom: Spacing.md },
   suggestions: { marginBottom: Spacing.md },
-  suggTitle: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textMuted, marginBottom: Spacing.sm, textTransform: 'uppercase' },
+  suggTitle: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    marginBottom: Spacing.sm,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   suggChip: {
-    backgroundColor: Colors.primaryLight,
     borderRadius: Radius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 7,
     maxWidth: 230,
   },
-  suggText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.primary },
+  suggText: { fontSize: FontSize.xs, fontWeight: '600' },
+
   bubbleWrap: { marginBottom: Spacing.sm },
   bubbleWrapUser: { alignItems: 'flex-end' },
   bubbleWrapBot: { alignItems: 'flex-start' },
-  bubble: { maxWidth: '84%', borderRadius: Radius.xl, paddingHorizontal: Spacing.lg, paddingVertical: Spacing.md },
-  bubbleUser: { backgroundColor: Colors.primary, borderBottomRightRadius: 4 },
-  bubbleBot: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderBottomLeftRadius: 4 },
-  bubbleError: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderBottomLeftRadius: 4 },
-  bubbleText: { fontSize: FontSize.sm, color: Colors.text, lineHeight: 20 },
-  metaText: { fontSize: 10, fontWeight: '600', color: Colors.textSecondary, marginTop: 6 },
-  sourcesRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 8,
+  bubble: {
+    maxWidth: '84%',
+    borderRadius: Radius.xl,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
   },
-  sourceChip: {
-    borderWidth: 1,
-    borderRadius: Radius.full,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    maxWidth: '100%',
-  },
-  sourceChipText: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
+  bubbleUser: { borderBottomRightRadius: 4 },
+  bubbleBot: { borderWidth: 1, borderBottomLeftRadius: 4 },
+  bubbleError: { backgroundColor: '#FFFBEB', borderWidth: 1, borderBottomLeftRadius: 4 },
+  bubbleText: { fontSize: FontSize.sm, lineHeight: 20 },
+  metaText: { fontSize: 10, fontWeight: '600', marginTop: 6 },
+  sourcesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  sourceChip: { borderWidth: 1, borderRadius: Radius.full, paddingHorizontal: 8, paddingVertical: 3 },
+  sourceChipText: { fontSize: 10, fontWeight: '700' },
   retryBtn: {
     alignSelf: 'flex-start',
     marginTop: 6,
@@ -626,36 +942,32 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     borderWidth: 1,
-    borderColor: Colors.primary,
     borderRadius: Radius.full,
     paddingVertical: 10,
     marginTop: Spacing.sm,
   },
-  escalateText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
+  escalateText: { fontSize: FontSize.xs, fontWeight: '700' },
+
   inputBar: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: Spacing.sm,
     padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   input: {
     flex: 1,
-    backgroundColor: Colors.surfaceAlt,
     borderRadius: Radius.xl,
+    borderWidth: 1,
     paddingHorizontal: Spacing.lg,
     paddingVertical: 10,
     fontSize: FontSize.sm,
-    color: Colors.text,
     maxHeight: 100,
   },
   sendBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },

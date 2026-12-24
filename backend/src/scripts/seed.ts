@@ -28,10 +28,16 @@ if (IS_PROD && !ALLOW_PROD_SEED) {
   process.exit(1);
 }
 
-// Credentials sourced from environment with secure fallback defaults for development
-const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Admin@AgriMarket2026!';
-const USER_PASSWORD = process.env.SEED_USER_PASSWORD || 'User@AgriMarket2026!';
+// Credentials must be explicitly provided via environment (never hardcoded or printed)
+const ADMIN_PASSWORD = (process.env.SEED_ADMIN_PASSWORD || '').trim();
+const USER_PASSWORD = (process.env.SEED_USER_PASSWORD || '').trim();
 const BCRYPT_ROUNDS = 12;
+
+if (ADMIN_PASSWORD.length < 10 || USER_PASSWORD.length < 10) {
+  console.error('\n🛑 SEED CONFIG ERROR: SEED_ADMIN_PASSWORD and SEED_USER_PASSWORD env vars (>= 10 chars) are required.');
+  console.error('Example: SEED_ADMIN_PASSWORD=... SEED_USER_PASSWORD=... npm run seed\n');
+  process.exit(1);
+}
 
 async function seed() {
   console.log('\n🌱 =======================================================');
@@ -1261,12 +1267,12 @@ async function seed() {
   console.log('\n🎉 =======================================================');
   console.log(`   Seeding Pipeline Completed Successfully in ${durationSec}s!`);
   console.log('   =======================================================');
-  console.log('   Default Login Credentials (Change in Production):');
-  console.log(`   • SuperAdmin : +251911223344 / admin@agrimarket.et  (Pass: ${ADMIN_PASSWORD})`);
-  console.log(`   • Farmer     : +251911445566 / abebe.farm@agrimarket.et (Pass: ${USER_PASSWORD})`);
-  console.log(`   • Courier    : +251911667788 / haile.delivery@agrimarket.et (Pass: ${USER_PASSWORD})`);
-  console.log(`   • Truck Work : +251911889900 / truck.worker@agrimarket.et (Pass: ${USER_PASSWORD})`);
-  console.log(`   • Buyer      : +251922334455 / kidist.buyer@gmail.com (Pass: ${USER_PASSWORD})`);
+  console.log('   Seeded Accounts (passwords sourced cleanly from env, never printed):');
+  console.log('   • SuperAdmin : +251911223344 / admin@agrimarket.et');
+  console.log('   • Farmer     : +251911445566 / abebe.farm@agrimarket.et');
+  console.log('   • Courier    : +251911667788 / haile.delivery@agrimarket.et');
+  console.log('   • Truck Work : +251911889900 / truck.worker@agrimarket.et');
+  console.log('   • Buyer      : +251922334455 / kidist.buyer@gmail.com');
   console.log('   =======================================================\n');
 }
 

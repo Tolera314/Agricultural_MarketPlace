@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import prisma from './config/prisma.js';
+import { getCleanEnv } from './config/env.js';
 import { getJwtSecret, type AuthPayload } from './middleware/requireAuth.js';
 import {
   ACTIVE_DELIVERY_JOB_STATUSES,
@@ -9,6 +10,7 @@ import {
   computeFreshness,
   locationService,
 } from './services/location.service.js';
+import { MessageService } from './services/message.service.js';
 
 export interface SocketAuthContext {
   userId: string;
@@ -19,20 +21,26 @@ export interface SocketAuthContext {
 const JOB_ROOM = (jobId: string) => `delivery:job:${jobId}`;
 const SHIPMENT_ROOM = (shipmentId: string) => `delivery:shipment:${shipmentId}`;
 const ORDER_ROOM = (orderId: string) => `order:${orderId}`;
+const CHAT_ROOM = (conversationId: string) => `chat:${conversationId}`;
 const WORKER_ROOM = (userId: string) => `worker:${userId}`;
 const ADMIN_FLEET_ROOM = 'admin:fleet';
 
 let ioInstance: SocketIOServer | null = null;
 let redisPubClient: any = null;
 let redisSubClient: any = null;
+let socketScalingMode: 'redis' | 'single_node' = 'single_node';
+
+export function getSocketScalingMode(): 'redis' | 'single_node' {
+  return socketScalingMode;
+}
 
 function isOriginAllowedForSocket(origin?: string): boolean {
   if (!origin) return true;
   const normalizedOrigin = origin.replace(/\/+$/, '');
-  const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');
-  const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  const configuredFrontend = getCleanEnv(process.env.FRONTEND_URL).replace(/\/+$/, '');
+  const extraAllowedOrigins = getCleanEnv(process.env.ALLOWED_ORIGINS)
     .split(',')
-    .map((o) => o.trim().replace(/\/+$/, ''))
+    .map((o) => getCleanEnv(o).replace(/\/+$/, ''))
     .filter(Boolean);
   const isDevOrTest = process.env.NODE_ENV !== 'production';
 
@@ -47,11 +55,27 @@ function isOriginAllowedForSocket(origin?: string): boolean {
     return true;
   }
 
+  const explicitHosts = new Set<string>();
   if (configuredFrontend && configuredFrontend.startsWith('https://')) {
     try {
-      const configuredHost = new URL(configuredFrontend).hostname;
+      explicitHosts.add(new URL(configuredFrontend).hostname);
+    } catch {
+      // ignore parsing error
+    }
+  }
+  for (const rawOrigin of [process.env.FRONTEND_URLS, process.env.CORS_ALLOWED_ORIGINS].filter(Boolean).join(',').split(',')) {
+    const cleaned = rawOrigin.trim();
+    if (!cleaned) continue;
+    try {
+      explicitHosts.add(new URL(cleaned).hostname);
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (explicitHosts.size > 0) {
+    try {
       const incomingHost = new URL(normalizedOrigin).hostname;
-      if (incomingHost === configuredHost || incomingHost.endsWith('.' + configuredHost)) {
+      if (explicitHosts.has(incomingHost)) {
         return true;
       }
     } catch {
@@ -249,6 +273,28 @@ export async function authorizeTrackingTarget(
   };
 }
 
+export async function authorizeChatParticipant(
+  conversationId: string,
+  userId: string
+): Promise<{ allowed: boolean; code?: string; message?: string }> {
+  const conv = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { id: true, buyerId: true, farmerId: true },
+  });
+  if (!conv) {
+    return { allowed: false, code: 'NOT_FOUND', message: 'Conversation not found.' };
+  }
+  const isParticipant = conv.buyerId === userId || conv.farmerId === userId;
+  if (!isParticipant) {
+    return {
+      allowed: false,
+      code: 'FORBIDDEN',
+      message: 'You are not an authorized participant in this conversation.',
+    };
+  }
+  return { allowed: true };
+}
+
 export async function initSocketServer(httpServer: HttpServer): Promise<SocketIOServer> {
   if (ioInstance) return ioInstance;
 
@@ -286,9 +332,16 @@ export async function initSocketServer(httpServer: HttpServer): Promise<SocketIO
       });
       await Promise.all([redisPubClient.connect(), redisSubClient.connect()]);
       io.adapter(createAdapter(redisPubClient, redisSubClient));
-      console.log('✅ Socket.IO distributed Redis adapter active');
+      socketScalingMode = 'redis';
+      console.log('✅ Socket.IO distributed Redis adapter active (socket_adapter=redis)');
     } catch (err: any) {
-      console.warn('⚠️  Socket.IO Redis adapter unavailable; falling back to single-node adapter:', err?.message);
+      socketScalingMode = 'single_node';
+      console.warn('⚠️  Socket.IO Redis adapter unavailable; falling back to single-node adapter (socket_adapter=single_node):', err?.message);
+    }
+  } else {
+    socketScalingMode = 'single_node';
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('⚠️  Socket.IO running with single-node adapter in production because REDIS_URL is unset (socket_adapter=single_node).');
     }
   }
 
@@ -513,6 +566,103 @@ export async function initSocketServer(httpServer: HttpServer): Promise<SocketIO
         ack?.({ ok: false, code: err?.code || 'BATCH_SYNC_FAILED', message: err?.message || 'Batch sync failed.' });
       }
     });
+
+    // ─── Authenticated Hybrid Chat Messaging Rooms ──────────────────────
+    socket.on('chat:join', async (payload: { conversationId?: string }, ack?: (res: any) => void) => {
+      try {
+        const conversationId = String(payload?.conversationId || '').trim();
+        if (!conversationId) {
+          ack?.({ ok: false, code: 'CONVERSATION_REQUIRED', message: 'conversationId is required.' });
+          return;
+        }
+        const access = await authorizeChatParticipant(conversationId, auth.userId);
+        if (!access.allowed) {
+          ack?.({ ok: false, code: access.code, message: access.message });
+          return;
+        }
+        await socket.join(CHAT_ROOM(conversationId));
+        emitChatStatus({
+          conversationId,
+          status: 'delivered',
+          actorId: auth.userId,
+        });
+        ack?.({ ok: true, conversationId, room: CHAT_ROOM(conversationId) });
+      } catch (err: any) {
+        ack?.({ ok: false, code: 'CHAT_JOIN_ERROR', message: err?.message || 'Failed to join chat room.' });
+      }
+    });
+
+    socket.on('chat:leave', async (payload: { conversationId?: string }) => {
+      const conversationId = String(payload?.conversationId || '').trim();
+      if (!conversationId) return;
+      await socket.leave(CHAT_ROOM(conversationId));
+    });
+
+    socket.on(
+      'chat:message',
+      async (
+        payload: { conversationId?: string; content?: string; clientMessageId?: string },
+        ack?: (res: any) => void
+      ) => {
+        try {
+          const conversationId = String(payload?.conversationId || '').trim();
+          const content = typeof payload?.content === 'string' ? payload.content : '';
+          const clientMessageId =
+            typeof payload?.clientMessageId === 'string' ? payload.clientMessageId : undefined;
+
+          if (!conversationId) {
+            ack?.({ ok: false, code: 'CONVERSATION_REQUIRED', message: 'conversationId is required.' });
+            return;
+          }
+
+          const message = await MessageService.sendMessage(conversationId, auth.userId, content, {
+            ...(clientMessageId ? { clientMessageId } : {}),
+          });
+          ack?.({ ok: true, status: 'sent', data: message });
+        } catch (err: any) {
+          ack?.({
+            ok: false,
+            code: err?.code || 'CHAT_SEND_FAILED',
+            message: err?.message || 'Could not deliver message.',
+          });
+        }
+      }
+    );
+
+    socket.on('chat:delivered', async (payload: { conversationId?: string; messageId?: string }) => {
+      try {
+        const conversationId = String(payload?.conversationId || '').trim();
+        if (!conversationId) return;
+        const access = await authorizeChatParticipant(conversationId, auth.userId);
+        if (!access.allowed) return;
+        emitChatStatus({
+          conversationId,
+          status: 'delivered',
+          ...(payload?.messageId ? { messageId: String(payload.messageId) } : {}),
+          actorId: auth.userId,
+        });
+      } catch {
+        // Non-blocking delivery receipt
+      }
+    });
+
+    socket.on('chat:read', async (payload: { conversationId?: string }, ack?: (res: any) => void) => {
+      try {
+        const conversationId = String(payload?.conversationId || '').trim();
+        if (!conversationId) {
+          ack?.({ ok: false, code: 'CONVERSATION_REQUIRED', message: 'conversationId is required.' });
+          return;
+        }
+        const res = await MessageService.markAsRead(conversationId, auth.userId);
+        ack?.({ ok: true, ...res });
+      } catch (err: any) {
+        ack?.({
+          ok: false,
+          code: err?.code || 'CHAT_READ_FAILED',
+          message: err?.message || 'Could not update read receipt.',
+        });
+      }
+    });
   });
 
   ioInstance = io;
@@ -602,6 +752,71 @@ export async function emitDeliveryLifecycleEvent(params: {
   }
 
   ioInstance.to(ADMIN_FLEET_ROOM).emit('admin:fleet:status', payload);
+}
+
+export function emitChatMessage(params: {
+  conversationId: string;
+  recipientId: string;
+  message: Record<string, any>;
+}) {
+  if (!ioInstance) return;
+  const payload = {
+    conversationId: params.conversationId,
+    message: params.message,
+  };
+  ioInstance.to(CHAT_ROOM(params.conversationId)).emit('chat:message', payload);
+  ioInstance.to(WORKER_ROOM(params.recipientId)).emit('chat:conversation:updated', payload);
+}
+
+export function emitChatStatus(params: {
+  conversationId: string;
+  status: 'sent' | 'delivered' | 'read';
+  messageId?: string;
+  actorId?: string;
+  readCount?: number;
+}) {
+  if (!ioInstance) return;
+  ioInstance.to(CHAT_ROOM(params.conversationId)).emit('chat:status', {
+    conversationId: params.conversationId,
+    status: params.status,
+    ...(params.messageId ? { messageId: params.messageId } : {}),
+    ...(params.actorId ? { actorId: params.actorId } : {}),
+    ...(params.readCount !== undefined ? { readCount: params.readCount } : {}),
+    occurredAt: new Date().toISOString(),
+  });
+}
+
+export function emitUserNotification(params: {
+  userId: string;
+  notification: {
+    id: string;
+    title: string;
+    message: string;
+    type: string;
+    metadata?: Record<string, any> | null;
+    createdAt?: Date | string;
+  };
+}) {
+  if (!ioInstance || !params.userId) return;
+  ioInstance.to(WORKER_ROOM(params.userId)).emit('notification:new', {
+    id: params.notification.id,
+    title: params.notification.title,
+    message: params.notification.message,
+    type: params.notification.type,
+    metadata: params.notification.metadata ?? null,
+    createdAt:
+      params.notification.createdAt instanceof Date
+        ? params.notification.createdAt.toISOString()
+        : params.notification.createdAt || new Date().toISOString(),
+  });
+}
+
+export function getSocketHealthStatus() {
+  return {
+    initialized: Boolean(ioInstance),
+    adapterMode: redisPubClient && redisSubClient ? 'redis' : 'single_node',
+    connectedClients: ioInstance?.engine?.clientsCount ?? 0,
+  };
 }
 
 export async function shutdownSocketServer(): Promise<void> {

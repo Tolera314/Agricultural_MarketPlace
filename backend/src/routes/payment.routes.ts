@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/requireAuth.js';
+import { requireAuth, requireRole } from '../middleware/requireAuth.js';
 import {
   handleInitializeChapa,
   handleChapaWebhook,
@@ -25,7 +25,7 @@ router.get('/chapa/verify/:txRef', requireAuth, handleVerifyChapa);
 // Check payment status for an order
 router.get('/status/:orderId', requireAuth, handleGetPaymentStatus);
 
-// Development Sandbox Simulation endpoint
-router.post('/simulate-success', requireAuth, handleSimulatePayment);
+// Development Sandbox Simulation endpoint (Admin/Superadmin + explicit env flag only)
+router.post('/simulate-success', requireAuth, requireRole('ADMIN', 'SUPERADMIN'), handleSimulatePayment);
 
 export default router;

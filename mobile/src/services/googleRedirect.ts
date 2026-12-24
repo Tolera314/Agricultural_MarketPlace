@@ -1,8 +1,13 @@
 import type { Href } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
+import * as SecureStore from 'expo-secure-store';
 import { homeRouteForRole } from '../app/index';
+import { sanitizeInternalRedirect } from '../utils/navigation';
 import type { Role } from '../types';
+
+const PENDING_GOOGLE_AUTH_KEY = 'agrimarket_pending_google_oauth';
+const OAUTH_NONCE_TTL_MS = 10 * 60 * 1000;
 
 /**
  * Native Google Sign-In flow helpers.
@@ -54,6 +59,10 @@ export async function buildGoogleAuthUrl(mode: GoogleAuthMode, redirect?: string
   const returnUrl = Linking.createURL(GOOGLE_AUTH_PATH);
   const state = JSON.stringify({ n: nonce, r: returnUrl });
   pendingAuth = { state, mode, ...(redirect ? { redirect } : {}) };
+  await SecureStore.setItemAsync(
+    PENDING_GOOGLE_AUTH_KEY,
+    JSON.stringify({ ...pendingAuth, expiresAt: Date.now() + OAUTH_NONCE_TTL_MS })
+  ).catch(() => {});
 
   const params = new URLSearchParams({
     client_id: GOOGLE_CLIENT_ID,
@@ -69,7 +78,30 @@ export async function buildGoogleAuthUrl(mode: GoogleAuthMode, redirect?: string
 export function consumePendingGoogleAuth(): PendingGoogleAuth | null {
   const pending = pendingAuth;
   pendingAuth = null;
+  void SecureStore.deleteItemAsync(PENDING_GOOGLE_AUTH_KEY).catch(() => {});
   return pending;
+}
+
+export async function consumePendingGoogleAuthAsync(): Promise<PendingGoogleAuth | null> {
+  if (pendingAuth) {
+    return consumePendingGoogleAuth();
+  }
+  try {
+    const raw = await SecureStore.getItemAsync(PENDING_GOOGLE_AUTH_KEY);
+    await SecureStore.deleteItemAsync(PENDING_GOOGLE_AUTH_KEY).catch(() => {});
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingGoogleAuth & { expiresAt?: number };
+    if (parsed.expiresAt && parsed.expiresAt < Date.now()) {
+      return null;
+    }
+    return {
+      state: parsed.state,
+      mode: parsed.mode,
+      ...(parsed.redirect ? { redirect: parsed.redirect } : {}),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function stashPendingGoogleLink(link: PendingGoogleLink): void {
@@ -113,13 +145,8 @@ export function resolvePostGoogleRoute(
   redirect?: string | null
 ): Href {
   const safeRedirect =
-    redirect &&
-    redirect.startsWith('/') &&
-    !redirect.startsWith('//') &&
-    !redirect.includes('://') &&
-    user.role === 'BUYER' &&
-    user.onboardingStatus !== 'PENDING_ROLE'
-      ? (redirect as Href)
+    user.role === 'BUYER' && user.onboardingStatus !== 'PENDING_ROLE'
+      ? sanitizeInternalRedirect(redirect, ['/(buyer)/', '/shared/'])
       : null;
   return safeRedirect ?? homeRouteForRole(user.role, user.onboardingStatus);
 }

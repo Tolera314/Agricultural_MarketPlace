@@ -3,18 +3,23 @@ import { Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, Touchabl
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
+import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
 import { DeliveryStatusUpdateExtra, workerApi } from '../../services/workerApi';
 import { useDriverLocationTracker } from '../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, formatAddress, getErrorMessage } from '../../utils/format';
+import { executeOrQueueOffline } from '../../utils/offlineDispatch';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
+import { AnimatedPressable } from '../../components/AnimatedPressable';
+import { OfflineQueueBanner } from '../../components/driver/OfflineQueueBanner';
 import { LocationStatusBadge } from '../../components/map/LocationStatusBadge';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { CorridorBatch, DeliveryJob, DeliveryStatusFilter } from '../../types';
 
 const NEXT_STATUS: Record<string, { status: string; label: string }[]> = {
   ASSIGNED: [{ status: 'HEADING_TO_PICKUP', label: 'Head to Pickup' }],
-  HEADING_TO_PICKUP: [{ status: 'PICKED_UP', label: 'Picked Up' }],
+  HEADING_TO_PICKUP: [{ status: 'OPEN_HANDOVER', label: 'Pickup Checklist' }],
   PICKED_UP: [{ status: 'EN_ROUTE', label: 'Start Delivery' }],
   EN_ROUTE: [{ status: 'OPEN_COMPLETE', label: 'Complete Delivery' }],
 };
@@ -34,7 +39,10 @@ interface DeliveriesPayload {
 }
 
 export default function DriverDeliveriesScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const [filter, setFilter] = useState<DeliveryStatusFilter>('ALL');
   const [acting, setActing] = useState<string | null>(null);
   const tracker = useDriverLocationTracker({ enabled: false });
@@ -66,9 +74,9 @@ export default function DriverDeliveriesScreen() {
   const shareLocation = async () => {
     try {
       const loc = await tracker.captureAndSendNow();
-      Alert.alert(
-        'Location Synced',
-        `Live GPS sent to dispatch (${loc.coords.latitude.toFixed(5)}, ${loc.coords.longitude.toFixed(5)}).`
+      showToast(
+        `GPS synced (${loc.coords.latitude.toFixed(4)}, ${loc.coords.longitude.toFixed(4)}).`,
+        'success'
       );
     } catch (e: unknown) {
       Alert.alert('Location error', getErrorMessage(e, 'Could not sync your position.'));
@@ -76,7 +84,7 @@ export default function DriverDeliveriesScreen() {
   };
 
   const setStatus = (job: DeliveryJob, status: string, label: string) => {
-    Alert.alert(label, `Update delivery ${job.orderNumber || job.id} to ${status.replace(/_/g, ' ')}?`, [
+    Alert.alert(label, `Update delivery ${job.orderNumber || String(job.id).slice(0, 8)} to ${status.replace(/_/g, ' ')}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: label,
@@ -94,8 +102,21 @@ export default function DriverDeliveriesScreen() {
                 } catch {}
               }
             }
-            await workerApi.updateDeliveryStatus(job.id, status, extra);
-            reload();
+            const outcome = await executeOrQueueOffline({
+              userId: user?.id,
+              actionType: 'DELIVERY_STATUS',
+              endpoint: `/api/worker/deliveries/${encodeURIComponent(job.id)}/status`,
+              method: 'PATCH',
+              payload: { status, ...extra },
+              label: `${label} (${job.product || String(job.id).slice(0, 8)})`,
+              execute: () => workerApi.updateDeliveryStatus(job.id, status, extra),
+            });
+            if (outcome.mode === 'queued') {
+              showToast(`Offline — "${label}" queued for sync.`, 'warning');
+            } else {
+              showToast(`Updated to ${status.replace(/_/g, ' ')}.`, 'success');
+              reload();
+            }
           } catch (e: unknown) {
             Alert.alert('Update failed', getErrorMessage(e, 'Could not update status.'));
           } finally {
@@ -107,17 +128,44 @@ export default function DriverDeliveriesScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <View style={styles.headerPad}>
         <ScreenHeader
           title="Deliveries"
           right={
-            <TouchableOpacity style={styles.locBtn} onPress={shareLocation}>
-              <Ionicons name="navigate" size={16} color={Colors.primary} />
-              <Text style={styles.locText}>{tracker.isStreaming ? 'Streaming' : 'Sync GPS'}</Text>
+            <TouchableOpacity
+              style={[styles.locBtn, { backgroundColor: theme.primaryTint }]}
+              onPress={() => void shareLocation()}
+            >
+              <Ionicons name="navigate" size={16} color={theme.primary} />
+              <Text style={[styles.locText, { color: theme.primary }]}>
+                {tracker.isStreaming ? 'Streaming' : 'Sync GPS'}
+              </Text>
             </TouchableOpacity>
           }
         />
+
+        <AnimatedPressable
+          onPress={() => router.push('/(driver)/intercity')}
+          style={[
+            styles.intercityStrip,
+            { backgroundColor: theme.primaryTint, borderColor: theme.primary },
+          ]}
+        >
+          <View style={[styles.intercityIcon, { backgroundColor: theme.primary }]}>
+            <Ionicons name="bus-outline" size={18} color={theme.primaryOnDarkText} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.intercityTitle, { color: theme.text }]}>
+              Inter-City Bulk Freight Hub
+            </Text>
+            <Text style={[styles.intercitySub, { color: theme.textSecondary }]}>
+              Claim highway truck loads, farm gate pickups &amp; settlements
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={theme.primary} />
+        </AnimatedPressable>
+
         <View style={{ marginBottom: Spacing.sm }}>
           <LocationStatusBadge
             freshness={tracker.isOffline ? 'OFFLINE' : tracker.lastSentAt ? 'LIVE' : 'UNAVAILABLE'}
@@ -127,77 +175,134 @@ export default function DriverDeliveriesScreen() {
             compact
           />
         </View>
+
+        <OfflineQueueBanner onFlushed={reload} />
+
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {FILTERS.map((f) => (
-            <TouchableOpacity key={f} style={[styles.chip, filter === f && styles.chipActive]} onPress={() => setFilter(f)}>
-              <Text style={[styles.chipText, filter === f && styles.chipTextActive]}>{f.replace(/_/g, ' ')}</Text>
-            </TouchableOpacity>
-          ))}
+          {FILTERS.map((f) => {
+            const active = filter === f;
+            return (
+              <TouchableOpacity
+                key={f}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? theme.primary : theme.surface,
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+                onPress={() => setFilter(f)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: active ? theme.primaryOnDarkText : theme.textSecondary },
+                  ]}
+                >
+                  {f.replace(/_/g, ' ')}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       </View>
 
       <FlatList
         data={filtered}
         keyExtractor={(d) => d.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: 100 }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
+        }
         ListHeaderComponent={
           batches.length > 0 ? (
-            <View style={styles.batchBox} key="batches">
-              <Text style={styles.batchTitle}>Corridor Batches ({batches.length})</Text>
-              <Text style={styles.batchSub}>Grouped nearby deliveries — accept to claim the whole batch.</Text>
-              {batches.slice(0, 2).map((b, i) => (
-                <View key={b.id || `batch-${i}`} style={styles.batchRow}>
-                  <Text style={styles.batchName}>{b.name || `Batch ${i + 1}`} · {b.jobIds?.length ?? b.stops ?? '?'} stops</Text>
-                  <Button
-                    title="Accept"
-                    variant="secondary"
-                    onPress={async () => {
-                      try {
-                        await workerApi.acceptCorridorBatch(b.jobIds || []);
-                        reload();
-                      } catch (e: unknown) {
-                        Alert.alert('Error', getErrorMessage(e, 'Accept failed.'));
-                      }
-                    }}
-                    style={{ paddingVertical: 6, paddingHorizontal: Spacing.md }}
-                  />
-                </View>
-              ))}
+            <View
+              style={[styles.batchBox, { backgroundColor: theme.infoBg }]}
+              key="batches"
+            >
+              <Text style={[styles.batchTitle, { color: theme.info }]}>
+                Corridor Batches ({batches.length})
+              </Text>
+              <Text style={[styles.batchSub, { color: theme.info }]}>
+                Grouped nearby deliveries — accept to claim the whole batch.
+              </Text>
+              {batches.slice(0, 2).map((b, i) => {
+                const jobIds = Array.isArray(b.jobIds) ? b.jobIds.filter(Boolean) : [];
+                return (
+                  <View key={b.id || `batch-${i}`} style={styles.batchRow}>
+                    <Text style={[styles.batchName, { color: theme.info }]}>
+                      {b.name || `Batch ${i + 1}`} · {jobIds.length || b.stops || '?'} stops
+                    </Text>
+                    <Button
+                      title="Accept"
+                      variant="secondary"
+                      disabled={jobIds.length === 0}
+                      onPress={async () => {
+                        if (jobIds.length === 0) return;
+                        try {
+                          await workerApi.acceptCorridorBatch(jobIds);
+                          showToast('Corridor batch accepted!', 'success');
+                          reload();
+                        } catch (e: unknown) {
+                          Alert.alert('Error', getErrorMessage(e, 'Accept failed.'));
+                        }
+                      }}
+                      style={{ paddingVertical: 6, paddingHorizontal: Spacing.md }}
+                    />
+                  </View>
+                );
+              })}
             </View>
           ) : undefined
         }
-        ListEmptyComponent={<EmptyState icon="bicycle-outline" title="No deliveries" subtitle="Assigned jobs will appear here." />}
+        ListEmptyComponent={
+          <EmptyState
+            icon="bicycle-outline"
+            title="No local deliveries"
+            subtitle="Assigned deliveries appear here. Use the Inter-City Hub above for corridor freight."
+          />
+        }
         renderItem={({ item }) => {
           const drop = item.dropoffAddress || item.deliveryAddress || item.dropoff;
           const pick = item.pickupAddress || item.pickup;
           const nextActions = NEXT_STATUS[String(item.status).toUpperCase()] || [];
           return (
-            <TouchableOpacity
-              style={styles.card}
+            <AnimatedPressable
+              style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}
               onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: item.id } })}
-              activeOpacity={0.85}
             >
               <View style={styles.cardTop}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{item.product || item.orderNumber || `Delivery ${String(item.id).slice(0, 8)}`}</Text>
-                  <Text style={styles.cardSub}>{item.recipientName || item.buyerName || item.customerName || 'Recipient'}</Text>
+                  <Text style={[styles.cardTitle, { color: theme.text }]}>
+                    {item.product || item.orderNumber || `Delivery ${String(item.id).slice(0, 8)}`}
+                  </Text>
+                  <Text style={[styles.cardSub, { color: theme.textSecondary }]}>
+                    {item.recipientName || item.buyerName || item.customerName || 'Recipient'}
+                  </Text>
                 </View>
                 <StatusBadge status={item.status} />
               </View>
               <View style={styles.addrRow}>
-                <Ionicons name="cube-outline" size={13} color={Colors.textMuted} />
-                <Text style={styles.addrText} numberOfLines={1}>{formatAddress(pick)}</Text>
+                <Ionicons name="cube-outline" size={13} color={theme.textMuted} />
+                <Text style={[styles.addrText, { color: theme.textSecondary }]} numberOfLines={1}>
+                  {formatAddress(pick)}
+                </Text>
               </View>
               <View style={styles.addrRow}>
-                <Ionicons name="flag-outline" size={13} color={Colors.primary} />
-                <Text style={[styles.addrText, { color: Colors.text }]} numberOfLines={1}>{formatAddress(drop)}</Text>
+                <Ionicons name="flag-outline" size={13} color={theme.primary} />
+                <Text style={[styles.addrText, { color: theme.text }]} numberOfLines={1}>
+                  {formatAddress(drop)}
+                </Text>
               </View>
               <View style={styles.metaRow}>
                 {item.codAmount != null || item.totalAmount != null ? (
-                  <Text style={styles.cod}>COD ETB {Number(item.codAmount ?? item.totalAmount ?? 0).toLocaleString()}</Text>
+                  <Text style={[styles.cod, { color: theme.primary }]}>
+                    COD ETB {Number(item.codAmount ?? item.totalAmount ?? 0).toLocaleString()}
+                  </Text>
                 ) : null}
-                {item.distanceKm != null ? <Text style={styles.dist}>{item.distanceKm} km</Text> : null}
+                {item.distanceKm != null ? (
+                  <Text style={[styles.dist, { color: theme.textMuted }]}>{item.distanceKm} km</Text>
+                ) : null}
               </View>
               {nextActions.length > 0 && (
                 <View style={styles.actionsRow}>
@@ -208,7 +313,7 @@ export default function DriverDeliveriesScreen() {
                       variant={a.status === 'OPEN_COMPLETE' ? 'primary' : 'secondary'}
                       loading={acting === item.id}
                       onPress={() =>
-                        a.status === 'OPEN_COMPLETE'
+                        a.status === 'OPEN_COMPLETE' || a.status === 'OPEN_HANDOVER'
                           ? router.push({ pathname: '/shared/delivery/[id]', params: { id: item.id } })
                           : setStatus(item, a.status, a.label)
                       }
@@ -223,7 +328,7 @@ export default function DriverDeliveriesScreen() {
                   />
                 </View>
               )}
-            </TouchableOpacity>
+            </AnimatedPressable>
           );
         }}
       />
@@ -232,29 +337,52 @@ export default function DriverDeliveriesScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
-  locBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: Spacing.md, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: Colors.primaryLight },
-  locText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
+  locBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.full,
+  },
+  locText: { fontSize: FontSize.xs, fontWeight: '700' },
+  intercityStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderWidth: 1,
+    borderRadius: Radius.xl,
+    padding: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  intercityIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  intercityTitle: { fontSize: FontSize.sm, fontWeight: '800' },
+  intercitySub: { fontSize: 11, marginTop: 1 },
   chips: { gap: Spacing.sm, paddingBottom: Spacing.md },
-  chip: { paddingHorizontal: Spacing.md, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  chipTextActive: { color: '#fff' },
-  batchBox: { backgroundColor: Colors.infoBg, borderRadius: Radius.xl, padding: Spacing.lg, marginBottom: Spacing.md },
-  batchTitle: { fontSize: FontSize.md, fontWeight: '800', color: '#1E40AF' },
-  batchSub: { fontSize: FontSize.xs, color: '#1E40AF', opacity: 0.8, marginTop: 2, marginBottom: Spacing.sm },
+  chip: { paddingHorizontal: Spacing.md, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 1 },
+  chipText: { fontSize: FontSize.xs, fontWeight: '700' },
+  batchBox: { borderRadius: Radius.xl, padding: Spacing.lg, marginBottom: Spacing.md },
+  batchTitle: { fontSize: FontSize.md, fontWeight: '800' },
+  batchSub: { fontSize: FontSize.xs, opacity: 0.85, marginTop: 2, marginBottom: Spacing.sm },
   batchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6 },
-  batchName: { fontSize: FontSize.sm, fontWeight: '700', color: '#1E40AF', flex: 1 },
-  card: { backgroundColor: Colors.surface, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border, padding: Spacing.lg, marginBottom: Spacing.sm },
-  cardTop: { flexDirection: 'row', alignItems: 'flex-start' },
-  cardTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
-  cardSub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
-  addrRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.xs },
-  addrText: { fontSize: FontSize.xs, color: Colors.textSecondary, flex: 1 },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: Spacing.sm },
-  cod: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
-  dist: { fontSize: FontSize.xs, color: Colors.textMuted },
+  batchName: { fontSize: FontSize.sm, fontWeight: '700', flex: 1 },
+  card: { borderRadius: Radius.xl, borderWidth: 1, padding: Spacing.lg, marginBottom: Spacing.sm },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 6 },
+  cardTitle: { fontSize: FontSize.md, fontWeight: '800' },
+  cardSub: { fontSize: FontSize.xs, marginTop: 2 },
+  addrRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 },
+  addrText: { flex: 1, fontSize: FontSize.xs },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: Spacing.sm },
+  cod: { fontSize: FontSize.xs, fontWeight: '800' },
+  dist: { fontSize: FontSize.xs, fontWeight: '600' },
   actionsRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  actionBtn: { flex: 1, paddingVertical: 8 },
+  actionBtn: { flex: 1, paddingVertical: 10 },
 });

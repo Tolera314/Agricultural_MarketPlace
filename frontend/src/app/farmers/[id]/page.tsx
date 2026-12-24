@@ -5,17 +5,12 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  AlertCircle,
   MapPin,
   Star,
   ShieldCheck,
-  Tractor,
   ShoppingBag,
-  Zap,
   CheckCircle2,
-  Calendar,
-  Leaf,
-  Loader2,
-  AlertCircle,
   ChevronRight,
   MessageSquare,
   Flag,
@@ -26,7 +21,9 @@ import {
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
+import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { formatDistanceRangeKm } from '@/lib/distance';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
@@ -131,20 +128,26 @@ export default function FarmerProfilePage() {
   const toProduct = (item: any): Product => ({
     id: item.id,
     name: item.name || item.cropName,
-    category: 'vegetables',
+    category: item.categoryName || 'produce',
     farmerId: farmerData?.id || farmerId,
-    farmerName: farmerData?.name || 'Local Farmer',
-    farmName: farmerData?.farmName || 'Family Farm',
-    farmerLocation: `${farmerData?.distanceDisplay || '2.5 km'} away`,
-    price: item.pricePerUnit || item.price || 60,
+    farmerName: farmerData?.name || 'Verified Farmer',
+    farmName: farmerData?.farmName || 'Verified Farm',
+    farmerLocation: `${formatDistanceRangeKm(farmerData?.distanceKm, farmerData?.distanceRangeDisplay)} · ${farmerData?.locationName || 'Ethiopia'}`,
+    price: Number(item.pricePerUnit ?? item.price ?? 0),
     unit: item.unit || 'kg',
     availableQty: item.availableStock ?? item.stockQuantity ?? 0,
     minimumOrder: item.minOrderQty || 1,
-    harvestDate: 'Fresh Morning Harvest',
-    cultivationMethod: 'Certified Organic',
+    harvestDate: item.harvestDate
+      ? new Date(item.harvestDate).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })
+      : 'Available Now',
+    cultivationMethod: item.qualityGrade === 'A' ? 'Certified Organic' : 'Heirloom / Natural',
     originCity: item.originCity || farmerData?.locationName || 'Ethiopia',
     isIntercityEligible: Boolean(item.intercityEligible),
-    image: item.imageUrl || (item.images && item.images[0]?.url) || '/images/prod_tomatoes.jpg',
+    image: item.imageUrl || (item.images && item.images[0]?.url) || '/images/cat_vegetables.jpg',
     description: item.description || '',
     storageNotes: 'Keep in ventilated produce crate.',
   });
@@ -302,7 +305,7 @@ export default function FarmerProfilePage() {
               <div className="flex flex-wrap items-center gap-4 text-xs text-[#638275] dark:text-[#7A9C8D] pt-1">
                 <div className="flex items-center gap-1">
                   <MapPin className="w-4 h-4 text-[#2E7D32] dark:text-[#34D399]" />
-                  <span>{farmerData.distanceDisplay}</span>
+                  <span>{formatDistanceRangeKm(farmerData.distanceKm, farmerData.distanceRangeDisplay)}</span>
                   <span>•</span>
                   <span>{farmerData.locationName}</span>
                 </div>
@@ -513,61 +516,37 @@ export default function FarmerProfilePage() {
 
         {/* Product Cards Grid */}
         {farmerData.products && farmerData.products.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
             {farmerData.products.map((item: any) => (
-              <div
+              <ProductShowcaseCard
                 key={item.id}
-                onClick={() => router.push(`/products/${item.id}`)}
-                className="group bg-white dark:bg-[#11221C] rounded-2xl overflow-hidden border border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#2E7D32]/50 dark:hover:border-[#34D399]/50 hover:shadow-lg transition-all cursor-pointer flex flex-col justify-between"
-              >
-                <div>
-                  <div className="relative w-full h-44 bg-slate-100 dark:bg-slate-900 overflow-hidden">
-                    <img
-                      src={item.imageUrl || (item.images && item.images[0]?.url) || '/images/prod_tomatoes.jpg'}
-                      alt={item.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                    />
-                  </div>
-
-                  <div className="p-4 space-y-2">
-                    <h3 className="font-bold text-base text-[#11382B] dark:text-[#EDF7F1] group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399] transition-colors line-clamp-1">
-                      {item.name}
-                    </h3>
-                    <p className="text-xs text-[#638275] dark:text-[#7A9C8D] line-clamp-2">
-                      {item.description}
-                    </p>
-
-                    <div className="pt-2 border-t border-[#F0F5F2] dark:border-[#1E3A2F] flex items-baseline justify-between">
-                      <span className="text-lg font-extrabold text-[#11382B] dark:text-[#F3FAF6]">
-                        ETB {item.pricePerUnit} <span className="text-xs font-normal text-[#638275]">/ {item.unit}</span>
-                      </span>
-                      <span className="text-xs text-[#638275] dark:text-[#7A9C8D]">
-                        Stock: {item.stockQuantity} {item.unit}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-4 pt-0 grid grid-cols-2 gap-2 mt-2">
-                  <button
-                    type="button"
-                    onClick={(e) => handleAddToCart(item, e)}
-                    className="w-full py-2 px-3 rounded-xl border border-[#2E7D32] dark:border-[#34D399] text-[#2E7D32] dark:text-[#34D399] hover:bg-[#E8F5E9] dark:hover:bg-[#163327] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Add to Cart</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => handleBuyNow(item, e)}
-                    className="w-full py-2 px-3 rounded-xl bg-[#2E7D32] hover:bg-[#1B5E20] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5 fill-current" />
-                    <span>Buy Now</span>
-                  </button>
-                </div>
-              </div>
+                product={{
+                  id: item.id,
+                  name: item.name,
+                  farmerId: farmerData.id || farmerId,
+                  farmerName: farmerData.name,
+                  farmName: farmerData.farmName,
+                  categoryName: item.categoryName || 'Produce',
+                  description: item.description || '',
+                  pricePerUnit: Number(item.pricePerUnit ?? item.price ?? 0),
+                  unit: item.unit || 'kg',
+                  stockQuantity: Number(item.availableStock ?? item.stockQuantity ?? 0),
+                  qualityGrade: item.qualityGrade ?? null,
+                  harvestDate: item.harvestDate ?? null,
+                  minOrderQty: typeof item.minOrderQty === 'number' ? item.minOrderQty : Number(item.minOrderQty || 1),
+                  farmerVerified: farmerData.isVerified !== false,
+                  distanceKm: typeof item.distanceKm === 'number' ? item.distanceKm : farmerData.distanceKm,
+                  distanceRangeDisplay: item.distanceRangeDisplay ?? farmerData.distanceRangeDisplay,
+                  rating: typeof farmerData.averageRating === 'number' ? farmerData.averageRating : Number(farmerData.rating || 0),
+                  reviewsCount: Number(farmerData.reviewsCount ?? 0),
+                  imageUrl: item.imageUrl || (item.images && item.images[0]?.url) || '/images/cat_vegetables.jpg',
+                  intercityEligible: Boolean(item.intercityEligible),
+                  originCity: item.originCity || farmerData.locationName,
+                }}
+                onCardClick={() => router.push(`/products/${item.id}`)}
+                onAddToCart={(_, e) => handleAddToCart(item, e)}
+                onBuyNow={(_, e) => handleBuyNow(item, e)}
+              />
             ))}
           </div>
         ) : (

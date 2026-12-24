@@ -1,19 +1,49 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, FlatList, Linking, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  Linking,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
 import { workerApi } from '../../services/workerApi';
 import { useDriverLocationTracker } from '../../hooks/useDriverLocationTracker';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
+import {
+  computeOfferSecondsLeft,
+  formatOfferCountdown,
+} from '../../utils/driverValidation';
 import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
-import { Avatar, Card, ErrorView } from '../../components/ui';
-import { DashboardSkeleton, KpiTile, VerificationBanner } from '../../components/dashboard';
-import { LiveTrackingMap } from '../../components/map/LiveTrackingMap';
-import { LocationStatusBadge } from '../../components/map/LocationStatusBadge';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
-import { DeliveryJob, DeliveryOffer, Notification, WorkerDashboard, WorkerProfile } from '../../types';
+import { ErrorView } from '../../components/ui';
+import { DashboardSkeleton, VerificationBanner } from '../../components/dashboard';
+import {
+  DashboardActivityRow,
+  DashboardHeader,
+  DashboardQuickMenuModal,
+  DashboardSearchPill,
+  HeroStatusCard,
+  QuickActionGrid,
+  getTimeGreeting,
+  type QuickActionTileConfig,
+  type QuickMenuItem,
+} from '../../components/DashboardDesign';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import {
+  DeliveryJob,
+  DeliveryOffer,
+  Notification,
+  WorkerDashboard,
+  WorkerProfile,
+} from '../../types';
 
 interface DriverHomeData {
   dash: WorkerDashboard | null;
@@ -24,6 +54,27 @@ interface DriverHomeData {
 }
 
 const ACTIVE_STATUSES = ['HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE', 'ASSIGNED'];
+const DUTY_STATES = ['ONLINE', 'BUSY', 'OFFLINE'] as const;
+
+function deliveryProgress(status?: string): number {
+  const s = String(status || '').toUpperCase();
+  if (s === 'DELIVERED') return 1;
+  if (s === 'EN_ROUTE') return 0.85;
+  if (s === 'PICKED_UP') return 0.65;
+  if (s === 'HEADING_TO_PICKUP') return 0.42;
+  if (s === 'ASSIGNED') return 0.24;
+  return 0.14;
+}
+
+function deliveryHeadline(status?: string): string {
+  const s = String(status || '').toUpperCase();
+  if (s === 'EN_ROUTE') return 'En route to buyer';
+  if (s === 'PICKED_UP') return 'Picked up harvest';
+  if (s === 'HEADING_TO_PICKUP') return 'Heading to pickup';
+  if (s === 'ASSIGNED') return 'Delivery assigned';
+  if (s === 'DELIVERED') return 'Delivery completed';
+  return 'Active delivery';
+}
 
 function activityTitle(status?: string): string {
   const s = (status || '').toUpperCase();
@@ -31,15 +82,16 @@ function activityTitle(status?: string): string {
   return `Delivery ${s.replace(/_/g, ' ').toLowerCase() || 'update'}`;
 }
 
-const DUTY_STATES = ['ONLINE', 'BUSY', 'OFFLINE'] as const;
-
 export default function DriverDashboardScreen() {
   const theme = useThemeColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { onboardingSubmitted } = useLocalSearchParams<{ onboardingSubmitted?: string }>();
   const { user } = useAuth();
+  const { showToast } = useToast();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [updatingDuty, setUpdatingDuty] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const fetchDriverHome = useCallback(async (): Promise<DriverHomeData> => {
     const [d, p, a, o, n] = await Promise.all([
@@ -74,538 +126,629 @@ export default function DriverDashboardScreen() {
     'Failed to load dashboard.'
   );
 
+  const rawOffers = data?.offers ?? [];
+  const hasOffers = rawOffers.length > 0;
+
+  useEffect(() => {
+    if (!hasOffers) return;
+    setNowMs(Date.now());
+    let appState: string = AppState.currentState || 'active';
+
+    const interval = setInterval(() => {
+      if (appState === 'active') {
+        setNowMs(Date.now());
+      }
+    }, 1000);
+
+    const sub =
+      typeof AppState?.addEventListener === 'function'
+        ? AppState.addEventListener('change', (nextState) => {
+            appState = nextState;
+            if (nextState === 'active') setNowMs(Date.now());
+          })
+        : null;
+
+    return () => {
+      clearInterval(interval);
+      sub?.remove();
+    };
+  }, [hasOffers]);
+
   const metrics = data?.dash?.metrics;
   const profile = data?.profile ?? data?.dash?.profile ?? null;
   const active = data?.active ?? null;
-  const offers = data?.offers ?? [];
   const recentActivity = data?.dash?.recentActivity ?? [];
   const activeStatus = String(active?.status || '').toUpperCase();
   const availability = String(profile?.availability || 'OFFLINE').toUpperCase();
+  const isVerified = String(profile?.verificationStatus || '').toUpperCase() === 'VERIFIED';
   const pendingCod = metrics?.pendingCodBalance ?? 0;
+  const todayEarnings = Number(metrics?.todayEarnings ?? 0);
+  const completedToday = metrics?.completedToday ?? 0;
+  const freightCount =
+    (metrics?.activeIntercityShipments ?? 0) + (metrics?.availableIntercityShipments ?? 0);
 
+  const liveOffers = useMemo(
+    () =>
+      rawOffers
+        .map((offer) => ({
+          offer,
+          secondsLeft: computeOfferSecondsLeft(offer, nowMs),
+        }))
+        .filter((entry) => !entry.offer.expiresAt || entry.secondsLeft > 0),
+    [nowMs, rawOffers]
+  );
+
+  const shouldTrackDriver = Boolean(
+    availability === 'ONLINE' || (active?.id && ACTIVE_STATUSES.includes(activeStatus))
+  );
   const tracker = useDriverLocationTracker({
-    enabled: Boolean(active?.id && ACTIVE_STATUSES.includes(activeStatus)),
+    enabled: shouldTrackDriver,
     deliveryJobId: active?.id,
   });
+
+  const act = useCallback(
+    async (fn: () => Promise<unknown>, label: string) => {
+      try {
+        await fn();
+        showToast(`${label} completed.`, 'success');
+        reload();
+      } catch (e: unknown) {
+        Alert.alert('Error', getErrorMessage(e, `${label} failed.`));
+      }
+    },
+    [reload, showToast]
+  );
+
+  const setDutyStatus = useCallback(
+    async (next: string) => {
+      if (updatingDuty || availability === next) return;
+      setUpdatingDuty(true);
+      try {
+        await workerApi.updateProfile({ availability: next });
+        showToast(`Duty status set to ${next}.`, 'success');
+        reload();
+      } catch (e: unknown) {
+        Alert.alert('Status update failed', getErrorMessage(e, 'Could not change duty status.'));
+      } finally {
+        setUpdatingDuty(false);
+      }
+    },
+    [availability, reload, showToast, updatingDuty]
+  );
+
+  const quickActions = useMemo<readonly QuickActionTileConfig[]>(
+    () => [
+      {
+        id: 'requests',
+        label: 'Requests',
+        icon: 'compass-outline',
+        badgeCount: liveOffers.length,
+        onPress: () => router.push('/(driver)/deliveries'),
+      },
+      {
+        id: 'freight',
+        label: 'Freight',
+        icon: 'bus-outline',
+        badgeCount: freightCount,
+        onPress: () => router.push('/(driver)/intercity'),
+      },
+      {
+        id: 'earnings',
+        label: 'Earnings',
+        icon: 'wallet-outline',
+        badgeCount: pendingCod > 0 ? 1 : 0,
+        onPress: () => router.push('/(driver)/earnings'),
+      },
+      {
+        id: 'incidents',
+        label: 'Incidents',
+        icon: 'shield-outline',
+        badgeCount: metrics?.activeIncidents ?? 0,
+        onPress: () => router.push('/(driver)/incidents'),
+      },
+    ],
+    [freightCount, liveOffers.length, metrics?.activeIncidents, pendingCod, router]
+  );
+
+  const menuItems = useMemo<readonly QuickMenuItem[]>(
+    () => [
+      {
+        id: 'deliveries',
+        label: 'Deliveries & Requests',
+        subtitle: `${liveOffers.length} incoming · ${completedToday} done today`,
+        icon: 'bicycle-outline',
+        badgeCount: liveOffers.length,
+        onPress: () => router.push('/(driver)/deliveries'),
+      },
+      {
+        id: 'intercity',
+        label: 'Inter-City Freight',
+        subtitle: `${freightCount} highway load(s)`,
+        icon: 'bus-outline',
+        onPress: () => router.push('/(driver)/intercity'),
+      },
+      {
+        id: 'earnings',
+        label: 'Earnings & COD',
+        subtitle:
+          pendingCod > 0
+            ? `COD due: ETB ${Number(pendingCod).toLocaleString()}`
+            : `Today: ETB ${todayEarnings.toLocaleString()}`,
+        icon: 'cash-outline',
+        onPress: () => router.push('/(driver)/earnings'),
+      },
+      {
+        id: 'incidents',
+        label: 'Incidents',
+        subtitle: 'Report or track delivery issues',
+        icon: 'shield-outline',
+        onPress: () => router.push('/(driver)/incidents'),
+      },
+      {
+        id: 'verification',
+        label: 'Verification Status',
+        subtitle: profile?.verificationStatus
+          ? profile.verificationStatus.replace(/_/g, ' ')
+          : 'Check KYC status',
+        icon: 'shield-checkmark-outline',
+        onPress: () => router.push('/(onboarding)/verification-status'),
+      },
+      {
+        id: 'profile',
+        label: 'Vehicle & Profile',
+        subtitle: profile?.vehiclePlate || 'Manage driver account',
+        icon: 'person-outline',
+        onPress: () => router.push('/(driver)/profile'),
+      },
+      {
+        id: 'support',
+        label: 'Ask AI & Support',
+        subtitle: 'Get help with routes or payouts',
+        icon: 'sparkles-outline',
+        onPress: () => router.push('/shared/support'),
+      },
+    ],
+    [completedToday, freightCount, liveOffers.length, pendingCod, profile, router, todayEarnings]
+  );
 
   if (loading && !data) return <DashboardSkeleton />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
-  const act = async (fn: () => Promise<unknown>, label: string) => {
-    try {
-      await fn();
-      reload();
-    } catch (e: unknown) {
-      Alert.alert('Error', getErrorMessage(e, `${label} failed.`));
-    }
-  };
+  const firstName = user?.fullName?.split(' ')[0] || 'Driver';
+  const vehicleLabel = profile?.vehicleType
+    ? profile.vehicleType.replace(/_/g, ' ')
+    : 'Delivery Fleet';
 
-  const setDutyStatus = async (next: string) => {
-    if (updatingDuty || availability === next) return;
-    setUpdatingDuty(true);
-    try {
-      await workerApi.updateProfile({ availability: next });
-      reload();
-    } catch (e: unknown) {
-      Alert.alert('Status update failed', getErrorMessage(e, 'Could not change duty status.'));
-    } finally {
-      setUpdatingDuty(false);
-    }
-  };
+  const heroLabel = active
+    ? `${active.orderNumber || `Trip #${String(active.id).slice(0, 6)}`} · ${availability}`
+    : `${vehicleLabel} · ${availability}`;
+
+  const heroHeadline = active
+    ? deliveryHeadline(active.status)
+    : todayEarnings > 0
+    ? `ETB ${todayEarnings.toLocaleString()} today`
+    : availability === 'ONLINE'
+    ? 'Ready for dispatch'
+    : 'Currently offline';
+
+  const heroProgress = active
+    ? deliveryProgress(active.status)
+    : completedToday + liveOffers.length > 0
+    ? Math.max(0.18, completedToday / Math.max(completedToday + liveOffers.length, 1))
+    : availability === 'ONLINE'
+    ? 0.45
+    : 0.12;
+
+  const dutyChips = (
+    <View style={styles.heroDutyRow}>
+      {DUTY_STATES.map((state) => {
+        const selected = availability === state;
+        return (
+          <TouchableOpacity
+            key={state}
+            disabled={updatingDuty}
+            onPress={() => void setDutyStatus(state)}
+            activeOpacity={0.8}
+            style={[
+              styles.heroDutyChip,
+              selected ? styles.heroDutyChipActive : styles.heroDutyChipInactive,
+            ]}
+          >
+            <Text
+              style={[
+                styles.heroDutyText,
+                { color: selected ? '#043C24' : 'rgba(255,255,255,0.86)' },
+              ]}
+            >
+              {state}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
 
   return (
-    <FlatList
-      style={styles.screen}
-      contentContainerStyle={[
-        styles.content,
-        { paddingTop: Math.max(insets.top + Spacing.sm, Spacing.lg) },
-      ]}
-      data={[] as DeliveryOffer[]}
-      renderItem={() => null}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
-      ListHeaderComponent={
-        <>
-          <View style={styles.headerRow}>
-            <TouchableOpacity
-              style={styles.profileHead}
-              onPress={() => router.push('/(driver)/profile')}
-              activeOpacity={0.85}
-            >
-              <Avatar uri={user?.avatarUrl} name={user?.fullName} size={46} />
-              <View style={{ marginLeft: Spacing.md, flex: 1 }}>
-                <Text style={styles.greeting} numberOfLines={1}>
-                  Hi, {user?.fullName?.split(' ')[0] || 'Driver'}
-                </Text>
-                <Text style={styles.sub} numberOfLines={1}>
-                  {profile?.vehicleType ? profile.vehicleType.replace(/_/g, ' ') : 'Delivery Fleet'}
-                  {profile?.vehiclePlate ? ` · ${profile.vehiclePlate}` : ''}
-                </Text>
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.iconBtn} onPress={() => router.push('/shared/notifications')}>
-              <Ionicons name="notifications-outline" size={20} color={Colors.text} />
-              {(data?.unreadNotifs ?? 0) > 0 ? (
-                <View style={styles.notifBadge}>
-                  <Text style={styles.notifBadgeText}>{data!.unreadNotifs > 9 ? '9+' : data!.unreadNotifs}</Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
-          </View>
+    <>
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(insets.top + Spacing.sm, Spacing.lg) },
+        ]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
+        }
+      >
+        <DashboardHeader
+          title={`${getTimeGreeting()}, ${firstName}`}
+          onMenuPress={() => setMenuOpen(true)}
+          onNotificationPress={() => router.push('/shared/notifications')}
+          unreadCount={data?.unreadNotifs ?? 0}
+        />
 
-          <View style={styles.dutyBar}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View
-                style={[
-                  styles.dutyDot,
-                  {
-                    backgroundColor:
-                      availability === 'ONLINE'
-                        ? Colors.success
-                        : availability === 'BUSY'
-                        ? Colors.warning
-                        : Colors.textMuted,
-                  },
-                ]}
-              />
-              <Text style={styles.dutyLabel}>Duty status</Text>
+        <VerificationBanner
+          status={profile?.verificationStatus}
+          justSubmitted={onboardingSubmitted === '1'}
+          onPress={() => router.push('/(onboarding)/verification-status')}
+        />
+
+        <HeroStatusCard
+          label={heroLabel}
+          headline={heroHeadline}
+          progress={heroProgress}
+          rightBadge={
+            active ? (
+              <View style={styles.heroDotPill}>
+                <Ionicons name="navigate" size={11} color="#FFFFFF" />
+                <Text style={styles.heroDotText}>Open</Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                disabled={updatingDuty}
+                onPress={() =>
+                  void setDutyStatus(availability === 'ONLINE' ? 'OFFLINE' : 'ONLINE')
+                }
+                activeOpacity={0.82}
+                accessibilityRole="button"
+                accessibilityLabel={`Switch duty status from ${availability}`}
+                style={styles.heroDotPill}
+              >
+                <View
+                  style={[
+                    styles.statusDot,
+                    {
+                      backgroundColor:
+                        availability === 'ONLINE'
+                          ? '#4ADE80'
+                          : availability === 'BUSY'
+                          ? '#FBBF24'
+                          : '#CBD5E1',
+                    },
+                  ]}
+                />
+                <Text style={styles.heroDotText}>{availability}</Text>
+              </TouchableOpacity>
+            )
+          }
+          onPress={() => {
+            if (active) {
+              router.push({ pathname: '/shared/delivery/[id]', params: { id: active.id } });
+            } else {
+              router.push('/(driver)/deliveries');
+            }
+          }}
+        />
+
+        {tracker.permissionStatus === 'denied' ? (
+          <TouchableOpacity
+            onPress={() => void Linking.openSettings()}
+            activeOpacity={0.85}
+            style={[
+              styles.alertStrip,
+              { backgroundColor: theme.warningBg, borderColor: theme.warning + '55' },
+            ]}
+          >
+            <Ionicons name="warning-outline" size={17} color={theme.warning} />
+            <Text style={[styles.alertStripText, { color: theme.warning }]}>
+              Location permission is off — tap to enable GPS for dispatch.
+            </Text>
+            <Ionicons name="chevron-forward" size={15} color={theme.warning} />
+          </TouchableOpacity>
+        ) : pendingCod > 0 ? (
+          <TouchableOpacity
+            onPress={() => router.push('/(driver)/earnings')}
+            activeOpacity={0.85}
+            style={[
+              styles.alertStrip,
+              { backgroundColor: theme.warningBg, borderColor: theme.warning + '55' },
+            ]}
+          >
+            <Ionicons name="wallet-outline" size={17} color={theme.warning} />
+            <Text style={[styles.alertStripText, { color: theme.warning }]}>
+              COD reconciliation due: ETB {Number(pendingCod).toLocaleString()}
+            </Text>
+            <Ionicons name="chevron-forward" size={15} color={theme.warning} />
+          </TouchableOpacity>
+        ) : null}
+
+        <DashboardSearchPill
+          placeholder="Search deliveries and freight"
+          onPress={() => router.push('/(driver)/deliveries')}
+        />
+
+        <QuickActionGrid items={quickActions} />
+
+        {liveOffers.length > 0 ? (
+          <>
+            <View style={styles.sectionHeader}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                Incoming requests ({liveOffers.length})
+              </Text>
+              <TouchableOpacity onPress={() => router.push('/(driver)/deliveries')}>
+                <Text style={[styles.seeAll, { color: theme.primary }]}>See all</Text>
+              </TouchableOpacity>
             </View>
-            <View style={styles.dutyChips}>
-              {DUTY_STATES.map((state) => {
-                const isSelected = availability === state;
+
+            <View style={[styles.listStack, { marginBottom: Spacing.xl }]}>
+              {liveOffers.slice(0, 3).map(({ offer: o, secondsLeft }) => {
+                const sub = [
+                  o.buyerName || 'Customer',
+                  o.distanceKm != null ? `${o.distanceKm} km` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+                const timer =
+                  o.expiresAt || o.secondsLeft != null
+                    ? formatOfferCountdown(secondsLeft)
+                    : 'Open';
                 return (
-                  <TouchableOpacity
-                    key={state}
-                    disabled={updatingDuty}
-                    onPress={() => void setDutyStatus(state)}
-                    style={[
-                      styles.dutyChip,
-                      isSelected &&
-                        (state === 'ONLINE'
-                          ? { backgroundColor: Colors.success, borderColor: Colors.success }
-                          : state === 'BUSY'
-                          ? { backgroundColor: Colors.warning, borderColor: Colors.warning }
-                          : { backgroundColor: Colors.text, borderColor: Colors.text }),
-                    ]}
-                  >
-                    <Text style={[styles.dutyChipText, isSelected && { color: '#fff' }]}>{state}</Text>
-                  </TouchableOpacity>
+                  <DashboardActivityRow
+                    key={o.offerId || o.jobId}
+                    icon="bicycle-outline"
+                    title={o.product || `Job ${String(o.jobId).slice(0, 8)}`}
+                    subtitle={sub}
+                    rightText={
+                      o.deliveryFee != null
+                        ? `ETB ${Number(o.deliveryFee).toLocaleString()}`
+                        : undefined
+                    }
+                    rightSubtext={timer}
+                    rightColor={theme.primary}
+                    footer={
+                      <View style={styles.offerBtnRow}>
+                        <TouchableOpacity
+                          disabled={!isVerified}
+                          onPress={() =>
+                            isVerified
+                              ? void act(() => workerApi.acceptOffer(o.offerId), 'Accept')
+                              : router.push('/(onboarding)/verification-status')
+                          }
+                          style={[
+                            styles.offerAcceptBtn,
+                            { backgroundColor: isVerified ? theme.primary : theme.surfaceAlt },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.offerAcceptText,
+                              { color: isVerified ? theme.primaryOnDarkText : theme.textMuted },
+                            ]}
+                          >
+                            {isVerified ? 'Accept Job' : 'Verify First'}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => void act(() => workerApi.rejectOffer(o.offerId), 'Decline')}
+                          style={[styles.offerDeclineBtn, { borderColor: theme.danger }]}
+                        >
+                          <Text style={[styles.offerDeclineText, { color: theme.danger }]}>
+                            Decline
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    }
+                  />
                 );
               })}
             </View>
-          </View>
+          </>
+        ) : null}
 
-          <VerificationBanner
-            status={profile?.verificationStatus}
-            justSubmitted={onboardingSubmitted === '1'}
-            onPress={() => router.push('/(onboarding)/verification-status')}
-          />
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent deliveries</Text>
+          <TouchableOpacity onPress={() => router.push('/(driver)/deliveries')}>
+            <Text style={[styles.seeAll, { color: theme.primary }]}>See all</Text>
+          </TouchableOpacity>
+        </View>
 
-          <View style={styles.kpiGrid}>
-            <KpiTile
-              label="Active Job"
-              value={active ? 1 : 0}
-              icon="navigate"
-              onPress={
-                active
-                  ? () => router.push({ pathname: '/shared/delivery/[id]', params: { id: active.id } })
-                  : undefined
+        <View style={styles.listStack}>
+          {active ? (
+            <DashboardActivityRow
+              icon="navigate-outline"
+              title={active.product || active.orderNumber || `Trip ${String(active.id).slice(0, 8)}`}
+              subtitle={formatAddress(
+                active.dropoffAddress || active.deliveryAddress || active.dropoff
+              )}
+              rightText={active.status ? active.status.replace(/_/g, ' ') : 'Active'}
+              rightColor={theme.primary}
+              onPress={() =>
+                router.push({ pathname: '/shared/delivery/[id]', params: { id: active.id } })
               }
             />
-            <KpiTile
-              label="Pending Offers"
-              value={metrics?.availableOrders ?? offers.length}
-              icon="time"
-              tint="#FEF3C7"
-              iconColor="#B45309"
-            />
-            <KpiTile
-              label="Done Today"
-              value={metrics?.completedToday ?? 0}
-              icon="checkmark-done"
-              tint="#DCFCE7"
-              iconColor="#15803D"
-              onPress={() => router.push('/(driver)/deliveries')}
-            />
-            <KpiTile
-              label="Today Earnings"
-              value={`ETB ${Number(metrics?.todayEarnings ?? 0).toLocaleString()}`}
-              icon="cash"
-              tint="#DBEAFE"
-              iconColor="#1D4ED8"
-              onPress={() => router.push('/(driver)/earnings')}
-            />
-          </View>
-
-          {pendingCod > 0 ? (
-            <TouchableOpacity
-              style={styles.codBanner}
-              activeOpacity={0.85}
-              onPress={() => router.push('/(driver)/earnings')}
-            >
-              <Ionicons name="wallet-outline" size={18} color="#92400E" />
-              <Text style={styles.codBannerText}>
-                COD Reconciliation Due: ETB {Number(pendingCod).toLocaleString()}
-              </Text>
-              <Ionicons name="chevron-forward" size={16} color="#92400E" />
-            </TouchableOpacity>
           ) : null}
 
-          {active ? (
-            <View style={{ marginBottom: Spacing.md }}>
-              <View style={styles.activeCard}>
-                <View style={styles.activeTop}>
-                  <View style={styles.activeBadgeIcon}>
-                    <Ionicons name="bicycle" size={20} color="#fff" />
-                  </View>
-                  <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                    <Text style={styles.activeTitle}>Active Delivery</Text>
-                    <Text style={styles.activeSub} numberOfLines={1}>
-                      {active.product || active.orderNumber || active.id} ·{' '}
-                      {active.buyerName || active.recipientName || active.customerName || 'Customer'}
-                    </Text>
-                  </View>
-                  <Text style={styles.activeStatus}>{String(active.status || '').replace(/_/g, ' ')}</Text>
-                </View>
-
-                <Text style={styles.routeLine} numberOfLines={1}>
-                  Drop-off: {formatAddress(active.dropoffAddress || active.deliveryAddress || active.dropoff)}
-                </Text>
-
-                <View style={styles.activeActions}>
-                  <TouchableOpacity
-                    style={styles.activeBtn}
-                    onPress={() => router.push({ pathname: '/shared/delivery/[id]', params: { id: active.id } })}
-                  >
-                    <Text style={styles.activeBtnText}>Open Delivery & Complete OTP</Text>
-                    <Ionicons name="arrow-forward" size={15} color={Colors.primary} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View style={{ marginBottom: Spacing.xs }}>
-                <LocationStatusBadge
-                  freshness={tracker.isOffline ? 'OFFLINE' : tracker.isStreaming ? 'LIVE' : 'REVOKED'}
-                  accuracyMeters={tracker.lastAccuracy}
-                  recordedAt={tracker.lastSentAt}
-                  queuedCount={tracker.queuedCount}
-                  backgroundActive={tracker.backgroundEnabled}
-                />
-              </View>
-              {tracker.permissionStatus === 'denied' && (
-                <View style={styles.permBanner}>
-                  <Ionicons name="warning-outline" size={16} color="#92400E" />
-                  <Text style={styles.permText}>
-                    Location permission is turned off. Open settings to share live route progress.
-                  </Text>
-                  <TouchableOpacity
-                    style={[styles.permBtn, { backgroundColor: theme.primary }]}
-                    onPress={() => void Linking.openSettings()}
-                  >
-                    <Text style={[styles.permBtnText, { color: theme.primaryOnDarkText }]}>Settings</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              <LiveTrackingMap deliveryId={active.id} orderId={active.orderId} height={210} />
-            </View>
-          ) : (
-            <View style={styles.noActive}>
-              <Ionicons name="bicycle-outline" size={32} color={Colors.primary} />
-              <Text style={styles.noActiveTitle}>Ready for Dispatch</Text>
-              <Text style={styles.noActiveText}>
-                {availability === 'ONLINE'
-                  ? 'You are online — nearby delivery requests will appear below.'
-                  : 'Switch your duty status to ONLINE above to receive nearby delivery requests.'}
-              </Text>
-            </View>
-          )}
-
-          {offers.length > 0 ? (
-            <>
-              <Text style={styles.sectionTitle}>Incoming Requests ({offers.length})</Text>
-              {offers.slice(0, 4).map((o) => (
-                <View key={o.offerId || o.jobId} style={styles.offerCard}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={styles.offerTitle}>{o.product || `Job ${String(o.jobId).slice(0, 8)}`}</Text>
-                    {o.deliveryFee != null ? (
-                      <Text style={styles.offerPay}>ETB {Number(o.deliveryFee).toLocaleString()}</Text>
-                    ) : null}
-                  </View>
-                  <Text style={styles.offerSub}>
-                    {o.buyerName || 'Customer'}
-                    {o.distanceKm != null ? ` · ${o.distanceKm} km away` : ''}
-                  </Text>
-                  {o.pickupAddress || o.dropoffAddress ? (
-                    <Text style={styles.offerRoute} numberOfLines={1}>
-                      {o.pickupAddress || 'Farm'} → {o.dropoffAddress || 'Destination'}
-                    </Text>
-                  ) : null}
-                  <View style={styles.offerActions}>
-                    <TouchableOpacity
-                      style={[styles.acceptBtn, { backgroundColor: theme.primary }]}
-                      onPress={() => act(() => workerApi.acceptOffer(o.offerId), 'Accept')}
-                    >
-                      <Text style={[styles.acceptText, { color: theme.primaryOnDarkText }]}>Accept Job</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.rejectBtn}
-                      onPress={() => act(() => workerApi.rejectOffer(o.offerId), 'Reject')}
-                    >
-                      <Text style={styles.rejectText}>Decline</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ))}
-            </>
+          {recentActivity.length > 0 ? (
+            recentActivity.slice(0, 3).map((a) => (
+              <DashboardActivityRow
+                key={a.id}
+                icon={a.status === 'DELIVERED' ? 'checkmark-circle-outline' : 'cube-outline'}
+                title={a.product || activityTitle(a.status)}
+                subtitle={[
+                  activityTitle(a.status),
+                  a.occurredAt
+                    ? new Date(a.occurredAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Today',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                rightText={
+                  a.deliveryFee != null
+                    ? `ETB ${Number(a.deliveryFee).toLocaleString()}`
+                    : undefined
+                }
+              />
+            ))
+          ) : !active ? (
+            <DashboardActivityRow
+              icon="bicycle-outline"
+              title={availability === 'ONLINE' ? 'Waiting for nearby jobs' : 'Switch to ONLINE'}
+              subtitle={
+                availability === 'ONLINE'
+                  ? 'Nearby pickups and freight loads will appear here'
+                  : 'Open the menu to change your duty status'
+              }
+              onPress={() => setMenuOpen(true)}
+            />
           ) : null}
+        </View>
 
-          {recentActivity.length > 0 && (
-            <>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>Recent Activity</Text>
-                <TouchableOpacity onPress={() => router.push('/(driver)/deliveries')}>
-                  <Text style={styles.seeAll}>View all</Text>
-                </TouchableOpacity>
-              </View>
-              {recentActivity.map((a) => (
-                <Card key={a.id} style={styles.activityCard}>
-                  <View style={styles.activityIcon}>
-                    <Ionicons
-                      name={a.status === 'DELIVERED' ? 'checkmark-circle' : 'bicycle'}
-                      size={18}
-                      color={a.status === 'DELIVERED' ? Colors.success : Colors.primary}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.activityTitle}>{activityTitle(a.status)}</Text>
-                    <Text style={styles.activitySub} numberOfLines={1}>
-                      {a.product || 'Produce'}
-                      {a.dropoffAddress ? ` · ${a.dropoffAddress}` : ''}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end' }}>
-                    {a.deliveryFee != null ? (
-                      <Text style={styles.activityFee}>ETB {Number(a.deliveryFee).toLocaleString()}</Text>
-                    ) : null}
-                    <Text style={styles.activityTime}>
-                      {a.occurredAt ? new Date(a.occurredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
-                    </Text>
-                  </View>
-                </Card>
-              ))}
-            </>
-          )}
+        <View style={{ height: Spacing.xxl }} />
+      </ScrollView>
 
-          <View style={styles.quickFooter}>
-            <TouchableOpacity style={styles.quickLink} onPress={() => router.push('/(driver)/deliveries')}>
-              <Ionicons name="layers-outline" size={16} color={Colors.primary} />
-              <Text style={styles.quickLinkText}>Deliveries & Batches</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.quickLink} onPress={() => router.push('/(driver)/earnings')}>
-              <Ionicons name="cash-outline" size={16} color={Colors.primary} />
-              <Text style={styles.quickLinkText}>Earnings & COD</Text>
-            </TouchableOpacity>
+      <DashboardQuickMenuModal
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        userName={user?.fullName || 'Delivery Partner'}
+        userRoleLabel={profile?.vehiclePlate || vehicleLabel}
+        avatarUrl={user?.avatarUrl}
+        items={menuItems}
+        headerSlot={
+          <View style={[styles.menuDutyBox, { backgroundColor: '#043C24' }]}>
+            <Text style={styles.menuDutyTitle}>Duty Status</Text>
+            {dutyChips}
           </View>
-          <View style={{ height: Spacing.xxxl }} />
-        </>
-      }
-    />
+        }
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.lg },
-  headerRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.md },
-  profileHead: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  greeting: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text },
-  sub: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary, marginTop: 2 },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+  screen: { flex: 1 },
+  content: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xl,
   },
-  dutyBar: {
+  heroDotPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  dutyDot: { width: 9, height: 9, borderRadius: 5 },
-  dutyLabel: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.text },
-  dutyChips: { flexDirection: 'row', gap: 6 },
-  dutyChip: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 5,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceAlt,
-  },
-  dutyChipText: { fontSize: 11, fontWeight: '800', color: Colors.textSecondary },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, marginBottom: Spacing.md },
-  codBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    backgroundColor: Colors.warningBg,
-    borderRadius: Radius.xl,
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  codBannerText: { flex: 1, fontSize: FontSize.xs, fontWeight: '800', color: '#92400E' },
-  activeCard: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.xxl,
-    padding: Spacing.lg,
-    marginBottom: Spacing.sm,
-    shadowColor: '#052E16',
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  activeTop: { flexDirection: 'row', alignItems: 'center' },
-  activeBadgeIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activeTitle: { color: '#fff', fontWeight: '800', fontSize: FontSize.md },
-  activeSub: { color: '#D1FAE5', fontSize: FontSize.xs, marginTop: 2 },
-  activeStatus: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 11,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    paddingHorizontal: 8,
+    gap: 5,
+    paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
     borderRadius: Radius.full,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
   },
-  routeLine: { color: '#E6F4ED', fontSize: FontSize.xs, marginTop: Spacing.sm },
-  activeActions: { marginTop: Spacing.md },
-  activeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#fff',
-    borderRadius: Radius.lg,
-    paddingVertical: 11,
+  heroDotText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
   },
-  activeBtnText: { color: Colors.primary, fontWeight: '800', fontSize: FontSize.sm },
-  noActive: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    gap: Spacing.xs,
-    marginBottom: Spacing.md,
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
-  noActiveTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, marginTop: 4 },
-  noActiveText: { fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center', lineHeight: 18 },
-  sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text, marginBottom: Spacing.sm },
-  offerCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
-    marginBottom: Spacing.sm,
-  },
-  offerTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  offerPay: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.primary },
-  offerSub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
-  offerRoute: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 4 },
-  offerActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md },
-  acceptBtn: {
-    flex: 1, backgroundColor: Colors.primary, borderRadius: Radius.lg, paddingVertical: 10, alignItems: 'center',
-  },
-  acceptText: { color: '#fff', fontWeight: '800', fontSize: FontSize.sm },
-  rejectBtn: {
-    flex: 1, borderWidth: 1, borderColor: Colors.danger, borderRadius: Radius.lg, paddingVertical: 10, alignItems: 'center',
-  },
-  rejectText: { color: Colors.danger, fontWeight: '800', fontSize: FontSize.sm },
-  quickFooter: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
-  quickLink: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: 12,
-  },
-  quickLinkText: { color: Colors.primary, fontWeight: '700', fontSize: FontSize.xs },
-  notifBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: Colors.danger,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-  notifBadgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  seeAll: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
-  activityCard: {
+  alertStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    marginBottom: Spacing.sm,
-  },
-  activityIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.full,
-    backgroundColor: Colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  activityTitle: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
-  activitySub: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 1 },
-  activityFee: { fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary },
-  activityTime: { fontSize: 10, color: Colors.textMuted, marginTop: 1 },
-  permBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
     borderWidth: 1,
     borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 8,
-    marginBottom: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 2,
+    marginBottom: Spacing.md,
   },
-  permText: { flex: 1, fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' },
-  permBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.full },
-  permBtnText: { fontSize: 11, fontWeight: '800' },
+  alertStripText: {
+    flex: 1,
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
+  },
+  sectionTitle: {
+    fontSize: FontSize.lg + 1,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  seeAll: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+  },
+  listStack: {
+    gap: Spacing.md,
+  },
+  offerBtnRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  offerAcceptBtn: {
+    flex: 1,
+    borderRadius: Radius.md,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  offerAcceptText: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '800',
+  },
+  offerDeclineBtn: {
+    flex: 1,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  offerDeclineText: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '800',
+  },
+  menuDutyBox: {
+    borderRadius: Radius.lg,
+    padding: Spacing.md,
+  },
+  menuDutyTitle: {
+    color: 'rgba(236, 253, 245, 0.85)',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    marginBottom: Spacing.sm,
+  },
+  heroDutyRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  heroDutyChip: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
+    alignItems: 'center',
+  },
+  heroDutyChipActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  heroDutyChipInactive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  heroDutyText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
 });

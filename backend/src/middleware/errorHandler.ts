@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { AppError, translateDatabaseError, translateMulterError } from '../utils/errors.js';
+import { logger } from '../utils/logger.js';
 
 /**
  * Sanitizes request details before logging to prevent credential leakage.
@@ -93,19 +94,30 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
     });
   }
 
-  // 2. Safe Diagnostic Logging (Without leaking passwords or tokens)
+  // 2. Safe Diagnostic Logging (Structured & sanitized via logger with correlation ID)
   const isServerFailure = appError.statusCode >= 500;
   const reqDetails = sanitizeRequestLog(req);
+  const requestId = (req as Request & { requestId?: string }).requestId;
 
   if (isServerFailure) {
-    console.error(
-      `[ERROR 500] ${new Date().toISOString()} ${reqDetails.method} ${reqDetails.url}:`,
-      err?.stack || err?.message || err
-    );
+    logger.error('http_server_error', {
+      requestId,
+      method: reqDetails.method,
+      url: reqDetails.url,
+      statusCode: appError.statusCode,
+      code: appError.code,
+      userId: reqDetails.user,
+      errorMessage: err?.message,
+    });
   } else if (process.env.NODE_ENV !== 'test') {
-    console.warn(
-      `[WARN ${appError.statusCode}] ${reqDetails.method} ${reqDetails.url} [${appError.code}]: ${appError.message}`
-    );
+    logger.warn('http_client_error', {
+      requestId,
+      method: reqDetails.method,
+      url: reqDetails.url,
+      statusCode: appError.statusCode,
+      code: appError.code,
+      message: appError.message,
+    });
   }
 
   // 3. Construct Public Response
@@ -116,6 +128,7 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
       code: string;
       message: string;
       status: number;
+      requestId?: string;
       field?: string;
       fieldErrors?: Record<string, string>;
     };
@@ -125,6 +138,7 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
       code: appError.code,
       message: appError.message,
       status: appError.statusCode,
+      ...(requestId ? { requestId } : {}),
       ...(appError.field ? { field: appError.field } : {}),
       ...(appError.fieldErrors ? { fieldErrors: appError.fieldErrors } : {}),
     },

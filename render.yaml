@@ -12,30 +12,87 @@ services:
     rootDir: backend
     plan: free
     region: frankfurt
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
+    preDeployCommand: npm run db:predeploy
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
-        value: 20.18.0
+        value: 20.19.0
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
         sync: false
-      - key: JWT_SECRET
-        generateValue: true
-      - key: JWT_EXPIRES_IN
-        value: 7d
+      - key: BACKEND_URL
+        sync: false
       - key: FRONTEND_URL
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
+      - key: COOKIE_ONLY_WEB_AUTH
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ACCESS_TOKEN_EXPIRES_IN
+        value: 15m
+      - key: STANDARD_SESSION_HOURS
+        value: "24"
+      - key: REFRESH_TOKEN_DAYS
+        value: "30"
+      - key: QUOTATION_SIGNING_SECRET
+        generateValue: true
       - key: BREVO_API_KEY
         sync: false
       - key: BREVO_SENDER_EMAIL
         sync: false
       - key: BREVO_SENDER_NAME
         value: "AgriMarket Ethiopia"
+      - key: GEEZ_SMS_TOKEN
+        sync: false
+      - key: GEEZ_SMS_SENDER_ID
+        value: "AgriMarket"
+      - key: CHAPA_BASE_URL
+        value: https://api.chapa.co/v1
+      - key: CHAPA_PUBLIC_KEY
+        sync: false
+      - key: CHAPA_SECRET_KEY
+        sync: false
+      - key: CHAPA_WEBHOOK_SECRET
+        sync: false
+      - key: CHAPA_WEBHOOK_URL
+        sync: false
+      - key: PAYMENT_SANDBOX_MODE
+        value: "false"
+      - key: PAYMENT_SIMULATION_ENABLED
+        value: "false"
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: AI_EMBEDDING_PROVIDER
+        value: jina
+      - key: AI_EMBEDDING_API_KEY
+        sync: false
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: ROUTING_PROVIDER
+        value: osrm
+      - key: ROUTING_API_URL
+        sync: false
 
   # ----------------------------------------------------------------------------
   # 2. AgriMarket Frontend (Next.js & React 19)
@@ -46,14 +103,16 @@ services:
     rootDir: frontend
     plan: free
     region: frankfurt
-    buildCommand: npm install && npm run build
+    buildCommand: npm ci && npm run build
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
-        value: 20.18.0
+        value: 20.19.0
       - key: NODE_ENV
         value: production
       - key: NEXT_PUBLIC_API_URL
         sync: false
       - key: NEXT_PUBLIC_GOOGLE_CLIENT_ID
+        sync: false
+      - key: NEXT_PUBLIC_MAP_STYLE_URL
         sync: false

@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import prisma from '../config/prisma.js';
 
@@ -13,9 +14,23 @@ export function getJwtSecret(): string {
   return secret || 'changeme_dev_secret';
 }
 
-// Dev bypass: strictly disabled in production and requires explicit env opt-in
+// Dev bypass: strictly disabled in production and requires explicit env opt-in + >= 32-char secret
 const DEV_BYPASS_HEADER = 'x-dev-admin-bypass';
-const DEV_BYPASS_SECRET = process.env.DEV_BYPASS_SECRET || 'agrimarket_dev_2026';
+
+export function isDevBypassAuthorized(bypassHeader: string | string[] | undefined): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  if (process.env.ENABLE_DEV_ADMIN_BYPASS !== 'true') return false;
+  if (typeof bypassHeader !== 'string' || bypassHeader.length === 0) return false;
+
+  const secret = process.env.DEV_BYPASS_SECRET?.trim() || '';
+  if (secret.length < 32) return false;
+
+  const headerBuf = Buffer.from(bypassHeader, 'utf8');
+  const secretBuf = Buffer.from(secret, 'utf8');
+  if (headerBuf.length !== secretBuf.length) return false;
+
+  return crypto.timingSafeEqual(headerBuf, secretBuf);
+}
 
 export function sanitizeActorId(actorId?: string | null): string | null {
   if (!actorId || actorId.startsWith('dev-')) return null;
@@ -43,16 +58,10 @@ declare global {
  * and attaches verified auth payload to req.auth.
  */
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  // Dev bypass only allowed in non-production AND explicit opt-in
-  const isProduction = process.env.NODE_ENV === 'production';
-  const allowDevBypass = !isProduction && process.env.ENABLE_DEV_ADMIN_BYPASS === 'true';
-
-  if (allowDevBypass) {
-    const bypassHeader = req.headers[DEV_BYPASS_HEADER];
-    if (bypassHeader === DEV_BYPASS_SECRET) {
-      req.auth = { sub: 'dev-admin', role: 'SUPERADMIN' };
-      return next();
-    }
+  if (isDevBypassAuthorized(req.headers[DEV_BYPASS_HEADER])) {
+    console.warn(`[Security Audit] Dev admin bypass authorized for ${req.method} ${req.originalUrl}`);
+    req.auth = { sub: 'dev-admin', role: 'SUPERADMIN' };
+    return next();
   }
 
   // 1. Extract token from Authorization Bearer header

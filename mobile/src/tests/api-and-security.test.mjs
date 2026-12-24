@@ -241,21 +241,23 @@ test('guest checkoutCalculate works without auth and buyerApi.syncCart + authApi
   }
 });
 
-test('mobile i18n advertises English full coverage and partial preview fallback for Amharic and Afaan Oromo', () => {
+test('mobile i18n provides complete English, Amharic, and Afaan Oromo coverage with clean fallback', () => {
   assert.deepEqual(
     SUPPORTED_LANGUAGES.map((l) => [l.code, l.coverage]),
     [
       ['en', 'complete'],
-      ['am', 'partial'],
-      ['om', 'partial'],
+      ['am', 'complete'],
+      ['om', 'complete'],
     ]
   );
   assert.equal(normalizeLanguage('fr'), 'en');
-  assert.equal(getLanguageMeta('om').coverage, 'partial');
+  assert.equal(getLanguageMeta('om').coverage, 'complete');
   assert.ok(getLanguageMeta('am').notice);
   assert.equal(t('am', 'settings.preferencesTitle'), 'ቋንቋ እና ማሳወቂያዎች');
   assert.equal(t('om', 'checkout.payWithChapa'), 'Chapa’n Online Kaffali (Telebirr, CBE Birr, Kaardii)');
-  assert.equal(t('am', 'guest.signInPromptTitle'), 'Sign in to continue');
+  assert.equal(t('am', 'guest.signInPromptTitle'), 'ለመቀጠል ይግቡ');
+  assert.equal(t('om', 'guest.signInPromptTitle'), 'Itti fufuuf seenaa');
+  assert.equal(t('am', 'custom.missing.key', 'Fallback Copy'), 'Fallback Copy');
 });
 
 test('Mobile LanguageProvider, LanguageSelector, AsyncStorage persistence across restart, auth sync, and rollback work cleanly', async () => {
@@ -310,7 +312,7 @@ test('Mobile LanguageProvider, LanguageSelector, AsyncStorage persistence across
   assert.match(html, /data-lang="om"/);
   assert.match(html, /data-labels="English\|Afaan Oromoo\|አማርኛ"/);
   assert.match(html, /Afaaniifi Beeksisa/);
-  assert.match(html, /Sign in to continue/);
+  assert.match(html, /Itti fufuuf seenaa/);
 
   // Guest change writes AsyncStorage and survives simulated app restart
   let currentLang = 'en';

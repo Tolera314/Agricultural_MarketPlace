@@ -1,5 +1,6 @@
 import { PricingRuleScope, PricingRuleType } from '@prisma/client';
 import prisma from '../config/prisma.js';
+import cacheService from '../config/redis.js';
 
 export interface SystemSettingsConfig {
   platform: {
@@ -115,9 +116,12 @@ export function mapDbSettingsToConfig(row: {
 
 let cachedSettings: { value: SystemSettingsConfig; expiresAt: number } | null = null;
 const SETTINGS_CACHE_TTL_MS = 5000;
+const SETTINGS_REDIS_KEY = 'platform_settings:v1';
+const SETTINGS_REDIS_TTL_SECONDS = 60;
 
 export function invalidateSettingsCache() {
   cachedSettings = null;
+  void cacheService.del(SETTINGS_REDIS_KEY).catch(() => {});
 }
 
 export async function getPlatformSettings(): Promise<SystemSettingsConfig> {
@@ -127,6 +131,12 @@ export async function getPlatformSettings(): Promise<SystemSettingsConfig> {
   }
 
   try {
+    const distributedCached = await cacheService.get<SystemSettingsConfig>(SETTINGS_REDIS_KEY);
+    if (distributedCached && distributedCached.platform && distributedCached.limits) {
+      cachedSettings = { value: distributedCached, expiresAt: now + SETTINGS_CACHE_TTL_MS };
+      return distributedCached;
+    }
+
     let row = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
     if (!row) {
       row = await prisma.platformSettings.upsert({
@@ -137,6 +147,7 @@ export async function getPlatformSettings(): Promise<SystemSettingsConfig> {
     }
     const config = mapDbSettingsToConfig(row);
     cachedSettings = { value: config, expiresAt: now + SETTINGS_CACHE_TTL_MS };
+    await cacheService.set(SETTINGS_REDIS_KEY, config, SETTINGS_REDIS_TTL_SECONDS).catch(() => {});
     return config;
   } catch (err: any) {
     console.warn('[GovernanceService.getPlatformSettings fallback]:', err?.message);

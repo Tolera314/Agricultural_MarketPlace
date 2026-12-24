@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as ExpoLinking from 'expo-linking';
 import { useAuth } from '../../contexts/AuthContext';
+import { useToast } from '../../contexts/ToastContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
+import { isValidChapaTxRef } from '../../utils/navigation';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { OrderCard } from '../../components/cards';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { ChapaInitResponse, Order } from '../../types';
 
 const FILTERS = ['ALL', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'];
@@ -15,11 +18,14 @@ const TRACKABLE_STATUSES = new Set(['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'
 const CANCELLABLE_STATUSES = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING']);
 
 export default function BuyerOrdersScreen() {
+  const theme = useThemeColors();
+  const { showToast } = useToast();
   const router = useRouter();
   const { tx_ref: txRefParam } = useLocalSearchParams<{ tx_ref?: string }>();
   const { isAuthenticated } = useAuth();
   const [filter, setFilter] = useState('ALL');
   const [paying, setPaying] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState<string | null>(null);
 
   const fetchOrders = useCallback(async (): Promise<Order[]> => {
     if (!isAuthenticated) return [];
@@ -33,24 +39,38 @@ export default function BuyerOrdersScreen() {
   );
   const items = data ?? [];
 
+  const reloadOnFocusRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!reloadOnFocusRef.current) {
+        reloadOnFocusRef.current = true;
+        return;
+      }
+      if (isAuthenticated) {
+        reload();
+      }
+    }, [isAuthenticated, reload])
+  );
+
   useEffect(() => {
-    if (!isAuthenticated || !txRefParam) return;
+    if (!isAuthenticated || !isValidChapaTxRef(txRefParam)) return;
     buyerApi
-      .verifyChapa(txRefParam)
+      .verifyChapa(txRefParam.trim())
       .then(() => {
-        Alert.alert('Payment Verified', 'Chapa payment confirmed by backend.');
+        showToast('Chapa payment verified and confirmed.', 'success');
       })
       .catch((err: unknown) => {
-        Alert.alert('Verification Pending', getErrorMessage(err, 'Could not verify payment yet.'));
+        showToast(getErrorMessage(err, 'Could not verify Chapa payment yet.'), 'warning');
       })
       .finally(() => {
         reload();
       });
-  }, [isAuthenticated, txRefParam, reload]);
+  }, [isAuthenticated, txRefParam, reload, showToast]);
 
   if (!isAuthenticated) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { backgroundColor: theme.background }]}>
         <View style={styles.headerPad}>
           <ScreenHeader title="My Orders" subtitle="Track purchases and deliveries" />
         </View>
@@ -78,18 +98,51 @@ export default function BuyerOrdersScreen() {
   const payNow = async (o: Order) => {
     setPaying(o.id);
     try {
-      const res = await buyerApi.initializeChapa(o.id);
+      const returnUrl = ExpoLinking.createURL('/(buyer)/orders');
+      const res = await buyerApi.initializeChapa(o.id, returnUrl);
       const d = unwrapResponse<ChapaInitResponse>(res);
       const url = d?.checkoutUrl || d?.paymentUrl || d?.url;
       if (url) {
         await Linking.openURL(url);
       } else {
-        Alert.alert('Payment', 'Payment link unavailable. Check payment status on the website.');
+        showToast('Payment checkout URL is unavailable right now.', 'warning');
       }
     } catch (e: unknown) {
-      Alert.alert('Payment failed', getErrorMessage(e, 'Could not start payment.'));
+      showToast(getErrorMessage(e, 'Could not start payment.'), 'error');
     } finally {
       setPaying(null);
+    }
+  };
+
+  const reVerifyPayment = async (o: Order) => {
+    setVerifying(o.id);
+    try {
+      const statusRes = await buyerApi.paymentStatus(o.id);
+      const payment = unwrapResponse<{
+        status?: string;
+        gatewayReference?: string | null;
+        order?: { paymentStatus?: string };
+      }>(statusRes);
+
+      const curStatus = String(payment?.status || payment?.order?.paymentStatus || '').toUpperCase();
+      if (curStatus === 'COMPLETED' || curStatus === 'PAID') {
+        showToast('Payment is already confirmed.', 'success');
+        reload();
+        return;
+      }
+
+      const ref = payment?.gatewayReference;
+      if (ref && isValidChapaTxRef(ref)) {
+        await buyerApi.verifyChapa(ref);
+        showToast('Payment verified with Chapa.', 'success');
+      } else {
+        showToast(`Current gateway status: ${curStatus || 'PENDING'}.`, 'info');
+      }
+      reload();
+    } catch (e: unknown) {
+      showToast(getErrorMessage(e, 'Payment not confirmed yet. Retry shortly.'), 'warning');
+    } finally {
+      setVerifying(null);
     }
   };
 
@@ -102,9 +155,10 @@ export default function BuyerOrdersScreen() {
         onPress: async () => {
           try {
             await buyerApi.cancelOrder(o.id);
+            showToast('Order cancelled and reserved stock released.', 'info');
             reload();
           } catch (e: unknown) {
-            Alert.alert('Cannot cancel', getErrorMessage(e, 'This order can no longer be cancelled.'));
+            showToast(getErrorMessage(e, 'This order can no longer be cancelled.'), 'error');
           }
         },
       },
@@ -112,76 +166,107 @@ export default function BuyerOrdersScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="My Orders" subtitle="Track purchases and deliveries" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {FILTERS.map((f) => (
-            <TouchableOpacity key={f} style={[styles.chip, filter === f && styles.chipActive]} onPress={() => setFilter(f)}>
-              <Text style={[styles.chipText, filter === f && styles.chipTextActive]}>{f.replace(/_/g, ' ')}</Text>
-            </TouchableOpacity>
-          ))}
+          {FILTERS.map((f) => {
+            const active = filter === f;
+            return (
+              <TouchableOpacity
+                key={f}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? theme.primary : theme.surface,
+                    borderColor: active ? theme.primary : theme.border,
+                  },
+                ]}
+                onPress={() => setFilter(f)}
+              >
+                <Text
+                  style={[
+                    styles.chipText,
+                    { color: active ? theme.primaryOnDarkText : theme.textSecondary },
+                  ]}
+                >
+                  {f.replace(/_/g, ' ')}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       </View>
       <FlatList
         data={filtered}
         keyExtractor={(o) => o.id}
         contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
         ListEmptyComponent={<EmptyState icon="receipt-outline" title="No orders" subtitle="Place your first order from the Market tab." />}
-        renderItem={({ item }) => (
-          <View>
-            <OrderCard
-              order={item}
-              onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: item.id } })}
-            />
-            <View style={styles.actionsRow}>
-              {item.paymentMethod !== 'CASH_ON_DELIVERY' &&
-              item.paymentStatus !== 'COMPLETED' &&
-              item.paymentStatus !== 'PAID' &&
-              ['PENDING_PAYMENT', 'APPROVED', 'CONFIRMED'].includes(item.status) ? (
-                <Button
-                  title={
-                    paying === item.id
-                      ? 'Processing…'
-                      : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(item.paymentStatus || '')
-                      ? 'Retry Payment'
-                      : 'Pay Now'
-                  }
-                  onPress={() => payNow(item)}
-                  loading={paying === item.id}
-                  style={styles.actionBtn}
-                />
-              ) : null}
-              {TRACKABLE_STATUSES.has(item.status) ? (
-                <Button
-                  title="Track"
-                  variant="outline"
-                  onPress={() =>
-                    router.push({ pathname: '/shared/order/[id]', params: { id: item.id, tracking: '1' } })
-                  }
-                  style={styles.actionBtn}
-                />
-              ) : null}
-              {CANCELLABLE_STATUSES.has(item.status) ? (
-                <Button title="Cancel" variant="danger" onPress={() => cancel(item)} style={styles.actionBtn} />
-              ) : null}
+        renderItem={({ item }) => {
+          const canPayOnline =
+            item.paymentMethod !== 'CASH_ON_DELIVERY' &&
+            item.paymentStatus !== 'COMPLETED' &&
+            item.paymentStatus !== 'PAID' &&
+            ['PENDING_PAYMENT', 'APPROVED', 'CONFIRMED'].includes(item.status);
+          return (
+            <View>
+              <OrderCard
+                order={item}
+                onPress={() => router.push({ pathname: '/shared/order/[id]', params: { id: item.id } })}
+              />
+              <View style={styles.actionsRow}>
+                {canPayOnline ? (
+                  <>
+                    <Button
+                      title={
+                        paying === item.id
+                          ? 'Processing…'
+                          : ['FAILED', 'EXPIRED', 'CANCELLED'].includes(item.paymentStatus || '')
+                          ? 'Retry Payment'
+                          : 'Pay Now'
+                      }
+                      onPress={() => void payNow(item)}
+                      loading={paying === item.id}
+                      style={styles.actionBtn}
+                    />
+                    <Button
+                      title="Verify"
+                      variant="outline"
+                      onPress={() => void reVerifyPayment(item)}
+                      loading={verifying === item.id}
+                      style={styles.actionBtn}
+                    />
+                  </>
+                ) : null}
+                {TRACKABLE_STATUSES.has(item.status) ? (
+                  <Button
+                    title="Track"
+                    variant="outline"
+                    onPress={() =>
+                      router.push({ pathname: '/shared/order/[id]', params: { id: item.id, tracking: '1' } })
+                    }
+                    style={styles.actionBtn}
+                  />
+                ) : null}
+                {CANCELLABLE_STATUSES.has(item.status) ? (
+                  <Button title="Cancel" variant="danger" onPress={() => cancel(item)} style={styles.actionBtn} />
+                ) : null}
+              </View>
             </View>
-          </View>
-        )}
+          );
+        }}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
   chips: { gap: Spacing.sm, paddingBottom: Spacing.md },
-  chip: { paddingHorizontal: Spacing.md, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  chipTextActive: { color: '#fff' },
+  chip: { paddingHorizontal: Spacing.md, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 1 },
+  chipText: { fontSize: FontSize.xs, fontWeight: '700' },
   actionsRow: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm, marginBottom: Spacing.xs },
   actionBtn: { flex: 1, paddingVertical: 8 },
 });
