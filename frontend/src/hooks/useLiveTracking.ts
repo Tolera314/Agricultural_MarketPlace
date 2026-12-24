@@ -231,9 +231,15 @@ export function useLiveTracking(options: {
     };
   }, [targetId, enabled, staleThresholdSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fallback polling only while active & socket is NOT connected
+  // Fallback polling only while active & socket is neither connected nor actively handshaking
   useEffect(() => {
-    if (!targetId || !enabled || socketState === 'connected' || snapshot?.trackingStopped) {
+    if (
+      !targetId ||
+      !enabled ||
+      socketState === 'connected' ||
+      socketState === 'connecting' ||
+      snapshot?.trackingStopped
+    ) {
       return;
     }
     const timer = setInterval(() => {

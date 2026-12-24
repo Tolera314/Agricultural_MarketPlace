@@ -13,7 +13,7 @@ import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
 import { useReducedMotion } from '../../utils/motion';
 import { optimizeCloudinaryUrl } from '../../utils/cloudinaryUrl';
-import { extractList, unwrapResponse } from '../../utils/format';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
@@ -51,6 +51,7 @@ interface HomeData {
   products: ProductListing[];
   orders: Order[];
   categories: CategoryChipData[];
+  categoriesFallback: boolean;
 }
 
 function timeGreeting(): string {
@@ -149,6 +150,7 @@ export default function BuyerHomeScreen() {
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
       categories,
+      categoriesFallback: catList.length === 0,
     };
   }, [user, gps]);
 
@@ -322,6 +324,11 @@ export default function BuyerHomeScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+      {data?.categoriesFallback ? (
+        <Text style={[styles.muted, { color: theme.warning, marginBottom: Spacing.sm, fontSize: FontSize.xs }]}>
+          Showing offline category shortcuts — pull down to refresh live catalog categories.
+        </Text>
+      ) : null}
 
       {user ? (
         <View style={styles.statsRow}>
@@ -410,7 +417,9 @@ export default function BuyerHomeScreen() {
                   try {
                     await buyerApi.toggleSavedFarmer(farmerId);
                     reload();
-                  } catch {}
+                  } catch (e: unknown) {
+                    showToast(getErrorMessage(e, 'Could not update saved farmer.'), 'error');
+                  }
                 }}
               />
             );
@@ -440,7 +449,9 @@ export default function BuyerHomeScreen() {
               try {
                 await buyerApi.toggleFavorite(p.id);
                 reload();
-              } catch {}
+              } catch (e: unknown) {
+                showToast(getErrorMessage(e, 'Could not update favorite product.'), 'error');
+              }
             }}
           />
         ))}

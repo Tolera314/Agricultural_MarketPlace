@@ -1245,10 +1245,11 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
     }
 
     const docs = (farmerProfile.verificationDocuments as any) || {};
+    const useLegacyJsonWithdrawals = process.env.ENABLE_LEGACY_WITHDRAWAL_JSON === 'true';
     const dbRefs = new Set(dbWithdrawals.map((w) => w.reference));
-    const legacyWithdrawals: any[] = (Array.isArray(docs.withdrawals) ? docs.withdrawals : []).filter(
-      (lw: any) => !lw.reference || !dbRefs.has(lw.reference)
-    );
+    const legacyWithdrawals: any[] = useLegacyJsonWithdrawals && Array.isArray(docs.withdrawals)
+      ? docs.withdrawals.filter((lw: any) => !lw.reference || !dbRefs.has(lw.reference))
+      : [];
     const withdrawals: any[] = [
       ...dbWithdrawals.map((w) => ({
         id: w.id,
@@ -1373,10 +1374,11 @@ export async function requestFarmerWithdrawal(req: Request, res: Response, next:
         ]);
 
         const docs = (farmerProfile.verificationDocuments as any) || {};
+        const useLegacyJsonWithdrawals = process.env.ENABLE_LEGACY_WITHDRAWAL_JSON === 'true';
         const dbRefs = new Set(existingWithdrawals.map((w) => w.reference));
-        const legacyWithdrawals: any[] = (Array.isArray(docs.withdrawals) ? docs.withdrawals : []).filter(
-          (lw: any) => !lw.reference || !dbRefs.has(lw.reference)
-        );
+        const legacyWithdrawals: any[] = useLegacyJsonWithdrawals && Array.isArray(docs.withdrawals)
+          ? docs.withdrawals.filter((lw: any) => !lw.reference || !dbRefs.has(lw.reference))
+          : [];
 
         const completedRevenue = deliveredItems.reduce(
           (sum, it) => sum + Number(it.subtotal || Number(it.agreedUnitPrice) * Number(it.quantity)),

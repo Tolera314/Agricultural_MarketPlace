@@ -492,30 +492,34 @@ export class MessageService {
       throw new ForbiddenError('You are not authorized to send messages in this conversation.');
     }
 
-    const message = await prisma.chatMessage.create({
-      data: {
-        conversationId,
-        senderId,
-        content: trimmed,
-      },
-      include: {
-        sender: {
-          select: {
-            id: true,
-            fullName: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
+    const message = await prisma.$transaction(async (tx) => {
+      const createdMessage = await tx.chatMessage.create({
+        data: {
+          conversationId,
+          senderId,
+          content: trimmed,
+        },
+        include: {
+          sender: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+              userProfile: { select: { avatarUrl: true } },
+            },
           },
         },
-      },
-    });
+      });
 
-    await prisma.conversation.update({
-      where: { id: conversationId },
-      data: {
-        lastMessageText: trimmed.slice(0, 100),
-        lastMessageAt: new Date(),
-      },
+      await tx.conversation.update({
+        where: { id: conversationId },
+        data: {
+          lastMessageText: trimmed.slice(0, 100),
+          lastMessageAt: new Date(),
+        },
+      });
+
+      return createdMessage;
     });
 
     const recipientId = conversation.buyerId === senderId ? conversation.farmerId : conversation.buyerId;

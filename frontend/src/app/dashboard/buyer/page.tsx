@@ -1441,7 +1441,9 @@ function BuyerDashboardContent(props: any) {
                   {userProfile.fullName}
                 </div>
                 <div className="text-[10px] text-[#517663] dark:text-[#88B8A0] font-medium leading-tight">
-                  Buyer
+                  {user?.role
+                    ? user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase()
+                    : 'Buyer'}
                 </div>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-[#7A9988] hidden md:block" />
