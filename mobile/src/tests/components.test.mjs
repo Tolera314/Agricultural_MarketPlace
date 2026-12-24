@@ -158,3 +158,22 @@ test('FloatingTabBar renders modern elevated center action, active indicator, an
   assert.doesNotMatch(buyerHome, /NearestFarmersLocationModal/);
   assert.doesNotMatch(buyerBrowse, /NearestFarmersLocationModal/);
 });
+
+test('Mobile browse FlatLists use distinct column keys, AuthContext avoids require cycles, and shared layout exists', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+
+  const browseSrc = await fs.readFile(path.resolve('src/app/(buyer)/browse.tsx'), 'utf8');
+  assert.match(browseSrc, /key="browse-products-grid"/);
+  assert.match(browseSrc, /key="browse-farmers-list"/);
+
+  const authCtxSrc = await fs.readFile(path.resolve('src/contexts/AuthContext.tsx'), 'utf8');
+  assert.doesNotMatch(authCtxSrc, /hooks\/useAutoLocationDiscovery/);
+  assert.match(authCtxSrc, /services\/autoLocationSession/);
+
+  const sharedLayoutSrc = await fs.readFile(path.resolve('src/app/shared/_layout.tsx'), 'utf8');
+  assert.match(sharedLayoutSrc, /SharedLayout/);
+
+  const motionSrc = await fs.readFile(path.resolve('src/utils/motion.ts'), 'utf8');
+  assert.match(motionSrc, /nativeFabricUIManager/);
+});

@@ -6,6 +6,7 @@ import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme
 import { useToast } from '../../contexts/ToastContext';
 import { locationApi } from '../../services/locationApi';
 import { DeliveryStatusUpdateExtra, workerApi } from '../../services/workerApi';
+import { fetchSupportConfig, type SupportConfig } from '../../services/publicConfigApi';
 import { DeliveryJob } from '../../types';
 import { formatOtpErrorGuidance, validatePodSubmission } from '../../utils/driverValidation';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
@@ -33,6 +34,12 @@ export function ProofOfDeliveryModal({
   const [notes, setNotes] = useState('');
   const [cashConfirmed, setCashConfirmed] = useState(false);
   const [proofPhotoUrl, setProofPhotoUrl] = useState<string | null>(null);
+  const [supportConfig, setSupportConfig] = useState<SupportConfig | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    void fetchSupportConfig().then(setSupportConfig);
+  }, [visible]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -176,11 +183,29 @@ export function ProofOfDeliveryModal({
             <Text style={[styles.errorText, { color: theme.danger }]}>{errorMsg}</Text>
             {otpLockedOut ? (
               <TouchableOpacity
-                onPress={() => void Linking.openURL('tel:+251911234567')}
+                onPress={() => {
+                  const telTarget = supportConfig?.supportContact || supportConfig?.dispatchHotlineShort;
+                  if (telTarget) {
+                    void Linking.openURL(`tel:${telTarget.replace(/\s+/g, '')}`);
+                  } else {
+                    showToast(
+                      supportConfig?.supportEmail
+                        ? `Contact support at ${supportConfig.supportEmail}`
+                        : 'Open Support & Incidents from your Driver Profile.',
+                      'info'
+                    );
+                  }
+                }}
                 style={[styles.supportBtn, { backgroundColor: theme.danger }]}
               >
                 <Ionicons name="call" size={13} color="#FFFFFF" />
-                <Text style={styles.supportBtnText}>Call Dispatch Support (8899)</Text>
+                <Text style={styles.supportBtnText}>
+                  {supportConfig?.dispatchHotlineShort
+                    ? `Call Dispatch Support (${supportConfig.dispatchHotlineShort})`
+                    : supportConfig?.supportContact
+                      ? `Call Support (${supportConfig.supportContact})`
+                      : 'Contact Dispatch Support'}
+                </Text>
               </TouchableOpacity>
             ) : null}
           </View>

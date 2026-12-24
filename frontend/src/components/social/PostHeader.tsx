@@ -11,6 +11,7 @@ import {
 } from '@/lib/socialApi';
 import { useT, useOptionalLanguage } from '@/context/LanguageContext';
 import { t as translateForLang, type SupportedLanguage } from '@/lib/i18n';
+import { SmartImage } from '@/components/ui/SmartImage';
 
 type TranslateFn = (
   key: string,
@@ -79,9 +80,11 @@ export function PostHeader({
     <div className="flex items-start justify-between gap-3">
       <div className="flex items-center gap-3 min-w-0">
         {avatarSrc ? (
-          <img
+          <SmartImage
             src={avatarSrc}
             alt={post.farmer.farmName || post.farmer.fullName}
+            width={40}
+            height={40}
             className="h-10 w-10 rounded-full object-cover border border-emerald-200 dark:border-emerald-800 shrink-0"
           />
         ) : (

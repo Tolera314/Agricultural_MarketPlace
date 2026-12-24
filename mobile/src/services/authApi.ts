@@ -70,7 +70,7 @@ export const authApi = {
     ),
 
   verifyResetCode: (identifier: string, code: string) =>
-    apiFetch<ApiResponse<null>>(
+    apiFetch<ApiResponse<{ valid: boolean; resetToken?: string; expiresInMinutes?: number }>>(
       '/api/auth/verify-reset-code',
       {
         method: 'POST',
@@ -79,12 +79,16 @@ export const authApi = {
       { auth: false }
     ),
 
-  resetPassword: (identifier: string, code: string, newPassword: string) =>
+  resetPassword: (identifier: string, codeOrResetToken: string, newPassword: string, resetToken?: string) =>
     apiFetch<ApiResponse<null>>(
       '/api/auth/reset-password',
       {
         method: 'POST',
-        body: JSON.stringify({ identifier, code, newPassword }),
+        body: JSON.stringify({
+          identifier,
+          ...(resetToken ? { resetToken } : { code: codeOrResetToken }),
+          newPassword,
+        }),
       },
       { auth: false }
     ),
@@ -154,6 +158,21 @@ export const authApi = {
 
   deleteAvatar: () =>
     apiFetch<ApiResponse<null>>('/api/auth/profile/avatar', { method: 'DELETE' }),
+
+  registerPushToken: (token: string, platform: string) =>
+    apiFetch<ApiResponse<{ id: string; platform: string; isActive: boolean }>>(
+      '/api/auth/push-token',
+      {
+        method: 'POST',
+        body: JSON.stringify({ token, platform }),
+      }
+    ),
+
+  unregisterPushToken: (token: string) =>
+    apiFetch<ApiResponse<null>>('/api/auth/push-token', {
+      method: 'DELETE',
+      body: JSON.stringify({ token }),
+    }),
 
   logoutAll: () =>
     apiFetch<ApiResponse<null>>('/api/auth/logout-all', { method: 'POST' }, { retry: false }),

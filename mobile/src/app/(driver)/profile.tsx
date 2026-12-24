@@ -333,7 +333,7 @@ export default function DriverProfileScreen() {
         />
         <QuickLink
           icon="shield-outline"
-          label="Support, Incidents & Hotline (8899)"
+          label="Support, Incidents & Dispatch Desk"
           onPress={() => router.push('/(driver)/incidents')}
         />
         <QuickLink

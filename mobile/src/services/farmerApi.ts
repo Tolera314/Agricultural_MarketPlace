@@ -34,6 +34,9 @@ export const farmerApi = {
       '/api/farmer/products'
     ),
 
+  productById: (id: string) =>
+    apiFetch<Envelope<ProductListing>>(`/api/farmer/products/${encodeURIComponent(id)}`),
+
   createProduct: (data: FarmerProductInput) =>
     apiFetch<Envelope<ProductListing>>('/api/farmer/products', {
       method: 'POST',
@@ -63,6 +66,9 @@ export const farmerApi = {
 
   orders: () =>
     apiFetch<Envelope<Order[] | { orders?: Order[]; items?: Order[] }>>('/api/farmer/orders'),
+
+  orderById: (orderId: string) =>
+    apiFetch<Envelope<Order>>(`/api/farmer/orders/${encodeURIComponent(orderId)}`),
 
   updateOrderStatus: (orderId: string, status: 'PREPARING' | 'READY_FOR_PICKUP') =>
     apiFetch<Envelope<Order>>(`/api/farmer/orders/${encodeURIComponent(orderId)}/status`, {

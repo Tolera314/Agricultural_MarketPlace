@@ -17,6 +17,7 @@ import { CartDrawer } from '@/components/cart/CartDrawer';
 import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
 import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
+import { SmartImage } from '@/components/ui/SmartImage';
 import { formatDistanceRangeKm } from '@/lib/distance';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
@@ -69,6 +70,15 @@ export default function ProductsCatalogPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const searchRequestSeqRef = React.useRef(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [minPrice, setMinPrice] = useState<string>('');
   const [maxPrice, setMaxPrice] = useState<string>('');
@@ -80,6 +90,14 @@ export default function ProductsCatalogPage() {
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<Record<string, boolean>>({});
+  const [page, setPage] = useState<number>(1);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const PAGE_SIZE = 24;
+
+  // Reset pagination whenever filters change
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearchQuery, selectedCategory, minPrice, maxPrice, sortBy]);
 
   // Authentication Required Modal for Guest Purchases
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -142,22 +160,27 @@ export default function ProductsCatalogPage() {
   }, []);
 
   const loadProducts = React.useCallback(async () => {
+    const requestSeq = ++searchRequestSeqRef.current;
     setIsLoading(true);
     setError(null);
     try {
       const parsedMin = minPrice.trim() !== '' && Number.isFinite(Number(minPrice)) ? Number(minPrice) : undefined;
       const parsedMax = maxPrice.trim() !== '' && Number.isFinite(Number(maxPrice)) ? Number(maxPrice) : undefined;
       const res = await buyerApi.searchProducts({
-        search: searchQuery || undefined,
+        search: debouncedSearchQuery || undefined,
         category: selectedCategory !== 'all' ? selectedCategory : undefined,
         minPrice: parsedMin,
         maxPrice: parsedMax,
         lat: coords?.lat,
         lng: coords?.lng,
         sortBy,
+        page,
+        limit: PAGE_SIZE,
       });
+      if (requestSeq !== searchRequestSeqRef.current) return;
 
       if (res?.data && Array.isArray(res.data)) {
+        setHasMore(res.data.length >= PAGE_SIZE);
         const mapped: DisplayListing[] = res.data.map((item: any) => {
           const dist = Number(item.distanceKm ?? 0);
           const rangeLabel = formatDistanceRangeKm(dist, item.distanceRangeDisplay);
@@ -196,12 +219,15 @@ export default function ProductsCatalogPage() {
         setProducts([]);
       }
     } catch (err: any) {
+      if (requestSeq !== searchRequestSeqRef.current) return;
       setProducts([]);
       setError(err?.message || 'Unable to load farm products from marketplace server.');
     } finally {
-      setIsLoading(false);
+      if (requestSeq === searchRequestSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [searchQuery, selectedCategory, minPrice, maxPrice, coords, sortBy]);
+  }, [debouncedSearchQuery, selectedCategory, minPrice, maxPrice, coords, sortBy, page]);
 
   useEffect(() => {
     if (autoGeo.coords) {
@@ -291,7 +317,7 @@ export default function ProductsCatalogPage() {
           year: 'numeric',
         })
       : 'Available Now',
-    cultivationMethod: item.qualityGrade === 'A' ? 'Certified Organic' : 'Heirloom / Natural',
+    cultivationMethod: item.qualityGrade ? `Grade ${item.qualityGrade}` : 'Standard Harvest',
     originCity: item.originCity || '',
     isIntercityEligible: !!item.intercityEligible,
     image: item.imageUrl,
@@ -581,13 +607,12 @@ export default function ProductsCatalogPage() {
                               <LayoutGrid className="w-3.5 h-3.5" />
                             </div>
                           ) : (
-                            <img
-                              src={cat.image}
+                            <SmartImage
+                              src={cat.image || '/images/cat_vegetables.jpg'}
                               alt={cat.name}
+                              width={28}
+                              height={28}
                               className="w-7 h-7 rounded-lg object-cover shrink-0 border border-black/5 dark:border-white/10"
-                              onError={(e) => {
-                                e.currentTarget.src = '/images/cat_vegetables.jpg';
-                              }}
                             />
                           )}
                           <span className="text-xs font-bold truncate">{cat.name}</span>
@@ -727,6 +752,7 @@ export default function ProductsCatalogPage() {
             </button>
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 items-start">
             {products.map((item) => (
               <ProductShowcaseCard
@@ -763,6 +789,30 @@ export default function ProductsCatalogPage() {
               />
             ))}
           </div>
+          {(page > 1 || hasMore) && (
+            <div className="mt-6 flex items-center justify-between gap-4 bg-white dark:bg-[#11221C] rounded-2xl border border-[#E2EAE5] dark:border-[#1E3A2F] px-4 py-3">
+              <button
+                type="button"
+                disabled={page <= 1 || isLoading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-4 py-2 rounded-xl border border-[#D4E2DA] dark:border-[#214536] text-xs font-bold text-[#11382B] dark:text-[#EDF7F1] disabled:opacity-40 hover:bg-[#F3F8F5] dark:hover:bg-[#163327] transition-colors cursor-pointer"
+              >
+                Previous Page
+              </button>
+              <span className="text-xs font-semibold text-[#517663] dark:text-[#88B8A0]">
+                Page {page}
+              </span>
+              <button
+                type="button"
+                disabled={!hasMore || isLoading}
+                onClick={() => setPage((p) => p + 1)}
+                className="px-4 py-2 rounded-xl bg-[#075C3B] dark:bg-[#10B981] text-white dark:text-[#042117] text-xs font-bold disabled:opacity-40 hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Next Page
+              </button>
+            </div>
+          )}
+          </>
         )}
           </div>
         </div>

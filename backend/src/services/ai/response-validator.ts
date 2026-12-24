@@ -69,7 +69,10 @@ export function sanitizeAssistantOutput(
   };
 }
 
-export function validateIncomingChatMessage(raw: unknown): { ok: true; text: string } | { ok: false; message: string } {
+export function validateIncomingChatMessage(
+  raw: unknown,
+  options?: { maxLength?: number }
+): { ok: true; text: string } | { ok: false; message: string } {
   if (typeof raw !== 'string') {
     return { ok: false, message: 'Message text is required.' };
   }
@@ -77,8 +80,12 @@ export function validateIncomingChatMessage(raw: unknown): { ok: true; text: str
   if (!trimmed) {
     return { ok: false, message: 'Please enter a message before sending.' };
   }
-  if (trimmed.length > 2000) {
-    return { ok: false, message: 'Messages are limited to 2,000 characters. Please shorten your question.' };
+  const maxLength = Math.max(100, options?.maxLength ?? 2000);
+  if (trimmed.length > maxLength) {
+    return {
+      ok: false,
+      message: `Messages are limited to ${maxLength.toLocaleString()} characters${maxLength < 2000 ? ' for guest sessions — sign in for longer prompts' : ''}. Please shorten your question.`,
+    };
   }
   return { ok: true, text: trimmed };
 }

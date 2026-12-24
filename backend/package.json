@@ -6,9 +6,9 @@
   "scripts": {
     "dev": "node --loader ts-node/esm --watch-path=src src/index.ts",
     "build": "prisma generate && tsc",
-    "postinstall": "prisma generate && tsc",
     "prestart": "node -e \"if (!require('fs').existsSync('./dist/index.js')) { require('child_process').execSync('npx tsc', { stdio: 'inherit' }); }\"",
     "start": "node dist/index.js",
+    "db:predeploy": "node scripts/predeploy-db.mjs",
     "test": "node --loader ts-node/esm src/tests/boundary.test.ts && node --loader ts-node/esm src/tests/auth.test.ts && node --loader ts-node/esm src/tests/location.test.ts && node --loader ts-node/esm src/tests/delivery.test.ts && node --loader ts-node/esm src/tests/onboarding.test.ts && node --loader ts-node/esm src/tests/cloudinary.test.ts && node --loader ts-node/esm src/tests/superadmin.test.ts && node --loader ts-node/esm src/tests/routes-auth.test.ts",
     "test:buyer": "node --loader ts-node/esm src/tests/buyer.test.ts",
     "test:cloudinary": "node --loader ts-node/esm src/tests/cloudinary.test.ts",
@@ -30,6 +30,12 @@
     "test:geospatial": "node --loader ts-node/esm src/tests/geospatial-tracking.test.ts",
     "test:social": "node --loader ts-node/esm src/tests/social-reputation.test.ts",
     "test:ai": "node --loader ts-node/esm src/tests/ai-assistant.test.ts",
+    "test:notifications": "node --loader ts-node/esm src/tests/notification-and-urls.test.ts",
+    "test:phase0": "node --loader ts-node/esm src/tests/phase0-security.test.ts",
+    "test:phase1": "node --loader ts-node/esm src/tests/phase1-integrity.test.ts",
+    "test:phase2": "node --loader ts-node/esm src/tests/phase2.test.ts",
+    "test:phase3": "node --loader ts-node/esm src/tests/phase3.test.ts",
+    "test:phase4": "node --loader ts-node/esm src/tests/phase4.test.ts",
     "ai:ingest": "node --loader ts-node/esm src/scripts/ingest-knowledge.ts",
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"
   },
@@ -41,14 +47,6 @@
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@socket.io/redis-adapter": "^8.3.0",
-    "@types/bcryptjs": "^2.4.6",
-    "@types/cookie-parser": "^1.4.10",
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.6",
-    "@types/jsonwebtoken": "^9.0.10",
-    "@types/multer": "^2.3.0",
-    "@types/node": "^25.6.0",
-    "@types/pg": "^8.20.0",
     "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
@@ -63,14 +61,22 @@
     "multer": "^2.5.0",
     "pg": "^8.20.0",
     "prisma": "^7.8.0",
-    "socket.io": "^4.8.4",
-    "socket.io-client": "^4.8.4",
-    "typescript": "^6.0.3"
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^25.6.0",
+    "@types/pg": "^8.20.0",
     "rimraf": "^6.1.3",
+    "socket.io-client": "^4.8.4",
     "ts-node": "^10.9.2",
-    "ts-node-dev": "^2.0.0"
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^6.0.3"
   },
   "prisma": {
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { useAuth } from './AuthContext';
 import { buyerApi } from '../services/buyerApi';
@@ -84,8 +85,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    SecureStore.getItemAsync(CART_KEY)
-      .then((raw) => {
+    (async () => {
+      try {
+        let raw = await AsyncStorage.getItem(CART_KEY);
+        if (!raw) {
+          // One-time migration from legacy SecureStore (~2 KB cap) to AsyncStorage
+          const legacyRaw = await SecureStore.getItemAsync(CART_KEY).catch(() => null);
+          if (legacyRaw) {
+            raw = legacyRaw;
+            await AsyncStorage.setItem(CART_KEY, legacyRaw).catch(() => {});
+            await SecureStore.deleteItemAsync(CART_KEY).catch(() => {});
+          }
+        }
         if (!active || !raw) return;
         const parsed: unknown = JSON.parse(raw);
         if (Array.isArray(parsed)) {
@@ -93,11 +104,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           itemsRef.current = valid;
           setItems(valid);
         }
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {
+        if (active) {
+          setWarnings((prev) =>
+            prev.includes('Unable to restore your saved cart from device storage.')
+              ? prev
+              : [...prev, 'Unable to restore your saved cart from device storage.']
+          );
+        }
+      } finally {
         if (active) setHydrated(true);
-      });
+      }
+    })();
     return () => {
       active = false;
     };
@@ -105,7 +123,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    SecureStore.setItemAsync(CART_KEY, JSON.stringify(items)).catch(() => {});
+    AsyncStorage.setItem(CART_KEY, JSON.stringify(items)).catch(() => {
+      setWarnings((prev) =>
+        prev.includes('Unable to persist cart changes locally right now.')
+          ? prev
+          : [...prev, 'Unable to persist cart changes locally right now.']
+      );
+    });
   }, [items, hydrated]);
 
   const isBuyerSession = Boolean(user && user.role === 'BUYER');

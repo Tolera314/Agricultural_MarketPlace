@@ -6,12 +6,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useToast } from '../../contexts/ToastContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
 import { useReducedMotion } from '../../utils/motion';
-import { extractList, unwrapResponse } from '../../utils/format';
+import { optimizeCloudinaryUrl } from '../../utils/cloudinaryUrl';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Avatar, ErrorView, StatusBadge } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { FarmerCard, OrderCard, ProductCard, StatCard } from '../../components/cards';
@@ -49,6 +51,7 @@ interface HomeData {
   products: ProductListing[];
   orders: Order[];
   categories: CategoryChipData[];
+  categoriesFallback: boolean;
 }
 
 function timeGreeting(): string {
@@ -65,6 +68,7 @@ export default function BuyerHomeScreen() {
   const reducedMotion = useReducedMotion();
   const { showToast } = useToast();
   const { user } = useAuth();
+  const { t } = useLanguage();
   const { count: cartCount, addItem } = useCart();
   const autoGeo = useAutoLocationDiscovery();
   const gps = autoGeo.gps;
@@ -136,7 +140,7 @@ export default function BuyerHomeScreen() {
             return {
               label,
               icon: iconForCategory(label),
-              image: img && /^https?:\/\//i.test(img) ? img : null,
+              image: img && /^https?:\/\//i.test(img) ? optimizeCloudinaryUrl(img, { width: 128, height: 128 }) : null,
             };
           })
         : FALLBACK_CATEGORIES;
@@ -146,6 +150,7 @@ export default function BuyerHomeScreen() {
       products: extractList<ProductListing>(p, 'products', 'items'),
       orders: extractList<Order>(o, 'orders'),
       categories,
+      categoriesFallback: catList.length === 0,
     };
   }, [user, gps]);
 
@@ -284,7 +289,7 @@ export default function BuyerHomeScreen() {
             <Ionicons name="sparkles" size={11} color="#D1FAE5" />
             <Text style={styles.heroTagText}>FARM-DIRECT MARKETPLACE</Text>
           </View>
-          <Text style={styles.heroTitle}>Fresh from Ethiopian farms</Text>
+          <Text style={styles.heroTitle}>{t('buyer.greeting', 'Fresh from Ethiopian farms')}</Text>
           <Text style={styles.heroSub}>Fair harvest pricing · Verified growers · Live tracking</Text>
           <View style={styles.heroBtns}>
             <TouchableOpacity style={styles.heroCta} onPress={() => router.push('/(buyer)/browse')}>
@@ -319,6 +324,11 @@ export default function BuyerHomeScreen() {
           </TouchableOpacity>
         ))}
       </ScrollView>
+      {data?.categoriesFallback ? (
+        <Text style={[styles.muted, { color: theme.warning, marginBottom: Spacing.sm, fontSize: FontSize.xs }]}>
+          Showing offline category shortcuts — pull down to refresh live catalog categories.
+        </Text>
+      ) : null}
 
       {user ? (
         <View style={styles.statsRow}>
@@ -366,7 +376,7 @@ export default function BuyerHomeScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.mapPreviewTitle, { color: theme.text }]}>
-            Nearby Farmers Map Preview
+            {t('buyer.mapPreview', 'Nearby Farmers Map Preview')}
           </Text>
           <Text style={[styles.mapPreviewSub, { color: theme.textSecondary }]}>
             {farmers.length > 0
@@ -381,7 +391,7 @@ export default function BuyerHomeScreen() {
       </TouchableOpacity>
 
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Farmers Near You</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('buyer.nearbyFarmers', 'Farmers Near You')}</Text>
         <View style={styles.sectionActions}>
           <TouchableOpacity onPress={detectNearbyGps}>
             <Text style={[styles.seeAll, { color: theme.primary }]}>{gps ? 'Refresh GPS' : 'Use GPS'}</Text>
@@ -407,7 +417,9 @@ export default function BuyerHomeScreen() {
                   try {
                     await buyerApi.toggleSavedFarmer(farmerId);
                     reload();
-                  } catch {}
+                  } catch (e: unknown) {
+                    showToast(getErrorMessage(e, 'Could not update saved farmer.'), 'error');
+                  }
                 }}
               />
             );
@@ -416,7 +428,7 @@ export default function BuyerHomeScreen() {
       )}
 
       <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Fresh This Week</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('buyer.freshThisWeek', 'Fresh This Week')}</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/browse')}>
           <Text style={[styles.seeAll, { color: theme.primary }]}>Browse all</Text>
         </TouchableOpacity>
@@ -437,14 +449,16 @@ export default function BuyerHomeScreen() {
               try {
                 await buyerApi.toggleFavorite(p.id);
                 reload();
-              } catch {}
+              } catch (e: unknown) {
+                showToast(getErrorMessage(e, 'Could not update favorite product.'), 'error');
+              }
             }}
           />
         ))}
       </ScrollView>
 
       <View style={[styles.sectionHeader, { marginTop: Spacing.lg }]}>
-        <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent Orders</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('buyer.recentOrders', 'Recent Orders')}</Text>
         <TouchableOpacity onPress={() => router.push('/(buyer)/orders')}>
           <Text style={[styles.seeAll, { color: theme.primary }]}>See all</Text>
         </TouchableOpacity>

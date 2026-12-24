@@ -273,6 +273,7 @@ export default function BuyerBrowseScreen() {
 
       {tab === 'products' ? (
         <FlatList
+          key="browse-products-grid"
           data={products}
           keyExtractor={(p) => p.id}
           numColumns={2}
@@ -316,6 +317,7 @@ export default function BuyerBrowseScreen() {
         />
       ) : (
         <FlatList
+          key="browse-farmers-list"
           data={farmers}
           keyExtractor={(f) => f.id || f.userId || f.farmName || 'farmer'}
           contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}

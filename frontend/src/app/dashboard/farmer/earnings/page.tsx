@@ -34,11 +34,17 @@ export default function FarmerEarningsPage(props: any) {
     pendingSettlement: number;
     lifetimeRevenue: number;
     transactions: any[];
+    payoutDestination: {
+      type?: string;
+      method?: string;
+      account?: string | null;
+    } | null;
   }>({
     availableBalance: 0,
     pendingSettlement: 0,
     lifetimeRevenue: 0,
     transactions: [],
+    payoutDestination: null,
   });
 
   const loadEarnings = useCallback(async () => {
@@ -52,6 +58,7 @@ export default function FarmerEarningsPage(props: any) {
           pendingSettlement: res.data.pendingSettlement ?? 0,
           lifetimeRevenue: res.data.lifetimeRevenue ?? 0,
           transactions: Array.isArray(res.data.transactions) ? res.data.transactions : [],
+          payoutDestination: res.data.payoutDestination || null,
         });
       }
     } catch (err: any) {
@@ -213,22 +220,32 @@ export default function FarmerEarningsPage(props: any) {
           </div>
 
           <div className="divide-y divide-gray-100 dark:divide-white/5">
-            {earningsData.transactions.map((tx) => (
-              <div key={tx.id} className="py-3 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold text-gray-800 dark:text-white">{tx.type}</div>
-                  <div className="text-[11px] text-gray-400">{tx.orderId} · {tx.date}</div>
-                </div>
-                <div className="text-right">
-                  <div className={`font-black ${tx.amount.startsWith('-') ? 'text-gray-700 dark:text-gray-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                    {tx.amount}
+            {earningsData.transactions.map((tx) => {
+              const isDebit =
+                typeof tx.amount === 'number'
+                  ? tx.amount < 0
+                  : String(tx.amount ?? '').trim().startsWith('-');
+              const displayAmount =
+                typeof tx.amount === 'number'
+                  ? `${tx.amount < 0 ? '-' : '+'} ETB ${Math.abs(tx.amount).toLocaleString()}`
+                  : String(tx.amount ?? 'ETB 0');
+              return (
+                <div key={tx.id} className="py-3 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold text-gray-800 dark:text-white">{tx.type}</div>
+                    <div className="text-[11px] text-gray-400">{tx.orderId} · {tx.date}</div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300">
-                    {tx.status}
-                  </span>
+                  <div className="text-right">
+                    <div className={`font-black ${isDebit ? 'text-gray-700 dark:text-gray-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {displayAmount}
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300">
+                      {tx.status}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
@@ -249,9 +266,9 @@ export default function FarmerEarningsPage(props: any) {
                 <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h4 className="font-bold text-sm text-gray-800 dark:text-white">Withdrawal Initiated!</h4>
+                <h4 className="font-bold text-sm text-gray-800 dark:text-white">Withdrawal Request Recorded</h4>
                 <p className="text-xs text-gray-500">
-                  ETB {parseFloat(withdrawAmount || '0').toLocaleString()} transferred to {destination}.
+                  ETB {parseFloat(withdrawAmount || '0').toLocaleString()} payout request to {destination} has been logged.
                 </p>
                 <button
                   onClick={() => setWithdrawModal(false)}
@@ -288,7 +305,9 @@ export default function FarmerEarningsPage(props: any) {
                     <Smartphone className="w-5 h-5 text-emerald-600" />
                     <div className="text-xs">
                       <div className="font-bold text-emerald-900 dark:text-emerald-200">Telebirr Wallet</div>
-                      <div className="text-gray-500">{user?.phone || 'Registered mobile wallet'} ({user?.fullName || 'Account holder'})</div>
+                      <div className="text-gray-500">
+                        {earningsData.payoutDestination?.account || user?.phone || 'Configure Telebirr wallet in Settings'} ({user?.fullName || 'Account holder'})
+                      </div>
                     </div>
                   </div>
                   <div
@@ -302,7 +321,12 @@ export default function FarmerEarningsPage(props: any) {
                     <Building className="w-5 h-5 text-gray-500" />
                     <div className="text-xs">
                       <div className="font-bold text-gray-800 dark:text-white">Commercial Bank of Ethiopia (CBE)</div>
-                      <div className="text-gray-500">Use payout bank account saved in Settings</div>
+                      <div className="text-gray-500">
+                        {(earningsData.payoutDestination?.method === 'CBE' || earningsData.payoutDestination?.type === 'CBE') &&
+                        earningsData.payoutDestination?.account
+                          ? `Account: ${earningsData.payoutDestination.account}`
+                          : 'Configure CBE payout account in Farmer Settings before requesting'}
+                      </div>
                     </div>
                   </div>
                 </div>

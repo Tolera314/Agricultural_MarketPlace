@@ -4,28 +4,61 @@ import { dispatchOrder } from './dispatch.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { NotificationService } from './notification.service.js';
+import { getBackendUrl, getCleanEnv, getFrontendUrl } from '../config/env.js';
 
-/**
- * Utility to cleanly extract configuration values, stripping comments and trailing whitespace
- */
-function getCleanEnv(val?: string, fallback = ''): string {
-  if (!val) return fallback;
-  const part = val.split('#')[0];
-  return part ? part.trim() : fallback;
+const BACKEND_URL = getBackendUrl();
+const FRONTEND_URL = getFrontendUrl();
+
+export function getChapaBaseUrl(): string {
+  return getCleanEnv(process.env.CHAPA_BASE_URL, 'https://api.chapa.co/v1').replace(/\/+$/, '');
 }
 
-const CHAPA_BASE_URL = getCleanEnv(process.env.CHAPA_BASE_URL, 'https://api.chapa.co/v1').replace(/\/+$/, '');
-const CHAPA_SECRET_KEY = getCleanEnv(process.env.CHAPA_SECRET_KEY, '');
-const CHAPA_PUBLIC_KEY = getCleanEnv(process.env.CHAPA_PUBLIC_KEY, '');
-const CHAPA_WEBHOOK_SECRET = getCleanEnv(process.env.CHAPA_WEBHOOK_SECRET, '');
-const BACKEND_URL = getCleanEnv(process.env.BACKEND_URL, 'http://localhost:5000').replace(/\/+$/, '');
-const FRONTEND_URL = getCleanEnv(process.env.FRONTEND_URL, 'http://localhost:3000').replace(/\/+$/, '');
+export function getChapaSecretKey(): string {
+  return getCleanEnv(process.env.CHAPA_SECRET_KEY, '');
+}
+
+export function getChapaWebhookSecret(): string {
+  return getCleanEnv(process.env.CHAPA_WEBHOOK_SECRET, '');
+}
+
+/**
+ * Payment sandbox fallback is disabled by default even in non-production.
+ * Only explicit non-production opt-in (PAYMENT_SANDBOX_MODE=true) may initialize
+ * or verify transactions without a live CHASECK_* secret key.
+ */
+export function isPaymentSandboxEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && getCleanEnv(process.env.PAYMENT_SANDBOX_MODE) === 'true';
+}
+
+export function isPaymentSimulationEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && getCleanEnv(process.env.PAYMENT_SIMULATION_ENABLED) === 'true';
+}
 
 // Dynamic Webhook URL: Uses explicit CHAPA_WEBHOOK_URL if defined, otherwise resolves from BACKEND_URL
 export function getChapaWebhookUrl(): string {
   const configured = getCleanEnv(process.env.CHAPA_WEBHOOK_URL);
-  if (configured) return configured;
-  return `${BACKEND_URL}/api/payment/chapa/webhook`;
+  const resolved = (configured || `${getBackendUrl()}/api/payment/chapa/webhook`).replace(/\/+$/, '');
+  if (process.env.NODE_ENV === 'production' && !resolved.startsWith('https://')) {
+    throw Object.assign(
+      new Error('Chapa webhook callback URL must use HTTPS in production.'),
+      { status: 500, code: 'INSECURE_WEBHOOK_URL' }
+    );
+  }
+  return resolved;
+}
+
+export function extractOrderIdFromTxRef(txRef: string): string | null {
+  const clean = String(txRef || '').trim();
+  if (!clean) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean)) {
+    return clean.toLowerCase();
+  }
+  const compactMatch = clean.match(/^AGRI-([0-9a-f]{32})-/i);
+  if (compactMatch && compactMatch[1]) {
+    const h = compactMatch[1].toLowerCase();
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+  return null;
 }
 
 export interface InitializePaymentResult {
@@ -142,7 +175,7 @@ export async function initializeChapaPayment(
     throw Object.assign(new Error('Cash-on-delivery orders already confirmed cannot switch to digital pre-payment after dispatch.'), { status: 400 });
   }
 
-  const txRef = `AGRI-CHAPA-${order.id.slice(-6).toUpperCase()}-${Date.now()}`;
+  const txRef = `AGRI-${order.id.replace(/-/g, '')}-${Date.now().toString(36)}`;
   const amountNumber = Number(order.totalAmount);
   const amountStr = amountNumber.toFixed(2);
 
@@ -239,8 +272,11 @@ export async function initializeChapaPayment(
     }, { maxWait: 15000, timeout: 30000 });
   };
 
+  const chapaSecretKey = getChapaSecretKey();
+  const chapaBaseUrl = getChapaBaseUrl();
+
   // 1. Real Chapa API integration when secret key is provided
-  if (CHAPA_SECRET_KEY && CHAPA_SECRET_KEY.startsWith('CHASECK')) {
+  if (chapaSecretKey && chapaSecretKey.startsWith('CHASECK')) {
     try {
       const payload = {
         amount: amountStr,
@@ -256,10 +292,10 @@ export async function initializeChapaPayment(
         'customization[description]': `Payment for order #${order.id.slice(-6).toUpperCase()}`,
       };
 
-      const response = await fetch(`${CHAPA_BASE_URL}/transaction/initialize`, {
+      const response = await fetch(`${chapaBaseUrl}/transaction/initialize`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${CHAPA_SECRET_KEY}`,
+          Authorization: `Bearer ${chapaSecretKey}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -280,7 +316,7 @@ export async function initializeChapaPayment(
         };
       }
       console.warn('[Chapa API Live Call Response Warning]:', resData);
-      if (process.env.NODE_ENV === 'production') {
+      if (!isPaymentSandboxEnabled()) {
         throw Object.assign(
           new Error(resData?.message || 'Unable to initialize Chapa payment session right now. Please try again.'),
           { status: 502, code: 'CHAPA_INIT_FAILED' }
@@ -289,21 +325,21 @@ export async function initializeChapaPayment(
     } catch (apiErr: any) {
       if (apiErr?.code === 'CHAPA_INIT_FAILED') throw apiErr;
       console.warn('[Chapa API Live Call Exception]:', apiErr?.message);
-      if (process.env.NODE_ENV === 'production') {
+      if (!isPaymentSandboxEnabled()) {
         throw Object.assign(
           new Error('Chapa payment gateway is temporarily unreachable. Please retry shortly.'),
           { status: 502, code: 'CHAPA_UNREACHABLE' }
         );
       }
     }
-  } else if (process.env.NODE_ENV === 'production') {
+  } else if (!isPaymentSandboxEnabled()) {
     throw Object.assign(
-      new Error('Chapa payment gateway is not configured in production environment.'),
+      new Error('Chapa payment gateway is not configured. Live CHASECK key is required unless explicit non-production PAYMENT_SANDBOX_MODE=true is enabled.'),
       { status: 500, code: 'CHAPA_NOT_CONFIGURED' }
     );
   }
 
-  // 2. Non-Production Sandbox Fallback Simulation
+  // 2. Explicit Non-Production Sandbox Fallback Simulation (gated by PAYMENT_SANDBOX_MODE=true)
   const simulatedCheckoutUrl = `${FRONTEND_URL}/checkout/simulate-chapa?tx_ref=${encodeURIComponent(txRef)}&orderId=${encodeURIComponent(order.id)}&amount=${amountStr}&returnUrl=${encodeURIComponent(finalReturnUrl)}`;
   await persistInitializedPayment('SIMULATED', { mode: 'sandbox_simulation', txRef });
 
@@ -325,10 +361,9 @@ export async function initializeChapaPayment(
 export function verifyChapaWebhookSignature(rawBody: Buffer | string, signature?: string): boolean {
   if (!signature) return false;
 
-  const candidateSecrets = [CHAPA_WEBHOOK_SECRET, CHAPA_SECRET_KEY].filter(Boolean);
+  const candidateSecrets = [getChapaWebhookSecret(), getChapaSecretKey()].filter(Boolean);
   if (candidateSecrets.length === 0) {
-    if (process.env.NODE_ENV === 'production') return false;
-    candidateSecrets.push('dev');
+    return false;
   }
 
   const cleanSig = signature.trim().toLowerCase();
@@ -355,7 +390,7 @@ export function verifyChapaWebhookSignature(rawBody: Buffer | string, signature?
 }
 
 export async function resolvePaymentTarget(txRef: string) {
-  const payment = await prisma.payment.findFirst({
+  const payment = await prisma.payment.findUnique({
     where: { gatewayReference: txRef },
     include: { order: { select: { id: true, buyerId: true, totalAmount: true, status: true } } },
   });
@@ -367,14 +402,10 @@ export async function resolvePaymentTarget(txRef: string) {
     };
   }
 
-  const rawSuffix = txRef.replace(/^AGRI-CHAPA-/, '').split('-')[0] || '';
-  const orderFallback = await prisma.order.findFirst({
-    where: {
-      OR: [
-        ...(rawSuffix ? [{ id: { endsWith: rawSuffix } }] : []),
-        { id: txRef },
-      ],
-    },
+  const exactOrderId = extractOrderIdFromTxRef(txRef);
+  if (!exactOrderId) return null;
+  const orderFallback = await prisma.order.findUnique({
+    where: { id: exactOrderId },
     select: { id: true, buyerId: true, totalAmount: true },
   });
   if (!orderFallback) return null;
@@ -406,14 +437,17 @@ export async function verifyTransactionWithChapaApi(
   expectedAmount?: number,
   expectedCurrency = 'ETB'
 ): Promise<ChapaVerificationResult> {
-  if (!CHAPA_SECRET_KEY || !CHAPA_SECRET_KEY.startsWith('CHASECK')) {
-    if (process.env.NODE_ENV === 'production') {
+  const chapaSecretKey = getChapaSecretKey();
+  const chapaBaseUrl = getChapaBaseUrl();
+
+  if (!chapaSecretKey || !chapaSecretKey.startsWith('CHASECK')) {
+    if (!isPaymentSandboxEnabled()) {
       return {
         isVerified: false,
-        error: 'Chapa gateway key is not configured for production verification.',
+        error: 'Chapa gateway key is not configured for payment verification.',
       };
     }
-    // In non-production sandbox without live secret key, accept valid txRef format
+    // In explicit non-production sandbox mode without live secret key, accept valid txRef format
     return {
       isVerified: true,
       status: 'success',
@@ -425,10 +459,10 @@ export async function verifyTransactionWithChapaApi(
   }
 
   try {
-    const response = await fetch(`${CHAPA_BASE_URL}/transaction/verify/${txRef}`, {
+    const response = await fetch(`${chapaBaseUrl}/transaction/verify/${txRef}`, {
       method: 'GET',
       headers: {
-        Authorization: `Bearer ${CHAPA_SECRET_KEY}`,
+        Authorization: `Bearer ${chapaSecretKey}`,
         'Content-Type': 'application/json',
       },
     });
@@ -495,12 +529,16 @@ export async function verifyTransactionWithChapaApi(
  * Atomically commits reserved inventory and creates Shipment idempotently.
  */
 export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: any) {
-  const payment = await prisma.payment.findFirst({
+  const payment = await prisma.payment.findUnique({
     where: { gatewayReference: txRef },
     include: {
       order: {
         include: {
-          items: true,
+          items: {
+            include: {
+              listing: { select: { farmerId: true, name: true } },
+            },
+          },
           adminApproval: true,
         },
       },
@@ -508,17 +546,13 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
   });
 
   if (!payment) {
-    const rawSuffix = txRef.replace(/^AGRI-CHAPA-/, '').split('-')[0];
-    const possibleOrderId = rawSuffix || '';
-    const orderFallback = await prisma.order.findFirst({
-      where: {
-        OR: [
-          ...(possibleOrderId ? [{ id: { endsWith: possibleOrderId } }] : []),
-          { id: txRef },
-        ],
-      },
-      include: { payment: true },
-    });
+    const exactOrderId = extractOrderIdFromTxRef(txRef);
+    const orderFallback = exactOrderId
+      ? await prisma.order.findUnique({
+          where: { id: exactOrderId },
+          include: { payment: true },
+        })
+      : null;
 
     if (orderFallback) {
       return finalizePaymentSuccessById(orderFallback.id, txRef, gatewayResponse);
@@ -527,24 +561,17 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     throw Object.assign(new Error(`No payment record found matching gateway reference: ${txRef}`), { status: 404 });
   }
 
-  // Idempotency: If already completed, ensure shipment exists and return immediately
-  if (payment.status === 'COMPLETED' && payment.order.paymentStatus === 'COMPLETED') {
-    return {
-      success: true,
-      orderId: payment.orderId,
-      txRef,
-      alreadyProcessed: true,
-      message: 'Payment was previously processed and confirmed.',
-    };
-  }
-
   const awaitingApproval =
     payment.order.status === 'PENDING_APPROVAL' || payment.order.adminApproval?.status === 'PENDING';
   const wasAlreadyConfirmed = payment.order.status === 'CONFIRMED';
 
-  await prisma.$transaction(async (tx) => {
-    await tx.payment.update({
-      where: { id: payment.id },
+  // Atomic in-transaction conditional claim prevents concurrent webhooks from double-committing stock or dispatching
+  const { alreadyProcessed } = await prisma.$transaction(async (tx) => {
+    const claimedPayment = await tx.payment.updateMany({
+      where: {
+        id: payment.id,
+        status: { not: 'COMPLETED' },
+      },
       data: {
         status: 'COMPLETED',
         paidAt: new Date(),
@@ -552,8 +579,15 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
       },
     });
 
-    await tx.order.update({
-      where: { id: payment.orderId },
+    if (claimedPayment.count === 0) {
+      return { alreadyProcessed: true };
+    }
+
+    const claimedOrder = await tx.order.updateMany({
+      where: {
+        id: payment.orderId,
+        paymentStatus: { not: 'COMPLETED' },
+      },
       data: {
         status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
         paymentStatus: 'COMPLETED',
@@ -562,12 +596,24 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
       },
     });
 
-    if (!awaitingApproval && !wasAlreadyConfirmed) {
+    if (claimedOrder.count > 0 && !awaitingApproval && !wasAlreadyConfirmed) {
       for (const item of payment.order.items) {
         await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
       }
     }
+
+    return { alreadyProcessed: false };
   }, { maxWait: 15000, timeout: 30000 });
+
+  if (alreadyProcessed) {
+    return {
+      success: true,
+      orderId: payment.orderId,
+      txRef,
+      alreadyProcessed: true,
+      message: 'Payment was previously processed and confirmed.',
+    };
+  }
 
   if (!awaitingApproval) {
     const order = await prisma.order.findUnique({ where: { id: payment.orderId } });
@@ -580,6 +626,36 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     } else {
       dispatchOrder(payment.orderId).catch((err: any) => {
         console.warn(`[Local dispatch after payment for order ${payment.orderId}]:`, err?.message);
+      });
+    }
+  }
+
+  NotificationService.notifyUserLogisticsEvent({
+    userId: payment.order.buyerId,
+    title: awaitingApproval
+      ? `Payment Received — Awaiting Route Approval`
+      : `Payment Confirmed for Order #${payment.orderId.slice(-6).toUpperCase()}`,
+    message: awaitingApproval
+      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
+      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.`,
+    type: 'ORDER_PAYMENT_CONFIRMED',
+    metadata: { orderId: payment.orderId, txRef },
+    sendSms: true,
+    sendEmail: true,
+  });
+
+  if (!awaitingApproval) {
+    const farmerIds = Array.from(
+      new Set(payment.order.items.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `New Paid Order #${payment.orderId.slice(-6).toUpperCase()}`,
+        message: `A buyer completed Chapa payment for order #${payment.orderId.slice(-6).toUpperCase()}. Prepare the produce for pickup.`,
+        type: 'ORDER_NEW_PAID',
+        metadata: { orderId: payment.orderId, txRef },
+        sendSms: true,
       });
     }
   }
@@ -598,26 +674,41 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
 async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewayResponse?: any) {
   const existingOrder = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { items: true, adminApproval: true, payment: true },
+    include: {
+      items: {
+        include: {
+          listing: { select: { farmerId: true, name: true } },
+        },
+      },
+      adminApproval: true,
+      payment: true,
+    },
   });
   if (!existingOrder) {
     throw Object.assign(new Error(`Order not found: ${orderId}`), { status: 404 });
   }
-  if (existingOrder.paymentStatus === 'COMPLETED' && existingOrder.payment?.status === 'COMPLETED') {
-    return {
-      success: true,
-      orderId,
-      txRef,
-      alreadyProcessed: true,
-      message: 'Payment was previously processed and confirmed.',
-    };
-  }
-
   const awaitingApproval =
     existingOrder.status === 'PENDING_APPROVAL' || existingOrder.adminApproval?.status === 'PENDING';
   const wasAlreadyConfirmed = existingOrder.status === 'CONFIRMED';
 
-  await prisma.$transaction(async (tx) => {
+  const { alreadyProcessed } = await prisma.$transaction(async (tx) => {
+    const claimedOrder = await tx.order.updateMany({
+      where: {
+        id: orderId,
+        paymentStatus: { not: 'COMPLETED' },
+      },
+      data: {
+        status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
+        paymentStatus: 'COMPLETED',
+        confirmedAt: awaitingApproval ? null : new Date(),
+        reservationExpiresAt: null,
+      },
+    });
+
+    if (claimedOrder.count === 0) {
+      return { alreadyProcessed: true };
+    }
+
     await tx.payment.upsert({
       where: { orderId },
       create: {
@@ -637,22 +728,24 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
       },
     });
 
-    await tx.order.update({
-      where: { id: orderId },
-      data: {
-        status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
-        paymentStatus: 'COMPLETED',
-        confirmedAt: awaitingApproval ? null : new Date(),
-        reservationExpiresAt: null,
-      },
-    });
-
     if (!awaitingApproval && !wasAlreadyConfirmed) {
       for (const item of existingOrder.items) {
         await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
       }
     }
+
+    return { alreadyProcessed: false };
   }, { maxWait: 15000, timeout: 30000 });
+
+  if (alreadyProcessed) {
+    return {
+      success: true,
+      orderId,
+      txRef,
+      alreadyProcessed: true,
+      message: 'Payment was previously processed and confirmed.',
+    };
+  }
 
   if (!awaitingApproval) {
     const order = await prisma.order.findUnique({ where: { id: orderId } });
@@ -665,6 +758,36 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
     } else {
       dispatchOrder(orderId).catch((err: any) => {
         console.warn(`[Local dispatch fallback for order ${orderId}]:`, err?.message);
+      });
+    }
+  }
+
+  NotificationService.notifyUserLogisticsEvent({
+    userId: existingOrder.buyerId,
+    title: awaitingApproval
+      ? `Payment Received — Awaiting Route Approval`
+      : `Payment Confirmed for Order #${orderId.slice(-6).toUpperCase()}`,
+    message: awaitingApproval
+      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
+      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.`,
+    type: 'ORDER_PAYMENT_CONFIRMED',
+    metadata: { orderId, txRef },
+    sendSms: true,
+    sendEmail: true,
+  });
+
+  if (!awaitingApproval) {
+    const farmerIds = Array.from(
+      new Set(existingOrder.items.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `New Paid Order #${orderId.slice(-6).toUpperCase()}`,
+        message: `A buyer completed Chapa payment for order #${orderId.slice(-6).toUpperCase()}. Prepare the produce for pickup.`,
+        type: 'ORDER_NEW_PAID',
+        metadata: { orderId, txRef },
+        sendSms: true,
       });
     }
   }

@@ -68,20 +68,10 @@ function validateStarRating(raw: unknown): number {
 }
 
 function buildRoleFilter(targetUserId: string, targetRole: RatingTargetRole): Prisma.ReviewWhereInput {
-  if (targetRole === RatingTargetRole.DELIVERY_WORKER) {
-    return {
-      status: ReviewStatus.PUBLISHED,
-      targetUserId,
-      targetRole: RatingTargetRole.DELIVERY_WORKER,
-    };
-  }
   return {
     status: ReviewStatus.PUBLISHED,
-    OR: [
-      { targetUserId, targetRole: RatingTargetRole.FARMER },
-      { targetUserId, targetRole: null },
-      { targetRole: null, listing: { farmerId: targetUserId } },
-    ],
+    targetUserId,
+    targetRole,
   };
 }
 
@@ -187,22 +177,18 @@ export class RatingService {
     const rows = await prisma.review.findMany({
       where: {
         status: ReviewStatus.PUBLISHED,
-        OR: [
-          { targetUserId: { in: uncachedIds }, targetRole: RatingTargetRole.FARMER },
-          { targetUserId: { in: uncachedIds }, targetRole: null },
-          { targetRole: null, listing: { farmerId: { in: uncachedIds } } },
-        ],
+        targetUserId: { in: uncachedIds },
+        targetRole: RatingTargetRole.FARMER,
       },
       select: {
         targetUserId: true,
         rating: true,
-        listing: { select: { farmerId: true } },
       },
     });
 
     const sums = new Map<string, number>();
     for (const row of rows) {
-      const ownerId = row.targetUserId || row.listing?.farmerId;
+      const ownerId = row.targetUserId;
       if (!ownerId || !result.has(ownerId)) continue;
       const summary = result.get(ownerId)!;
       const stars = Number(row.rating);

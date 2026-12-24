@@ -1,8 +1,6 @@
 import { Platform } from 'react-native';
 import { ApiError } from '../types';
 
-export const DEFAULT_PRODUCTION_API_URL = 'https://agricultural-marketplace-hthx.onrender.com';
-
 const DEFAULT_BASE_URL =
   Platform.OS === 'android' ? 'http://10.0.2.2:5000' : 'http://localhost:5000';
 
@@ -19,14 +17,17 @@ function isAbortError(err: unknown): boolean {
 
 /**
  * Resolve and validate the single shared backend origin (shared with frontend).
- * In release builds, defaults to the hosted production HTTPS backend and rejects cleartext remote URLs.
+ * In release builds, EXPO_PUBLIC_API_URL must be explicitly provided with HTTPS (no hardcoded production domain fallback).
  */
 export function resolveApiBaseUrl(rawUrl?: string, isDevMode?: boolean): string {
   const dev =
     isDevMode ??
     (typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production');
   const trimmed = rawUrl?.trim();
-  const candidate = (trimmed || (dev ? DEFAULT_BASE_URL : DEFAULT_PRODUCTION_API_URL)).replace(/\/+$/, '');
+  const candidate = (trimmed || (dev ? DEFAULT_BASE_URL : '')).replace(/\/+$/, '');
+  if (!candidate) {
+    throw new Error('EXPO_PUBLIC_API_URL must be configured in production builds.');
+  }
   if (!dev && candidate.startsWith('http://') && !isLoopbackHttp(candidate)) {
     throw new Error('Production API URL must use HTTPS.');
   }

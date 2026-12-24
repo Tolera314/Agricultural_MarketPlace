@@ -1,9 +1,9 @@
 import prisma from '../config/prisma.js';
-import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
+import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, PaymentStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
 import { NotificationService } from './notification.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
-import { BusinessRuleError } from '../utils/errors.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../utils/errors.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
 
 export interface DateFilterOptions {
@@ -168,7 +168,7 @@ export class AdminService {
       pendingFarmers,
       totalBuyers,
       totalOrders,
-      completedOrders,
+      completedOrderSums,
       pendingApprovalCount,
       lowStockCount,
     ] = await Promise.all([
@@ -179,16 +179,14 @@ export class AdminService {
       prisma.order.count({
         where: orderDateFilter,
       }),
-      prisma.order.findMany({
+      prisma.order.aggregate({
         where: {
           status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] },
           ...orderDateFilter,
         },
-        select: {
+        _sum: {
           totalAmount: true,
           platformCommission: true,
-          deliveryFee: true,
-          productSubtotal: true,
         },
       }),
       prisma.adminApproval.count({ where: { status: 'PENDING' } }),
@@ -200,9 +198,9 @@ export class AdminService {
       }),
     ]);
 
-    // Financial revenue calculations (Total GMV vs Platform Net Revenue)
-    const grossOrderValue = completedOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-    const platformCommission = completedOrders.reduce((sum, o) => sum + Number(o.platformCommission), 0);
+    // Financial revenue calculations pushed down to PostgreSQL aggregate
+    const grossOrderValue = Number(completedOrderSums._sum?.totalAmount || 0);
+    const platformCommission = Number(completedOrderSums._sum?.platformCommission || 0);
 
     // 2. Order Overview Chart (Local vs Intercity over past 7 days — single batched query)
     const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -270,7 +268,7 @@ export class AdminService {
           id: prod.id,
           name: prod.name,
           soldCount: Number(g._sum.quantity || 0),
-          image: prod.images[0]?.url || '/images/prod_tomatoes.jpg',
+          image: prod.images[0]?.url || null,
         };
       })
       .filter(Boolean);
@@ -312,7 +310,7 @@ export class AdminService {
         rawStatus: o.status,
         date: dateFormatted,
         tradeType: o.tradeType,
-        image: snapshot.image || '/images/prod_tomatoes.jpg',
+        image: snapshot.image || null,
       };
     });
 
@@ -916,6 +914,209 @@ export class AdminService {
     return order;
   }
 
+  /**
+   * Transactional Admin Refund Workflow (`POST /api/admin/orders/:id/refund`).
+   * Atomically updates Payment, Order, TransportSettlement, reserved stock (if pre-commit),
+   * and optional open Dispute state while notifying buyer and affected farmers.
+   */
+  static async refundOrder(
+    orderId: string,
+    adminId: string,
+    params: { amount?: number; reason: string; disputeId?: string }
+  ) {
+    const cleanReason = String(params.reason || '').trim();
+    if (cleanReason.length < 3) {
+      throw new BusinessRuleError(
+        'Refund reason of at least 3 characters is required.',
+        'INVALID_REFUND_REASON',
+        'reason',
+        400
+      );
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        payment: true,
+        items: {
+          include: {
+            listing: { select: { farmerId: true, name: true } },
+          },
+        },
+        disputes: { where: { status: { in: ['OPEN', 'UNDER_REVIEW'] } } },
+        settlements: true,
+      },
+    });
+
+    if (!order) {
+      throw new BusinessRuleError('Order not found.', 'ORDER_NOT_FOUND', 'orderId', 404);
+    }
+
+    if (!order.payment) {
+      throw new BusinessRuleError(
+        'Order has no recorded payment transaction to refund.',
+        'PAYMENT_NOT_FOUND',
+        'orderId',
+        400
+      );
+    }
+
+    if (order.payment.status === PaymentStatus.REFUNDED || order.status === OrderStatus.REFUNDED) {
+      throw new BusinessRuleError(
+        'Order has already been fully refunded.',
+        'ALREADY_REFUNDED',
+        'orderId',
+        409
+      );
+    }
+
+    if (
+      order.payment.status !== PaymentStatus.COMPLETED &&
+      order.payment.status !== PaymentStatus.PARTIALLY_REFUNDED
+    ) {
+      throw new BusinessRuleError(
+        `Cannot issue refund while payment status is ${order.payment.status}.`,
+        'PAYMENT_NOT_REFUNDABLE',
+        'status',
+        409
+      );
+    }
+
+    const paidTotal = Number(order.payment.amount ?? order.totalAmount);
+    const alreadyRefunded = Number(order.payment.refundAmount ?? 0);
+    const remainingRefundable = Math.max(0, Number((paidTotal - alreadyRefunded).toFixed(4)));
+    if (remainingRefundable <= 0) {
+      throw new BusinessRuleError('No refundable balance remaining on this order.', 'ZERO_REFUNDABLE_BALANCE', 'amount', 409);
+    }
+
+    const requestedAmount =
+      params.amount !== undefined && params.amount !== null ? Number(params.amount) : remainingRefundable;
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount > remainingRefundable + 0.001) {
+      throw new BusinessRuleError(
+        `Refund amount must be between 0.01 and ${remainingRefundable.toFixed(2)} ETB.`,
+        'INVALID_REFUND_AMOUNT',
+        'amount',
+        400
+      );
+    }
+
+    const clampedRefund = Math.min(requestedAmount, remainingRefundable);
+    const cumulativeRefund = Number((alreadyRefunded + clampedRefund).toFixed(4));
+    const isFullRefund = cumulativeRefund + 0.001 >= paidTotal;
+    const nextPaymentStatus = isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedPayment = await tx.payment.update({
+        where: { id: order.payment!.id },
+        data: {
+          status: nextPaymentStatus,
+          refundAmount: cumulativeRefund,
+          refundedAt: new Date(),
+          refundReason: cleanReason,
+        },
+      });
+
+      const updatedOrder = await tx.order.update({
+        where: { id: orderId },
+        data: {
+          paymentStatus: nextPaymentStatus,
+          ...(isFullRefund ? { status: OrderStatus.REFUNDED } : {}),
+        },
+      });
+
+      // If inter-city order was still pre-confirmation (`PENDING_APPROVAL`) with active stock reservation, release it on full refund
+      if (isFullRefund && order.status === OrderStatus.PENDING_APPROVAL) {
+        for (const item of order.items) {
+          await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+        }
+        await tx.adminApproval.updateMany({
+          where: { orderId, status: ApprovalStatus.PENDING },
+          data: {
+            status: ApprovalStatus.REJECTED,
+            decisionAt: new Date(),
+            decisionNotes: `Refund issued: ${cleanReason}`,
+          },
+        });
+      }
+
+      for (const s of order.settlements) {
+        const nextSettlementStatus = isFullRefund ? 'REFUNDED' : s.status === 'ON_HOLD_DISPUTE' ? 'ELIGIBLE_FOR_PAYOUT' : s.status;
+        const nextAdjustment = Number(s.adjustmentAmount || 0) + clampedRefund;
+        const nextCarrierPayout = Math.max(0, Number(s.netCarrierPayout) - clampedRefund);
+        await tx.transportSettlement.update({
+          where: { id: s.id },
+          data: {
+            status: nextSettlementStatus,
+            adjustmentAmount: nextAdjustment,
+            netCarrierPayout: nextCarrierPayout,
+            notes: `Refund processed (ETB ${clampedRefund.toFixed(2)}): ${cleanReason}`,
+          },
+        });
+      }
+
+      if (params.disputeId || (isFullRefund && order.disputes.length > 0)) {
+        await tx.dispute.updateMany({
+          where: params.disputeId
+            ? { id: params.disputeId, orderId }
+            : { orderId, status: { in: ['OPEN', 'UNDER_REVIEW'] } },
+          data: {
+            status: 'RESOLVED',
+            resolution: `Refund issued (ETB ${clampedRefund.toFixed(2)}): ${cleanReason}`,
+            resolvedAt: new Date(),
+            resolvedById: sanitizeActorId(adminId),
+          },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: sanitizeActorId(adminId),
+          action: AuditAction.PAYMENT_EVENT,
+          entityType: 'Order',
+          entityId: orderId,
+          previousValue: {
+            orderStatus: order.status,
+            paymentStatus: order.payment!.status,
+            refundAmount: alreadyRefunded,
+          },
+          newValue: {
+            orderStatus: updatedOrder.status,
+            paymentStatus: updatedPayment.status,
+            refundAmount: cumulativeRefund,
+          },
+          reason: cleanReason,
+        },
+      });
+
+      return { order: updatedOrder, payment: updatedPayment };
+    });
+
+    const shortId = orderId.slice(-6).toUpperCase();
+    NotificationService.notifyUserLogisticsEvent({
+      userId: order.buyerId,
+      title: isFullRefund ? `Refund Issued for Order #${shortId}` : `Partial Refund Issued for Order #${shortId}`,
+      message: `A refund of ETB ${clampedRefund.toLocaleString()} has been recorded for order #${shortId}. Reason: ${cleanReason}`,
+      type: 'ORDER_REFUNDED',
+      metadata: { orderId, refundAmount: clampedRefund, isFullRefund },
+      sendEmail: true,
+    });
+
+    const farmerIds = Array.from(
+      new Set(order.items.map((it) => it.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `Order #${shortId} Refund Adjustment`,
+        message: `An administrator recorded a ${isFullRefund ? 'full' : 'partial'} refund (ETB ${clampedRefund.toLocaleString()}) on order #${shortId}.`,
+        type: 'ORDER_REFUNDED',
+        metadata: { orderId, refundAmount: clampedRefund, isFullRefund },
+      });
+    }
+
+    return result;
+  }
+
   static async updateOrderStatus(orderId: string, status: OrderStatus, reason: string, adminId: string) {
     const prev = await prisma.order.findUnique({
       where: { id: orderId },
@@ -1234,19 +1435,27 @@ export class AdminService {
   /**
    * Transactions, Financial Ledger & Reconciliation
    */
-  static async getTransactions() {
-    const [orders, reconciliations] = await Promise.all([
+  static async getTransactions(query: { page?: number; limit?: number } = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 50)));
+    const skip = (page - 1) * limit;
+
+    const orderWhere: any = { paymentStatus: { in: ['COMPLETED', 'PENDING', 'REFUNDED'] } };
+    const [orders, totalTransactions, reconciliations] = await Promise.all([
       prisma.order.findMany({
-        where: { paymentStatus: { in: ['COMPLETED', 'PENDING', 'REFUNDED'] } },
+        where: orderWhere,
         orderBy: { createdAt: 'desc' },
-        take: 50,
+        take: limit,
+        skip,
         include: {
           buyer: { select: { fullName: true } },
           payment: true,
         },
       }),
+      prisma.order.count({ where: orderWhere }),
       prisma.cashReconciliation.findMany({
         orderBy: { createdAt: 'desc' },
+        take: limit,
         include: {
           worker: { select: { fullName: true, phone: true } },
         },
@@ -1275,6 +1484,12 @@ export class AdminService {
         submittedAt: r.submittedAt,
         notes: r.notes,
       })),
+      meta: {
+        total: totalTransactions,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(totalTransactions / limit)),
+      },
     };
   }
 
@@ -1352,18 +1567,25 @@ export class AdminService {
     const dateRange = calculateDateRange(period ? { period } : undefined);
     const orderDateFilter: any = dateRange ? { createdAt: { gte: dateRange.gte, lte: dateRange.lte } } : {};
 
-    const [orders, farmers, buyers] = await Promise.all([
-      prisma.order.findMany({
+    const [orderAggregates, tradeGroups, paymentMethodGroups, farmers, buyers] = await Promise.all([
+      prisma.order.aggregate({
         where: orderDateFilter,
-        select: {
-          tradeType: true,
-          status: true,
+        _count: { _all: true },
+        _sum: {
           totalAmount: true,
-          productSubtotal: true,
-          deliveryFee: true,
           platformCommission: true,
-          paymentMethod: true,
+          deliveryFee: true,
         },
+      }),
+      prisma.order.groupBy({
+        by: ['tradeType'],
+        where: orderDateFilter,
+        _count: { _all: true },
+      }),
+      prisma.order.groupBy({
+        by: ['paymentMethod'],
+        where: orderDateFilter,
+        _count: { _all: true },
       }),
       prisma.farmerProfile.groupBy({
         by: ['verificationStatus'],
@@ -1372,16 +1594,16 @@ export class AdminService {
       prisma.buyerProfile.count(),
     ]);
 
-    const totalOrders = orders.length;
-    const grossVolume = orders.reduce((acc, o) => acc + Number(o.totalAmount), 0);
-    const platformCommission = orders.reduce((acc, o) => acc + Number(o.platformCommission), 0);
-    const deliveryFees = orders.reduce((acc, o) => acc + Number(o.deliveryFee), 0);
+    const totalOrders = orderAggregates._count._all;
+    const grossVolume = Number(orderAggregates._sum?.totalAmount || 0);
+    const platformCommission = Number(orderAggregates._sum?.platformCommission || 0);
+    const deliveryFees = Number(orderAggregates._sum?.deliveryFee || 0);
 
-    const localOrders = orders.filter((o) => o.tradeType === 'LOCAL').length;
-    const intercityOrders = orders.filter((o) => o.tradeType === 'INTERCITY').length;
+    const localOrders = tradeGroups.find((g) => g.tradeType === 'LOCAL')?._count._all ?? 0;
+    const intercityOrders = tradeGroups.find((g) => g.tradeType === 'INTERCITY')?._count._all ?? 0;
 
-    const paymentMethodBreakdown = orders.reduce((acc: any, o) => {
-      acc[o.paymentMethod] = (acc[o.paymentMethod] || 0) + 1;
+    const paymentMethodBreakdown = paymentMethodGroups.reduce((acc: Record<string, number>, g) => {
+      acc[g.paymentMethod] = g._count._all;
       return acc;
     }, {});
 
@@ -1482,5 +1704,102 @@ export class AdminService {
       previousValue: l.previousValue,
       newValue: l.newValue,
     }));
+  }
+
+  /**
+   * Support Ticket Triage & Resolution Queue
+   */
+  static async getSupportTickets(query: { status?: string; category?: string; page?: number; limit?: number } = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
+    const skip = (page - 1) * limit;
+    const where: any = {};
+
+    if (query.status && query.status !== 'ALL') {
+      where.status = String(query.status).toUpperCase();
+    }
+    if (query.category && query.category !== 'ALL') {
+      where.category = String(query.category).toUpperCase();
+    }
+
+    const [items, total] = await Promise.all([
+      prisma.supportTicket.findMany({
+        where,
+        take: limit,
+        skip,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          buyer: { select: { id: true, fullName: true, phone: true, email: true, role: true } },
+          order: { select: { id: true, status: true, totalAmount: true } },
+        },
+      }),
+      prisma.supportTicket.count({ where }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  static async updateSupportTicket(
+    ticketId: string,
+    data: { status?: string; reply?: string },
+    adminId: string
+  ) {
+    const existing = await prisma.supportTicket.findUnique({ where: { id: ticketId } });
+    if (!existing) {
+      throw new NotFoundError('Support ticket', 'SUPPORT_TICKET_NOT_FOUND');
+    }
+
+    const nextStatus = data.status ? String(data.status).trim().toUpperCase() : existing.status;
+    if (!['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'].includes(nextStatus)) {
+      throw new ValidationError('Invalid support ticket status. Allowed: OPEN, IN_PROGRESS, RESOLVED, CLOSED.');
+    }
+
+    const cleanReply = typeof data.reply === 'string' && data.reply.trim() ? data.reply.trim() : existing.reply;
+    const updated = await prisma.supportTicket.update({
+      where: { id: ticketId },
+      data: {
+        status: nextStatus as any,
+        ...(cleanReply !== null && cleanReply !== undefined ? { reply: cleanReply } : {}),
+      },
+    });
+
+    await AdminService.logAction({
+      actorId: adminId,
+      action: AuditAction.UPDATE,
+      entityType: 'SupportTicket',
+      entityId: ticketId,
+      previousValue: { status: existing.status, reply: existing.reply },
+      newValue: { status: updated.status, reply: updated.reply },
+      reason: cleanReply || `Support ticket updated to ${updated.status}`,
+    });
+
+    await prisma.notification
+      .create({
+        data: {
+          userId: existing.buyerId,
+          type: 'SYSTEM_ALERT',
+          title: `Support Ticket Updated: ${existing.subject}`,
+          message: cleanReply
+            ? `Support response (${updated.status}): ${cleanReply.slice(0, 180)}`
+            : `Your support request status changed to ${updated.status}.`,
+          metadata: {
+            ticketId,
+            status: updated.status,
+            actionPath: '/support',
+          },
+          sentAt: new Date(),
+        },
+      })
+      .catch(() => {});
+
+    return updated;
   }
 }

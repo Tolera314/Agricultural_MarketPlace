@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter, useParams, usePathname, useSearchParams } from 'next/navigation';
 import {
   LayoutDashboard,
@@ -40,15 +41,10 @@ import {
   Building,
   ChevronRight,
   Menu,
-  Navigation,
   Loader2,
   Crosshair,
-  KeyRound,
   Scale,
   AlertTriangle,
-  Copy,
-  CreditCard,
-  Flag,
   ExternalLink,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
@@ -57,30 +53,19 @@ import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
 import { locationApi, type NearbyFarmerItem } from '@/lib/locationApi';
+import { useNotificationSocket } from '@/hooks/useNotificationSocket';
 import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi';
-import { RatingSummary } from '@/components/ratings/RatingSummary';
 import { VerifiedFarmerCard } from '@/components/marketplace/VerifiedFarmerCard';
 import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
-import { formatDistanceRangeKm, formatProductLocationRange } from '@/lib/distance';
+import { formatDistanceRangeKm } from '@/lib/distance';
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
-import { LocationShareWidget } from '@/components/location/LocationShareWidget';
 import { useAutoLocation } from '@/hooks/useAutoLocation';
 import { useGeolocation } from '@/hooks/useGeolocation';
-import {
-  LocationMap,
-  UserLocationMarker,
-  FarmerMapMarker,
-  CustomerLocationMarker,
-  RadiusCircle,
-  LiveTrackingMap,
-  LocationPermission,
-} from '@/components/map';
+import { LocationPermission } from '@/components/map/LocationPermission';
 import {
   authFetch,
   getCachedUserProfile,
-  logout,
-  logoutAll,
   updateUserProfile,
   updateUserPreferences,
   changeUserPassword,
@@ -91,14 +76,48 @@ import { API_BASE_URL } from '@/lib/apiConfig';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useLanguage } from '@/context/LanguageContext';
-import {
-  getLanguageMeta,
-  t,
-} from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
-import { BuyerChatView } from '@/components/chat/BuyerChatView';
+
+const BuyerChatView = dynamic(
+  () => import('@/components/chat/BuyerChatView').then((mod) => mod.BuyerChatView),
+  {
+    ssr: false,
+    loading: () => <div className="h-64 rounded-2xl bg-white dark:bg-[#0D221A] animate-pulse" />,
+  }
+);
+const BuyerNearbyMapCard = dynamic(() => import('@/components/buyer/BuyerNearbyMapCard'), {
+  ssr: false,
+  loading: () => <div className="h-56 rounded-2xl bg-[#EBF2EE] dark:bg-[#11241B] animate-pulse" />,
+});
+const BuyerOrdersTab = dynamic(() => import('@/components/buyer/BuyerOrdersTab'), {
+  ssr: false,
+  loading: () => <DashboardScreenSkeleton />,
+});
+const BuyerCommunityLocationsTabs = dynamic(
+  () => import('@/components/buyer/BuyerCommunityLocationsTabs'),
+  {
+    ssr: false,
+    loading: () => <DashboardScreenSkeleton />,
+  }
+);
+const BuyerProfileSettingsTab = dynamic(
+  () => import('@/components/buyer/BuyerProfileSettingsTab'),
+  {
+    ssr: false,
+    loading: () => <DashboardScreenSkeleton />,
+  }
+);
+const BuyerDeliveryTrackingModal = dynamic(
+  () => import('@/components/buyer/BuyerDeliveryTrackingModal'),
+  { ssr: false }
+);
+const BuyerAddAddressModal = dynamic(
+  () => import('@/components/buyer/BuyerAddAddressModal'),
+  { ssr: false }
+);
 
 const BUYER_NAV_ITEMS = [
   { id: 'dashboard', label: 'Overview', href: '/dashboard/buyer', icon: LayoutDashboard },
@@ -536,6 +555,18 @@ function BuyerDashboardContent(props: any) {
     fetchAllData();
   }, [fetchAllData]);
 
+  useNotificationSocket((incoming: any) => {
+    setNotifications((prev) => (prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]));
+    setDashboardData((prev: any) =>
+      prev
+        ? {
+            ...prev,
+            unreadNotificationsCount: Number(prev.unreadNotificationsCount || 0) + 1,
+          }
+        : prev
+    );
+  });
+
   useEffect(() => {
     const activeCoords = buyerAutoGeo.coords ?? buyerGeo.coordinates;
     if (activeCoords) {
@@ -669,13 +700,17 @@ function BuyerDashboardContent(props: any) {
     };
   }, [cart, selectedAddressId, addresses]);
 
+  const checkoutIdempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
+
   const cartCalculations = useMemo(() => {
+    const subtotal = cart.reduce((sum, item) => sum + item.pricePerUnit * item.quantity, 0);
     if (checkoutPreview) {
       return {
-        subtotal: Number(checkoutPreview.productSubtotal || 0),
+        quotationReady: true,
+        subtotal: Number(checkoutPreview.productSubtotal ?? subtotal),
         deliveryFee: Number(checkoutPreview.deliveryFee || 0),
         platformCommission: Number(checkoutPreview.platformCommission || 0),
-        total: Number(checkoutPreview.totalAmount || 0),
+        total: Number(checkoutPreview.totalAmount ?? subtotal),
         fulfillmentType: checkoutPreview.fulfillmentType,
         isFulfillable: checkoutPreview.isFulfillable !== false,
         unfulfillableReason: checkoutPreview.unfulfillableReason,
@@ -683,15 +718,12 @@ function BuyerDashboardContent(props: any) {
         transportBreakdown: checkoutPreview.transportBreakdown || null,
       };
     }
-    const subtotal = cart.reduce((sum, item) => sum + item.pricePerUnit * item.quantity, 0);
-    const deliveryFee = 0;
-    const platformCommission = Math.round(subtotal * 0.05);
-    const total = subtotal + platformCommission;
     return {
+      quotationReady: false,
       subtotal,
-      deliveryFee,
-      platformCommission,
-      total,
+      deliveryFee: null as number | null,
+      platformCommission: null as number | null,
+      total: null as number | null,
       fulfillmentType: 'LOCAL_DELIVERY',
       isFulfillable: true,
       unfulfillableReason: undefined,
@@ -741,23 +773,36 @@ function BuyerDashboardContent(props: any) {
       return;
     }
 
-    if (checkoutPreviewError || cartCalculations.isFulfillable === false) {
+    if (loadingCheckoutPreview || !cartCalculations.quotationReady || checkoutPreviewError || cartCalculations.isFulfillable === false) {
       showNotification(
         cartCalculations.unfulfillableReason ||
           checkoutPreviewError ||
-          'Please resolve delivery quotation issues before ordering.',
+          'Please wait for the live delivery & fee quotation before placing your order.',
         'error'
       );
       return;
     }
 
     const deliveryAddressStr = `${selectedAddr.streetAddress}, ${selectedAddr.city}`;
+    const checkoutFingerprint = [
+      selectedAddr.id,
+      paymentMethod,
+      ...cart.map((c) => `${c.listingId}:${c.quantity}`).sort(),
+    ].join('|');
+
+    if (!checkoutIdempotencyRef.current || checkoutIdempotencyRef.current.fingerprint !== checkoutFingerprint) {
+      const stableKey =
+        typeof globalThis.crypto?.randomUUID === 'function'
+          ? `idemp-${globalThis.crypto.randomUUID()}`
+          : `idemp-${Date.now()}-${checkoutFingerprint.length}`;
+      checkoutIdempotencyRef.current = { fingerprint: checkoutFingerprint, key: stableKey };
+    }
 
     setIsCheckingOut(true);
     setChapaInitError(null);
     setPendingPaymentOrderId(null);
     try {
-      const idempotencyKey = `idemp-${Date.now()}-${Math.random()}`;
+      const idempotencyKey = checkoutIdempotencyRef.current.key;
       const res = await buyerApi.createOrder({
         items: cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
         deliveryAddress: deliveryAddressStr,
@@ -772,6 +817,7 @@ function BuyerDashboardContent(props: any) {
       });
 
       if (res?.data) {
+        checkoutIdempotencyRef.current = null;
         setConfirmedOrderRef(res.data.orderNumber || `#AGRI-${res.data.id?.slice(-6)?.toUpperCase()}`);
         sharedCartCtx.clearCart();
         fetchAllData();
@@ -1395,7 +1441,9 @@ function BuyerDashboardContent(props: any) {
                   {userProfile.fullName}
                 </div>
                 <div className="text-[10px] text-[#517663] dark:text-[#88B8A0] font-medium leading-tight">
-                  Buyer
+                  {user?.role
+                    ? user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase()
+                    : 'Buyer'}
                 </div>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-[#7A9988] hidden md:block" />
@@ -1579,45 +1627,16 @@ function BuyerDashboardContent(props: any) {
                   {(buyerGeo.coordinates ?? buyerAutoGeo.coords) && (() => {
                     const activeCoords = (buyerGeo.coordinates ?? buyerAutoGeo.coords)!;
                     return (
-                    <LocationMap
-                      center={activeCoords}
-                      boundsPoints={[
-                        activeCoords,
-                        ...(postgisFarmers || []).map((f) => ({
-                          latitude: f.farmLatitude,
-                          longitude: f.farmLongitude,
-                        })),
-                      ]}
-                      heightClassName="h-56"
-                      loading={loadingNearbyMap}
-                      caption={`${(postgisFarmers || []).length} farm(s) within ${searchRadiusKm} km straight-line radius`}
-                    >
-                      <RadiusCircle
-                        latitude={activeCoords.latitude}
-                        longitude={activeCoords.longitude}
-                        radiusKm={searchRadiusKm}
+                      <BuyerNearbyMapCard
+                        activeCoords={activeCoords}
+                        postgisFarmers={postgisFarmers}
+                        searchRadiusKm={searchRadiusKm}
+                        loadingNearbyMap={loadingNearbyMap}
+                        onSelectFarmer={(query) => {
+                          setSearchQuery(query);
+                          navigateToTab('products');
+                        }}
                       />
-                      <UserLocationMarker
-                        latitude={activeCoords.latitude}
-                        longitude={activeCoords.longitude}
-                        accuracyMeters={activeCoords.accuracy}
-                      />
-                      {(postgisFarmers || []).map((pf) => (
-                        <FarmerMapMarker
-                          key={pf.farmerId}
-                          latitude={pf.farmLatitude}
-                          longitude={pf.farmLongitude}
-                          farmName={pf.farmName}
-                          farmerName={pf.fullName}
-                          distanceKm={pf.straightLineDistanceKm}
-                          productCount={pf.activeProductCount}
-                          onClick={() => {
-                            setSearchQuery(pf.farmName || pf.fullName);
-                            navigateToTab('products');
-                          }}
-                        />
-                      ))}
-                    </LocationMap>
                     );
                   })()}
 
@@ -1975,455 +1994,63 @@ function BuyerDashboardContent(props: any) {
 
           {/* TAB 3: MY ORDERS */}
           {activeTab === 'orders' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
-                    Order History & Deliveries
-                  </h2>
-                  <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                    Real-time status progression, delivery tracking, and immutable order records
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {orders.map((order) => (
-                  <div
-                    key={order.id}
-                    className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
-                  >
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
-                      <div>
-                        <div className="font-bold text-sm text-[#1E2923] dark:text-white flex items-center gap-2">
-                          <span>Order #{order.orderNumber}</span>
-                          {(order.fulfillmentType === 'INTERCITY_BULK' ||
-                            order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ||
-                            order.tradeType === 'INTERCITY') && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1">
-                              <Truck className="w-3 h-3" />
-                              {order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ? 'INTERCITY CONSOLIDATED' : 'INTERCITY BULK'}
-                            </span>
-                          )}
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${order.status === 'DELIVERED'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
-                              : order.status === 'IN_TRANSIT'
-                                ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400'
-                                : order.status === 'CANCELLED'
-                                  ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-400'
-                                  : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
-                              }`}
-                          >
-                            {order.status}
-                          </span>
-                        </div>
-                        <div className="text-xs text-[#7A9988] mt-0.5">
-                          Placed on {new Date(order.createdAt).toLocaleString()}
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <div className="text-base font-bold text-[#075C3B] dark:text-[#34D399]">
-                          ETB {order.totalAmount?.toLocaleString()}
-                        </div>
-                        <div className="text-[10px] text-[#7A9988]">
-                          Method: {order.paymentMethod} • {order.paymentStatus}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Order Line Items */}
-                    <div className="space-y-2">
-                      {order.items?.map((item: any) => (
-                        <div key={item.id} className="flex items-center justify-between text-xs">
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-semibold text-[#1E2923] dark:text-white">
-                              {item.productName}
-                            </span>
-                            <span className="text-[#7A9988]">
-                              x {item.quantity} {item.unit}
-                            </span>
-                          </div>
-                          <div className="font-bold text-[#1E2923] dark:text-white">
-                            ETB {item.subtotal?.toLocaleString()} (ETB {item.agreedUnitPrice}/{item.unit})
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Inter-City Transport & Loading Breakdown */}
-                    {(order.transportFee > 0 || order.loadingFee > 0) && (
-                      <div className="flex flex-wrap items-center gap-4 text-[11px] text-[#517663] dark:text-[#88B8A0] bg-gray-50 dark:bg-[#11241B] p-2.5 rounded-xl border border-gray-100 dark:border-white/5">
-                        <span className="font-semibold">Logistics Allocation:</span>
-                        <span>Transport: ETB {order.transportFee?.toLocaleString()}</span>
-                        {order.loadingFee > 0 && <span>Loading/Handling: ETB {order.loadingFee?.toLocaleString()}</span>}
-                      </div>
-                    )}
-
-                    {/* Delivery OTP Handover Badge */}
-                    {order.deliveryOtp && (
-                      <div className="flex items-center justify-between p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl border border-emerald-200 dark:border-emerald-800 text-xs">
-                        <div className="flex items-center gap-2">
-                          <KeyRound className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <div>
-                            <span className="font-bold text-[#1E2923] dark:text-white">Secure Delivery PIN:</span>{' '}
-                            <span className="font-mono font-black text-sm tracking-widest text-[#075C3B] dark:text-[#34D399] ml-1">
-                              {order.deliveryOtp}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-medium text-[#517663] dark:text-[#88B8A0]">
-                          {order.tradeType === 'INTERCITY'
-                            ? 'Provide to truck driver upon scale weight confirmation'
-                            : 'Share this OTP with your local courier at delivery handover'}
-                        </span>
-                      </div>
-                    )}
-
-                    {/* Destination & Action Buttons */}
-                    <div className="pt-3 border-t border-[#E5EDE7] dark:border-[#132A20] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-1.5 text-[#517663] dark:text-[#88B8A0]">
-                        <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate max-w-sm">{order.deliveryAddress}</span>
-                      </div>
-
-                      <div className="flex items-center gap-2 self-stretch sm:self-auto flex-wrap">
-                        {order.paymentStatus !== 'COMPLETED' &&
-                          order.paymentStatus !== 'PAID' &&
-                          ['PENDING_PAYMENT', 'APPROVED', 'CONFIRMED'].includes(order.status) &&
-                          order.paymentMethod !== 'CASH_ON_DELIVERY' && (
-                          <button
-                            onClick={() => handleRetryChapaOrder(order.id)}
-                            disabled={isRetryingPayment}
-                            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" />
-                            <span>
-                              {['FAILED', 'EXPIRED', 'CANCELLED'].includes(order.paymentStatus)
-                                ? 'Retry Payment'
-                                : 'Complete Payment'}
-                            </span>
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() => handleTrackOrder(order.id)}
-                          className="px-3.5 py-1.5 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] hover:bg-[#075C3B] hover:text-white text-[#075C3B] dark:text-[#34D399] font-bold text-xs transition-colors cursor-pointer"
-                        >
-                          Track Delivery
-                        </button>
-
-                        {(order.status === 'DELIVERED' || order.status === 'PARTIALLY_DELIVERED') && (
-                          <button
-                            type="button"
-                            onClick={() => openOrderFeedbackModal(order.id)}
-                            className="px-3.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                            <span>Rate Order</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => openOrderFeedbackModal(order.id)}
-                          className="px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-semibold text-xs transition-colors cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Flag className="w-3 h-3" />
-                          <span>Report</span>
-                        </button>
-
-                        {(order.tradeType === 'INTERCITY' ||
-                          order.fulfillmentType === 'INTERCITY_BULK' ||
-                          order.fulfillmentType === 'INTERCITY_CONSOLIDATED') &&
-                          !['CANCELLED', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'PENDING_APPROVAL', 'PENDING_PAYMENT', 'REFUNDED'].includes(order.status) && (
-                          <button
-                            onClick={() => openVerifyDeliveryModal(order)}
-                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors cursor-pointer flex items-center gap-1.5"
-                          >
-                            <Scale className="w-3.5 h-3.5" />
-                            Verify Scale Weight
-                          </button>
-                        )}
-
-                        {/* Order cancellation permitted only in pre-transit status */}
-                        {['PENDING_APPROVAL', 'PENDING_PAYMENT', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status) && (
-                          <button
-                            onClick={() => handleCancelOrder(order)}
-                            className="px-3.5 py-1.5 rounded-xl border border-red-300 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <BuyerOrdersTab
+              orders={orders}
+              isRetryingPayment={isRetryingPayment}
+              onRetryChapaOrder={handleRetryChapaOrder}
+              onTrackOrder={handleTrackOrder}
+              onOpenFeedbackModal={openOrderFeedbackModal}
+              onOpenVerifyDeliveryModal={openVerifyDeliveryModal}
+              onCancelOrder={handleCancelOrder}
+            />
           )}
 
-          {/* TAB 4: SAVED FARMERS */}
-          {activeTab === 'farmers' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
-                  Saved Farmers
-                </h2>
-                <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                  Direct access to your trusted local producers and their current harvest
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
-                {savedFarmers.length === 0 ? (
-                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
-                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No saved farmers yet</p>
-                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Save farmers from your overview or product pages for quick direct reordering.</p>
-                    <button
-                      onClick={() => setActiveTab('products')}
-                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Explore Harvest Catalog
-                    </button>
-                  </div>
-                ) : savedFarmers.map((farmer) => (
-                  <div
-                    key={farmer.id}
-                    className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-5 shadow-xs space-y-4"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <UserAvatar
-                        src={farmer.avatarUrl}
-                        name={farmer.name}
-                        size="lg"
-                        className="border border-[#E5EDE7] dark:border-[#132A20] shrink-0"
-                      />
-                      <div>
-                        <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                          {farmer.name}
-                        </h3>
-                        <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                          {farmer.farmName}
-                        </p>
-                        <div className="mt-1">
-                          <RatingSummary
-                            compact
-                            averageRating={farmer.rating}
-                            totalReviews={farmer.reviewsCount}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-xs space-y-1 text-[#517663] dark:text-[#88B8A0]">
-                      <div><strong>Location:</strong> {farmer.locationName} ({farmer.distanceKm} km away)</div>
-                      <div><strong>Harvest Range:</strong> {farmer.priceRangeDisplay}</div>
-                      <div><strong>Main Crops:</strong> {farmer.productsSummary}</div>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-2 border-t border-[#E5EDE7] dark:border-[#132A20]">
-                      <button
-                        type="button"
-                        onClick={() => handleStartChatWithFarmer(farmer.id)}
-                        className="py-1.5 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-100 border border-emerald-200/50 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        <span>Message</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          setSearchQuery(farmer.name);
-                          setActiveTab('products');
-                        }}
-                        className="flex-1 py-1.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold transition-colors cursor-pointer text-center"
-                      >
-                        View Harvest
-                      </button>
-                      <button
-                        onClick={() => handleToggleSavedFarmer(farmer.id)}
-                        className="p-2 rounded-xl bg-[#EBF2EE] dark:bg-[#11241B] text-emerald-700 dark:text-emerald-400 hover:text-red-600 transition-colors cursor-pointer"
-                        title="Saved"
-                      >
-                        <Heart className="w-4 h-4 fill-current" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: FAVORITES */}
-          {activeTab === 'favorites' && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
-                  Favorite Products
-                </h2>
-                <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                  Quickly repurchase your preferred seasonal produce
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 items-start">
-                {favorites.length === 0 ? (
-                  <div className="col-span-full bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-8 text-center space-y-3">
-                    <p className="text-sm font-bold text-[#1E2923] dark:text-white">No favorite produce saved yet</p>
-                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">Tap the heart icon on any produce card to save it here for quick reordering.</p>
-                    <button
-                      onClick={() => setActiveTab('products')}
-                      className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Browse Produce
-                    </button>
-                  </div>
-                ) : favorites.map((prod) => (
-                    <div
-                      key={prod.id}
-                      className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-4 shadow-xs space-y-3"
-                    >
-                      <div className="relative h-36 w-full rounded-xl overflow-hidden bg-[#EBF2EE]">
-                        <Image
-                          src={prod.imageUrl || prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
-                          alt={prod.name}
-                          fill
-                          className="object-cover"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs text-[#1E2923] dark:text-white">
-                          {prod.name}
-                        </span>
-                        <span className="text-xs font-bold text-[#075C3B] dark:text-[#34D399]">
-                          ETB {prod.pricePerUnit} /{prod.unit}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                        {prod.farmerName} •{' '}
-                        {formatProductLocationRange({
-                          originCity: prod.originCity,
-                          distanceKm: prod.distanceKm,
-                          distanceRangeDisplay: prod.distanceRangeDisplay,
-                        })}
-                      </p>
-                      <button
-                        onClick={() => addToCart(prod, 1)}
-                        className="w-full py-2 bg-[#075C3B] hover:bg-[#05482D] text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                      >
-                        Add to Cart
-                      </button>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 6: DELIVERY ADDRESSES */}
-          {activeTab === 'addresses' && (
-            <div className="space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-xl font-display font-bold text-[#1E2923] dark:text-white">
-                    Delivery Addresses
-                  </h2>
-                  <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                    Manage destinations for direct farm distribution
-                  </p>
-                </div>
-                <button
-                  onClick={() => {
-                    setEditingAddressId(null);
-                    setAddressForm({
-                      label: 'Home',
-                      streetAddress: '',
-                      city: 'Addis Ababa',
-                      subcity: 'Bole',
-                      latitude: 9.0125,
-                      longitude: 38.7636,
-                      isDefault: false,
-                      deliveryNotes: '',
-                    });
-                    setIsAddressModalOpen(true);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482D] text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Address</span>
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {addresses.map((addr) => (
-                  <div
-                    key={addr.id}
-                    className="bg-white dark:bg-[#0D221A] p-5 rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] shadow-xs space-y-3 relative"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-[#1E2923] dark:text-white">
-                          {addr.label}
-                        </span>
-                        {addr.isDefault && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-bold">
-                            Default
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {!addr.isDefault && (
-                          <button
-                            type="button"
-                            onClick={() => handleSetDefaultAddress(addr)}
-                            className="text-[11px] font-semibold text-[#075C3B] dark:text-[#34D399] hover:underline cursor-pointer"
-                          >
-                            Set Default
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingAddressId(addr.id);
-                            setAddressForm({
-                              label: addr.label,
-                              streetAddress: addr.streetAddress,
-                              city: addr.city,
-                              subcity: addr.subcity || '',
-                              latitude: addr.latitude,
-                              longitude: addr.longitude,
-                              isDefault: addr.isDefault,
-                              deliveryNotes: addr.deliveryNotes || '',
-                            });
-                            setIsAddressModalOpen(true);
-                          }}
-                          className="text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0] hover:underline cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          onClick={() => handleDeleteAddress(addr.id)}
-                          className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                          title="Delete Address"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="text-xs text-[#517663] dark:text-[#88B8A0] space-y-1">
-                      <div>{addr.streetAddress}</div>
-                      <div>{addr.city} {addr.subcity ? `(${addr.subcity})` : ''}</div>
-                      {addr.deliveryNotes && (
-                        <div className="text-[11px] italic text-[#7A9988]">
-                          Note: {addr.deliveryNotes}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {/* TABS 4–6: SAVED FARMERS, FAVORITES, ADDRESSES */}
+          {(activeTab === 'farmers' || activeTab === 'favorites' || activeTab === 'addresses') && (
+            <BuyerCommunityLocationsTabs
+              activeTab={activeTab}
+              savedFarmers={savedFarmers}
+              favorites={favorites}
+              addresses={addresses}
+              onNavigateProducts={() => setActiveTab('products')}
+              onStartChatWithFarmer={handleStartChatWithFarmer}
+              onViewFarmerHarvest={(farmerName) => {
+                setSearchQuery(farmerName);
+                setActiveTab('products');
+              }}
+              onToggleSavedFarmer={handleToggleSavedFarmer}
+              onAddToCart={addToCart}
+              onOpenNewAddressModal={() => {
+                setEditingAddressId(null);
+                setAddressForm({
+                  label: 'Home',
+                  streetAddress: '',
+                  city: 'Addis Ababa',
+                  subcity: 'Bole',
+                  latitude: 9.0125,
+                  longitude: 38.7636,
+                  isDefault: false,
+                  deliveryNotes: '',
+                });
+                setIsAddressModalOpen(true);
+              }}
+              onOpenEditAddressModal={(addr) => {
+                setEditingAddressId(addr.id);
+                setAddressForm({
+                  label: addr.label,
+                  streetAddress: addr.streetAddress,
+                  city: addr.city,
+                  subcity: addr.subcity || '',
+                  latitude: addr.latitude,
+                  longitude: addr.longitude,
+                  isDefault: addr.isDefault,
+                  deliveryNotes: addr.deliveryNotes || '',
+                });
+                setIsAddressModalOpen(true);
+              }}
+              onSetDefaultAddress={handleSetDefaultAddress}
+              onDeleteAddress={handleDeleteAddress}
+            />
           )}
 
           {/* TAB 7: MESSAGES */}
@@ -2435,267 +2062,31 @@ function BuyerDashboardContent(props: any) {
             />
           )}
 
-          {/* TAB 8: PROFILE */}
-          {activeTab === 'profile' && (
-            <div className="space-y-5 max-w-xl mx-auto">
-              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-5">
-                <div className="flex flex-wrap items-center gap-4">
-                  <UserAvatar
-                    name={profileForm.fullName || userProfile.fullName || user?.fullName}
-                    src={user?.avatarUrl}
-                    size="xl"
-                    className="w-16 h-16 text-xl"
-                  />
-                  <div className="flex-1 min-w-[180px]">
-                    <h3 className="font-bold text-base text-[#1E2923] dark:text-white">
-                      {t(buyerLanguage, 'profile.title')}
-                    </h3>
-                    <p className="text-xs text-[#517663] dark:text-[#88B8A0]">
-                      {t(buyerLanguage, 'profile.subtitle')}
-                    </p>
-                    <div className="flex items-center gap-2 mt-2">
-                      <label className="px-3 py-1 rounded-lg bg-[#EBF2EE] dark:bg-[#11241B] text-[#075C3B] dark:text-[#34D399] text-[11px] font-bold cursor-pointer hover:bg-[#dce9e2]">
-                        {uploadingAvatar ? 'Uploading...' : 'Change Photo'}
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={handleAvatarSelected}
-                          disabled={uploadingAvatar}
-                          className="hidden"
-                        />
-                      </label>
-                      {user?.avatarUrl && (
-                        <button
-                          type="button"
-                          onClick={handleRemoveAvatar}
-                          disabled={uploadingAvatar}
-                          className="px-3 py-1 rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 text-[11px] font-semibold cursor-pointer"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <form onSubmit={handleSaveProfile} className="space-y-3 text-xs">
-                  <div>
-                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                      {t(buyerLanguage, 'profile.fullName')}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileForm.fullName}
-                      onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
-                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                      {t(buyerLanguage, 'profile.phone')}
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={profileForm.phone}
-                      onChange={(e) => setProfileForm((p) => ({ ...p, phone: e.target.value }))}
-                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                      {t(buyerLanguage, 'profile.email')}
-                    </label>
-                    <input
-                      type="email"
-                      value={profileForm.email}
-                      onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
-                      placeholder="you@example.com"
-                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
-                    />
-                  </div>
-                  <div className="pt-1 flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={savingProfile}
-                      className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-60 text-white font-bold text-xs cursor-pointer"
-                    >
-                      {savingProfile ? 'Saving...' : t(buyerLanguage, 'profile.saveChanges')}
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-4">
-                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                  {t(buyerLanguage, 'profile.passwordTitle')}
-                </h3>
-                <form onSubmit={handleChangePassword} className="space-y-3 text-xs">
-                  <div>
-                    <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                      {t(buyerLanguage, 'profile.currentPassword')}
-                    </label>
-                    <input
-                      type="password"
-                      value={passwordForm.currentPassword}
-                      onChange={(e) => setPasswordForm((p) => ({ ...p, currentPassword: e.target.value }))}
-                      placeholder="Leave blank if Google-only account"
-                      className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                        {t(buyerLanguage, 'profile.newPassword')}
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={passwordForm.newPassword}
-                        onChange={(e) => setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))}
-                        className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                        {t(buyerLanguage, 'profile.confirmPassword')}
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        value={passwordForm.confirmPassword}
-                        onChange={(e) => setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))}
-                        className="w-full p-2.5 rounded-xl bg-white dark:bg-[#07130D] border border-[#E5EDE7] dark:border-[#132A20] text-[#1E2923] dark:text-white"
-                      />
-                    </div>
-                  </div>
-                  <div className="pt-1 flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={savingPassword}
-                      className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-60 text-white font-bold text-xs cursor-pointer"
-                    >
-                      {savingPassword ? 'Updating...' : t(buyerLanguage, 'profile.updatePassword')}
-                    </button>
-                  </div>
-                </form>
-              </div>
-
-              <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 space-y-3">
-                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                  Location Sharing &amp; Consent
-                </h3>
-                <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                  Manage live GPS sharing consent for nearby farmer discovery and delivery handoff accuracy.
-                </p>
-                <LocationShareWidget variant="card" />
-              </div>
-            </div>
-          )}
-
-          {/* TAB 9: SETTINGS */}
-          {activeTab === 'settings' && (
-            <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-6 max-w-xl mx-auto space-y-5">
-              <div>
-                <h3 className="font-bold text-base text-[#1E2923] dark:text-white">
-                  {t(buyerLanguage, 'settings.title')}
-                </h3>
-                <p className="text-[11px] text-[#7A9988] mt-0.5">
-                  {t(buyerLanguage, 'settings.subtitle')}
-                </p>
-              </div>
-
-              <div className="space-y-4 text-xs">
-                <div className="pb-4 border-b border-[#E5EDE7] dark:border-[#132A20] space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-bold text-[#1E2923] dark:text-white flex items-center gap-2">
-                        <span>{t(buyerLanguage, 'settings.languageTitle')}</span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          getLanguageMeta(buyerLanguage).coverage === 'complete'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                        }`}>
-                          {getLanguageMeta(buyerLanguage).coverage === 'complete'
-                            ? t(buyerLanguage, 'settings.languageBadgeComplete')
-                            : t(buyerLanguage, 'settings.languageBadgePartial')}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#7A9988]">
-                        {t(buyerLanguage, 'settings.languageHint')}
-                      </div>
-                    </div>
-                    <LanguageSelector
-                      variant="select"
-                      ariaLabel={t(buyerLanguage, 'settings.languageTitle')}
-                      disabled={savingPreferences || isSavingLanguage}
-                      onResult={(res) => {
-                        if (res.success) {
-                          showNotification(t(res.language, 'settings.saved'));
-                        } else {
-                          showNotification(res.error || t(res.language, 'settings.saveError'), 'error');
-                        }
-                      }}
-                    />
-                  </div>
-                  {getLanguageMeta(buyerLanguage).notice && (
-                    <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300">
-                      {getLanguageMeta(buyerLanguage).notice}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#E5EDE7] dark:border-[#132A20]">
-                  <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">
-                      {t(buyerLanguage, 'settings.smsTitle')}
-                    </div>
-                    <div className="text-[11px] text-[#7A9988]">
-                      {t(buyerLanguage, 'settings.smsDescription')}
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={smsUpdates}
-                    disabled={savingPreferences}
-                    onChange={(e) => handleSmsPreferenceChange(e.target.checked)}
-                    className="w-4 h-4 accent-[#075C3B] cursor-pointer shrink-0"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-[#1E2923] dark:text-white">
-                      {t(buyerLanguage, 'settings.securityTitle')}
-                    </div>
-                    <div className="text-[11px] text-[#7A9988]">
-                      {t(buyerLanguage, 'settings.securityDescription')}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={async () => {
-                        await logout();
-                        router.push('/login');
-                      }}
-                      className="px-3.5 py-1.5 rounded-lg bg-red-50 text-red-700 hover:bg-red-100 dark:bg-red-950 dark:text-red-300 text-xs font-bold cursor-pointer"
-                    >
-                      {t(buyerLanguage, 'nav.signOut')}
-                    </button>
-                    <button
-                      onClick={async () => {
-                        await logoutAll();
-                        router.push('/login');
-                      }}
-                      className="px-3.5 py-1.5 rounded-lg border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 text-xs font-semibold cursor-pointer"
-                    >
-                      {t(buyerLanguage, 'nav.signOutAll')}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
+          {/* TABS 8–9: PROFILE & SETTINGS */}
+          {(activeTab === 'profile' || activeTab === 'settings') && (
+            <BuyerProfileSettingsTab
+              activeTab={activeTab}
+              buyerLanguage={buyerLanguage}
+              user={user}
+              userProfile={userProfile}
+              profileForm={profileForm}
+              setProfileForm={setProfileForm}
+              savingProfile={savingProfile}
+              uploadingAvatar={uploadingAvatar}
+              passwordForm={passwordForm}
+              setPasswordForm={setPasswordForm}
+              savingPassword={savingPassword}
+              smsUpdates={smsUpdates}
+              savingPreferences={savingPreferences}
+              isSavingLanguage={isSavingLanguage}
+              onAvatarSelected={handleAvatarSelected}
+              onRemoveAvatar={handleRemoveAvatar}
+              onSaveProfile={handleSaveProfile}
+              onChangePassword={handleChangePassword}
+              onSmsPreferenceChange={handleSmsPreferenceChange}
+              onShowNotification={showNotification}
+              onRedirectToLogin={() => router.push('/login')}
+            />
           )}
 
         </main>
@@ -2937,7 +2328,13 @@ function BuyerDashboardContent(props: any) {
                         ? 'Inter-City Fixed Freight:'
                         : 'Local Courier Delivery:'}
                     </span>
-                    <span>{loadingCheckoutPreview ? '...' : `ETB ${cartCalculations.deliveryFee}`}</span>
+                    <span>
+                      {loadingCheckoutPreview
+                        ? '...'
+                        : cartCalculations.deliveryFee !== null
+                        ? `ETB ${cartCalculations.deliveryFee}`
+                        : 'Quoted at checkout'}
+                    </span>
                   </div>
                   {cartCalculations.isFulfillable === false && cartCalculations.unfulfillableReason && (
                     <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
@@ -2946,11 +2343,23 @@ function BuyerDashboardContent(props: any) {
                   )}
                   <div className="flex justify-between text-[#517663] dark:text-[#88B8A0]">
                     <span>Platform Fee (5%):</span>
-                    <span>ETB {cartCalculations.platformCommission}</span>
+                    <span>
+                      {loadingCheckoutPreview
+                        ? '...'
+                        : cartCalculations.platformCommission !== null
+                        ? `ETB ${cartCalculations.platformCommission}`
+                        : 'Quoted at checkout'}
+                    </span>
                   </div>
                   <div className="flex justify-between font-bold text-sm text-[#075C3B] dark:text-[#34D399] pt-1 border-t border-[#E5EDE7] dark:border-[#132A20]">
                     <span>Total Amount:</span>
-                    <span>ETB {cartCalculations.total}</span>
+                    <span>
+                      {loadingCheckoutPreview
+                        ? '...'
+                        : cartCalculations.total !== null
+                        ? `ETB ${cartCalculations.total}`
+                        : `ETB ${cartCalculations.subtotal} + quote`}
+                    </span>
                   </div>
                 </div>
 
@@ -2966,7 +2375,13 @@ function BuyerDashboardContent(props: any) {
                   <button
                     form="checkoutForm"
                     type="submit"
-                    disabled={isCheckingOut || cartCalculations.isFulfillable === false}
+                    disabled={
+                      isCheckingOut ||
+                      loadingCheckoutPreview ||
+                      !cartCalculations.quotationReady ||
+                      Boolean(checkoutPreviewError) ||
+                      cartCalculations.isFulfillable === false
+                    }
                     className="w-full py-2.5 rounded-xl bg-[#075C3B] hover:bg-[#05482D] disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
                   >
                     {isCheckingOut ? (
@@ -2974,7 +2389,11 @@ function BuyerDashboardContent(props: any) {
                     ) : (
                       <>
                         <ShieldCheck className="w-4 h-4" />
-                        <span>Confirm Order (ETB {cartCalculations.total})</span>
+                        <span>
+                          {cartCalculations.total !== null
+                            ? `Confirm Order (ETB ${cartCalculations.total})`
+                            : 'Awaiting Quote...'}
+                        </span>
                       </>
                     )}
                   </button>
@@ -2987,309 +2406,21 @@ function BuyerDashboardContent(props: any) {
 
       {/* ─── MODAL: DELIVERY TRACKING ───────────────────────────────── */}
       {trackingOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
-              <div className="flex items-center gap-2">
-                <Truck className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />
-                <div>
-                  <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                    {trackingOrder.isIntercity ? 'Inter-City Freight Tracking' : 'Delivery Tracking'}
-                  </h3>
-                  <div className="text-[10px] text-gray-500 font-mono">
-                    Order #{trackingOrder.orderNumber} {trackingOrder.trackingNumber ? `• Waybill: ${trackingOrder.trackingNumber}` : ''}
-                  </div>
-                </div>
-              </div>
-              <button onClick={() => setTrackingOrder(null)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {(trackingOrder.deliveryId || trackingOrder.orderId || trackingOrder.shipmentOrderId) && (
-              <LiveTrackingMap
-                targetId={String(
-                  trackingOrder.deliveryId || trackingOrder.orderId || trackingOrder.shipmentOrderId
-                )}
-                heightClassName="h-64"
-                title="Real-Time Delivery Map & ETA"
-              />
-            )}
-
-            {/* Carrier / Vehicle Information */}
-            <div className="bg-[#F4F7F5] dark:bg-[#11241B] p-3.5 rounded-xl space-y-2 text-xs">
-              {trackingOrder.isIntercity && (trackingOrder.originCity || trackingOrder.destinationCity) && (
-                <div className="space-y-1 pb-2 border-b border-[#E5EDE7] dark:border-[#1A3528]">
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0]">
-                    <span>{trackingOrder.originCity || 'Origin'} → {trackingOrder.destinationCity || 'Destination'}</span>
-                    {trackingOrder.trackingNumber && <span className="font-mono">{trackingOrder.trackingNumber}</span>}
-                  </div>
-                  <div className="flex flex-wrap gap-3 text-[10px] text-[#68766C] dark:text-[#88A89A]">
-                    {trackingOrder.scheduledPickupDate && (
-                      <span>Pickup: {new Date(trackingOrder.scheduledPickupDate).toLocaleDateString()}</span>
-                    )}
-                    {trackingOrder.estimatedArrivalDate && (
-                      <span>ETA: {new Date(trackingOrder.estimatedArrivalDate).toLocaleDateString()}</span>
-                    )}
-                    {typeof trackingOrder.allocatedTransportCost === 'number' && (
-                      <span className="font-semibold text-[#075C3B] dark:text-[#34D399]">
-                        Allocated Freight: ETB {trackingOrder.allocatedTransportCost.toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-              {trackingOrder.isIntercity && Array.isArray(trackingOrder.pickups) && trackingOrder.pickups.length > 0 && (
-                <div className="space-y-1 pb-2 border-b border-[#E5EDE7] dark:border-[#1A3528]">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#517663] dark:text-[#88B8A0]">
-                    Farm-Gate Pickup Stops ({trackingOrder.pickups.length})
-                  </div>
-                  {trackingOrder.pickups.map((stop: any, sIdx: number) => (
-                    <div key={stop.id || sIdx} className="flex items-center justify-between text-[11px]">
-                      <span className="truncate pr-2">
-                        #{stop.pickupSequence || sIdx + 1} · {stop.pickupAddress || 'Producer Gate'}
-                      </span>
-                      <span className="text-[10px] font-bold text-[#075C3B] dark:text-[#34D399] shrink-0">
-                        {String(stop.status || 'PENDING').replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[#075C3B] dark:text-[#34D399]">
-                  {trackingOrder.isIntercity ? 'Assigned Inter-City Truck Worker' : 'Assigned Courier'}
-                </span>
-                {trackingOrder.worker?.deliveryProfile?.hasRefrigeration && (
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                    ❄️ Cold-Chain Active
-                  </span>
-                )}
-              </div>
-              <div className="text-[#1E2923] dark:text-white font-semibold">
-                {trackingOrder.isIntercity
-                  ? `${trackingOrder.worker?.fullName || 'Awaiting Assigned Truck Worker'} (${trackingOrder.worker?.deliveryProfile?.vehiclePlate || trackingOrder.worker?.deliveryProfile?.vehicleType?.replace(/_/g, ' ') || 'Commercial Truck'})`
-                  : `${trackingOrder.courier?.name} (${trackingOrder.courier?.vehicleType})`}
-              </div>
-              <div className="text-[#517663] dark:text-[#88B8A0] flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5" />
-                  <a
-                    href={`tel:${trackingOrder.isIntercity ? trackingOrder.worker?.phone : trackingOrder.courier?.phone}`}
-                    className="hover:underline font-bold text-emerald-600"
-                  >
-                    {trackingOrder.isIntercity ? trackingOrder.worker?.phone || '+251 91 100 0000' : trackingOrder.courier?.phone}
-                  </a>
-                </div>
-                {(trackingOrder.courier?.id || trackingOrder.worker?.id) && (
-                  <div className="flex items-center gap-2">
-                    <Link
-                      href={`/workers/${encodeURIComponent(trackingOrder.courier?.id || trackingOrder.worker?.id)}`}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] hover:underline"
-                    >
-                      <span>Driver Profile</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReportTarget({
-                          targetType: 'DELIVERY_WORKER',
-                          targetId: trackingOrder.courier?.id || trackingOrder.worker?.id,
-                          targetLabel: trackingOrder.courier?.name || trackingOrder.worker?.fullName || 'Assigned Driver',
-                          relatedOrderId: trackingOrder.orderId,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                    >
-                      <Flag className="w-3 h-3" />
-                      <span>Report</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Secure Delivery OTP Banner (For Intercity) */}
-            {trackingOrder.isIntercity && trackingOrder.deliveryOtp && (
-              <div className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 p-3.5 rounded-xl space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                    <KeyRound className="w-3.5 h-3.5 text-emerald-600" />
-                    Delivery Release PIN
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (trackingOrder.deliveryOtp) {
-                        navigator.clipboard.writeText(trackingOrder.deliveryOtp);
-                        setCopiedOtp(true);
-                        setTimeout(() => setCopiedOtp(false), 2000);
-                      }
-                    }}
-                    className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
-                  >
-                    {copiedOtp ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    {copiedOtp ? 'Copied' : 'Copy PIN'}
-                  </button>
-                </div>
-                <div className="text-2xl font-mono font-black tracking-widest text-[#075C3B] dark:text-[#34D399]">
-                  {trackingOrder.deliveryOtp}
-                </div>
-                <p className="text-[10px] text-[#517663] dark:text-[#88B8A0]">
-                  Provide this code to the driver upon gate unloading to confirm scale weight receipt.
-                </p>
-              </div>
-            )}
-
-            {/* Delivery Confirmation Snapshot (if already verified) */}
-            {trackingOrder.confirmation && (
-              <div className="p-3 bg-emerald-100/60 dark:bg-emerald-950/80 rounded-xl border border-emerald-300 text-xs space-y-1">
-                <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Cargo Received & Verified</span>
-                </div>
-                <div className="text-[11px] text-emerald-800 dark:text-emerald-300">
-                  Scale Net: {trackingOrder.confirmation.receivedQuantityKg} kg{' '}
-                  {trackingOrder.confirmation.shortageQuantityKg > 0 && (
-                    <span className="text-amber-700 font-bold">
-                      (Shortage: {trackingOrder.confirmation.shortageQuantityKg} kg)
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Timeline */}
-            <div className="space-y-3">
-              {trackingOrder.isIntercity ? (
-                trackingOrder.events?.length > 0 ? (
-                  trackingOrder.events.map((ev: any, idx: number) => (
-                    <div key={idx} className="flex items-start gap-3 text-xs">
-                      <div className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 mt-0.5 bg-emerald-600 text-white">
-                        ✓
-                      </div>
-                      <div>
-                        <div className="font-bold text-[#1E2923] dark:text-white">{ev.status?.replace(/_/g, ' ')}</div>
-                        {ev.notes && <div className="text-[11px] text-gray-500">{ev.notes}</div>}
-                        <div className="text-[10px] text-[#7A9988]">
-                          {new Date(ev.occurredAt).toLocaleTimeString()}
-                        </div>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-xs text-gray-500 italic">No milestone events logged yet.</div>
-                )
-              ) : (
-                trackingOrder.timeline?.map((step: any, idx: number) => (
-                  <div key={idx} className="flex items-start gap-3 text-xs">
-                    <div
-                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 mt-0.5 ${step.done
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-gray-200 text-gray-500 dark:bg-gray-800'
-                        }`}
-                    >
-                      ✓
-                    </div>
-                    <div>
-                      <div className="font-bold text-[#1E2923] dark:text-white">{step.title}</div>
-                      {step.time && (
-                        <div className="text-[10px] text-[#7A9988]">
-                          {new Date(step.time).toLocaleTimeString()}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {/* Logged Transit Incidents & Buyer Incident Reporting */}
-            {trackingOrder.isIntercity && trackingOrder.incidents?.length > 0 && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-xs space-y-1.5">
-                <div className="font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Reported Transit Incidents ({trackingOrder.incidents.length})</span>
-                </div>
-                {trackingOrder.incidents.map((inc: any, idx: number) => (
-                  <div key={inc.id || idx} className="text-[11px] text-rose-700 dark:text-rose-300">
-                    <strong>{inc.incidentType?.replace(/_/g, ' ') || 'Incident'}:</strong> {inc.description}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Verify scale weight button inside modal if intercity */}
-            {trackingOrder.isIntercity && !trackingOrder.confirmation && trackingOrder.orderStatus !== 'CANCELLED' && (
-              <div className="space-y-2">
-                <button
-                  onClick={() => {
-                    const orderMatch = orders.find((o) => o.id === trackingOrder.orderId);
-                    setTrackingOrder(null);
-                    openVerifyDeliveryModal(orderMatch || { id: trackingOrder.orderId, orderNumber: trackingOrder.orderNumber, deliveryOtp: trackingOrder.deliveryOtp });
-                  }}
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <Scale className="w-4 h-4" />
-                  <span>Confirm Offloading & Scale Weight</span>
-                </button>
-                {trackingOrder.shipmentOrderId && (
-                  !isIncidentOpen ? (
-                    <button
-                      type="button"
-                      onClick={() => setIsIncidentOpen(true)}
-                      className="w-full py-2 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 rounded-xl text-xs font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/30 cursor-pointer"
-                    >
-                      Report Transit / Cargo Incident
-                    </button>
-                  ) : (
-                    <form onSubmit={handleSubmitIncident} className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 space-y-2 text-xs">
-                      <select
-                        value={incidentForm.incidentType}
-                        onChange={(e) => setIncidentForm((f) => ({ ...f, incidentType: e.target.value }))}
-                        className="w-full p-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-[#07130D]"
-                      >
-                        <option value="DAMAGE">Cargo Damage</option>
-                        <option value="DELAY">Delay</option>
-                        <option value="TEMPERATURE_EXCURSION">Cold-Chain / Temperature Issue</option>
-                        <option value="SHORTAGE">Missing / Short Quantity</option>
-                        <option value="OTHER">Other Transit Issue</option>
-                      </select>
-                      <textarea
-                        rows={2}
-                        required
-                        value={incidentForm.description}
-                        onChange={(e) => setIncidentForm((f) => ({ ...f, description: e.target.value }))}
-                        placeholder="Describe what happened with this shipment..."
-                        className="w-full p-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-[#07130D]"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button type="button" onClick={() => setIsIncidentOpen(false)} className="px-3 py-1 border rounded-lg cursor-pointer">
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={isSubmittingIncident}
-                          className="px-3 py-1 bg-amber-600 text-white font-bold rounded-lg disabled:opacity-60 cursor-pointer"
-                        >
-                          {isSubmittingIncident ? 'Submitting...' : 'Submit Incident'}
-                        </button>
-                      </div>
-                    </form>
-                  )
-                )}
-              </div>
-            )}
-
-            <button
-              onClick={() => setTrackingOrder(null)}
-              className="w-full py-2 bg-[#075C3B] text-white rounded-xl text-xs font-bold cursor-pointer"
-            >
-              Close Tracking
-            </button>
-          </div>
-        </div>
+        <BuyerDeliveryTrackingModal
+          trackingOrder={trackingOrder}
+          orders={orders}
+          copiedOtp={copiedOtp}
+          setCopiedOtp={setCopiedOtp}
+          isIncidentOpen={isIncidentOpen}
+          setIsIncidentOpen={setIsIncidentOpen}
+          incidentForm={incidentForm}
+          setIncidentForm={setIncidentForm}
+          isSubmittingIncident={isSubmittingIncident}
+          onSubmitIncident={handleSubmitIncident}
+          onClose={() => setTrackingOrder(null)}
+          onOpenVerifyDeliveryModal={openVerifyDeliveryModal}
+          onReportTarget={(target) => setReportTarget(target)}
+        />
       )}
 
       {/* ─── MODAL: VERIFY DELIVERY & SCALE WEIGHT ─────────────────────── */}
@@ -3460,193 +2591,18 @@ function BuyerDashboardContent(props: any) {
 
       {/* ─── MODAL: ADD ADDRESS ────────────────────────────────────── */}
       {isAddressModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
-              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                {editingAddressId ? 'Edit Delivery Address' : 'Add Delivery Address'}
-              </h3>
-              <button onClick={() => setIsAddressModalOpen(false)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateAddress} className="space-y-3 text-xs">
-              {/* Automated Real GPS Address Card */}
-              <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-bold text-emerald-900 dark:text-emerald-300">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Real-World Drop-off Telemetry</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleDetectAddressLocation}
-                    disabled={isDetectingAddressGps}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    {isDetectingAddressGps ? (
-                      <>
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        <span>Detecting...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Navigation className="w-3 h-3" />
-                        <span>Auto-Detect Real GPS</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                {addressGpsStatus && (
-                  <p className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                    {addressGpsStatus}
-                  </p>
-                )}
-                <div className="flex items-center gap-2 text-[10px] text-gray-500 font-mono">
-                  <span>Lat: {addressForm.latitude.toFixed(4)}° N</span>
-                  <span>·</span>
-                  <span>Lon: {addressForm.longitude.toFixed(4)}° E</span>
-                  <span className="text-emerald-600 font-semibold">(Turn-by-turn courier precision)</span>
-                </div>
-                <LocationMap
-                  center={{ latitude: addressForm.latitude, longitude: addressForm.longitude }}
-                  zoom={14}
-                  heightClassName="h-44"
-                  searchPlaceholder="Search neighborhood, subcity, or landmark..."
-                  onSearchPlaceSelect={(place) => {
-                    setAddressForm((prev) => ({
-                      ...prev,
-                      latitude: place.latitude,
-                      longitude: place.longitude,
-                      city: prev.city.trim() ? prev.city : (place.region || prev.city),
-                      streetAddress: prev.streetAddress.trim() ? prev.streetAddress : place.label,
-                    }));
-                    setAddressGpsStatus(`Pin selected: ${place.label}`);
-                  }}
-                  onMapClick={(coords) => {
-                    setAddressForm((prev) => ({
-                      ...prev,
-                      latitude: coords.latitude,
-                      longitude: coords.longitude,
-                    }));
-                    setAddressGpsStatus('Resolving selected map address...');
-                    locationApi
-                      .reverseGeocode(coords.latitude, coords.longitude)
-                      .then((rev) => {
-                        setAddressGpsStatus(`Pin set: ${rev.label}`);
-                        setAddressForm((prev) => ({
-                          ...prev,
-                          city: rev.city || prev.city,
-                          subcity: rev.subcity || prev.subcity,
-                          streetAddress: prev.streetAddress.trim()
-                            ? prev.streetAddress
-                            : rev.streetAddress || rev.label,
-                        }));
-                      })
-                      .catch(() => {
-                        setAddressGpsStatus('Map pin adjusted.');
-                      });
-                  }}
-                  caption="Tap map to refine drop-off gate pin"
-                >
-                  <CustomerLocationMarker
-                    latitude={addressForm.latitude}
-                    longitude={addressForm.longitude}
-                    addressLabel={addressForm.streetAddress || addressForm.label || 'Delivery Pin'}
-                  />
-                </LocationMap>
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#517663] mb-1">Label</label>
-                <input
-                  type="text"
-                  required
-                  value={addressForm.label}
-                  onChange={(e) => setAddressForm({ ...addressForm, label: e.target.value })}
-                  placeholder="e.g. Home, Office, Farm Gate"
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#517663] mb-1">Street Address</label>
-                <input
-                  type="text"
-                  required
-                  value={addressForm.streetAddress}
-                  onChange={(e) => setAddressForm({ ...addressForm, streetAddress: e.target.value })}
-                  placeholder="e.g. Bole Subcity, Woreda 03, House 412"
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-bold text-[#517663] mb-1">City</label>
-                  <input
-                    type="text"
-                    required
-                    value={addressForm.city}
-                    onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
-                    className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#517663] mb-1">Subcity (Optional)</label>
-                  <input
-                    type="text"
-                    value={addressForm.subcity}
-                    onChange={(e) => setAddressForm({ ...addressForm, subcity: e.target.value })}
-                    placeholder="Bole, Kirkos, Yeka"
-                    className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#517663] mb-1">Delivery Notes (Optional)</label>
-                <textarea
-                  rows={2}
-                  value={addressForm.deliveryNotes}
-                  onChange={(e) => setAddressForm({ ...addressForm, deliveryNotes: e.target.value })}
-                  placeholder="Gate color, landmark, or courier contact instruction"
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="defCheck"
-                  checked={addressForm.isDefault}
-                  onChange={(e) => setAddressForm({ ...addressForm, isDefault: e.target.checked })}
-                  className="w-4 h-4 accent-[#075C3B]"
-                />
-                <label htmlFor="defCheck" className="text-xs font-semibold cursor-pointer">
-                  Set as default delivery address
-                </label>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3">
-                <button
-                  type="button"
-                  onClick={() => setIsAddressModalOpen(false)}
-                  className="px-4 py-2 border rounded-xl text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#075C3B] hover:bg-[#05482D] text-white rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Save Address
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <BuyerAddAddressModal
+          open={isAddressModalOpen}
+          editingAddressId={editingAddressId}
+          addressForm={addressForm}
+          setAddressForm={setAddressForm}
+          isDetectingAddressGps={isDetectingAddressGps}
+          addressGpsStatus={addressGpsStatus}
+          setAddressGpsStatus={setAddressGpsStatus}
+          onDetectAddressLocation={handleDetectAddressLocation}
+          onCreateAddress={handleCreateAddress}
+          onClose={() => setIsAddressModalOpen(false)}
+        />
       )}
 
       {/* ─── MODAL: SUPPORT & ISSUES ───────────────────────────────── */}

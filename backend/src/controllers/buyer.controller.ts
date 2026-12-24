@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { AuthPayload } from '../middleware/requireAuth.js';
+import { AuthenticationError } from '../utils/errors.js';
 import {
   getBuyerDashboardOverview,
   getPublicMarketplaceOverview,
@@ -38,9 +39,12 @@ function parseOptionalCoord(raw: unknown): number | undefined {
 }
 
 function getBuyerContext(req: Request) {
+  if (!req.auth?.sub) {
+    throw new AuthenticationError('Authentication required.');
+  }
   return {
-    userId: req.auth?.sub || 'default-buyer',
-    role: req.auth?.role || 'BUYER',
+    userId: req.auth.sub,
+    role: req.auth.role,
   };
 }
 
@@ -103,10 +107,11 @@ export async function handleGetNearbyFarmers(req: Request, res: Response, next: 
 // ─── Browse Products ──────────────────────────────────────────
 export async function handleSearchProducts(req: Request, res: Response, next: NextFunction) {
   try {
-    const { search, category, sortBy, minPrice, maxPrice, lat, lng, limit } = req.query;
+    const { search, category, sortBy, minPrice, maxPrice, lat, lng, page, limit } = req.query;
 
     const userLat = parseOptionalCoord(lat) ?? 9.0125;
     const userLng = parseOptionalCoord(lng) ?? 38.7636;
+    const parsedPage = page ? parseInt(String(page), 10) : undefined;
     const parsedLimit = limit ? parseInt(String(limit), 10) : undefined;
 
     const options: {
@@ -117,6 +122,7 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
       userLng?: number;
       minPrice?: number;
       maxPrice?: number;
+      page?: number;
       limit?: number;
     } = {
       userLat,
@@ -132,13 +138,24 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
     if (maxPrice !== undefined && Number.isFinite(parseFloat(String(maxPrice)))) {
       options.maxPrice = parseFloat(String(maxPrice));
     }
+    if (parsedPage !== undefined && Number.isFinite(parsedPage) && parsedPage > 0) {
+      options.page = parsedPage;
+    }
     if (parsedLimit !== undefined && Number.isFinite(parsedLimit) && parsedLimit > 0) {
       options.limit = Math.min(parsedLimit, 100);
     }
 
     const data = await searchProducts(options);
 
-    return res.json({ success: true, count: data.length, data });
+    return res.json({
+      success: true,
+      count: data.length,
+      pagination: {
+        page: options.page || 1,
+        limit: options.limit || data.length,
+      },
+      data,
+    });
   } catch (err: any) {
     return next(err);
   }
@@ -340,10 +357,21 @@ export async function handleCreateOrder(req: Request, res: Response, next: NextF
 export async function handleGetOrders(req: Request, res: Response, next: NextFunction) {
   try {
     const ctx = getBuyerContext(req);
-    const { status } = req.query;
+    const { status, page, limit } = req.query;
+    const parsedPage = page ? parseInt(String(page), 10) : undefined;
+    const parsedLimit = limit ? parseInt(String(limit), 10) : undefined;
 
-    const orders = await getBuyerOrders(ctx, { status: typeof status === 'string' ? status : undefined });
-    return res.json({ success: true, count: orders.length, data: orders });
+    const orders = await getBuyerOrders(ctx, {
+      status: typeof status === 'string' ? status : undefined,
+      ...(parsedPage && Number.isFinite(parsedPage) && parsedPage > 0 ? { page: parsedPage } : {}),
+      ...(parsedLimit && Number.isFinite(parsedLimit) && parsedLimit > 0 ? { limit: Math.min(parsedLimit, 100) } : {}),
+    });
+    return res.json({
+      success: true,
+      count: orders.length,
+      pagination: { page: parsedPage || 1, limit: parsedLimit || 50 },
+      data: orders,
+    });
   } catch (err: any) {
     return next(err);
   }

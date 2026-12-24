@@ -18,7 +18,8 @@ import {
   createSession,
   type RegisterInput,
 } from "../services/auth.service.js";
-import { requireAuth as _unusedRequireAuth, getJwtSecret } from "../middleware/requireAuth.js";
+import { getJwtSecret } from "../middleware/requireAuth.js";
+import { getCleanEnv } from "../config/env.js";
 import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
 import { replaceCloudinaryAsset, deleteFromCloudinary, validateFileBuffer } from "../services/cloudinary.service.js";
@@ -28,10 +29,13 @@ export const REFRESH_COOKIE_NAME = "agrimarket_refresh";
 
 function clearAuthCookies(res: Response, req?: Request) {
   const secureCookie = resolveCookieSecurity(req);
+  const sameSiteMode: "none" | "lax" = getCleanEnv(process.env.COOKIE_ONLY_WEB_AUTH) === "true"
+    ? "lax"
+    : (secureCookie ? "none" : "lax");
   const baseClearOpts = {
     httpOnly: true,
     secure: secureCookie,
-    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    sameSite: sameSiteMode,
     path: "/",
   };
   res.clearCookie(REFRESH_COOKIE_NAME, baseClearOpts);
@@ -49,7 +53,7 @@ export function resolveCookieSecurity(req?: Request): boolean {
     const host = String(req.headers.host || "");
     if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) return false;
   }
-  const frontendUrl = (process.env.FRONTEND_URL || "").trim().toLowerCase();
+  const frontendUrl = getCleanEnv(process.env.FRONTEND_URL).toLowerCase();
   if (frontendUrl.startsWith("http://localhost") || frontendUrl.startsWith("http://127.0.0.1")) {
     return false;
   }
@@ -58,10 +62,13 @@ export function resolveCookieSecurity(req?: Request): boolean {
 
 export function getRefreshCookieOptions(expires?: Date, persistent = Boolean(expires), req?: Request) {
   const secureCookie = resolveCookieSecurity(req);
+  const sameSiteMode: "none" | "lax" = isCookieOnlyWebAuth()
+    ? "lax"
+    : (secureCookie ? "none" : "lax");
   return {
     httpOnly: true,
     secure: secureCookie,
-    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    sameSite: sameSiteMode,
     path: "/",
     ...(persistent ? (expires ? { expires } : { maxAge: 7 * 24 * 60 * 60 * 1000 }) : {}),
   };
@@ -72,10 +79,13 @@ export function getRefreshCookieOptions(expires?: Date, persistent = Boolean(exp
  */
 export function getAccessCookieOptions(expires?: Date, req?: Request) {
   const secureCookie = resolveCookieSecurity(req);
+  const sameSiteMode: "none" | "lax" = isCookieOnlyWebAuth()
+    ? "lax"
+    : (secureCookie ? "none" : "lax");
   return {
     httpOnly: true,
     secure: secureCookie,
-    sameSite: (secureCookie ? "none" : "lax") as "none" | "lax",
+    sameSite: sameSiteMode,
     path: "/",
     ...(expires ? { expires } : { maxAge: 15 * 60 * 1000 }), // 15 minutes
   };
@@ -95,6 +105,22 @@ function extractRequestMeta(req: Request) {
 
 function isMobileClient(req: Request): boolean {
   return String(req.headers["x-client-platform"] || "").toLowerCase() === "mobile";
+}
+
+function isCookieOnlyWebAuth(): boolean {
+  return getCleanEnv(process.env.COOKIE_ONLY_WEB_AUTH) === "true";
+}
+
+function buildAuthTokenPayload(
+  req: Request,
+  result: { accessToken?: string | null; refreshToken?: string | null }
+): Record<string, string> {
+  const mobile = isMobileClient(req);
+  const exposeAccessTokenInBody = mobile || !isCookieOnlyWebAuth();
+  return {
+    ...(exposeAccessTokenInBody && result.accessToken ? { accessToken: result.accessToken } : {}),
+    ...(mobile && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+  };
 }
 
 /**
@@ -171,9 +197,7 @@ export async function handleRegister(req: Request, res: Response, next: NextFunc
         requiresVerification: result.requiresVerification,
         verificationChannel: result.verificationChannel,
         recipient: result.recipient,
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         user: result.user,
       },
     });
@@ -249,9 +273,7 @@ export async function handleLogin(req: Request, res: Response, next: NextFunctio
       success: true,
       message: "Login successful.",
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: Boolean(rememberMe),
         user: result.user,
       },
@@ -313,9 +335,7 @@ export async function handleRefreshToken(req: Request, res: Response, next: Next
     return res.status(200).json({
       success: true,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: result.isPersistent,
         user: result.user,
       },
@@ -419,9 +439,7 @@ export async function handleVerifyOTP(req: Request, res: Response, next: NextFun
       success: true,
       message: result.message,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
         user: result.user,
       },
@@ -547,16 +565,21 @@ export async function handleVerifyResetCode(req: Request, res: Response, next: N
  */
 export async function handleResetPassword(req: Request, res: Response, next: NextFunction) {
   try {
-    const { identifier, code, newPassword } = req.body;
+    const { identifier, code, resetToken, newPassword } = req.body;
 
-    if (!identifier || !code || !newPassword) {
+    if (!identifier || (!code && !resetToken) || !newPassword) {
       return res.status(400).json({
         success: false,
-        error: { message: "Identifier, verification code, and new password are required." },
+        error: { message: "Identifier, verification code or reset token, and new password are required." },
       });
     }
 
-    const result = await resetPasswordWithCode(identifier.trim(), code.trim(), newPassword);
+    const result = await resetPasswordWithCode(
+      identifier.trim(),
+      typeof code === "string" ? code.trim() : "",
+      newPassword,
+      typeof resetToken === "string" ? resetToken.trim() : undefined
+    );
 
     // Clear session cookies since all sessions are revoked on password change
     clearAuthCookies(res, req);
@@ -650,9 +673,7 @@ export async function handleGoogleAuth(req: Request, res: Response, next: NextFu
       message: result.isNewUser ? "Welcome to AgriMarket! Account created with Google." : "Signed in with Google successfully.",
       isNewUser: result.isNewUser,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
         user: result.user,
         redirectUrl,
@@ -722,9 +743,7 @@ export async function handleGoogleLink(req: Request, res: Response, next: NextFu
       success: true,
       message: result.message,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
         user: result.user,
         redirectUrl: result.user.onboardingStatus === "COMPLETED" ? "/dashboard" : "/onboarding/select-role",
@@ -1023,9 +1042,7 @@ export async function handleChangePassword(req: Request, res: Response, next: Ne
       success: true,
       message: result.message,
       data: {
-        accessToken: result.accessToken,
-        token: result.accessToken,
-        ...(isMobileClient(req) && result.refreshToken ? { refreshToken: result.refreshToken } : {}),
+        ...buildAuthTokenPayload(req, result),
         rememberMe: true,
       },
     });
@@ -1124,6 +1141,79 @@ export async function handleUpdatePreferences(req: Request, res: Response, next:
         },
       });
     }
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/auth/push-token
+ * Registers or refreshes an Expo push notification token for the authenticated user.
+ */
+export async function handleRegisterPushToken(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: "Authentication required." } });
+    }
+    const { token, platform } = req.body || {};
+    const cleanToken = typeof token === "string" ? token.trim() : "";
+    if (!cleanToken || cleanToken.length < 16 || cleanToken.length > 256) {
+      return res.status(400).json({
+        success: false,
+        error: { field: "token", message: "Valid push notification token is required." },
+      });
+    }
+    const cleanPlatform =
+      typeof platform === "string" && ["ios", "android", "web"].includes(platform.trim().toLowerCase())
+        ? platform.trim().toLowerCase()
+        : "android";
+
+    const saved = await prisma.devicePushToken.upsert({
+      where: { token: cleanToken },
+      create: {
+        userId,
+        token: cleanToken,
+        platform: cleanPlatform,
+        isActive: true,
+        lastSeenAt: new Date(),
+      },
+      update: {
+        userId,
+        platform: cleanPlatform,
+        isActive: true,
+        lastSeenAt: new Date(),
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: { id: saved.id, platform: saved.platform, isActive: saved.isActive },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * DELETE /api/auth/push-token
+ * Deactivates the device's Expo push token on sign-out.
+ */
+export async function handleUnregisterPushToken(req: Request, res: Response, next: NextFunction) {
+  try {
+    const userId = req.auth?.sub;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: "Authentication required." } });
+    }
+    const rawToken = req.body?.token || req.query?.token;
+    const cleanToken = typeof rawToken === "string" ? rawToken.trim() : "";
+    if (cleanToken) {
+      await prisma.devicePushToken.updateMany({
+        where: { userId, token: cleanToken },
+        data: { isActive: false },
+      });
+    }
+    return res.status(200).json({ success: true });
+  } catch (error) {
     return next(error);
   }
 }

@@ -92,14 +92,25 @@ export const messageApi = {
     return apiFetch<ConversationSummary[]>('/api/messages/conversations');
   },
 
-  getConversationMessages(conversationId: string): Promise<ConversationDetail> {
-    return apiFetch<ConversationDetail>(`/api/messages/conversations/${encodeURIComponent(conversationId)}`);
+  getConversationMessages(
+    conversationId: string,
+    params?: { before?: string; after?: string; limit?: number }
+  ): Promise<ConversationDetail> {
+    const q = new URLSearchParams();
+    if (params?.before) q.set('before', params.before);
+    if (params?.after) q.set('after', params.after);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    return apiFetch<ConversationDetail>(`/api/messages/conversations/${encodeURIComponent(conversationId)}${qs}`);
   },
 
-  sendMessage(conversationId: string, content: string): Promise<ChatMessageItem> {
+  sendMessage(conversationId: string, content: string, clientMessageId?: string): Promise<ChatMessageItem> {
     return apiFetch<ChatMessageItem>(`/api/messages/conversations/${encodeURIComponent(conversationId)}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({
+        content,
+        ...(clientMessageId ? { clientMessageId } : {}),
+      }),
     });
   },
 

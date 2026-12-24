@@ -69,6 +69,7 @@ export const buyerApi = {
     maxPrice?: number;
     lat?: number;
     lng?: number;
+    page?: number;
     limit?: number;
   }) => {
     const q = new URLSearchParams();
@@ -79,6 +80,7 @@ export const buyerApi = {
     if (params?.maxPrice !== undefined) q.set('maxPrice', String(params.maxPrice));
     if (params?.lat !== undefined) q.set('lat', String(params.lat));
     if (params?.lng !== undefined) q.set('lng', String(params.lng));
+    if (params?.page !== undefined) q.set('page', String(params.page));
     if (params?.limit !== undefined) q.set('limit', String(params.limit));
     const qs = q.toString() ? `?${q.toString()}` : '';
     return apiFetch<any>(`/api/buyer/products${qs}`);
@@ -125,9 +127,13 @@ export const buyerApi = {
       body: JSON.stringify(data),
     }),
 
-  getOrders: (status?: string) => {
-    const q = status ? `?status=${encodeURIComponent(status)}` : '';
-    return apiFetch<any>(`/api/buyer/orders${q}`);
+  getOrders: (status?: string, options?: { page?: number; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (status) q.set('status', status);
+    if (options?.page !== undefined) q.set('page', String(options.page));
+    if (options?.limit !== undefined) q.set('limit', String(options.limit));
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    return apiFetch<any>(`/api/buyer/orders${qs}`);
   },
 
   getOrderDetails: (orderId: string) =>

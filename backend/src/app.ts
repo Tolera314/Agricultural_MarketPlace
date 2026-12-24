@@ -1,7 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import cors from 'cors';
 import helmetImport from 'helmet';
-import './config/env.js';
+import { getBackendUrl, getCleanEnv, getFrontendUrl } from './config/env.js';
 
 import authRouter from './routes/auth.routes.js';
 import workerRouter from './routes/worker.routes.js';
@@ -27,8 +29,11 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { apiRateLimiter, paymentRateLimiter } from './middleware/rateLimiter.js';
 import { getJwtSecret } from './middleware/requireAuth.js';
 import prisma from './config/prisma.js';
+import cacheService from './config/redis.js';
 import { getPlatformSettings } from './services/governance.service.js';
 import { ForbiddenError } from './utils/errors.js';
+import { getSocketHealthStatus } from './socket.js';
+import { requestCorrelationMiddleware } from './utils/logger.js';
 
 // helmet 8.x ships dual ESM/CJS typings; ts-node's resolver types the default
 // import as the module namespace, so narrow it to the callable middleware form.
@@ -51,10 +56,10 @@ app.use(
 );
 
 // Security and CORS middleware: Dynamically resolve allowed origins from FRONTEND_URL and environment
-const configuredFrontend = process.env.FRONTEND_URL?.trim().replace(/\/+$/, '');
-const extraAllowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+const configuredFrontend = getCleanEnv(process.env.FRONTEND_URL).replace(/\/+$/, '');
+const extraAllowedOrigins = getCleanEnv(process.env.ALLOWED_ORIGINS)
   .split(',')
-  .map((o) => o.trim().replace(/\/+$/, ''))
+  .map((o) => getCleanEnv(o).replace(/\/+$/, ''))
   .filter(Boolean);
 
 const isDevelopment = process.env.NODE_ENV !== 'production';
@@ -85,12 +90,28 @@ app.use(
         }
       }
 
-      // Allow exact matching domain / subdomains of configured FRONTEND_URL
+      // Allow exact matching host configured in FRONTEND_URL or explicit CORS_ALLOWED_ORIGINS (never wildcard subdomains)
+      const explicitHosts = new Set<string>();
       if (configuredFrontend && configuredFrontend.startsWith('https://')) {
         try {
-          const configuredHost = new URL(configuredFrontend).hostname;
+          explicitHosts.add(new URL(configuredFrontend).hostname);
+        } catch {
+          // ignore parsing error
+        }
+      }
+      for (const rawOrigin of [process.env.FRONTEND_URLS, process.env.CORS_ALLOWED_ORIGINS].filter(Boolean).join(',').split(',')) {
+        const cleaned = rawOrigin.trim();
+        if (!cleaned) continue;
+        try {
+          explicitHosts.add(new URL(cleaned).hostname);
+        } catch {
+          // ignore invalid URL
+        }
+      }
+      if (explicitHosts.size > 0) {
+        try {
           const incomingHost = new URL(normalizedOrigin).hostname;
-          if (incomingHost === configuredHost || incomingHost.endsWith('.' + configuredHost)) {
+          if (explicitHosts.has(incomingHost)) {
             return callback(null, true);
           }
         } catch {
@@ -104,23 +125,48 @@ app.use(
   })
 );
 
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.vary('Origin');
+  next();
+});
+
 app.use(cookieParser());
 
 // Configure Content-Security-Policy dynamically based on environment
 app.use((req: Request, res: Response, next: NextFunction) => {
-  const frontendOrigin = process.env.FRONTEND_URL ? process.env.FRONTEND_URL.trim().replace(/\/+$/, '') : '';
-  const backendOrigin = process.env.BACKEND_URL ? process.env.BACKEND_URL.trim().replace(/\/+$/, '') : '';
+  const frontendOrigin = getFrontendUrl();
+  const backendOrigin = getBackendUrl();
   const devOrigins = isDevelopment ? 'http://localhost:3000 http://localhost:5000 ws://localhost:3000 ws://localhost:5000' : '';
 
-  const connectSources = ["'self'", frontendOrigin, backendOrigin, devOrigins, 'https:', 'wss:'].filter(Boolean).join(' ');
-  const defaultSources = ["'self'", frontendOrigin, backendOrigin, devOrigins, 'https:'].filter(Boolean).join(' ');
+  const backendWsOrigin = backendOrigin ? backendOrigin.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:') : '';
+  const connectSources = [
+    "'self'",
+    frontendOrigin,
+    backendOrigin,
+    backendWsOrigin,
+    devOrigins,
+    'https://api.chapa.co',
+    'https://checkout.chapa.co',
+    'https://accounts.google.com',
+    'https://res.cloudinary.com',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const imgSources = ["'self'", 'data:', 'blob:', 'https://res.cloudinary.com', 'https://*.googleusercontent.com'].join(' ');
 
   res.setHeader(
     'Content-Security-Policy',
-    `default-src ${defaultSources}; connect-src ${connectSources}; img-src 'self' data: blob: https:;`
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; connect-src ${connectSources}; img-src ${imgSources};`
   );
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  }
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
   next();
 });
 
@@ -133,6 +179,7 @@ app.use(
   })
 );
 app.use(express.urlencoded({ extended: true }));
+app.use(requestCorrelationMiddleware);
 
 // Root endpoint: Prevents "Cannot GET /" 404
 app.get('/', (req: Request, res: Response) => {
@@ -162,9 +209,113 @@ app.get('/.well-known/appspecific/com.chrome.devtools.json', (req: Request, res:
   res.status(200).json({});
 });
 
-// Health check endpoint
-app.get('/health', (req: Request, res: Response) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+// Liveness probe (fast process health)
+app.get('/health', (_req: Request, res: Response) => {
+  res.json({
+    status: 'ok',
+    service: 'agrimarket-backend',
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Readiness probe (PostgreSQL connectivity, Redis status, Socket.IO adapter state)
+app.get('/health/ready', async (_req: Request, res: Response) => {
+  const startedAt = Date.now();
+  let dbReady = false;
+  let dbLatencyMs: number | null = null;
+  let dbError: string | undefined;
+
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    dbReady = true;
+    dbLatencyMs = Date.now() - startedAt;
+  } catch (err: any) {
+    dbError = err?.message || 'Database probe failed';
+  }
+
+  const redisStatus = await cacheService.ping().catch(() => ({
+    available: false,
+    provider: 'memory_fallback' as const,
+  }));
+  const socketStatus = getSocketHealthStatus();
+  const notificationsConfigured = {
+    emailProvider: Boolean(getCleanEnv(process.env.BREVO_API_KEY) && getCleanEnv(process.env.BREVO_SENDER_EMAIL))
+      ? 'brevo_configured'
+      : 'unconfigured',
+    smsProvider: Boolean(getCleanEnv(process.env.GEEZ_SMS_TOKEN) || getCleanEnv(process.env.ETHIO_TELECOM_SMS_API_KEY))
+      ? 'sms_configured'
+      : 'unconfigured',
+  };
+
+  const statusCode = dbReady ? 200 : 503;
+  return res.status(statusCode).json({
+    status: dbReady ? 'ready' : 'degraded',
+    timestamp: new Date().toISOString(),
+    checks: {
+      database: {
+        ready: dbReady,
+        latencyMs: dbLatencyMs,
+        ...(dbError ? { error: dbError } : {}),
+      },
+      cache: redisStatus,
+      socket: socketStatus,
+      notifications: notificationsConfigured,
+    },
+  });
+});
+
+// Public platform support/dispatch hotline config (avoids hardcoded phone strings in web/mobile clients)
+app.get('/api/public/support-config', async (_req: Request, res: Response) => {
+  try {
+    const settings = await getPlatformSettings();
+    return res.json({
+      success: true,
+      data: {
+        supportContact: settings.platform.supportContact,
+        supportEmail: settings.platform.supportEmail,
+        dispatchHotlineShort: process.env.DISPATCH_HOTLINE_SHORT || '8899',
+      },
+    });
+  } catch {
+    return res.json({
+      success: true,
+      data: {
+        supportContact: '+251 911 22 33 44',
+        supportEmail: 'support@agrimarket.et',
+        dispatchHotlineShort: process.env.DISPATCH_HOTLINE_SHORT || '8899',
+      },
+    });
+  }
+});
+
+// OpenAPI 3.0.3 Contract Specification Discovery
+app.get('/api/docs/openapi.yaml', (_req: Request, res: Response) => {
+  const candidates = [
+    path.resolve(process.cwd(), '../docs/contracts/openapi.yaml'),
+    path.resolve(process.cwd(), 'docs/contracts/openapi.yaml'),
+  ];
+  const specPath = candidates.find((p) => fs.existsSync(p));
+  if (!specPath) {
+    return res.status(404).json({
+      success: false,
+      error: { message: 'OpenAPI specification file not found.' },
+    });
+  }
+  res.setHeader('Content-Type', 'application/yaml; charset=utf-8');
+  return res.sendFile(specPath);
+});
+
+app.get('/api/docs', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    data: {
+      title: 'AgriMarket Ethiopia API',
+      openapiVersion: '3.0.3',
+      specUrl: '/api/docs/openapi.yaml',
+      socketEventsDoc: 'docs/contracts/socket-events.ts',
+    },
+  });
 });
 
 // SuperAdmin Maintenance Mode Enforcement (blocks operational endpoints except auth/admin/superadmin/webhooks)
@@ -175,6 +326,7 @@ app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
       p.startsWith('/auth') ||
       p.startsWith('/admin') ||
       p.startsWith('/superadmin') ||
+      p.startsWith('/public/') ||
       p.startsWith('/payment/chapa/webhook') ||
       p === '/payment/webhook' ||
       p.startsWith('/v1/')

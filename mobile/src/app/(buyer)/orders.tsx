@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as ExpoLinking from 'expo-linking';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { buyerApi } from '../../services/buyerApi';
@@ -37,6 +38,20 @@ export default function BuyerOrdersScreen() {
     'Failed to load orders.'
   );
   const items = data ?? [];
+
+  const reloadOnFocusRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!reloadOnFocusRef.current) {
+        reloadOnFocusRef.current = true;
+        return;
+      }
+      if (isAuthenticated) {
+        reload();
+      }
+    }, [isAuthenticated, reload])
+  );
 
   useEffect(() => {
     if (!isAuthenticated || !isValidChapaTxRef(txRefParam)) return;
@@ -83,7 +98,8 @@ export default function BuyerOrdersScreen() {
   const payNow = async (o: Order) => {
     setPaying(o.id);
     try {
-      const res = await buyerApi.initializeChapa(o.id);
+      const returnUrl = ExpoLinking.createURL('/(buyer)/orders');
+      const res = await buyerApi.initializeChapa(o.id, returnUrl);
       const d = unwrapResponse<ChapaInitResponse>(res);
       const url = d?.checkoutUrl || d?.paymentUrl || d?.url;
       if (url) {
