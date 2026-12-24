@@ -25,7 +25,7 @@ frontend/out/
 frontend/build/
 
 # Backend Build & Output
-backend/dist/
+# backend/dist/ intentionally tracked for Render deployment
 backend/build/
 *.tsbuildinfo
 next-env.d.ts

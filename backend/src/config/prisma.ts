@@ -1,7 +1,22 @@
-import { PrismaClient } from '@prisma/client';
+import prismaPackage from '@prisma/client';
+import type { PrismaClient as PrismaClientType } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import './env.js';
+
+type PrismaClientConstructor = new (options: {
+  adapter: PrismaPg;
+  transactionOptions: {
+    maxWait: number;
+    timeout: number;
+  };
+  log: ('query' | 'info' | 'warn' | 'error')[];
+}) => PrismaClientType;
+
+const packageExports = prismaPackage as typeof prismaPackage & {
+  PrismaClient: PrismaClientConstructor;
+};
+const PrismaClient = packageExports.PrismaClient;
 
 const connectionString = process.env.DATABASE_URL;
 const statementTimeoutMs = Math.max(5000, Number(process.env.PG_STATEMENT_TIMEOUT_MS || 25000));
