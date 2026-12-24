@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import { DeliveryStatusUpdateExtra, workerApi } from '../../../services/workerApi';
 import { locationApi } from '../../../services/locationApi';
@@ -21,11 +22,30 @@ const NEXT: Record<string, { status: string; label: string }[]> = {
   EN_ROUTE: [{ status: 'DELIVERED', label: 'Mark Delivered' }],
 };
 
+const INCIDENT_REASONS = [
+  { code: 'FARMER_UNAVAILABLE', label: 'Farmer unavailable at pickup' },
+  { code: 'BUYER_UNAVAILABLE', label: 'Buyer unreachable' },
+  { code: 'ADDRESS_INACCESSIBLE', label: 'Address inaccessible' },
+  { code: 'QUANTITY_MISMATCH', label: 'Quantity mismatch' },
+  { code: 'DAMAGED_GOODS', label: 'Produce damaged' },
+  { code: 'VEHICLE_BREAKDOWN', label: 'Vehicle breakdown' },
+  { code: 'BUYER_REFUSED', label: 'Buyer refused delivery' },
+  { code: 'OTHER', label: 'Other' },
+];
+
 export default function DeliveryDetailScreen() {
   const theme = useThemeColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [busy, setBusy] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [proofPhoto, setProofPhoto] = useState<{ uri: string; name: string; type: string } | null>(null);
+  const [proofBusy, setProofBusy] = useState(false);
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [incidentReason, setIncidentReason] = useState(INCIDENT_REASONS[0].code);
+  const [incidentDesc, setIncidentDesc] = useState('');
+  const [incidentPhoto, setIncidentPhoto] = useState<{ uri: string; name: string; type: string } | null>(null);
+  const [incidentTerminate, setIncidentTerminate] = useState(false);
+  const [incidentBusy, setIncidentBusy] = useState(false);
 
   const fetchJob = useCallback(async (): Promise<DeliveryJob | null> => {
     const res = await workerApi.deliveries();
@@ -72,6 +92,62 @@ export default function DeliveryDetailScreen() {
     }
   };
 
+  const pickImage = async (setter: (v: { uri: string; name: string; type: string } | null) => void) => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Permission needed', 'Allow photo access to attach evidence.');
+      return;
+    }
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+      allowsEditing: true,
+      aspect: [4, 3],
+    });
+    if (!res.canceled && res.assets[0]) {
+      const a = res.assets[0];
+      setter({ uri: a.uri, name: a.fileName || 'proof.jpg', type: a.mimeType || 'image/jpeg' });
+    }
+  };
+
+  const uploadProof = async (photo: { uri: string; name: string; type: string }, otp?: string) => {
+    const up = await workerApi.uploadProof(job.id, photo.uri, photo.name, photo.type, otp);
+    const d = unwrapResponse<{ secureUrl?: string; url?: string }>(up);
+    return d?.secureUrl || d?.url || null;
+  };
+
+  const submitIncident = async () => {
+    if (!incidentDesc.trim()) {
+      Alert.alert('Description required', 'Describe what happened during this delivery.');
+      return;
+    }
+    setIncidentBusy(true);
+    try {
+      const coords = await captureCoords();
+      let evidenceUrl: string | undefined;
+      if (incidentPhoto) {
+        evidenceUrl = (await uploadProof(incidentPhoto)) || undefined;
+      }
+      await workerApi.reportIncident(job.id, {
+        reasonCode: incidentReason,
+        description: incidentDesc.trim(),
+        ...(evidenceUrl ? { evidenceUrl } : {}),
+        ...(coords.latitude != null ? { latitude: coords.latitude, longitude: coords.longitude } : {}),
+        terminateJob: incidentTerminate,
+      });
+      setIncidentOpen(false);
+      setIncidentDesc('');
+      setIncidentPhoto(null);
+      setIncidentTerminate(false);
+      Alert.alert('Incident reported', 'Your report has been logged for operations review.');
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Report failed', getErrorMessage(e, 'Could not submit incident report.'));
+    } finally {
+      setIncidentBusy(false);
+    }
+  };
+
   const setStatus = (s: string, label: string) => {
     if (s === 'DELIVERED' && !otpCode.trim()) {
       Alert.alert('Delivery code required', 'Enter the delivery verification code provided by the buyer.');
@@ -85,14 +161,22 @@ export default function DeliveryDetailScreen() {
           setBusy(true);
           try {
             const coords = await captureCoords();
+            let proofUrl: string | undefined;
+            if (s === 'DELIVERED' && proofPhoto) {
+              setProofBusy(true);
+              proofUrl = (await uploadProof(proofPhoto, otpCode.trim())) || undefined;
+              setProofBusy(false);
+            }
             const extra: DeliveryStatusUpdateExtra = {
               ...coords,
               ...(s === 'DELIVERED' ? { proofOfDeliveryCode: otpCode.trim() } : {}),
+              ...(proofUrl ? { proofOfDeliveryUrl: proofUrl } : {}),
             };
             await workerApi.updateDeliveryStatus(job.id, s, extra);
             if (s === 'DELIVERED') {
               await locationApi.stopDeliveryTracking(job.id, coords as { latitude: number; longitude: number }).catch(() => {});
               await tracker.stopStreaming();
+              setProofPhoto(null);
             }
             setOtpCode('');
             reload();
@@ -100,6 +184,7 @@ export default function DeliveryDetailScreen() {
             Alert.alert('Error', getErrorMessage(e, 'Update failed.'));
           } finally {
             setBusy(false);
+            setProofBusy(false);
           }
         },
       },
@@ -236,26 +321,104 @@ export default function DeliveryDetailScreen() {
       {next.length > 0 && (
         <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
           {status === 'EN_ROUTE' && (
-            <Input
-              label="Delivery verification OTP *"
-              value={otpCode}
-              onChangeText={setOtpCode}
-              placeholder="Enter buyer OTP code"
-              keyboardType="number-pad"
-            />
+            <>
+              <Input
+                label="Delivery verification OTP *"
+                value={otpCode}
+                onChangeText={setOtpCode}
+                placeholder="Enter buyer OTP code"
+                keyboardType="number-pad"
+              />
+              <Text style={styles.photoLabel}>Proof of delivery photo (optional)</Text>
+              {proofPhoto ? (
+                <View style={styles.photoWrap}>
+                  <Image source={{ uri: proofPhoto.uri }} style={styles.photoPreview} />
+                  <TouchableOpacity style={styles.photoRemove} onPress={() => setProofPhoto(null)}>
+                    <Ionicons name="close-circle" size={22} color={Colors.danger} />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <TouchableOpacity style={styles.photoBtn} onPress={() => pickImage(setProofPhoto)}>
+                  <Ionicons name="camera-outline" size={16} color={Colors.primary} />
+                  <Text style={styles.photoBtnText}>Attach delivery photo</Text>
+                </TouchableOpacity>
+              )}
+            </>
           )}
           {next.map((a) => (
-            <Button key={a.status} title={busy ? 'Updating…' : a.label} loading={busy} onPress={() => setStatus(a.status, a.label)} />
+            <Button
+              key={a.status}
+              title={busy || proofBusy ? 'Updating…' : a.label}
+              loading={busy || proofBusy}
+              onPress={() => setStatus(a.status, a.label)}
+            />
           ))}
         </View>
       )}
 
       <Button
-        title="Report Incident"
-        variant="outline"
-        onPress={() => Alert.alert('Report incident', 'Contact operations support if there is a delivery issue.')}
+        title={incidentOpen ? 'Close Incident Form' : 'Report Incident'}
+        variant={incidentOpen ? 'secondary' : 'outline'}
+        icon={incidentOpen ? 'close-outline' : 'warning-outline'}
+        onPress={() => setIncidentOpen((v) => !v)}
         style={{ marginTop: Spacing.lg }}
       />
+
+      {incidentOpen ? (
+        <Card style={{ marginTop: Spacing.sm }}>
+          <Text style={styles.sectionTitle}>Report Delivery Incident</Text>
+          <Text style={styles.incidentHint}>
+            Perishables must not be left unattended. File an incident if the buyer is unreachable or goods are damaged.
+          </Text>
+          <Text style={styles.photoLabel}>Reason</Text>
+          <View style={styles.reasonWrap}>
+            {INCIDENT_REASONS.map((r) => (
+              <TouchableOpacity
+                key={r.code}
+                style={[styles.reasonChip, incidentReason === r.code && styles.reasonChipActive]}
+                onPress={() => setIncidentReason(r.code)}
+              >
+                <Text style={[styles.reasonText, incidentReason === r.code && styles.reasonTextActive]}>{r.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <TextInput
+            style={styles.incidentInput}
+            placeholder="Describe the incident in detail…"
+            placeholderTextColor={Colors.textMuted}
+            value={incidentDesc}
+            onChangeText={setIncidentDesc}
+            multiline
+          />
+          {incidentPhoto ? (
+            <View style={styles.photoWrap}>
+              <Image source={{ uri: incidentPhoto.uri }} style={styles.photoPreview} />
+              <TouchableOpacity style={styles.photoRemove} onPress={() => setIncidentPhoto(null)}>
+                <Ionicons name="close-circle" size={22} color={Colors.danger} />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={styles.photoBtn} onPress={() => pickImage(setIncidentPhoto)}>
+              <Ionicons name="camera-outline" size={16} color={Colors.primary} />
+              <Text style={styles.photoBtnText}>Attach photo evidence (optional)</Text>
+            </TouchableOpacity>
+          )}
+          <View style={styles.terminateRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.terminateLabel}>Terminate this delivery job</Text>
+              <Text style={styles.incidentHint}>Mark the job as failed if it cannot be completed.</Text>
+            </View>
+            <Switch value={incidentTerminate} onValueChange={setIncidentTerminate} trackColor={{ true: Colors.danger }} />
+          </View>
+          <Button
+            title="Submit Incident Report"
+            variant="danger"
+            icon="flag-outline"
+            loading={incidentBusy}
+            onPress={submitIncident}
+          />
+        </Card>
+      ) : null}
       <View style={{ height: 40 }} />
     </ScrollView>
   );
@@ -300,4 +463,47 @@ const styles = StyleSheet.create({
   permText: { flex: 1, fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' },
   permBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: Radius.full },
   permBtnText: { fontSize: 11, fontWeight: '800' },
+  photoLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.text, marginBottom: 6 },
+  photoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderStyle: 'dashed',
+    borderRadius: Radius.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 8,
+    marginBottom: Spacing.sm,
+  },
+  photoBtnText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
+  photoWrap: { position: 'relative', alignSelf: 'flex-start', marginBottom: Spacing.sm },
+  photoPreview: { width: 140, height: 100, borderRadius: Radius.sm },
+  photoRemove: { position: 'absolute', top: -8, right: -8, backgroundColor: Colors.surface, borderRadius: 12 },
+  incidentHint: { fontSize: FontSize.xs, color: Colors.textMuted, marginBottom: Spacing.sm, lineHeight: 16 },
+  reasonWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: Spacing.sm },
+  reasonChip: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 5,
+  },
+  reasonChipActive: { backgroundColor: Colors.dangerBg, borderColor: Colors.danger },
+  reasonText: { fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '600' },
+  reasonTextActive: { color: Colors.danger },
+  incidentInput: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.sm,
+    padding: Spacing.sm,
+    fontSize: FontSize.sm,
+    color: Colors.text,
+    minHeight: 80,
+    textAlignVertical: 'top',
+    marginBottom: Spacing.sm,
+  },
+  terminateRow: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.md },
+  terminateLabel: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
 });
