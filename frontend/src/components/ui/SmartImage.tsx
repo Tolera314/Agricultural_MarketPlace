@@ -40,7 +40,7 @@ export function SmartImage({ unoptimized, src, alt, className, width, height, ..
     (typeof ResolvedNextImage !== 'function' && typeof ResolvedNextImage !== 'object') ||
     (typeof ResolvedNextImage === 'object' && !('render' in (ResolvedNextImage as object)))
   ) {
-    // eslint-disable-next-line @next/next/no-img-element
+     
     return <img src={resolvedSrc} alt={alt} width={width} height={height} className={className} />;
   }
   return (
