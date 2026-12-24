@@ -14,7 +14,11 @@ async function main() {
 
   let migratedCount = 0;
   for (const profile of profiles) {
-    const docs = (profile.verificationDocuments || {}) as Record<string, any>;
+    const rawDocs = profile.verificationDocuments;
+    const docs =
+      rawDocs && typeof rawDocs === 'object' && !Array.isArray(rawDocs)
+        ? /** @type {Record<string, any>} */ ({ ...rawDocs })
+        : {};
     const legacy = Array.isArray(docs.withdrawals) ? docs.withdrawals : [];
     if (legacy.length === 0) continue;
 
