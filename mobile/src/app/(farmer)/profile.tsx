@@ -119,6 +119,14 @@ export default function FarmerProfileScreen() {
       ) : null}
 
       <Card style={{ marginTop: Spacing.md }}>
+        <Text style={styles.sectionTitle}>Manage Farm</Text>
+        <Divider />
+        <View style={{ gap: Spacing.sm, marginTop: Spacing.sm }}>
+          <Button title="Farm Activity Posts" variant="outline" icon="create-outline" onPress={() => router.push('/(farmer)/posts')} />
+        </View>
+      </Card>
+
+      <Card style={{ marginTop: Spacing.md }}>
         <Text style={styles.sectionTitle}>Account & Farm Location</Text>
         <Divider />
         <InfoRow icon="shield-checkmark-outline" label="Account created" value={user?.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'} />
