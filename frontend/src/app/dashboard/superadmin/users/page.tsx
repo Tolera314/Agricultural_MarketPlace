@@ -21,7 +21,9 @@ import {
   ExternalLink,
   Sprout,
   Truck,
-  MapPin,
+  KeyRound,
+  Activity,
+  Copy,
 } from 'lucide-react';
 import { superadminApi, AdminUser } from '@/lib/superadminApi';
 import { openProtectedDocument } from '@/lib/documentAccess';
@@ -111,6 +113,11 @@ export default function SuperadminUsersPage() {
   };
 
   // Modals
+  const [activeTab, setActiveTab] = useState<'users' | 'roles'>('users');
+  const [rolesData, setRolesData] = useState<{
+    roles: Array<{ role: string; userCount: number; permissions: string[] }>;
+    catalog: Array<{ key: string; scope: string; group: string; description: string }>;
+  } | null>(null);
   const [showProvisionModal, setShowProvisionModal] = useState(false);
   const [provisionForm, setProvisionForm] = useState({
     fullName: '',
@@ -121,6 +128,16 @@ export default function SuperadminUsersPage() {
   });
   const [provisionError, setProvisionError] = useState<string | null>(null);
   const [provisionLoading, setProvisionLoading] = useState(false);
+  const [provisionedTempPass, setProvisionedTempPass] = useState<{ fullName: string; phone: string; temporaryPassword: string } | null>(null);
+
+  // Admin Permissions Modal
+  const [permModalUser, setPermModalUser] = useState<AdminUser | null>(null);
+  const [selectedPerms, setSelectedPerms] = useState<string[]>([]);
+  const [permReason, setPermReason] = useState('');
+
+  // Activity Log Modal
+  const [activityModal, setActivityModal] = useState<{ user: any; logs: any[] } | null>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
 
   // Status Change Modal
   const [statusModalUser, setStatusModalUser] = useState<AdminUser | null>(null);
@@ -130,31 +147,35 @@ export default function SuperadminUsersPage() {
 
   // Role Change Modal
   const [roleModalUser, setRoleModalUser] = useState<AdminUser | null>(null);
-  const [targetRole, setTargetRole] = useState<'ADMIN' | 'SUPERADMIN'>('ADMIN');
+  const [targetRole, setTargetRole] = useState<string>('ADMIN');
   const [roleReason, setRoleReason] = useState('');
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await superadminApi.getUsers({
-        search: search || undefined,
-        role: roleFilter,
-        status: statusFilter,
-        verificationStatus: verificationFilter !== 'ALL' ? verificationFilter : undefined,
-        page,
-        limit: 15,
-      });
+      const [res, rbac] = await Promise.all([
+        superadminApi.getUsers({
+          search: search || undefined,
+          role: roleFilter,
+          status: statusFilter,
+          verificationStatus: verificationFilter !== 'ALL' ? verificationFilter : undefined,
+          page,
+          limit: 15,
+        }),
+        rolesData ? Promise.resolve(rolesData) : superadminApi.getRolesAndPermissions().catch(() => null),
+      ]);
       setUsers(res.users);
       setTotalPages(res.pagination.totalPages);
       setTotalCount(res.pagination.total);
+      if (rbac) setRolesData(rbac);
     } catch (err: any) {
       console.error('Failed to load users:', err);
       setError(err?.message || 'Failed to load user accounts.');
     } finally {
       setLoading(false);
     }
-  }, [search, roleFilter, statusFilter, verificationFilter, page]);
+  }, [search, roleFilter, statusFilter, verificationFilter, page, rolesData]);
 
   useEffect(() => {
     loadUsers();
@@ -165,15 +186,64 @@ export default function SuperadminUsersPage() {
     setProvisionLoading(true);
     setProvisionError(null);
     try {
-      await superadminApi.provisionAdmin(provisionForm);
+      const created = await superadminApi.provisionAdmin(provisionForm);
       setShowProvisionModal(false);
       setProvisionForm({ fullName: '', phone: '', email: '', role: 'ADMIN', password: '' });
-      setActionMessage({ type: 'success', text: 'Administrator provisioned successfully.' });
+      if (created.temporaryPassword) {
+        setProvisionedTempPass({
+          fullName: created.fullName,
+          phone: created.phone,
+          temporaryPassword: created.temporaryPassword,
+        });
+      }
+      setActionMessage({ type: 'success', text: `Administrator ${created.fullName} provisioned successfully.` });
       loadUsers();
     } catch (err: any) {
       setProvisionError(err?.message || 'Failed to provision user.');
     } finally {
       setProvisionLoading(false);
+    }
+  };
+
+  const openPermissionsModal = async (u: AdminUser) => {
+    let rbac = rolesData;
+    if (!rbac) {
+      rbac = await superadminApi.getRolesAndPermissions().catch(() => null);
+      if (rbac) setRolesData(rbac);
+    }
+    setPermModalUser(u);
+    setSelectedPerms(u.effectivePermissions || []);
+    setPermReason('');
+  };
+
+  const handleSavePermissions = async () => {
+    if (!permModalUser) return;
+    setActionLoading(true);
+    setActionMessage(null);
+    try {
+      await superadminApi.updateUserPermissions(permModalUser.id, selectedPerms, permReason.trim());
+      setPermModalUser(null);
+      setPermReason('');
+      setActionMessage({ type: 'success', text: `Updated granular permissions for ${permModalUser.fullName}.` });
+      loadUsers();
+    } catch (err: any) {
+      setActionMessage({ type: 'error', text: err?.message || 'Failed to update permissions.' });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const openUserActivity = async (u: AdminUser) => {
+    setActivityLoading(true);
+    setActivityModal({ user: u, logs: [] });
+    try {
+      const res = await superadminApi.getUserActivity(u.id, 30);
+      setActivityModal(res);
+    } catch (err: any) {
+      setActionMessage({ type: 'error', text: err?.message || 'Failed to fetch user activity.' });
+      setActivityModal(null);
+    } finally {
+      setActivityLoading(false);
     }
   };
 
@@ -263,6 +333,34 @@ export default function SuperadminUsersPage() {
         </button>
       </div>
 
+      {provisionedTempPass && (
+        <div className="p-4 rounded-2xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 text-xs space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-amber-900 dark:text-amber-200">
+              One-Time Initial Password for {provisionedTempPass.fullName} ({provisionedTempPass.phone})
+            </span>
+            <button onClick={() => setProvisionedTempPass(null)} className="cursor-pointer text-amber-700">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-amber-800 dark:text-amber-300">
+            Copy this generated credential now — it will not be shown again:
+          </p>
+          <div className="flex items-center gap-2">
+            <code className="px-2.5 py-1 rounded bg-white dark:bg-[#071912] font-mono font-bold text-[#142E24] dark:text-[#E6F0EB]">
+              {provisionedTempPass.temporaryPassword}
+            </code>
+            <button
+              type="button"
+              onClick={() => navigator.clipboard?.writeText(provisionedTempPass.temporaryPassword)}
+              className="px-2.5 py-1 rounded bg-amber-600 text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Copy className="w-3 h-3" /> Copy
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Action Notification Alert */}
       {actionMessage && (
         <div
@@ -279,6 +377,63 @@ export default function SuperadminUsersPage() {
         </div>
       )}
 
+      {/* Governance Tabs */}
+      <div className="flex items-center gap-2 border-b border-[#E3EAE5] dark:border-[#163D2F] pb-3">
+        <button
+          onClick={() => setActiveTab('users')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+            activeTab === 'users'
+              ? 'bg-[#027A5B] text-white'
+              : 'bg-white dark:bg-[#0A2218] text-gray-600 dark:text-gray-300 border border-[#E3EAE5] dark:border-[#163D2F]'
+          }`}
+        >
+          User & Admin Directory ({totalCount})
+        </button>
+        <button
+          onClick={() => setActiveTab('roles')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'roles'
+              ? 'bg-[#027A5B] text-white'
+              : 'bg-white dark:bg-[#0A2218] text-gray-600 dark:text-gray-300 border border-[#E3EAE5] dark:border-[#163D2F]'
+          }`}
+        >
+          <ShieldCheck className="w-3.5 h-3.5" /> Role & Permission Matrix
+        </button>
+      </div>
+
+      {activeTab === 'roles' && rolesData && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {rolesData.roles.map((r) => (
+            <div
+              key={r.role}
+              className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#163D2F] pb-2.5">
+                <div>
+                  <h3 className="text-sm font-bold text-[#142E24] dark:text-[#E6F0EB]">{r.role}</h3>
+                  <p className="text-[11px] text-gray-500">{r.userCount} registered account(s)</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                  {r.permissions.length} permission(s)
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {r.permissions.map((perm) => (
+                  <span
+                    key={perm}
+                    className="px-2 py-0.5 rounded-md bg-gray-100 dark:bg-[#0E261D] text-gray-700 dark:text-gray-300 font-mono text-[10px]"
+                  >
+                    {perm}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'users' && (
+      <>
       {/* Filter and Search Bar */}
       <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-4 shadow-xs flex flex-col md:flex-row gap-3 items-center justify-between">
         <div className="w-full md:w-80 relative">
@@ -512,7 +667,23 @@ export default function SuperadminUsersPage() {
                       {new Date(u.createdAt).toLocaleDateString()}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {u.role === 'ADMIN' && (
+                          <button
+                            title="Assign Admin Permissions"
+                            onClick={() => openPermissionsModal(u)}
+                            className="p-1.5 rounded-lg border border-blue-200 dark:border-blue-900/50 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          title="Inspect User & Admin Activity Logs"
+                          onClick={() => openUserActivity(u)}
+                          className="p-1.5 rounded-lg border border-gray-200 dark:border-[#163D2F] text-gray-600 dark:text-gray-300 hover:border-emerald-500 cursor-pointer"
+                        >
+                          <Activity className="w-3.5 h-3.5" />
+                        </button>
                         {/* Edit Role Button */}
                         <button
                           onClick={() => {
@@ -580,6 +751,8 @@ export default function SuperadminUsersPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* ─── Modal 1: Provision Administrator ───────────────────────────────── */}
       {showProvisionModal && (
@@ -757,11 +930,14 @@ export default function SuperadminUsersPage() {
               <label className="block font-semibold mb-1">Target Privilege Role</label>
               <select
                 value={targetRole}
-                onChange={(e) => setTargetRole(e.target.value as 'ADMIN' | 'SUPERADMIN')}
+                onChange={(e) => setTargetRole(e.target.value)}
                 className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none cursor-pointer"
               >
                 <option value="ADMIN">ADMIN (Operations Administrator)</option>
                 <option value="SUPERADMIN">SUPERADMIN (Full Platform Governance)</option>
+                <option value="FARMER">FARMER</option>
+                <option value="BUYER">BUYER</option>
+                <option value="DELIVERY_WORKER">DELIVERY_WORKER</option>
               </select>
             </div>
             <div>
@@ -1054,6 +1230,136 @@ export default function SuperadminUsersPage() {
         onConfirm={confirmRevokeSessions}
         onClose={() => setRevokeDialogUserId(null)}
       />
+
+      {/* Modal 5: Admin Permissions Editor */}
+      {permModalUser && rolesData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-xl p-6 shadow-2xl space-y-4 text-xs max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#163D2F] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
+                  Assign Admin Permissions — {permModalUser.fullName}
+                </h3>
+                <p className="text-[11px] text-gray-500">
+                  Enforce least-privilege backend access; active sessions are automatically rotated on change.
+                </p>
+              </div>
+              <button onClick={() => setPermModalUser(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+              {rolesData.catalog
+                .filter((c) => c.scope === 'ADMIN')
+                .map((perm) => {
+                  const checked = selectedPerms.includes(perm.key);
+                  return (
+                    <label
+                      key={perm.key}
+                      className={`p-2.5 rounded-xl border flex items-start gap-2 cursor-pointer ${
+                        checked
+                          ? 'border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/30'
+                          : 'border-gray-200 dark:border-[#163D2F]'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedPerms((prev) =>
+                            checked ? prev.filter((p) => p !== perm.key) : [...prev, perm.key]
+                          )
+                        }
+                        className="mt-0.5 accent-emerald-600"
+                      />
+                      <div>
+                        <p className="font-mono font-bold text-[11px]">{perm.key}</p>
+                        <p className="text-[10px] text-gray-500 dark:text-gray-400">{perm.description}</p>
+                      </div>
+                    </label>
+                  );
+                })}
+            </div>
+
+            <div>
+              <label className="block font-semibold mb-1">Governance Audit Reason *</label>
+              <input
+                type="text"
+                required
+                value={permReason}
+                onChange={(e) => setPermReason(e.target.value)}
+                placeholder="e.g. Scoped administrator to verification & moderation only"
+                className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPermModalUser(null)}
+                className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={actionLoading || permReason.trim().length < 3}
+                onClick={handleSavePermissions}
+                className="px-4 py-2 bg-[#027A5B] hover:bg-[#038C68] text-white font-bold rounded-xl disabled:opacity-50 cursor-pointer"
+              >
+                {actionLoading ? 'Saving...' : 'Save Permissions'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: Admin / User Activity Inspector */}
+      {activityModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-2xl p-6 shadow-2xl space-y-4 text-xs max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#163D2F] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
+                  Activity & Security Audit — {activityModal.user?.fullName}
+                </h3>
+                <p className="text-[11px] text-gray-500">{activityModal.user?.role}</p>
+              </div>
+              <button onClick={() => setActivityModal(null)} className="cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {activityLoading ? (
+              <p className="text-center py-8 text-gray-500">Loading activity logs...</p>
+            ) : (activityModal.logs || []).length === 0 ? (
+              <p className="text-center py-8 text-gray-500">No audit events recorded for this account.</p>
+            ) : (
+              <div className="space-y-2 max-h-96 overflow-y-auto">
+                {activityModal.logs.map((log: any) => (
+                  <div
+                    key={log.id}
+                    className="p-3 rounded-xl bg-gray-50 dark:bg-[#0E261D] flex items-start justify-between gap-3"
+                  >
+                    <div>
+                      <p className="font-bold">
+                        {log.action} · {log.entityType} ({log.entityId})
+                      </p>
+                      <p className="text-gray-500 dark:text-gray-400">
+                        {log.reason || 'Recorded action'} {log.ipAddress ? `· IP ${log.ipAddress}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[10px] text-gray-400 shrink-0">
+                      {new Date(log.occurredAt).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

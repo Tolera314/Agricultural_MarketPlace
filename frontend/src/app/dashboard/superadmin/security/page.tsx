@@ -1,17 +1,21 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { superadminApi } from '@/lib/superadminApi';
+import Link from 'next/link';
+import { superadminApi, type AdminUser } from '@/lib/superadminApi';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
 interface SecurityPosture {
   status: string;
   superadminCount: number;
   adminCount: number;
   activeSessionsCount: number;
-  mfaEnforced: boolean;
+  failedAuthEvents24h?: number;
+  logins24h?: number;
+  otpLockedAccountsCount?: number;
+  suspendedUsersCount?: number;
+  maintenanceMode?: boolean;
   rateLimiterActive: boolean;
-  csrfProtected: boolean;
+  jwtRotationEnforced?: boolean;
 }
 
 interface SecurityData {
@@ -21,32 +25,46 @@ interface SecurityData {
   recentSecurityEvents: any[];
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 function StatusPill({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold
-      ${ok ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>
-      <span className={`w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-red-500'}`} />
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+        ok
+          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+      }`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
       {label}
     </span>
   );
 }
 
 function StatCard({
-  icon, label, value, sublabel, color = '#059669',
+  icon,
+  label,
+  value,
+  sublabel,
+  color = '#059669',
 }: {
-  icon: string; label: string; value: string | number; sublabel?: string; color?: string;
+  icon: string;
+  label: string;
+  value: string | number;
+  sublabel?: string;
+  color?: string;
 }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
+    <div className="bg-white dark:bg-[#0A2218] rounded-xl border border-[#E3EAE5] dark:border-[#163D2F] p-5">
       <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl"
-          style={{ background: `${color}15` }}>
+        <div
+          className="w-10 h-10 rounded-xl flex items-center justify-center text-xl"
+          style={{ background: `${color}15` }}
+        >
           {icon}
         </div>
         <div>
-          <p className="text-xs text-gray-500 font-medium">{label}</p>
-          <p className="text-xl font-bold text-gray-900">{value}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">{label}</p>
+          <p className="text-xl font-bold text-[#142E24] dark:text-[#E6F0EB]">{value}</p>
           {sublabel && <p className="text-[11px] text-gray-400 mt-0.5">{sublabel}</p>}
         </div>
       </div>
@@ -54,117 +72,101 @@ function StatCard({
   );
 }
 
-// ─── Security checks ──────────────────────────────────────────────────────────
 type CheckGetter = (p: SecurityPosture, d: SecurityData) => boolean;
 
 const SECURITY_CHECKS: { id: string; label: string; description: string; icon: string; getValue: CheckGetter }[] = [
   {
-    id: 'auth',
-    label: 'JWT Authentication',
-    description: 'All protected routes require a valid signed JWT. Tokens are verified on every request server-side.',
+    id: 'jwtRotation',
+    label: 'JWT Session Rotation & Revocation',
+    description: 'Refresh token families enforce reuse detection and server-side tokenVersion revocation.',
     icon: '🔑',
-    getValue: () => true,
-  },
-  {
-    id: 'rbac',
-    label: 'Role-Based Access Control',
-    description: 'SUPERADMIN routes are gated behind requireRole("SUPERADMIN") middleware. 401/403 enforced.',
-    icon: '🛡️',
-    getValue: () => true,
+    getValue: (p) => Boolean(p.jwtRotationEnforced),
   },
   {
     id: 'rateLimit',
-    label: 'Rate Limiting',
-    description: 'Express-rate-limit applied platform-wide. Throttles excessive requests to prevent abuse.',
+    label: 'Distributed / Memory Rate Limiting',
+    description: 'API rate limiters protect authentication, OTP, payment, and admin endpoints.',
     icon: '⏱️',
-    getValue: (p) => p.rateLimiterActive,
+    getValue: (p) => Boolean(p.rateLimiterActive),
   },
   {
-    id: 'csrf',
-    label: 'CSRF Protection',
-    description: 'State-changing requests (POST/PATCH/DELETE) are protected against Cross-Site Request Forgery.',
-    icon: '🧱',
-    getValue: (p) => p.csrfProtected,
+    id: 'superadminProtection',
+    label: 'Active SuperAdmin Governance Quorum',
+    description: 'At least one active SUPERADMIN exists and the last active SuperAdmin cannot be demoted or locked.',
+    icon: '🛡️',
+    getValue: (p) => p.superadminCount >= 1,
   },
   {
-    id: 'cors',
-    label: 'CORS Configuration',
-    description: 'Cross-Origin Resource Sharing is configured to allow only trusted origins.',
+    id: 'farmerKyc',
+    label: 'Farmer Verification Policy Active',
+    description: 'Requires administrator KYC verification before farmer listings go live.',
+    icon: '🌾',
+    getValue: (_p, d) => Boolean(d.policies?.requireFarmerVerification),
+  },
+  {
+    id: 'driverKyc',
+    label: 'Courier Compliance Inspection Active',
+    description: 'Requires license and vehicle verification before courier dispatch eligibility.',
+    icon: '🚚',
+    getValue: (_p, d) => Boolean(d.policies?.requireDriverInspection),
+  },
+  {
+    id: 'authAlertVolume',
+    label: 'Failed Auth Burst Threshold Healthy (<20 / 24h)',
+    description: 'Monitors failed logins, token reuse events, and credential lockouts over the past 24 hours.',
+    icon: '🚨',
+    getValue: (p) => (p.failedAuthEvents24h ?? 0) < 20,
+  },
+  {
+    id: 'otpLockouts',
+    label: 'OTP Brute-Force Lockouts Nominal (<5 locked)',
+    description: 'Monitors accounts currently locked out from excessive failed OTP attempts.',
+    icon: '🔐',
+    getValue: (p) => (p.otpLockedAccountsCount ?? 0) < 5,
+  },
+  {
+    id: 'normalOps',
+    label: 'Standard Marketplace Availability (No Maintenance Lock)',
+    description: 'Confirms platform is not currently restricted in maintenance mode.',
     icon: '🌐',
-    getValue: () => true,
-  },
-  {
-    id: 'inputValidation',
-    label: 'Input Validation',
-    description: 'All user-supplied data is validated and sanitized server-side before processing.',
-    icon: '✅',
-    getValue: () => true,
-  },
-  {
-    id: 'prismaORM',
-    label: 'SQL Injection Prevention',
-    description: 'Prisma ORM uses parameterised queries exclusively. No raw SQL concatenation.',
-    icon: '🗄️',
-    getValue: () => true,
-  },
-  {
-    id: 'safeErrors',
-    label: 'Safe Error Responses',
-    description: 'Error messages never expose stack traces, connection strings, or database internals to clients.',
-    icon: '🚧',
-    getValue: () => true,
-  },
-  {
-    id: 'sessionRevocation',
-    label: 'Session Invalidation',
-    description: 'Refresh tokens are stored and can be revoked individually or globally per user.',
-    icon: '🔓',
-    getValue: () => true,
-  },
-  {
-    id: 'privilegeEscalation',
-    label: 'Privilege Escalation Prevention',
-    description: 'The last active SUPERADMIN cannot be demoted or deactivated. Role changes require SUPERADMIN authority.',
-    icon: '⛔',
-    getValue: () => true,
-  },
-  {
-    id: 'auditLogging',
-    label: 'Audit Logging (No Secret Leakage)',
-    description: 'All sensitive operations are logged. Passwords, tokens, and secrets are never recorded.',
-    icon: '📋',
-    getValue: () => true,
-  },
-  {
-    id: 'mfa',
-    label: 'Multi-Factor Authentication',
-    description: 'MFA is not yet enforced platform-wide. Recommended for all admin accounts.',
-    icon: '📱',
-    getValue: (p) => p.mfaEnforced,
+    getValue: (p) => !p.maintenanceMode,
   },
 ];
 
 function formatEventTs(ts: string) {
   const d = new Date(ts);
   return d.toLocaleString('en-GB', {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 }
 
 const EVENT_ACTION_COLORS: Record<string, string> = {
-  ADMIN_OVERRIDE: 'bg-rose-100 text-rose-800',
-  PRICE_CHANGE:   'bg-orange-100 text-orange-800',
-  STATUS_CHANGE:  'bg-amber-100 text-amber-800',
-  DELETE:         'bg-red-100 text-red-700',
+  ADMIN_OVERRIDE: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
+  PRICE_CHANGE: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300',
+  STATUS_CHANGE: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+  DELETE: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300',
+  SECURITY_EVENT: 'bg-rose-200 text-rose-900 dark:bg-rose-950/80 dark:text-rose-200',
+  FINANCIAL_ADJUSTMENT: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300',
 };
 
-// ─── Session Revocation Modal ─────────────────────────────────────────────────
 function RevokeSessionModal({ onClose }: { onClose: () => void }) {
   const [userId, setUserId] = useState('');
+  const [reason, setReason] = useState('');
+  const [recentUsers, setRecentUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    superadminApi
+      .getUsers({ limit: 30, status: 'ACTIVE' })
+      .then((res) => setRecentUsers(res.users || []))
+      .catch(() => {});
+  }, []);
 
   const handleRevoke = async () => {
     if (!userId.trim()) return;
@@ -172,7 +174,10 @@ function RevokeSessionModal({ onClose }: { onClose: () => void }) {
     setError(null);
     setResult(null);
     try {
-      const res = await superadminApi.revokeSessions(userId.trim());
+      const res = await superadminApi.revokeSessions(
+        userId.trim(),
+        reason.trim() || 'Superadmin security session revocation'
+      );
       setResult((res as any)?.message ?? 'Sessions revoked successfully.');
     } catch (e: any) {
       setError(e?.message ?? 'Failed to revoke sessions');
@@ -183,44 +188,89 @@ function RevokeSessionModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md"
-        onClick={e => e.stopPropagation()}
+        className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl shadow-2xl w-full max-w-md"
+        onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between p-6 border-b border-gray-100">
-          <h2 className="text-lg font-bold text-gray-900">Revoke User Sessions</h2>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500 transition-colors">✕</button>
+        <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-[#163D2F]">
+          <h2 className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB]">Revoke User Sessions</h2>
+          <button
+            onClick={onClose}
+            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-[#0E261D] text-gray-500 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
         <div className="p-6 space-y-4">
-          <p className="text-sm text-gray-600">
-            Enter the User ID whose refresh tokens you want to revoke. All active sessions for that user will be invalidated immediately.
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            Select an active account or enter a User ID. All active refresh tokens are invalidated and JWT tokenVersion is incremented immediately.
           </p>
+          {recentUsers.length > 0 && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">
+                Quick Select Account
+              </label>
+              <select
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-200 dark:border-[#163D2F] bg-[#F4F7F5] dark:bg-[#0E261D] rounded-lg text-xs"
+              >
+                <option value="">Choose a user or enter ID below...</option>
+                {recentUsers.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullName} ({u.role}) — {u.phone || u.email || u.id.slice(0, 8)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1.5">User ID</label>
+            <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">User ID</label>
             <input
               type="text"
               value={userId}
-              onChange={e => setUserId(e.target.value)}
-              placeholder="e.g. clxxxxxxxxxxxxx"
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+              onChange={(e) => setUserId(e.target.value)}
+              placeholder="Enter UUID..."
+              className="w-full px-3 py-2 border border-gray-200 dark:border-[#163D2F] bg-[#F4F7F5] dark:bg-[#0E261D] rounded-lg text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 dark:text-gray-400 mb-1">
+              Security Reason
+            </label>
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g., Suspected credential compromise"
+              className="w-full px-3 py-2 border border-gray-200 dark:border-[#163D2F] bg-[#F4F7F5] dark:bg-[#0E261D] rounded-lg text-xs"
             />
           </div>
           {result && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">✅ {result}</div>
+            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs">
+              ✅ {result}
+            </div>
           )}
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">⚠️ {error}</div>
+            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs">
+              ⚠️ {error}
+            </div>
           )}
         </div>
         <div className="px-6 pb-6 flex gap-3 justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-gray-200 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors">Cancel</button>
+          <button
+            onClick={onClose}
+            className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] text-gray-600 dark:text-gray-300 rounded-lg text-xs font-medium cursor-pointer"
+          >
+            Cancel
+          </button>
           <button
             onClick={handleRevoke}
             disabled={loading || !userId.trim()}
-            className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 disabled:opacity-40 cursor-pointer"
           >
             {loading ? 'Revoking…' : 'Revoke Sessions'}
           </button>
@@ -230,126 +280,121 @@ function RevokeSessionModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-// ─── Main Page ────────────────────────────────────────────────────────────────
 export default function SecurityPage() {
   const [data, setData] = useState<SecurityData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showRevokeModal, setShowRevokeModal] = useState(false);
 
-  useEffect(() => {
-    superadminApi.getSecurityOverview()
-      .then(res => setData((res as unknown as SecurityData) ?? null))
-      .catch(e => setError(e?.message ?? 'Failed to load security overview'))
+  const loadOverview = () => {
+    setLoading(true);
+    superadminApi
+      .getSecurityOverview()
+      .then((res) => setData((res as unknown as SecurityData) ?? null))
+      .catch((e) => setError(e?.message ?? 'Failed to load security overview'))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadOverview();
   }, []);
 
   const posture = data?.posture;
   const recentSecurityEvents: any[] = data?.recentSecurityEvents ?? [];
 
-  const passedChecks = posture
-    ? SECURITY_CHECKS.filter(c => c.getValue(posture, data!)).length
-    : 0;
-
-  const overallHealthColor = passedChecks >= 10 ? '#059669' : passedChecks >= 7 ? '#d97706' : '#dc2626';
-  const overallHealthLabel = passedChecks >= 10 ? 'SECURE' : passedChecks >= 7 ? 'PARTIAL' : 'AT RISK';
+  const passedChecks = posture ? SECURITY_CHECKS.filter((c) => c.getValue(posture, data!)).length : 0;
+  const overallHealthColor =
+    passedChecks === SECURITY_CHECKS.length ? '#059669' : passedChecks >= 6 ? '#d97706' : '#dc2626';
+  const overallHealthLabel = posture?.status || 'UNKNOWN';
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Security</h1>
-          <p className="text-gray-500 text-sm mt-1">Platform security posture, session management, and oversight</p>
+          <h1 className="text-2xl font-bold text-[#142E24] dark:text-[#E6F0EB]">Security & Session Oversight</h1>
+          <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
+            Live authentication telemetry, RBAC posture, and global session revocation controls
+          </p>
         </div>
         <button
           onClick={() => setShowRevokeModal(true)}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-semibold hover:bg-red-100 cursor-pointer"
         >
           🔓 Revoke User Sessions
         </button>
       </div>
 
-      {/* Error */}
       {error && (
-        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+        <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
           ⚠️ {error}
         </div>
       )}
 
-      {/* Loading Skeleton */}
-      {loading && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-24 bg-gray-100 animate-pulse rounded-xl" />
-          ))}
-        </div>
-      )}
-
-      {/* Stat Cards */}
       {posture && !loading && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
             icon="🛡️"
-            label="Overall Status"
+            label="Security Posture"
             value={overallHealthLabel}
-            sublabel={`${passedChecks}/${SECURITY_CHECKS.length} checks passed`}
+            sublabel={`${passedChecks}/${SECURITY_CHECKS.length} policy checks passed`}
             color={overallHealthColor}
           />
           <StatCard
-            icon="👑"
-            label="Active Superadmins"
-            value={posture.superadminCount}
-            sublabel="Cannot be reduced to 0"
-            color="#7c3aed"
+            icon="🚨"
+            label="Auth & Security Alerts (24h)"
+            value={posture.failedAuthEvents24h ?? 0}
+            sublabel={`${posture.logins24h ?? 0} successful logins (24h)`}
+            color="#dc2626"
           />
           <StatCard
             icon="🔐"
-            label="Active Admin Accounts"
-            value={posture.adminCount}
-            sublabel="ADMIN role users"
+            label="Active Admins / OTP Lockouts"
+            value={`${posture.superadminCount + posture.adminCount} / ${posture.otpLockedAccountsCount ?? 0}`}
+            sublabel={`${posture.superadminCount} SuperAdmin · ${posture.adminCount} Admin`}
             color="#0284c7"
           />
           <StatCard
             icon="🔄"
-            label="Active Sessions"
+            label="Active Refresh Sessions"
             value={posture.activeSessionsCount}
-            sublabel="Non-revoked refresh tokens"
+            sublabel={`${posture.suspendedUsersCount ?? 0} suspended user(s)`}
             color="#0891b2"
           />
         </div>
       )}
 
       {/* Security Checklist */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">Security Controls Audit</h2>
+      <div className="bg-white dark:bg-[#0A2218] rounded-xl border border-[#E3EAE5] dark:border-[#163D2F] overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100 dark:border-[#163D2F] flex items-center justify-between">
+          <h2 className="font-semibold text-[#142E24] dark:text-[#E6F0EB]">Runtime Policy & Telemetry Audit</h2>
           {posture && (
             <span
               className="text-xs font-bold px-3 py-1 rounded-full"
               style={{ background: `${overallHealthColor}15`, color: overallHealthColor }}
             >
-              {passedChecks}/{SECURITY_CHECKS.length} Active
+              {passedChecks}/{SECURITY_CHECKS.length} Healthy
             </span>
           )}
         </div>
-        <div className="divide-y divide-gray-50">
-          {SECURITY_CHECKS.map(check => {
+        <div className="divide-y divide-gray-50 dark:divide-[#143427]">
+          {SECURITY_CHECKS.map((check) => {
             const active = posture ? check.getValue(posture, data!) : null;
             return (
-              <div key={check.id} className="flex items-start gap-4 px-6 py-4 hover:bg-gray-50/50 transition-colors">
+              <div
+                key={check.id}
+                className="flex items-start gap-4 px-6 py-4 hover:bg-gray-50/50 dark:hover:bg-[#0E261D]/50 transition-colors"
+              >
                 <div className="text-2xl mt-0.5 flex-shrink-0">{check.icon}</div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-medium text-sm text-gray-900">{check.label}</span>
-                    {loading
-                      ? <span className="inline-block w-16 h-5 bg-gray-200 animate-pulse rounded-full" />
-                      : active !== null
-                        ? <StatusPill ok={active} label={active ? 'Active' : 'Inactive'} />
-                        : null
-                    }
+                    <span className="font-medium text-sm text-[#142E24] dark:text-[#E6F0EB]">{check.label}</span>
+                    {loading ? (
+                      <span className="inline-block w-16 h-5 bg-gray-200 animate-pulse rounded-full" />
+                    ) : active !== null ? (
+                      <StatusPill ok={active} label={active ? 'Verified' : 'Attention Needed'} />
+                    ) : null}
                   </div>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">{check.description}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">{check.description}</p>
                 </div>
               </div>
             );
@@ -358,52 +403,40 @@ export default function SecurityPage() {
       </div>
 
       {/* Recent High-Risk Security Events */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">Recent High-Risk Activity</h2>
-          <a
-            href="/dashboard/superadmin/audit-logs"
-            className="text-xs text-[#059669] font-medium hover:underline"
-          >
+      <div className="bg-white dark:bg-[#0A2218] rounded-xl border border-[#E3EAE5] dark:border-[#163D2F] overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100 dark:border-[#163D2F] flex items-center justify-between">
+          <h2 className="font-semibold text-[#142E24] dark:text-[#E6F0EB]">Recent Security & Privilege Events</h2>
+          <Link href="/dashboard/superadmin/audit-logs" className="text-xs text-[#059669] font-medium hover:underline">
             View All Audit Logs →
-          </a>
+          </Link>
         </div>
 
-        {loading && (
-          <div className="p-6 space-y-3">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-12 bg-gray-100 animate-pulse rounded-lg" />
-            ))}
-          </div>
-        )}
-
-        {!loading && recentSecurityEvents.length === 0 && (
+        {!loading && recentSecurityEvents.length === 0 ? (
           <div className="px-6 py-12 text-center text-gray-400">
-            <div className="text-3xl mb-2">🔍</div>
-            <p className="text-sm">No high-risk events recorded recently</p>
-            <p className="text-xs text-gray-300 mt-1">This is a good sign — stay vigilant.</p>
+            <p className="text-sm">No high-risk security events recorded in the last 7 days.</p>
           </div>
-        )}
-
-        {!loading && recentSecurityEvents.length > 0 && (
-          <div className="divide-y divide-gray-50">
+        ) : (
+          <div className="divide-y divide-gray-50 dark:divide-[#143427]">
             {recentSecurityEvents.map((evt: any, idx: number) => (
               <div key={evt.id ?? idx} className="px-6 py-4 flex items-start gap-4">
                 <div className="mt-0.5 flex-shrink-0">
-                  <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${EVENT_ACTION_COLORS[evt.action] ?? 'bg-gray-100 text-gray-700'}`}>
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      EVENT_ACTION_COLORS[evt.action] ?? 'bg-gray-100 text-gray-700'
+                    }`}
+                  >
                     {evt.action}
                   </span>
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-medium text-gray-800">{evt.entityType}</span>
+                    <span className="text-sm font-medium text-[#142E24] dark:text-[#E6F0EB]">{evt.entityType}</span>
                     <span className="font-mono text-[11px] text-gray-400 truncate">{evt.entityId}</span>
                   </div>
-                  {evt.actor && (
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      by {evt.actor.fullName ?? evt.actorId} · {evt.actor.role}
-                    </p>
-                  )}
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                    {evt.actor ? `by ${evt.actor.fullName} · ${evt.actor.role}` : 'System'}
+                    {evt.reason ? ` — ${evt.reason}` : ''}
+                  </p>
                 </div>
                 <div className="text-[11px] text-gray-400 whitespace-nowrap flex-shrink-0">
                   {evt.occurredAt ? formatEventTs(evt.occurredAt) : '—'}
@@ -414,20 +447,6 @@ export default function SecurityPage() {
         )}
       </div>
 
-      {/* Security Recommendations */}
-      {posture && !posture.mfaEnforced && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 flex items-start gap-4">
-          <div className="text-2xl">⚠️</div>
-          <div>
-            <h3 className="font-semibold text-amber-900 text-sm">MFA Not Enforced</h3>
-            <p className="text-amber-800 text-xs mt-1 leading-relaxed">
-              Multi-Factor Authentication is not currently enforced for admin accounts. Enabling MFA significantly reduces the risk of account compromise. Configure this in System Settings.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* Session Revocation Modal */}
       {showRevokeModal && <RevokeSessionModal onClose={() => setShowRevokeModal(false)} />}
     </div>
   );

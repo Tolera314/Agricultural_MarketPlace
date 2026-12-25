@@ -167,19 +167,19 @@ export default function BackupDatabasePage() {
   const totalRecords = tables.reduce((sum, [, v]) => sum + (v as number), 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Page Header */}
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Backup &amp; Database</h1>
-          <p className="text-gray-500 text-sm mt-1">
-            Live database health, record metrics, and backup management
+          <h1 className="text-2xl font-bold text-[#142E24] dark:text-[#E6F0EB]">System Health, Monitoring &amp; Database</h1>
+          <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
+            Live database connectivity, failed background jobs, runtime telemetry, and audited snapshots
           </p>
         </div>
         <button
           onClick={() => setShowConfirm(true)}
           disabled={loading || !!error}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#059669] text-white text-sm font-semibold hover:bg-[#047857] disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#059669] text-white text-sm font-semibold hover:bg-[#047857] disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-sm cursor-pointer"
         >
           💾 Trigger Backup Snapshot
         </button>
@@ -227,15 +227,51 @@ export default function BackupDatabasePage() {
         </div>
       )}
 
+      {/* Runtime & Operational Health Monitoring */}
+      {health?.monitoring && !loading && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl p-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Backend Runtime</p>
+            <p className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB] mt-1">
+              Up {Math.floor((health.runtime?.uptimeSeconds ?? 0) / 60)}m · {health.runtime?.nodeVersion}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Cache: {health.runtime?.redisConfigured ? 'Distributed Redis' : 'Local Memory Fallback'}
+            </p>
+          </div>
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl p-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Failed Notifications (24h)</p>
+            <p className="text-lg font-bold text-amber-600 dark:text-amber-400 mt-1">
+              {health.monitoring.failedNotifications24h}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Email / SMS / Push dispatch failures</p>
+          </div>
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl p-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Failed Deliveries & Incidents</p>
+            <p className="text-lg font-bold text-rose-600 dark:text-rose-400 mt-1">
+              {health.monitoring.failedDeliveries24h} / {health.monitoring.openShipmentIncidents}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">24h failed jobs / open freight incidents</p>
+          </div>
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl p-4">
+            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Security Events (24h)</p>
+            <p className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB] mt-1">
+              {health.monitoring.securityAlerts24h}
+            </p>
+            <p className="text-[11px] text-gray-400 mt-0.5">Auth failures & token reuse triggers</p>
+          </div>
+        </div>
+      )}
+
       {/* Database Connection Health Card */}
       {health && !loading && (
-        <div className="bg-white rounded-xl border border-gray-200 p-6">
+        <div className="bg-white dark:bg-[#0A2218] rounded-xl border border-[#E3EAE5] dark:border-[#163D2F] p-6">
           <div className="flex items-start justify-between flex-wrap gap-4 mb-6">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-[#0A3323]/10 flex items-center justify-center text-2xl">🗄️</div>
+              <div className="w-12 h-12 rounded-xl bg-[#0A3323]/10 dark:bg-[#0E3524] flex items-center justify-center text-2xl">🗄️</div>
               <div>
-                <h2 className="font-bold text-gray-900">Database Connection</h2>
-                <p className="text-sm text-gray-500">{health.provider}</p>
+                <h2 className="font-bold text-[#142E24] dark:text-[#E6F0EB]">Database Connection</h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400">{health.provider}</p>
               </div>
             </div>
             <HealthBadge status={health.status} />
@@ -243,8 +279,8 @@ export default function BackupDatabasePage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             {/* Latency */}
-            <div className="rounded-xl p-4 bg-gray-50 border border-gray-100">
-              <p className="text-xs text-gray-500 font-medium mb-1">Connection Latency</p>
+            <div className="rounded-xl p-4 bg-gray-50 dark:bg-[#0E261D] border border-gray-100 dark:border-[#163D2F]">
+              <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Connection Latency</p>
               <p className="text-2xl font-bold" style={{ color: latencyColor }}>
                 {formatMs(health.connectionLatencyMs)}
               </p>
@@ -254,19 +290,19 @@ export default function BackupDatabasePage() {
             </div>
 
             {/* Backup Schedule */}
-            <div className="rounded-xl p-4 bg-gray-50 border border-gray-100">
-              <p className="text-xs text-gray-500 font-medium mb-1">Backup Schedule</p>
-              <p className="text-lg font-bold text-gray-900">{health.backups?.automatedFrequency ?? '—'}</p>
+            <div className="rounded-xl p-4 bg-gray-50 dark:bg-[#0E261D] border border-gray-100 dark:border-[#163D2F]">
+              <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Backup Schedule</p>
+              <p className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB]">{health.backups?.automatedFrequency ?? '—'}</p>
               <p className="text-xs text-gray-400 mt-1">Retention: {health.backups?.retentionDays ?? '—'} days</p>
             </div>
 
             {/* Last Backup */}
-            <div className="rounded-xl p-4 bg-gray-50 border border-gray-100">
-              <p className="text-xs text-gray-500 font-medium mb-1">Last Backup</p>
+            <div className="rounded-xl p-4 bg-gray-50 dark:bg-[#0E261D] border border-gray-100 dark:border-[#163D2F]">
+              <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1">Last Backup</p>
               <div className="flex items-center gap-2 mt-1">
                 <BackupStatusBadge status={health.backups?.backupStatus ?? 'UNKNOWN'} />
               </div>
-              <p className="text-xs text-gray-600 mt-2 font-mono">
+              <p className="text-xs text-gray-600 dark:text-gray-300 mt-2 font-mono">
                 {health.backups?.lastBackupAt
                   ? new Date(health.backups.lastBackupAt).toLocaleString('en-GB')
                   : '—'}
@@ -275,13 +311,11 @@ export default function BackupDatabasePage() {
           </div>
 
           {/* Neon Notice */}
-          <div className="mt-4 rounded-xl bg-blue-50 border border-blue-100 p-4 flex items-start gap-3">
+          <div className="mt-4 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-100 dark:border-blue-900 p-4 flex items-start gap-3">
             <span className="text-blue-400 text-lg flex-shrink-0">ℹ️</span>
-            <div className="text-xs text-blue-800 leading-relaxed">
-              <span className="font-semibold">Managed by Neon PostgreSQL.</span>{' '}
-              Neon provides automated point-in-time recovery (PITR), daily backups, and branch snapshots.
-              For data restoration, use the{' '}
-              <strong>Neon Console</strong> or contact your database administrator.
+            <div className="text-xs text-blue-800 dark:text-blue-300 leading-relaxed">
+              <span className="font-semibold">Managed by PostgreSQL Infrastructure.</span>{' '}
+              Automated point-in-time recovery (PITR) and branch snapshots are managed by the host database provider.
               Connection strings and credentials are never displayed here.
             </div>
           </div>
@@ -290,21 +324,21 @@ export default function BackupDatabasePage() {
 
       {/* Live Record Counts */}
       {health && !loading && tables.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-            <h2 className="font-semibold text-gray-900">Live Record Counts</h2>
+        <div className="bg-white dark:bg-[#0A2218] rounded-xl border border-[#E3EAE5] dark:border-[#163D2F] overflow-hidden">
+          <div className="px-6 py-4 border-b border-gray-100 dark:border-[#163D2F] flex items-center justify-between">
+            <h2 className="font-semibold text-[#142E24] dark:text-[#E6F0EB]">Live Record Counts</h2>
             <span className="text-xs text-gray-500">
-              Total: <span className="font-bold text-gray-800">{formatNumber(totalRecords)}</span> records
+              Total: <span className="font-bold text-[#142E24] dark:text-[#E6F0EB]">{formatNumber(totalRecords)}</span> records
             </span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-0 divide-x divide-y divide-gray-100">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-0 divide-x divide-y divide-gray-100 dark:divide-[#163D2F]">
             {tables.map(([key, value]) => (
-              <div key={key} className="p-5 hover:bg-gray-50/50 transition-colors">
+              <div key={key} className="p-5 hover:bg-gray-50/50 dark:hover:bg-[#0E261D]/40 transition-colors">
                 <div className="flex items-center gap-2 mb-1">
                   <span className="text-xl">{TABLE_ICONS[key] ?? '📊'}</span>
-                  <span className="text-xs text-gray-500 font-medium">{TABLE_LABELS[key] ?? key}</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400 font-medium">{TABLE_LABELS[key] ?? key}</span>
                 </div>
-                <p className="text-2xl font-bold text-gray-900">{formatNumber(value as number)}</p>
+                <p className="text-2xl font-bold text-[#142E24] dark:text-[#E6F0EB]">{formatNumber(value as number)}</p>
               </div>
             ))}
           </div>

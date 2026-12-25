@@ -5,19 +5,21 @@ import {
   Settings,
   Shield,
   Bell,
-  Sliders,
+  Truck,
+  History,
   CheckCircle2,
   AlertCircle,
   Save,
-  RefreshCw,
-  Phone,
-  Mail,
-  Languages,
 } from 'lucide-react';
-import { superadminApi, SystemSettings } from '@/lib/superadminApi';
+import { superadminApi, SystemSettings, AuditLogItem } from '@/lib/superadminApi';
 
 export default function SuperadminSettingsPage() {
   const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [logisticsPolicy, setLogisticsPolicy] = useState<any | null>(null);
+  const [historyLogs, setHistoryLogs] = useState<AuditLogItem[]>([]);
+  const [unitsText, setUnitsText] = useState('');
+  const [gradesText, setGradesText] = useState('');
+  const [changeReason, setChangeReason] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,8 +29,16 @@ export default function SuperadminSettingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await superadminApi.getSettings();
+      const [res, logPol, hist] = await Promise.all([
+        superadminApi.getSettings(),
+        superadminApi.getLogisticsPolicy().catch(() => null),
+        superadminApi.getSettingsHistory(15).catch(() => []),
+      ]);
       setSettings(res);
+      setUnitsText((res.platform.supportedUnits || ['kg', 'quintal', 'ton', 'crate', 'bag', 'liter']).join(', '));
+      setGradesText((res.platform.supportedQualityGrades || ['Grade A', 'Grade B', 'Grade C', 'Organic']).join(', '));
+      setLogisticsPolicy(logPol);
+      setHistoryLogs(hist || []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load system settings.');
     } finally {
@@ -46,10 +56,36 @@ export default function SuperadminSettingsPage() {
     setSaving(true);
     setError(null);
     setSuccess(null);
+    const reasonText = changeReason.trim() || 'Superadmin updated configuration from dashboard';
     try {
-      const updated = await superadminApi.updateSettings(settings, 'Superadmin updated configuration from dashboard');
+      const nextUnits = unitsText.split(',').map((s) => s.trim()).filter(Boolean);
+      const nextGrades = gradesText.split(',').map((s) => s.trim()).filter(Boolean);
+      const payload: SystemSettings = {
+        ...settings,
+        platform: {
+          ...settings.platform,
+          supportedUnits: nextUnits,
+          supportedQualityGrades: nextGrades,
+        },
+      };
+      const updated = await superadminApi.updateSettings(payload, reasonText);
       setSettings(updated);
-      setSuccess('Platform system settings saved successfully.');
+      if (logisticsPolicy) {
+        await superadminApi.updateLogisticsPolicy(
+          {
+            intercityDistanceThresholdKm: Number(logisticsPolicy.intercityDistanceThresholdKm),
+            platformLogisticsCommissionPct: Number(logisticsPolicy.platformLogisticsCommissionPct),
+            quotationExpiryMinutes: Number(logisticsPolicy.quotationExpiryMinutes),
+            reservationExpiryMinutes: Number(logisticsPolicy.reservationExpiryMinutes),
+            enableConsolidatedIntercity: Boolean(logisticsPolicy.enableConsolidatedIntercity),
+          },
+          reasonText
+        );
+      }
+      const hist = await superadminApi.getSettingsHistory(15).catch(() => []);
+      setHistoryLogs(hist || []);
+      setChangeReason('');
+      setSuccess('Platform configuration, units/grades, and logistics policies saved with audit history.');
     } catch (err: any) {
       setError(err?.message || 'Failed to save system settings.');
     } finally {
@@ -169,6 +205,30 @@ export default function SuperadminSettingsPage() {
                     platform: { ...settings.platform, supportEmail: e.target.value },
                   })
                 }
+                className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
+                Supported Produce Units (comma-separated)
+              </label>
+              <input
+                type="text"
+                value={unitsText}
+                onChange={(e) => setUnitsText(e.target.value)}
+                placeholder="kg, quintal, ton, crate, bag, liter"
+                className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
+                Supported Quality Grades (comma-separated)
+              </label>
+              <input
+                type="text"
+                value={gradesText}
+                onChange={(e) => setGradesText(e.target.value)}
+                placeholder="Grade A, Grade B, Grade C, Organic"
                 className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -318,7 +378,120 @@ export default function SuperadminSettingsPage() {
             </div>
           </div>
         </div>
+
+        {/* Section 4: Delivery & Intercity Logistics Policy */}
+        {logisticsPolicy && (
+          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-3 border-b border-gray-100 dark:border-[#163D2F] pb-3">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-[#0E3524] text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Truck className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#142E24] dark:text-[#E6F0EB]">Delivery & Freight Governance</h3>
+                <p className="text-[11px] text-gray-500">Service radius, quotation TTL, and intercity corridor rules</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
+                  Local Service Radius (km)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={settings.policies.defaultServiceRadiusKm}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      policies: { ...settings.policies, defaultServiceRadiusKm: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
+                  Intercity Distance Threshold (km)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={logisticsPolicy.intercityDistanceThresholdKm}
+                  onChange={(e) =>
+                    setLogisticsPolicy({
+                      ...logisticsPolicy,
+                      intercityDistanceThresholdKm: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1 text-gray-700 dark:text-gray-300">
+                  Logistics Commission (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min={0}
+                  max={100}
+                  value={logisticsPolicy.platformLogisticsCommissionPct}
+                  onChange={(e) =>
+                    setLogisticsPolicy({
+                      ...logisticsPolicy,
+                      platformLogisticsCommissionPct: Number(e.target.value),
+                    })
+                  }
+                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Audited Change Reason */}
+        <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-xs space-y-2 text-xs">
+          <label className="block font-bold text-gray-700 dark:text-gray-300">
+            Configuration Change Reason (Recorded in Settings Audit History)
+          </label>
+          <input
+            type="text"
+            value={changeReason}
+            onChange={(e) => setChangeReason(e.target.value)}
+            placeholder="e.g., Added quintal unit and updated logistics radius for regional expansion"
+            className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl"
+          />
+        </div>
       </form>
+
+      {/* Configuration Change History */}
+      <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-xs space-y-3 text-xs">
+        <h3 className="text-sm font-bold text-[#142E24] dark:text-[#E6F0EB] flex items-center gap-2">
+          <History className="w-4 h-4 text-emerald-600" />
+          Configuration Change History
+        </h3>
+        {historyLogs.length === 0 ? (
+          <p className="text-gray-500">No configuration change history recorded yet.</p>
+        ) : (
+          <div className="space-y-2">
+            {historyLogs.slice(0, 8).map((log) => (
+              <div
+                key={log.id}
+                className="p-3 rounded-xl bg-[#F4F7F5] dark:bg-[#0E261D] flex items-center justify-between gap-3"
+              >
+                <div>
+                  <span className="font-bold">{log.entityType}</span> ·{' '}
+                  <span>{log.actor?.fullName || 'SuperAdmin'}</span> — {log.reason || 'Updated'}
+                </div>
+                <span className="text-[10px] text-gray-400 shrink-0">
+                  {new Date(log.occurredAt).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
