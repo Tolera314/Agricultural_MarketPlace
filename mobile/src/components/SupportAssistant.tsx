@@ -4,6 +4,7 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,7 +13,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Svg, { Path } from 'react-native-svg';
+import { useRouter } from 'expo-router';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
+import { MenuButton } from './AiButtons';
 import { useAuth } from '../contexts/AuthContext';
 import { normalizeLanguage, type SupportedLanguage } from '../lib/i18n';
 import {
@@ -23,6 +27,34 @@ import {
   type MobileChatTurnResult,
 } from '../services/chatbotApi';
 import { getErrorMessage } from '../utils/format';
+
+// ─── Toolbar menu icon ────────────────────────────────────────────────────────
+// Three-line hamburger with a shorter middle line (matches sidebar reference).
+// When history is open it shows a back-to-chat chevron instead.
+
+function MenuSvgIcon({ active, color }: { active: boolean; color: string }) {
+  if (active) {
+    // Chat bubble icon — indicates "back to chat"
+    return (
+      <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+          stroke={color}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
+    );
+  }
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+      <Path d="M3 6h18"  stroke={color} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M3 12h10" stroke={color} strokeWidth={2} strokeLinecap="round" />
+      <Path d="M3 18h18" stroke={color} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  );
+}
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -263,6 +295,7 @@ export function SupportAssistant({
 }) {
   const theme = useThemeColors();
   const { user, isAuthenticated } = useAuth();
+  const router = useRouter();
 
   const [language, setLanguage] = useState<SupportedLanguage>(() =>
     normalizeLanguage(user?.preferredLanguage)
@@ -604,15 +637,22 @@ export function SupportAssistant({
           ))}
 
           {isAuthenticated ? (
-            <TouchableOpacity style={styles.iconBtn} onPress={() => setShowHistory((v) => !v)}>
-              <Ionicons
-                name={showHistory ? 'chatbubble-outline' : 'time-outline'}
-                size={18}
-                color={theme.primary}
+            showHistory ? (
+              <TouchableOpacity
+                style={styles.iconBtn}
+                onPress={() => setShowHistory(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Back to chat"
+              >
+                <Ionicons name="chatbubble-outline" size={18} color={theme.primary} />
+              </TouchableOpacity>
+            ) : (
+              <MenuButton
+                size={36}
+                onPress={() => setShowHistory(true)}
               />
-            </TouchableOpacity>
+            )
           ) : null}
-
           <TouchableOpacity style={styles.iconBtn} onPress={startNewConversation}>
             <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
           </TouchableOpacity>
@@ -653,6 +693,23 @@ export function SupportAssistant({
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
           ListHeaderComponent={
             <View style={styles.suggestions}>
+              {/* ── Guest sign-in prompt ── */}
+              {!isAuthenticated ? (
+                <View style={[styles.signInBanner, { backgroundColor: theme.primaryTint, borderColor: theme.primary + '33' }]}>
+                  <Text style={[styles.signInText, { color: theme.text }]}>
+                    Sign in to check personal orders, deliveries, and saved chat history.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.signInBtn, { backgroundColor: theme.primary }]}
+                    onPress={() => router.push('/(auth)/login')}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="log-in-outline" size={15} color="#fff" />
+                    <Text style={styles.signInBtnText}>Sign in</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
               {metadataError || !aiAvailable ? (
                 <Text style={[styles.suggTitle, { color: theme.warning, marginBottom: Spacing.xs }]}>
                   {metadataError ||
@@ -970,5 +1027,35 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  // ── Guest sign-in banner ──────────────────────────────────────
+  signInBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderWidth: 1,
+    borderRadius: Radius.xl,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  signInText: {
+    flex: 1,
+    fontSize: FontSize.xs,
+    lineHeight: 18,
+    fontWeight: '500',
+  },
+  signInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: Radius.full,
+  },
+  signInBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '800',
   },
 });

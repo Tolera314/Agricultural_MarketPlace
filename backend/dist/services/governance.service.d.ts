@@ -1,3 +1,22 @@
+export interface AboutTeamMember {
+    id: string;
+    name: string;
+    title: string;
+    imageUrl: string | null;
+    bio?: string | null;
+    order: number;
+}
+export interface AboutContent {
+    headline: string;
+    description: string;
+    mission: string;
+    vision: string;
+    teamMembers: AboutTeamMember[];
+    updatedAt: string;
+}
+export declare const DEFAULT_ABOUT_CONTENT: AboutContent;
+export declare function getAboutContent(): Promise<AboutContent>;
+export declare function updateAboutContent(patch: Partial<AboutContent>, actorId: string): Promise<AboutContent>;
 export interface SystemSettingsConfig {
     platform: {
         name: string;

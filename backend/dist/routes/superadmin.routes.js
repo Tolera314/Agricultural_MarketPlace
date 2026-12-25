@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
-import { getDashboardOverview, getUsers, verifyFarmer, verifyWorker, provisionAdministrator, updateUserRole, updateUserStatus, revokeUserSessions, getSettings, updateSettings, getMarketsAndCities, createCity, createMarket, updateMarket, getIntercityRoutes, createIntercityRoute, updateIntercityRoute, getPricingRules, createPricingRule, updatePricingRule, getReports, getAuditLogs, getSecurityOverview, getDatabaseHealth, triggerBackup, } from '../controllers/superadmin.controller.js';
+import { getDashboardOverview, getUsers, verifyFarmer, verifyWorker, provisionAdministrator, updateUserRole, updateUserStatus, revokeUserSessions, getSettings, updateSettings, getMarketsAndCities, createCity, createMarket, updateMarket, getIntercityRoutes, createIntercityRoute, updateIntercityRoute, getPricingRules, createPricingRule, updatePricingRule, getReports, getAuditLogs, getSecurityOverview, getDatabaseHealth, triggerBackup, handleGetAbout, handleUpdateAbout, } from '../controllers/superadmin.controller.js';
 import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, } from '../controllers/category.controller.js';
 const router = Router();
+// ─── PUBLIC: About page content (readable by anyone) ─────────────────────────
+router.get('/about', handleGetAbout);
 // ─── STRICT SUPERADMIN AUTHORIZATION ─────────────────────────────────────────
 // Requires valid authentication AND strictly the SUPERADMIN role.
 // Any non-superadmin (including ordinary ADMIN) will receive 403 Forbidden.
@@ -20,6 +22,8 @@ router.post('/users/:id/revoke-sessions', revokeUserSessions);
 // 3. System Settings & Transaction Limits
 router.get('/settings', getSettings);
 router.patch('/settings', updateSettings);
+// 3b. About Page Content (superadmin editable)
+router.patch('/about', handleUpdateAbout);
 // 4. Geographic Regions & Markets
 router.get('/markets', getMarketsAndCities);
 router.post('/cities', createCity);

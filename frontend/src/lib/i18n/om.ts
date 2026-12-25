@@ -143,6 +143,7 @@ export const OM_DICTIONARY: TranslationDictionary = {
   "superadmin.nav.reportsAnalytics": "Rapoortii fi Xiinxala",
   "superadmin.nav.auditLogs": "Rekoodii Sa’inii",
   "superadmin.nav.security": "Nageenya",
+  "superadmin.nav.aboutPage": "Waa gee Fuula",
   "superadmin.nav.backupDatabase": "Backup fi Database",
   "superadmin.brand": "Qonnaan - Bitaa - Gabaasa Filatamaa",
   "common.needHelp": "Gargaarsa barbaaddaa?",

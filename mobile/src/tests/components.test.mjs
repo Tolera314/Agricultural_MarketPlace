@@ -166,7 +166,7 @@ test('FloatingTabBar moves elevated active focus orb to whichever tab is selecte
   const floatingTabBarSrc = await fs.readFile(path.resolve('src/components/FloatingTabBar.tsx'), 'utf8');
   assert.doesNotMatch(buyerHome, /NearestFarmersLocationModal/);
   assert.doesNotMatch(buyerBrowse, /NearestFarmersLocationModal/);
-  assert.match(floatingTabBarSrc, /if \(isFocused\)/);
+  assert.match(floatingTabBarSrc, /(?:if\s*\(isFocused\)|\{isFocused\s*\?)/);
   assert.doesNotMatch(floatingTabBarSrc, /if \(item\.isCenter\)/);
 });
 

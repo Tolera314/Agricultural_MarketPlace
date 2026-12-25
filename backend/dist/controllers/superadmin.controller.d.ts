@@ -1,4 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
+export declare function handleGetAbout(_req: Request, res: Response, next: NextFunction): Promise<void | Response<any, Record<string, any>>>;
+export declare function handleUpdateAbout(req: Request, res: Response, next: NextFunction): Promise<void | Response<any, Record<string, any>>>;
 export declare function getDashboardOverview(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function getUsers(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function verifyFarmer(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;

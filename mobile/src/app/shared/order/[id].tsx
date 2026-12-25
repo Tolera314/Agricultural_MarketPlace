@@ -135,32 +135,6 @@ export default function OrderDetailScreen() {
   const track = data?.track ?? null;
   const shipment = data?.shipment ?? null;
 
-  if (loading && !data) return <LoadingView label="Loading order…" />;
-  if (error || !order) return <ErrorView message={error || 'Order not found.'} onRetry={reload} />;
-
-  const items = order.items || order.orderItems || [];
-  const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
-
-  const upperStatus = String(order.status).toUpperCase();
-  const CANCELLED = ['CANCELLED', 'REJECTED'].includes(upperStatus);
-  const normalizedStatus = ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED'].includes(upperStatus)
-    ? 'CONFIRMED'
-    : upperStatus;
-  const currentIdx = STEPS.indexOf(normalizedStatus as (typeof STEPS)[number]);
-
-  const act = async (fn: () => Promise<unknown>, okMsg: string) => {
-    setBusy(true);
-    try {
-      await fn();
-      Alert.alert('Done', okMsg);
-      reload();
-    } catch (e: unknown) {
-      Alert.alert('Error', getErrorMessage(e, 'Action failed.'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   // Auto-open rating prompt when a buyer's order is freshly delivered and not yet rated
   useEffect(() => {
     if (!order || !isBuyer || hasRated || ratingTarget) return;
@@ -196,6 +170,32 @@ export default function OrderDetailScreen() {
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id, order?.status]);
+
+  if (loading && !data) return <LoadingView label="Loading order…" />;
+  if (error || !order) return <ErrorView message={error || 'Order not found.'} onRetry={reload} />;
+
+  const items = order.items || order.orderItems || [];
+  const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
+
+  const upperStatus = String(order.status).toUpperCase();
+  const CANCELLED = ['CANCELLED', 'REJECTED'].includes(upperStatus);
+  const normalizedStatus = ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED'].includes(upperStatus)
+    ? 'CONFIRMED'
+    : upperStatus;
+  const currentIdx = STEPS.indexOf(normalizedStatus as (typeof STEPS)[number]);
+
+  const act = async (fn: () => Promise<unknown>, okMsg: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      Alert.alert('Done', okMsg);
+      reload();
+    } catch (e: unknown) {
+      Alert.alert('Error', getErrorMessage(e, 'Action failed.'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
@@ -802,9 +802,9 @@ export default function OrderDetailScreen() {
                 loading={busy}
                 style={{ flex: 1 }}
                 onPress={() => {
-                  if (!incidentDesc.trim() || !shipment?.shipmentOrderId) return;
+                  if (!incidentDesc.trim() || !shipment?.shipmentId) return;
                   void act(async () => {
-                    await logisticsApi.reportIncident(shipment.shipmentOrderId!, {
+                    await logisticsApi.reportIncident(shipment.shipmentId!, {
                       type: incidentType,
                       title: `Buyer Report: ${incidentType.replace(/_/g, ' ')}`,
                       description: incidentDesc.trim(),

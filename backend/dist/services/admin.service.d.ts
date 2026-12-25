@@ -701,13 +701,13 @@ export declare class AdminService {
         };
     }>;
     static updatePricingRule(ruleId: string, value: number, isActive: boolean, adminId: string): Promise<{
-        value: import("@prisma/client-runtime-utils").Decimal;
         id: string;
         createdAt: Date;
         updatedAt: Date;
         name: string;
-        intercityRouteId: string | null;
         description: string | null;
+        value: import("@prisma/client-runtime-utils").Decimal;
+        intercityRouteId: string | null;
         type: import("@prisma/client").$Enums.PricingRuleType;
         scope: import("@prisma/client").$Enums.PricingRuleScope;
         categoryId: string | null;

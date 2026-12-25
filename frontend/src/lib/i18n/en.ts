@@ -140,6 +140,7 @@ export const EN_DICTIONARY = {
   "superadmin.nav.auditLogs": "Audit Logs",
   "superadmin.nav.security": "Security",
   "superadmin.nav.backupDatabase": "Backup & Database",
+  "superadmin.nav.aboutPage": "About Page",
   "superadmin.brand": "Farmers - Buyers - Better Tomorrow",
   "common.needHelp": "Need Help?",
   "common.contactSupport": "Contact Support",

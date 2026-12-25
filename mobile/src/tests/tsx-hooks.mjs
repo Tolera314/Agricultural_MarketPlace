@@ -81,6 +81,18 @@ const MOCK_MODULES = {
     export const Ionicons = ({ name }) =>
       React.createElement('span', { 'data-icon': name });
   `,
+  'react-native-svg': `
+    import React from 'react';
+    const Svg = (p) => React.createElement('svg', p, p.children);
+    export default Svg;
+    export const Path = (p) => React.createElement('path', p, p.children);
+    export const Rect = (p) => React.createElement('rect', p, p.children);
+    export const Circle = (p) => React.createElement('circle', p, p.children);
+    export const Line = (p) => React.createElement('line', p, p.children);
+    export const Polyline = (p) => React.createElement('polyline', p, p.children);
+    export const Polygon = (p) => React.createElement('polygon', p, p.children);
+    export const G = (p) => React.createElement('g', p, p.children);
+  `,
   'expo-router': `
     import React from 'react';
     export const Redirect = ({ href }) =>

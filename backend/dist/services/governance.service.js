@@ -1,6 +1,48 @@
 import { PricingRuleScope, PricingRuleType } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import cacheService from '../config/redis.js';
+export const DEFAULT_ABOUT_CONTENT = {
+    headline: 'AgriMarket Ethiopia',
+    description: "Ethiopia's trusted farm-direct marketplace — connecting verified growers with buyers across every region.",
+    mission: 'We eliminate the middleman between Ethiopian farmers and consumers, giving growers fair prices and buyers direct access to the freshest seasonal produce.',
+    vision: 'A future where every Ethiopian family can easily access affordable, farm-fresh food and every farmer has a fair digital marketplace.',
+    teamMembers: [],
+    updatedAt: new Date().toISOString(),
+};
+const ABOUT_REDIS_KEY = 'about_content:v1';
+const ABOUT_REDIS_TTL = 300; // 5 min
+export async function getAboutContent() {
+    try {
+        const cached = await cacheService.get(ABOUT_REDIS_KEY);
+        if (cached)
+            return cached;
+    }
+    catch {
+        // Redis miss — fall through to DB
+    }
+    const row = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    const content = row?.aboutContent && typeof row.aboutContent === 'object'
+        ? row.aboutContent
+        : DEFAULT_ABOUT_CONTENT;
+    void cacheService.set(ABOUT_REDIS_KEY, content, ABOUT_REDIS_TTL).catch(() => { });
+    return content;
+}
+export async function updateAboutContent(patch, actorId) {
+    const current = await getAboutContent();
+    const next = {
+        ...current,
+        ...patch,
+        teamMembers: patch.teamMembers ?? current.teamMembers,
+        updatedAt: new Date().toISOString(),
+    };
+    await prisma.platformSettings.upsert({
+        where: { id: 'default' },
+        update: { aboutContent: next, updatedById: actorId },
+        create: { id: 'default', aboutContent: next, updatedById: actorId },
+    });
+    void cacheService.del(ABOUT_REDIS_KEY).catch(() => { });
+    return next;
+}
 export const DEFAULT_SETTINGS = {
     platform: {
         name: 'AgriMarket Ethiopia',

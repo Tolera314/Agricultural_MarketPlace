@@ -5,7 +5,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { homeRouteForRole } from '../index';
 import { LoadingView } from '../../components/ui';
 
-const PUBLIC_SHARED_SEGMENTS = new Set(['farmers', 'farmer', 'product', 'worker', 'legal']);
+const PUBLIC_SHARED_SEGMENTS = new Set(['farmers', 'farmer', 'product', 'worker', 'legal', 'support', 'about', 'how-it-works']);
 const BUYER_ONLY_SHARED_SEGMENTS = new Set(['addresses']);
 
 export default function SharedLayout() {
