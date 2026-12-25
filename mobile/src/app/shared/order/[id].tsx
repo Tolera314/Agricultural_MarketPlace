@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,6 +59,7 @@ export default function OrderDetailScreen() {
 
   const [ratingTarget, setRatingTarget] = useState<RatingModalTarget | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
+  const [hasRated, setHasRated] = useState(false);
 
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyOtp, setVerifyOtp] = useState('');
@@ -159,6 +160,42 @@ export default function OrderDetailScreen() {
       setBusy(false);
     }
   };
+
+  // Auto-open rating prompt when a buyer's order is freshly delivered and not yet rated
+  useEffect(() => {
+    if (!order || !isBuyer || hasRated || ratingTarget) return;
+    const isDelivered =
+      order.status === 'DELIVERED' || order.status === 'COMPLETED' ||
+      order.status === 'PARTIALLY_DELIVERED';
+    if (!isDelivered) return;
+    void (async () => {
+      try {
+        const res = await socialApi.getOrderRatingEligibility(order.id);
+        const elig = unwrapResponse<{
+          farmer?: {
+            targetUserId: string;
+            name?: string;
+            canRate: boolean;
+            listingId?: string | null;
+            existingRating?: { id: string; rating: number; comment?: string | null } | null;
+          } | null;
+        }>(res);
+        if (elig?.farmer?.canRate && !elig.farmer.existingRating) {
+          setRatingTarget({
+            orderId: order.id,
+            targetUserId: elig.farmer.targetUserId,
+            targetRole: 'FARMER',
+            targetName: elig.farmer.name || order.farmerName || 'Farmer',
+            listingId: elig.farmer.listingId ?? null,
+            existingRating: null,
+          });
+        }
+      } catch {
+        // non-critical — silently skip
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.id, order?.status]);
 
   return (
     <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
@@ -818,6 +855,7 @@ export default function OrderDetailScreen() {
         target={ratingTarget}
         onClose={() => setRatingTarget(null)}
         onSubmitted={() => {
+          setHasRated(true);
           showToast('Thank you! Your rating has been saved.', 'success');
           void reload();
         }}

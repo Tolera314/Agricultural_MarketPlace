@@ -72,6 +72,7 @@ export default function DriverLayout() {
       <Tabs.Screen name="earnings" options={{ title: t('nav.earnings', 'Earnings') }} />
       <Tabs.Screen name="profile" options={{ title: t('nav.profile', 'Profile') }} />
       <Tabs.Screen name="incidents" options={{ href: null }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
     </Tabs>
   );
 }

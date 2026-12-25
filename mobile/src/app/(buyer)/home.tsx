@@ -9,12 +9,12 @@ import {
   View,
   Pressable,
   FlatList,
+  ListRenderItemInfo,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
-import { useCart } from '../../contexts/CartContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { buyerApi } from '../../services/buyerApi';
@@ -494,22 +494,57 @@ export default function BuyerHomeScreen() {
   if (loading && !data) return <HomeSkeleton />;
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
-  return (
+  const renderProduct = ({ item, index }: ListRenderItemInfo<ProductListing>) => (
+    <ProductCard
+      product={item}
+      tintIndex={index}
+      onPress={() =>
+        router.push({
+          pathname: '/shared/product/[id]',
+          params: { id: item.id },
+        })
+      }
+    />
+  );
+
+  const ListFooter = (
     <>
+      {!isAuthenticated && (
+        <View
+          style={[
+            styles.guestBanner,
+            { backgroundColor: theme.primaryTint, borderColor: theme.borderStrong },
+          ]}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.guestBannerTitle, { color: theme.text }]}>
+              Save items and track orders
+            </Text>
+            <Text style={[styles.guestBannerSub, { color: theme.textSecondary }]}>
+              Create a free account to get started
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={[styles.guestSignInBtn, { backgroundColor: theme.primary }]}
+            onPress={() => router.push('/(auth)/login')}
+          >
+            <Text style={[styles.guestSignInText, { color: theme.primaryOnDarkText }]}>
+              Sign in
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      <View style={{ height: Spacing.xxl * 2 }} />
+    </>
+  );
+
+  return (
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <SidebarDrawer visible={sidebarOpen} onClose={() => setSidebarOpen(false)} />
 
-      <ScrollView
-        style={[styles.screen, { backgroundColor: theme.background }]}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + Spacing.sm },
-        ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
-        }
-      >
-        {/* ── Header Row ── */}
+      {/* ── Static header (does not scroll) ── */}
+      <View style={[styles.headerStatic, { paddingTop: insets.top + Spacing.sm, backgroundColor: theme.background }]}>
+        {/* Header Row */}
         <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={() => setSidebarOpen(true)}
@@ -534,24 +569,20 @@ export default function BuyerHomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ── Hero Banner ── */}
+        {/* Hero Banner */}
         <View style={[styles.heroBanner, { backgroundColor: theme.isDark ? '#0A2518' : Colors.primaryDark }]}>
-          {/* GPS pill */}
           <View style={styles.heroPill}>
             <Ionicons name="location" size={12} color={theme.isDark ? Colors.emeraldLight : '#86EFAC'} />
             <Text style={[styles.heroPillText, { color: theme.isDark ? Colors.emeraldLight : '#86EFAC' }]}>{heroLabel}</Text>
           </View>
-
           <Text style={[styles.heroHeadline, { color: '#FFFFFF' }]}>{heroHeadline}</Text>
           <Text style={[styles.heroSubtitle, { color: 'rgba(255,255,255,0.75)' }]}>{heroSubtitle}</Text>
-
-          {/* Progress bar */}
           <View style={styles.heroProgressTrack}>
             <View style={[styles.heroProgressFill, { width: `${heroProgress * 100}%`, backgroundColor: theme.isDark ? Colors.emeraldLight : Colors.emerald }]} />
           </View>
         </View>
 
-        {/* ── Category Chips ── */}
+        {/* Category Chips */}
         <FlatList
           data={categoryNames}
           horizontal
@@ -585,8 +616,8 @@ export default function BuyerHomeScreen() {
           }}
         />
 
-        {/* ── Section Header ── */}
-        <View style={styles.sectionHeader}>
+        {/* Section Header Row */}
+        <View style={[styles.sectionHeader, { paddingHorizontal: Spacing.lg }]}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             {selectedCategory === 'All' ? 'Fresh from farms' : selectedCategory}
           </Text>
@@ -594,73 +625,31 @@ export default function BuyerHomeScreen() {
             <Text style={[styles.seeAll, { color: theme.primary }]}>View All</Text>
           </TouchableOpacity>
         </View>
+      </View>
 
-        {/* ── Product Grid ── */}
-        {filteredProducts.length > 0 ? (
-          <View style={styles.productGrid}>
-            {filteredProducts.map((product, index) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                tintIndex={index}
-                onPress={() =>
-                  router.push({
-                    pathname: '/shared/product/[id]',
-                    params: { id: product.id },
-                  })
-                }
-              />
-            ))}
-          </View>
-        ) : (
+      {/* ── Scrollable product grid ── */}
+      <FlatList<ProductListing>
+        data={filteredProducts}
+        numColumns={2}
+        keyExtractor={(item) => item.id}
+        renderItem={renderProduct}
+        ListEmptyComponent={
           <View style={[styles.emptyState, { borderColor: theme.border }]}>
             <Ionicons name="storefront-outline" size={36} color={theme.textMuted} />
             <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
               No products in this category yet
             </Text>
           </View>
-        )}
-
-        {/* ── View All button ── */}
-        <TouchableOpacity
-          style={[styles.viewAllBtn, { borderColor: theme.primary }]}
-          onPress={() => router.push('/(buyer)/browse')}
-          activeOpacity={0.8}
-        >
-          <Text style={[styles.viewAllText, { color: theme.primary }]}>View All Products</Text>
-          <Ionicons name="arrow-forward" size={16} color={theme.primary} />
-        </TouchableOpacity>
-
-        {/* ── Guest sign-in banner ── */}
-        {!isAuthenticated && (
-          <View
-            style={[
-              styles.guestBanner,
-              { backgroundColor: theme.primaryTint, borderColor: theme.borderStrong },
-            ]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.guestBannerTitle, { color: theme.text }]}>
-                Save items and track orders
-              </Text>
-              <Text style={[styles.guestBannerSub, { color: theme.textSecondary }]}>
-                Create a free account to get started
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.guestSignInBtn, { backgroundColor: theme.primary }]}
-              onPress={() => router.push('/(auth)/login')}
-            >
-              <Text style={[styles.guestSignInText, { color: theme.primaryOnDarkText }]}>
-                Sign in
-              </Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        <View style={{ height: Spacing.xxl * 2 }} />
-      </ScrollView>
-    </>
+        }
+        ListFooterComponent={ListFooter}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
+        }
+        contentContainerStyle={styles.productGridContent}
+        columnWrapperStyle={styles.productGridRow}
+        showsVerticalScrollIndicator={false}
+      />
+    </View>
   );
 }
 
@@ -668,9 +657,11 @@ export default function BuyerHomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  content: {
+
+  // Static header container
+  headerStatic: {
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.xl,
+    paddingBottom: 0,
   },
 
   // Header
@@ -778,12 +769,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  // Product grid
-  productGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  // Product grid (FlatList)
+  productGridContent: {
+    padding: 8,
+  },
+  productGridRow: {
     gap: Spacing.md,
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   productCard: {
     width: '47.5%',
