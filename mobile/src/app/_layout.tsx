@@ -8,6 +8,7 @@ import { LanguageProvider } from '../contexts/LanguageContext';
 import { ThemeProvider, useTheme } from '../contexts/ThemeContext';
 import { ToastProvider } from '../contexts/ToastContext';
 import { clearPushTokenOnSignOut, syncPushTokenForUser } from '../services/pushNotifications';
+import { FloatingAIButton } from '../components/FloatingAIButton';
 
 function PushNotificationRegistrar() {
   const { isAuthenticated, user } = useAuth();
@@ -42,6 +43,7 @@ function AppNavigator() {
         <Stack.Screen name="admin-blocked" options={{ presentation: 'modal' }} />
         <Stack.Screen name="shared" />
       </Stack>
+      <FloatingAIButton />
     </ToastProvider>
   );
 }
