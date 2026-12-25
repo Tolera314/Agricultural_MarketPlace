@@ -340,7 +340,9 @@ enum DeliveryConfirmationResolutionStatus {
 /// Supported target categories for safety & content reports.
 enum ReportTargetType {
   FARMER
+  BUYER
   DELIVERY_WORKER
+  LISTING
   POST
   COMMENT
 }
@@ -387,6 +389,9 @@ enum AuditAction {
   ADMIN_OVERRIDE
   MODERATE
   VIEW
+  LOGIN
+  SECURITY_EVENT
+  FINANCIAL_ADJUSTMENT
 }
 
 // ============================================================
@@ -411,6 +416,7 @@ model User {
   otpFailedAttempts Int                @default(0)
   otpLockedUntil    DateTime?
   tokenVersion      Int                @default(1)
+  adminPermissions  Json?
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
 
@@ -455,6 +461,7 @@ model User {
   postLikes                PostLike[]                @relation("UserPostLikes")
   postComments             PostComment[]             @relation("UserPostComments")
   reportsReviewed          Report[]                  @relation("ReportReviewer")
+  reportsAssigned          Report[]                  @relation("ReportAssignee")
   chatConversations        AiChatConversation[]      @relation("UserAiChatConversations")
   indexedKnowledgeDocs     KnowledgeDocument[]       @relation("UserIndexedKnowledge")
   pushTokens               DevicePushToken[]         @relation("UserPushTokens")
@@ -708,6 +715,7 @@ model ProductListing {
   reviews         Review[]
   favorites       ProductFavorite[]
   cartItems       BuyerCartItem[]
+  reports         Report[]
 
   @@index([farmerId])
   @@index([categoryId])
@@ -1094,6 +1102,7 @@ model Report {
   reporterId        String
   reportedUserId    String?
   relatedOrderId    String?
+  reportedListingId String?
   reportedPostId    String?
   reportedCommentId String?
   targetType        ReportTargetType @default(FARMER)
@@ -1103,6 +1112,8 @@ model Report {
   status            ReportStatus     @default(PENDING)
   resolution        String?
   moderationAction  String?
+  investigationNotes String?
+  assignedToId      String?
   reviewedById      String?
   reviewedAt        DateTime?
   resolvedAt        DateTime?
@@ -1111,14 +1122,18 @@ model Report {
 
   reporter          User             @relation("Reporter", fields: [reporterId], references: [id])
   reportedUser      User?            @relation("ReportedUser", fields: [reportedUserId], references: [id])
+  assignedTo        User?            @relation("ReportAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   reviewedBy        User?            @relation("ReportReviewer", fields: [reviewedById], references: [id])
   relatedOrder      Order?           @relation(fields: [relatedOrderId], references: [id], onDelete: SetNull)
+  reportedListing   ProductListing?  @relation(fields: [reportedListingId], references: [id], onDelete: SetNull)
   reportedPost      FarmerPost?      @relation(fields: [reportedPostId], references: [id], onDelete: SetNull)
   reportedComment   PostComment?     @relation(fields: [reportedCommentId], references: [id], onDelete: SetNull)
 
   @@index([reportedUserId])
   @@index([status, targetType, createdAt(sort: Desc)])
   @@index([reporterId, createdAt(sort: Desc)])
+  @@index([assignedToId])
+  @@index([reportedListingId])
   @@index([reportedPostId])
   @@index([reportedCommentId])
   @@map("reports")
@@ -1784,6 +1799,8 @@ model PlatformSettings {
   tagline                         String   @default("Farmers · Buyers · Better Tomorrow")
   currency                        String   @default("ETB")
   supportedLanguages              String[] @default(["English", "Amharic", "Oromiffa"])
+  supportedUnits                  String[] @default(["kg", "quintal", "ton", "crate", "bag", "liter"])
+  supportedQualityGrades          String[] @default(["Grade A", "Grade B", "Grade C", "Organic"])
   supportContact                  String   @default("+251 911 22 33 44")
   supportEmail                    String   @default("support@agrimarket.et")
   maintenanceMode                 Boolean  @default(false)
