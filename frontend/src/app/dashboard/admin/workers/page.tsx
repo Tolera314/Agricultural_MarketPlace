@@ -15,7 +15,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
-import { API_BASE_URL } from '@/lib/apiConfig';
+import { openProtectedDocument } from '@/lib/documentAccess';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
@@ -32,6 +32,7 @@ export default function AdminWorkersPage() {
   // Inspection modal
   const [inspectWorker, setInspectWorker] = useState<any | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
+  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
 
   const fetchWorkers = useCallback(async () => {
     setLoading(true);
@@ -82,9 +83,17 @@ export default function AdminWorkersPage() {
     }
   };
 
-  const resolveDocUrl = (url?: string | null) => {
-    if (!url) return '';
-    return url.startsWith('http://') || url.startsWith('https://') ? url : `${API_BASE_URL}${url}`;
+  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+    if (!url) return;
+    setErrorMessage(null);
+    setOpeningDoc(label);
+    try {
+      await openProtectedDocument(url);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to open the verification document.');
+    } finally {
+      setOpeningDoc(null);
+    }
   };
 
   return (
@@ -342,20 +351,52 @@ export default function AdminWorkersPage() {
                       </div>
                     </div>
                     {inspectWorker.verificationDocuments.identityDocUrl ? (
-                      <a
-                        href={resolveDocUrl(inspectWorker.verificationDocuments.identityDocUrl)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5"
+                      <button
+                        type="button"
+                        disabled={openingDoc === 'identity'}
+                        onClick={() =>
+                          handleOpenDocument(inspectWorker.verificationDocuments.identityDocUrl, 'identity')
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>View ID Document</span>
+                        <span>{openingDoc === 'identity' ? 'Opening…' : 'View ID Document'}</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </button>
                     ) : (
                       <span className="text-[11px] text-gray-400 italic">No document attached</span>
                     )}
                   </div>
+
+                  {(inspectWorker.verificationDocuments.faydaNumber ||
+                    inspectWorker.verificationDocuments.faydaDocUrl) && (
+                    <div className="p-3 rounded-xl border border-gray-100 dark:border-white/5 bg-gray-50/50 dark:bg-white/5 flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-xs text-[#11261D] dark:text-[#E8F5EF]">
+                          Fayda National ID
+                        </div>
+                        <div className="text-[11px] text-gray-400">
+                          Fayda No: {inspectWorker.verificationDocuments.faydaNumber || 'N/A'}
+                        </div>
+                      </div>
+                      {inspectWorker.verificationDocuments.faydaDocUrl ? (
+                        <button
+                          type="button"
+                          disabled={openingDoc === 'fayda'}
+                          onClick={() =>
+                            handleOpenDocument(inspectWorker.verificationDocuments.faydaDocUrl, 'fayda')
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-gray-400 italic">No Fayda document attached</span>
+                      )}
+                    </div>
+                  )}
 
                   {inspectWorker.verificationDocuments.driverLicenseDocUrl && (
                     <div className="p-3 rounded-xl border border-gray-100 dark:border-white/5 bg-gray-50/50 dark:bg-white/5 flex items-center justify-between">
@@ -367,16 +408,18 @@ export default function AdminWorkersPage() {
                           License: {inspectWorker.verificationDocuments.driverLicenseNumber || 'N/A'}
                         </div>
                       </div>
-                      <a
-                        href={resolveDocUrl(inspectWorker.verificationDocuments.driverLicenseDocUrl)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5"
+                      <button
+                        type="button"
+                        disabled={openingDoc === 'license'}
+                        onClick={() =>
+                          handleOpenDocument(inspectWorker.verificationDocuments.driverLicenseDocUrl, 'license')
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>View License</span>
+                        <span>{openingDoc === 'license' ? 'Opening…' : 'View License'}</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </button>
                     </div>
                   )}
                 </div>

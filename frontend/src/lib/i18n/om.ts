@@ -1096,4 +1096,203 @@ export const OM_DICTIONARY: TranslationDictionary = {
   "terms.heading.governing-law": "Seera Raawwatu fi Angoo Eqriyopiyaa",
   "terms.heading.changes": "Jijjiirama Terms kanaa",
   "terms.heading.contact": "Odeeffannoo Qunnannii",
+
+  // ─── LANDING PAGE ────────────────────────────────────────────────────────────
+  // Hero section — from _om_hero.tmp (reviewed, clean)
+  "landing.hero.ariaSection": "Kutaa Hero AgriMarket",
+  "landing.hero.pill": "Gabaa Qonnaa Itoophiyaa",
+  "landing.hero.headline1": "Gatii Fooyya'aa.",
+  "landing.hero.headline2": "Bultoota Cimaatoo.",
+  "landing.hero.headline3": "Fuula Fuuldura Fayyaa Qabnu.",
+  "landing.hero.subtitle":
+    "Oomisha qonnaa biteessiisan gurguri, gatii gabaa yeroo dhugaa argadhu, beeksisa qilleensaa fi gorsa argadhu.",
+  "landing.hero.getStarted": "Jalqabi",
+  "landing.hero.getStartedAria": "AgriMarket keessatti jalqabi",
+  "landing.hero.explore": "Gabaa Sakatta'i",
+  "landing.hero.exploreAria": "Oomisha qonnaa haaraa sakatta'i",
+  "landing.hero.cardAria": "Ibsa gatii gabaa",
+  "landing.hero.priceToday": "Gatii Gabaa (Har'a)",
+  "landing.hero.priceLive": "Gatii Gabaa (LIVE)",
+  "landing.hero.directMarketplace": "Gabaa Kallattii",
+  "landing.hero.farmGate": "Gatii Ka'umsa Foddaa",
+  "landing.hero.catalog": "Kataloogii Foddaa Kallattii",
+  "landing.hero.exploreListings": "Tarreewwan Foddaa Sakatta'i",
+  "landing.hero.liveCount": "{n} kallattii",
+  "landing.hero.exploreLink": "Sakatta'i",
+  "landing.hero.toastProduct": "{product} · {price}/{unit} · {city} keessatti",
+  "landing.hero.toastLive": "Gabaa kallattii · {city}",
+  "landing.hero.fallbackCity": "Gabaa Itoophiyaa",
+
+  // Shop by Category section — from _om_shophow.tmp (reviewed, clean)
+  "landing.shop.badge": "Gosa Oomishaa",
+  "landing.shop.title": "Gosaatiin Bitaadhu",
+  "landing.shop.subtitle":
+    "Foddaa haaraa fi oomisha qonnaa biteessituuttii farmers mirkaneeffamoo irraa argadhu.",
+  "landing.shop.loadError": "Gosa oomishaa fe'uun hin danda'amne.",
+  "landing.shop.retry": "Irra Deebi'i",
+  "landing.shop.empty": "Gosa oomishaa maxxanfame hin jiru.",
+  "landing.shop.itemCount": "Meeshaalee {n}",
+
+  // How It Works section — from _om_shophow.tmp (reviewed, clean)
+  "landing.how.badge": "Akkaataa Hojii",
+  "landing.how.title": "Tartiibota Salphaa Oomisha Haaraa Argachuuf",
+  "landing.how.subtitle":
+    "Foddaa naannoo irraa gara manaatti — salphaa, ifaa, amansiisaa.",
+  "landing.how.step": "Tartiiba {n}",
+  "landing.how.s1Title": "Oomisha Sakatta'i",
+  "landing.how.s1Desc":
+    "Oomisha taphaatiin haaraa farmers naannoo irraa kallattiin sakatta'i.",
+  "landing.how.s2Title": "Order Galchi",
+  "landing.how.s2Desc":
+    "Foddaa filadhu, baay'ina barbaadde gali, nageenya kafalti.",
+  "landing.how.s3Title": "Geessuu Hordofi",
+  "landing.how.s3Desc": "Lojistiksii yeroo dhugaa manaatti galutti hordofi.",
+  "landing.how.s4Title": "Haaresummaa Qabsiifadhu",
+  "landing.how.s4Desc":
+    "Oomisha foddaa irraa haaraa argadhu, maatii qonnaa naannoo kallattiin gargaari.",
+  "landing.how.explore": "Oomisha Hunda Sakatta'i",
+  "landing.how.imgAlt":
+    "Akkaataan AgriMarket Hojii — Foddaa foddaa mana keetti geessisu",
+
+  // Fresh & Seasonal Products section — from _om_products.tmp (reviewed, clean)
+  "landing.products.toastAdded": "{name} boorsaa keetti galte",
+  "landing.products.badge": "Oomisha Filatamoo",
+  "landing.products.title": "Oomisha Haaraa fi Taphaatii",
+  "landing.products.subtitle":
+    "Kallattiin farmers naannoo mirkaneeffamoo irraa, yeroo caalaa bilchaatinaa muramte.",
+  "landing.products.viewAll": "Oomisha Hunda Ilaali",
+  "landing.products.viewAllShort": "Hunda Ilaali",
+  "landing.products.loadError":
+    "Oomisha taphaatiin haaraa server irraa fe'uun hin danda'amne.",
+  "landing.products.retry": "Irra Deebi'i",
+  "landing.products.emptyFiltered":
+    "Tarreewwan foddaa odeeffannoo filannoo kee waliin hin wal'e.",
+  "landing.products.empty":
+    "Tarreewwan foddaa amma hin jiru. Foddaa naannoo yeroo maxxanfamanitti deebi'i ilaali.",
+  "landing.products.clearFilters": "Filannoo Haqqi",
+  "landing.products.favoriteAria": "{name} jaallatamoo godhi",
+  "landing.products.noRatings": "Sadarkaa hin jiru",
+  "landing.products.cart": "Boorsaa",
+  "landing.products.buy": "Bitaa",
+
+  // Community Impact section — from _om_impact.tmp (reviewed, clean)
+  "landing.impact.title": "Farmers, Buyers fi Hawaasni Amanaa",
+  "landing.impact.subtitle":
+    "Dinagdee qonnaa ifaa fi amansiisaa Itiyoophiyaa keessatti ijaaraa jirra, hojii daldalaa tokkoof tokkoon.",
+  "landing.impact.verifiedFarmers": "Farmers Mirkaneeffaman",
+  "landing.impact.buyers": "Bitattootni",
+  "landing.impact.cities": "Magaalaa fi Gandoota",
+  "landing.impact.deliveryRate": "Sadarkaa Geessuu",
+  "landing.impact.activeListings": "Tarreewwan Hojjatan",
+  "landing.impact.moreTitle": "Marketplace Caalaa",
+  "landing.impact.moreDesc":
+    "Farmers naannoo jabeessina, hawaasa baadiyyaa gargaarra, maatii fi daldala nyaataa hundaaf nyaata haaraa fiina.",
+  "landing.impact.button": "Bu'aa Keenya",
+
+  // Connect Across Cities (Intercity) section
+  // REVIEW: Afaan Oromoo intercity translations require professional linguistic review.
+  // Source: _om_inter1.tmp, _om_inter2.tmp, _om_inter3.tmp — grammatically functional
+  // but terse. All interpolation placeholders verified correct.
+  "landing.intercity.badge": "Daldala Magaalaa fi Konkolaataa",
+  "landing.intercity.title": "Magaalaalee Naannoo Waliin Walqunnamsi",
+  "landing.intercity.subtitle":
+    "Oomisha qonnaa dhibee konkolaataa mirkaneeffame, hordoffii qorraa fi gatii ifaan bitadhu.",
+  "landing.intercity.f1Title": "Daandii Magaalaa Galmeeffame",
+  "landing.intercity.f1Desc":
+    "Daandii geejjibaa qorraa fi gogaa naannoo walitti hidhu",
+  "landing.intercity.f2Title": "Gatii Ifaa Qabatamaa",
+  "landing.intercity.f2Desc":
+    "Gatii dheegaa fi baachuu bulchiinsan qindaa'e, surcharges dhokate hin jiru",
+  "landing.intercity.f3Title": "Mirkaneessa Qulqullina fi Baachuu",
+  "landing.intercity.f3Desc":
+    "Mirkaneessa fudhannaa foddaa fi mirkaneessa miizaana dijitaalaa",
+  "landing.intercity.f4Title": "Kaffaltii Escrow Nageenyaa",
+  "landing.intercity.f4Desc":
+    "OTP lakkoofsa 6 geessuu farmers, buyers fi konkolaatessitootaa eega",
+  "landing.intercity.exploreRates": "Daandii fi Gatii Galmeeffame Sakatta'i",
+  "landing.intercity.browseBulk": "Foddaa Dhibee Sakatta'i",
+  "landing.intercity.portal": "Portal Geessuu fi Konkolaataa",
+  "landing.intercity.imgAlt": "Daandii qonnaa Addis Ababa fi naannoo gidduu",
+  "landing.intercity.modalTitle": "Daandii Qonnaa Naannoo fi Tariffs",
+  "landing.intercity.modalDesc":
+    "Gatii konkolaataa qabatamaa galmeeffame, kiiloomeetiraa fi deeggarsa qorraa qaba.",
+  "landing.intercity.loading":
+    "Daandii hojjatan fi tariffs maxxanfame fe'aa jira...",
+  "landing.intercity.loadError":
+    "Daandii magaalaa gidduu fe'uun hin danda'amne.",
+  "landing.intercity.retry": "Irra Deebi'i",
+  "landing.intercity.empty": "Daandii hojjatan bulchiinsaan qindaa'e hin jiru.",
+  "landing.intercity.eta": "{km} km · Tilmaama guyyaa {days}",
+  "landing.intercity.routeNotes": "Oomisha Guddaa fi Yaaddannoo Daandii:",
+  "landing.intercity.tariffs": "Tariff Fleet Maxxanfame",
+  "landing.intercity.tariffLine":
+    "Jalqaba: ETB {base} · {perKm}/km · Dhaabbata: ETB {stop}",
+  "landing.intercity.guaranteeTitle": "Gatii Hardcoded Hin Jiru — Waadaa",
+  "landing.intercity.guaranteeDesc":
+    "Tilmaama konkolaataa baachuu, kiiloomeetiraa dhugaa fi qorraan hundaa'uun dhaabbata backend irraa herregama. Kaffaltiiwwan escrow keessatti qabamee, mirkaneessa miizaana dijitaalaa booda PIN lakkofsa 6tiin gadhiifama.",
+  "landing.intercity.registerWorker": "Truck / Konkolaataa Geessuu Galmeessi",
+  "landing.intercity.close": "Cufi",
+
+  // Testimonials section
+  // NOTE: Afaan Oromoo translation not yet available — pending professional linguistic review.
+  // These values intentionally use English as a temporary fallback rather than inventing
+  // translations. They will be replaced once verified Oromoo translations are provided.
+  "landing.testimonials.badge": "What Our Community Says",
+  "landing.testimonials.title": "Verified Community Reviews",
+  "landing.testimonials.subtitle":
+    "Feedback submitted by verified producers and buyers across the AgriMarket platform.",
+  "landing.testimonials.emptyTitle": "No published reviews yet",
+  "landing.testimonials.emptyDesc":
+    "Verified reviews submitted by buyers after completed harvest deliveries will appear here automatically.",
+  "landing.testimonials.prevAria": "Previous testimonial",
+  "landing.testimonials.nextAria": "Next testimonial",
+  "landing.testimonials.slideAria": "Go to slide {n}",
+
+  // CTA Banner section
+  // NOTE: Afaan Oromoo translation not yet available — pending professional linguistic review.
+  // These values intentionally use English as a temporary fallback rather than inventing
+  // translations. They will be replaced once verified Oromoo translations are provided.
+  "landing.cta.badge": "Join AgriMarket Today",
+  "landing.cta.title1": "Be Part of a Healthier",
+  "landing.cta.title2": "Food Future",
+  "landing.cta.subtitle":
+    "Whether you're a farmer, buyer, food cooperative, or delivery partner — AgriMarket is your trusted partner in agricultural trade.",
+  "landing.cta.getStarted": "Get Started",
+  "landing.cta.learnMore": "Learn More",
+  "landing.cta.imgAlt": "Farmer partner harvesting organic produce",
+
+  // New keys from main's Hero redesign and CommunityImpact expansion
+  // ⚠️ REVIEW: Translations below are pending professional linguistic review.
+  // Using English as deliberate fallback until verified translations are provided.
+  "landing.hero.liveBadge": "Live",
+  "landing.hero.trendsTitle": "Live Market Trends",
+  "landing.hero.watchTitle": "Fresh Market Watch",
+  "landing.hero.trendsAria": "Live agricultural market price trends",
+  "landing.hero.imgAlt": "Ethiopian farmer smiling with fresh agricultural produce",
+  "landing.hero.directFarmMarketplace": "Direct Farm Marketplace",
+  "landing.hero.verifiedCatalog": "Verified Harvest Catalog",
+  "landing.hero.orderSingle": "order",
+  "landing.hero.ordersMultiple": "orders",
+  "landing.shop.showAll": "Show All Categories",
+  "landing.shop.openMarketplace": "Open Marketplace Sidebar",
+  "landing.impact.badge": "About AgriMarket",
+  "landing.impact.headerTitle": "Building a Transparent Agricultural Economy for Ethiopia",
+  "landing.impact.headerSubtitle": "AgriMarket connects verified regional producers directly with households, retailers, and food businesses — combining real-time price visibility, secure Chapa settlements, and accountable local and inter-city delivery.",
+  "landing.impact.readMore": "Read Full About & Mission",
+  "landing.impact.p1Title": "Direct Farm-Gate Value",
+  "landing.impact.p1Desc": "Farmers set transparent prices and retain stronger harvest margins by connecting directly with households, shops, and institutional buyers.",
+  "landing.impact.p2Title": "Verified Trust & Accountability",
+  "landing.impact.p2Desc": "Identity checks, documented KYC onboarding, Chapa payment verification, and earned transaction reviews protect every order.",
+  "landing.impact.p3Title": "Smart Local & Inter-City Logistics",
+  "landing.impact.p3Desc": "GPS-matched nearby deliveries and fixed-rate regional bulk corridors cut transit delays and reduce post-harvest spoilage.",
+  "landing.impact.aboutUs": "About Us",
+  "landing.impact.modalTitle": "AgriMarket Impact & Regional Reach",
+  "landing.impact.modalSubtitle": "Live metrics from verified farmers, buyers, active listings, and regional trade hubs.",
+  "landing.impact.modalCloseAria": "Close impact dialog",
+  "landing.impact.modalClose": "Close",
+  "landing.impact.hubsTitle": "Active Ethiopian Agricultural Hubs ({count})",
+  "landing.impact.openReport": "Open Full About & Impact Report",
+  "landing.impact.farmerSingular": "farmer",
+  "landing.impact.farmerPlural": "farmers",
+  "landing.intercity.learnMoreEscrow": "Learn More About Escrow & Hubs",
 };

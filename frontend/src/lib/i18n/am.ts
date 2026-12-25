@@ -1026,4 +1026,182 @@ export const AM_DICTIONARY: TranslationDictionary = {
   "terms.heading.governing-law": "ተፈጻሚ ሕግ እና የኢትዮጵያ ሥልጣኔ",
   "terms.heading.changes": "የአገልግሎት መመሪያው ማሻሻያዎች",
   "terms.heading.contact": "መገናኛ መረጃ",
+
+  // ─── LANDING PAGE ────────────────────────────────────────────────────────────
+  // Hero section
+  "landing.hero.ariaSection": "የአግሪማርኬት ሄሮ ክፍል",
+  "landing.hero.pill": "የኢትዮጵያ ግብርና ገበያ",
+  "landing.hero.headline1": "የተሻለ ዋጋ።",
+  "landing.hero.headline2": "ጠንካራ ገበሬዎች።",
+  "landing.hero.headline3": "ጤናማ የወደፊት ህይወት።",
+  "landing.hero.subtitle":
+    "የግብርና ምርቶችን ይግዙ እና ይሽጡ፣ የቀጥታ የገበያ ዋጋዎችን ያግኙ፣ የአየር ሁኔታ ማስጠንቀቂያዎችን ይቀበሉ እና የባለሙያ ምክሮችን ይድረሱ — ሁሉም በአንድ የታመነ መድረክ ላይ።",
+  "landing.hero.getStarted": "ይጀምሩ",
+  "landing.hero.getStartedAria": "በአግሪማርኬት ይጀምሩ",
+  "landing.hero.explore": "ገበያውን ያስሱ",
+  "landing.hero.exploreAria": "የትኩረት የግብርና ምርቶችን ያስሱ",
+  "landing.hero.cardAria": "የገበያ ዋጋ ዝርዝሮች",
+  "landing.hero.priceToday": "የገበያ ዋጋ (ዛሬ)",
+  "landing.hero.priceLive": "የገበያ ዋጋ (ቀጥታ)",
+  "landing.hero.directMarketplace": "ቀጥታ ገበያ",
+  "landing.hero.farmGate": "የእርሻ ጋር ዋጋ",
+  "landing.hero.catalog": "ቀጥታ ምርት ካታሎግ",
+  "landing.hero.exploreListings": "የእርሻ ዝርዝሮችን ያስሱ",
+  "landing.hero.liveCount": "{n} ቀጥታ",
+  "landing.hero.exploreLink": "ያስሱ",
+  "landing.hero.toastProduct": "{product} · {price}/{unit} በ{city}",
+  "landing.hero.toastLive": "ቀጥታ ገበያ · {city}",
+  "landing.hero.fallbackCity": "የኢትዮጵያ ገበያ",
+
+  // Shop by Category section
+  "landing.shop.badge": "ታዋቂ ምድቦች",
+  "landing.shop.title": "በምድብ ይግዙ",
+  "landing.shop.subtitle":
+    "ከተረጋገጡ አካባቢያዊ ገበሬዎች ጋር ትኩስ ምርት እና የግብርና ግብዓቶችን ያግኙ፣ ሁሉም በአንድ ቦታ።",
+  "landing.shop.loadError": "የምርት ምድቦችን መጫን አልተቻለም።",
+  "landing.shop.retry": "እንደገና ይሞክሩ",
+  "landing.shop.empty": "እስካሁን ምንም የምርት ምድብ አልታተመምም።",
+  "landing.shop.itemCount": "{n} ንጥረቶች",
+
+  // How It Works section
+  "landing.how.badge": "እንዴት እንደሚሰራ",
+  "landing.how.title": "ትኩስ ምርቶችን ለማግኘት ቀላል ደረጃዎች",
+  "landing.how.subtitle":
+    "ከተረጋገጡ አካባቢያዊ እርሻዎች እስከ ቤትዎ ወይም ሱቅዎ ድረስ — ቀላል፣ ግልጽ እና ተስማሚ።",
+  "landing.how.step": "ደረጃ {n}",
+  "landing.how.s1Title": "ምርቶችን ያግኙ",
+  "landing.how.s1Desc": "ትኩስ ምርቶችን ከአቅራቢያ ገበሬዎች ጋር ያስሱ እና ያግኙ።",
+  "landing.how.s2Title": "ትዕዛዝ ያስገቡ",
+  "landing.how.s2Desc": "የሚፈልጉትን ምርት ይምረጡ፣ ብጁ ብዛት ያዘጋጁ እና በደህንነት ይክፈሉ።",
+  "landing.how.s3Title": "ማድረሻውን ይከታተሉ",
+  "landing.how.s3Desc": "ወደ ቤትዎ እስኪደርስ ድረስ ሎጂስቲክስን በቀጥታ ይከታተሉ።",
+  "landing.how.s4Title": "ትኩስነትን ይደሰቱ",
+  "landing.how.s4Desc": "ከእርሻ ትኩስ ምርት ይቀበሉ እና የአካባቢ የገበሬ ቤተሰቦችን በቀጥታ ይደግፉ።",
+  "landing.how.explore": "ሁሉንም ምርቶች ያስሱ",
+  "landing.how.imgAlt": "አግሪማርኬት እንዴት እንደሚሰራ — ትኩስ ምርት ወደ ቤትዎ ይደርስልዎ",
+
+  // Fresh & Seasonal Products section
+  "landing.products.toastAdded": "{name} ወደ ጋሪዎ ተጨምሯል",
+  "landing.products.badge": "የተመረጡ ምርቶች",
+  "landing.products.title": "ትኩስ እና ወቅታዊ ምርቶች",
+  "landing.products.subtitle":
+    "በቀጥታ ከተረጋገጡ አካባቢያዊ የቤተሰብ ገበሬዎች፣ ከፍተኛ የብስለት ጊዜ ተቆርጠዋል።",
+  "landing.products.viewAll": "ሁሉንም ምርቶች ይመልከቱ",
+  "landing.products.viewAllShort": "ሁሉንም ይመልከቱ",
+  "landing.products.loadError": "ትኩስ ወቅታዊ ምርቶችን ከሰርቨሩ መጫን አልተቻለም።",
+  "landing.products.retry": "እንደገና ይሞክሩ",
+  "landing.products.emptyFiltered":
+    "ከአሁኑ ፍለጋዎ ወይም የምድብ ማጣሪያ ጋር የሚዛመዱ ምንም ንቁ የእርሻ ዝርዝሮች የሉም።",
+  "landing.products.empty": "አሁን ምንም ንቁ የእርሻ ዝርዝሮች የሉም። ሲዘጋጁ ቅርብ ርትዑ።",
+  "landing.products.clearFilters": "ማጣሪያዎችን አጽዳ",
+  "landing.products.favoriteAria": "{name}ን ወደ ተወዳጅ ያክሉ",
+  "landing.products.noRatings": "እስካሁን ደረጃ አልተሰጠም",
+  "landing.products.cart": "ጋሪ",
+  "landing.products.buy": "ይግዙ",
+
+  // Community Impact section
+  "landing.impact.title": "በገበሬዎች፣ በገዢዎች እና በማህበረሰቦች የተሰጠ ታማኝነት",
+  "landing.impact.subtitle":
+    "በኢትዮጵያ ግልጽ እና ጠንካራ የግብርና ኢኮኖሚ በመገንባት ላይ ነን፣ በእያንዳንዱ ግብይት።",
+  "landing.impact.verifiedFarmers": "የተረጋገጡ ገበሬዎች",
+  "landing.impact.buyers": "ገዢዎች",
+  "landing.impact.cities": "ከተሞች እና አካባቢዎች",
+  "landing.impact.deliveryRate": "የማድረሻ ደረጃ",
+  "landing.impact.activeListings": "ንቁ ዝርዝሮች",
+  "landing.impact.moreTitle": "ከገበያ በላይ",
+  "landing.impact.moreDesc":
+    "የአካባቢ ገበሬዎችን እናቀዋለን፣ የገጠር ማህበረሰቦችን እንደግፋለን፣ እና ለእያንዳንዱ ቤተሰብ እና የምግብ ንግድ ትኩስ ምግብ እናቀርባለን።",
+  "landing.impact.button": "ተፅዕኖአችን",
+
+  // Connect Across Cities (Intercity) section
+  "landing.intercity.badge": "ከከተማ ወደ ከተማ ንግድ እና የጅምላ ትራንስፖርት",
+  "landing.intercity.title": "በክልል ከተሞች መካከል ይገናኙ",
+  "landing.intercity.subtitle":
+    "የጅምላ የግብርና ምርቶችን በቀጥታ ከክልል ገበሬዎች ጋር፣ በተረጋገጠ የትራክ ትራንስፖርት፣ በቀጥታ ቀዝቃዛ-ሰንሰለት ክትትል እና ግልጽ ዋጋ ማጓጓዣ ይግዙ።",
+  "landing.intercity.f1Title": "የተዋቀሩ የከተማ ኮሪደሮች",
+  "landing.intercity.f1Desc": "ክልላዊ ማዕከሎችን የሚያገናኙ ልዩ ቀዝቃዛ እና ደረቅ ትራንስፖርት መስመሮች",
+  "landing.intercity.f2Title": "ቋሚ ግልጽ ዋጋዎች",
+  "landing.intercity.f2Desc": "ምንም ተደበቀ ተጨማሪ ክፍያ የሌለው የርቀትና ክብደት ዋጋ",
+  "landing.intercity.f3Title": "የጥራትና መጠን ምርመራ",
+  "landing.intercity.f3Desc": "የእርሻ ጋር መልቀቂያ ማረጋገጫ እና ዲጂታል ሚዛን ምርመራ",
+  "landing.intercity.f4Title": "ደህንነቱ የተረጋገጠ ኢስክሮ ስምምነት",
+  "landing.intercity.f4Desc":
+    "ገበሬዎችን፣ ገዢዎችን እና አዋሪዎችን የሚጠብቅ 6-አሃዝ OTP የማድረሻ ማስረጃ",
+  "landing.intercity.exploreRates": "የንግድ ኮሪደሮችን እና ዋጋዎችን ያስሱ",
+  "landing.intercity.browseBulk": "የጅምላ ምርቶችን ያስሱ",
+  "landing.intercity.portal": "የማድረሻ እና ትራንስፖርት ፖርታል",
+  "landing.intercity.imgAlt": "በአዲስ አበባ እና ክልላዊ ማዕከሎች መካከል የግብርና ትራንስፖርት መስመር",
+  "landing.intercity.modalTitle": "ክልላዊ የግብርና ኮሪደሮች እና ታሪፎች",
+  "landing.intercity.modalDesc":
+    "በአስተዳዳሪ የተዋቀረ ቋሚ ዋጋ ማጓጓዣ፣ የተረጋገጠ የመንገድ ኪሎሜትሮች እና ቀዝቃዛ-ሰንሰለት ድጋፍ።",
+  "landing.intercity.loading": "ንቁ ክልላዊ ኮሪደሮችን እና የታተሙ ታሪፎችን በመጫን ላይ...",
+  "landing.intercity.loadError": "ክልላዊ ከከተማ ወደ ከተማ ኮሪደሮችን መጫን አልተቻለም።",
+  "landing.intercity.retry": "እንደገና ይሞክሩ",
+  "landing.intercity.empty": "እስካሁን በአስተዳዳሪዎች የተዋቀሩ ንቁ ኮሪደሮች የሉም።",
+  "landing.intercity.eta": "{km} ኪሜ · ግምት {days} ቀን(ዎች)",
+  "landing.intercity.routeNotes": "ዋና ምርቶች እና የመስመር ማስታወሻዎች:",
+  "landing.intercity.tariffs": "የታተሙ የተሽከርካሪ ታሪፍ መርሃግብሮች",
+  "landing.intercity.tariffLine":
+    "መሠረት: ETB {base} · {perKm}/ኪሜ · ማቆሚያ: ETB {stop}",
+  "landing.intercity.guaranteeTitle": "ምንም ቋሚ ዋጋ የለም ማረጋገጫ",
+  "landing.intercity.guaranteeDesc":
+    "ሁሉም የማጓጓዣ ዋጋዎች ተለዋዋጭ ሞተር በክብደት ደረጃ፣ ትክክለኛ የሐይዌ ርቀት እና ቀዝቃዛ-ሰንሰለት ቁጥጥር ላይ ተመስርቶ ይሰላሉ። ክፍያዎች ኢስክሮ ይያዛሉ እና ዲጂታል ሚዛን ምርመራ በኋላ 6-አሃዝ PIN ብቻ ይለቀቃሉ።",
+  "landing.intercity.registerWorker": "እንደ ትራክ / የጭነት ማድረሻ ሰራተኛ ይመዝገቡ",
+  "landing.intercity.close": "ዝጋ",
+
+  // Testimonials section
+  "landing.testimonials.badge": "ማህበረሰባችን ምን ይላል",
+  "landing.testimonials.title": "የተረጋገጡ የማህበረሰብ ግምገማዎች",
+  "landing.testimonials.subtitle":
+    "በአግሪማርኬት ላይ ከተረጋገጡ አምራቾች እና ገዢዎች የተሰጡ አስተያየቶች።",
+  "landing.testimonials.emptyTitle": "እስካሁን የታተሙ ግምገማዎች የሉም",
+  "landing.testimonials.emptyDesc":
+    "ገዢዎች ከተጠናቀቁ ምርት ማድረሻዎች በኋላ የሚልኩት ተረጋጋጭ ግምገማዎች እዚህ ይታያሉ።",
+  "landing.testimonials.prevAria": "የቀድሞ ምስክርነት",
+  "landing.testimonials.nextAria": "የሚቀጥለው ምስክርነት",
+  "landing.testimonials.slideAria": "ወደ ስላይድ {n} ሂድ",
+
+  // CTA Banner section
+  "landing.cta.badge": "ዛሬ አግሪማርኬትን ይቀላቀሉ",
+  "landing.cta.title1": "የበለጠ ጤናማ",
+  "landing.cta.title2": "የምግብ ወደፊት",
+  "landing.cta.subtitle":
+    "ገበሬ፣ ገዢ፣ የምግብ ኅብረት ወይም የማድረሻ አጋር ቢሆኑ — አግሪማርኬት በግብርና ንግድ ውስጥ የታመነ አጋርዎ ነው።",
+  "landing.cta.getStarted": "ይጀምሩ",
+  "landing.cta.learnMore": "ተጨማሪ ይወቁ",
+  "landing.cta.imgAlt": "ኦርጋኒክ ምርት የሚሰበስብ ገበሬ አጋር",
+  // New keys from main's Hero redesign and CommunityImpact expansion
+  // ⚠️ REVIEW: Translations below are pending professional linguistic review.
+  // Using English as deliberate fallback until verified translations are provided.
+  "landing.hero.liveBadge": "Live",
+  "landing.hero.trendsTitle": "Live Market Trends",
+  "landing.hero.watchTitle": "Fresh Market Watch",
+  "landing.hero.trendsAria": "Live agricultural market price trends",
+  "landing.hero.imgAlt": "Ethiopian farmer smiling with fresh agricultural produce",
+  "landing.hero.directFarmMarketplace": "Direct Farm Marketplace",
+  "landing.hero.verifiedCatalog": "Verified Harvest Catalog",
+  "landing.hero.orderSingle": "order",
+  "landing.hero.ordersMultiple": "orders",
+  "landing.shop.showAll": "Show All Categories",
+  "landing.shop.openMarketplace": "Open Marketplace Sidebar",
+  "landing.impact.badge": "About AgriMarket",
+  "landing.impact.headerTitle": "Building a Transparent Agricultural Economy for Ethiopia",
+  "landing.impact.headerSubtitle": "AgriMarket connects verified regional producers directly with households, retailers, and food businesses — combining real-time price visibility, secure Chapa settlements, and accountable local and inter-city delivery.",
+  "landing.impact.readMore": "Read Full About & Mission",
+  "landing.impact.p1Title": "Direct Farm-Gate Value",
+  "landing.impact.p1Desc": "Farmers set transparent prices and retain stronger harvest margins by connecting directly with households, shops, and institutional buyers.",
+  "landing.impact.p2Title": "Verified Trust & Accountability",
+  "landing.impact.p2Desc": "Identity checks, documented KYC onboarding, Chapa payment verification, and earned transaction reviews protect every order.",
+  "landing.impact.p3Title": "Smart Local & Inter-City Logistics",
+  "landing.impact.p3Desc": "GPS-matched nearby deliveries and fixed-rate regional bulk corridors cut transit delays and reduce post-harvest spoilage.",
+  "landing.impact.aboutUs": "About Us",
+  "landing.impact.modalTitle": "AgriMarket Impact & Regional Reach",
+  "landing.impact.modalSubtitle": "Live metrics from verified farmers, buyers, active listings, and regional trade hubs.",
+  "landing.impact.modalCloseAria": "Close impact dialog",
+  "landing.impact.modalClose": "Close",
+  "landing.impact.hubsTitle": "Active Ethiopian Agricultural Hubs ({count})",
+  "landing.impact.openReport": "Open Full About & Impact Report",
+  "landing.impact.farmerSingular": "farmer",
+  "landing.impact.farmerPlural": "farmers",
+  "landing.intercity.learnMoreEscrow": "Learn More About Escrow & Hubs",
 };

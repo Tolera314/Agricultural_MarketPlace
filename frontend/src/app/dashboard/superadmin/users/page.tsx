@@ -24,7 +24,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { superadminApi, AdminUser } from '@/lib/superadminApi';
-import { API_BASE_URL } from '@/lib/apiConfig';
+import { openProtectedDocument } from '@/lib/documentAccess';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
@@ -48,9 +48,21 @@ export default function SuperadminUsersPage() {
   const [revokeDialogUserId, setRevokeDialogUserId] = useState<string | null>(null);
   const [revokingSessions, setRevokingSessions] = useState(false);
 
-  const resolveDocUrl = (url?: string | null) => {
-    if (!url) return '';
-    return url.startsWith('http://') || url.startsWith('https://') ? url : `${API_BASE_URL}${url}`;
+  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
+
+  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+    if (!url) return;
+    setOpeningDoc(label);
+    try {
+      await openProtectedDocument(url);
+    } catch (err: any) {
+      setActionMessage({
+        type: 'error',
+        text: err?.message || 'Unable to open the verification document.',
+      });
+    } finally {
+      setOpeningDoc(null);
+    }
   };
 
   const handleVerify = async (status: 'VERIFIED' | 'REJECTED') => {
@@ -898,20 +910,48 @@ export default function SuperadminUsersPage() {
                         </div>
                       </div>
                       {docs.identityDocUrl ? (
-                        <a
-                          href={resolveDocUrl(docs.identityDocUrl)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5"
+                        <button
+                          type="button"
+                          disabled={openingDoc === 'identity'}
+                          onClick={() => handleOpenDocument(docs.identityDocUrl, 'identity')}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>View Document</span>
+                          <span>{openingDoc === 'identity' ? 'Opening…' : 'View Document'}</span>
                           <ExternalLink className="w-3 h-3" />
-                        </a>
+                        </button>
                       ) : (
                         <span className="text-[11px] text-gray-400 italic">No file image attached</span>
                       )}
                     </div>
+
+                    {/* Fayda National ID */}
+                    {(docs.faydaNumber || docs.faydaDocUrl) && (
+                      <div className="p-3 rounded-xl border border-gray-100 dark:border-white/5 bg-gray-50/60 dark:bg-white/5 flex items-center justify-between text-xs">
+                        <div>
+                          <div className="font-bold text-[#142E24] dark:text-[#E6F0EB]">
+                            Fayda National ID
+                          </div>
+                          <div className="text-[11px] text-gray-400">
+                            Fayda No: {docs.faydaNumber || 'N/A'}
+                          </div>
+                        </div>
+                        {docs.faydaDocUrl ? (
+                          <button
+                            type="button"
+                            disabled={openingDoc === 'fayda'}
+                            onClick={() => handleOpenDocument(docs.faydaDocUrl, 'fayda')}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-gray-400 italic">No Fayda document attached</span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Farmer Land Certificate */}
                     {docs.landCertificateUrl && (
@@ -922,16 +962,16 @@ export default function SuperadminUsersPage() {
                           </div>
                           <div className="text-[11px] text-gray-400">Certified farm plot evidence</div>
                         </div>
-                        <a
-                          href={resolveDocUrl(docs.landCertificateUrl)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5"
+                        <button
+                          type="button"
+                          disabled={openingDoc === 'land'}
+                          onClick={() => handleOpenDocument(docs.landCertificateUrl, 'land')}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>View Certificate</span>
+                          <span>{openingDoc === 'land' ? 'Opening…' : 'View Certificate'}</span>
                           <ExternalLink className="w-3 h-3" />
-                        </a>
+                        </button>
                       </div>
                     )}
 
@@ -946,16 +986,16 @@ export default function SuperadminUsersPage() {
                             License No: {docs.driverLicenseNumber || 'N/A'}
                           </div>
                         </div>
-                        <a
-                          href={resolveDocUrl(docs.driverLicenseDocUrl)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5"
+                        <button
+                          type="button"
+                          disabled={openingDoc === 'license'}
+                          onClick={() => handleOpenDocument(docs.driverLicenseDocUrl, 'license')}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>View License</span>
+                          <span>{openingDoc === 'license' ? 'Opening…' : 'View License'}</span>
                           <ExternalLink className="w-3 h-3" />
-                        </a>
+                        </button>
                       </div>
                     )}
                   </div>

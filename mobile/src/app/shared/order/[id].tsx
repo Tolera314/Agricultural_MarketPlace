@@ -197,6 +197,42 @@ export default function OrderDetailScreen() {
     }
   };
 
+  // Auto-open rating prompt when a buyer's order is freshly delivered and not yet rated
+  useEffect(() => {
+    if (!order || !isBuyer || hasRated || ratingTarget) return;
+    const isDelivered =
+      order.status === 'DELIVERED' || order.status === 'COMPLETED' ||
+      order.status === 'PARTIALLY_DELIVERED';
+    if (!isDelivered) return;
+    void (async () => {
+      try {
+        const res = await socialApi.getOrderRatingEligibility(order.id);
+        const elig = unwrapResponse<{
+          farmer?: {
+            targetUserId: string;
+            name?: string;
+            canRate: boolean;
+            listingId?: string | null;
+            existingRating?: { id: string; rating: number; comment?: string | null } | null;
+          } | null;
+        }>(res);
+        if (elig?.farmer?.canRate && !elig.farmer.existingRating) {
+          setRatingTarget({
+            orderId: order.id,
+            targetUserId: elig.farmer.targetUserId,
+            targetRole: 'FARMER',
+            targetName: elig.farmer.name || order.farmerName || 'Farmer',
+            listingId: elig.farmer.listingId ?? null,
+            existingRating: null,
+          });
+        }
+      } catch {
+        // non-critical — silently skip
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.id, order?.status]);
+
   return (
     <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
       <ScreenHeader
