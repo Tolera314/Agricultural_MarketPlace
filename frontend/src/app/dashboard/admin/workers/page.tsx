@@ -6,24 +6,27 @@ import {
   Truck,
   Search,
   CheckCircle2,
-  AlertCircle,
   RefreshCw,
   ShieldCheck,
   FileText,
   ExternalLink,
   X,
-  XCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, type PaginationMeta } from '@/lib/adminApi';
 import { openProtectedDocument } from '@/lib/documentAccess';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminWorkersPage() {
   const [workers, setWorkers] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ page: 1, limit: 25, total: 0, totalPages: 1 });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [availabilityFilter, setAvailabilityFilter] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -31,27 +34,49 @@ export default function AdminWorkersPage() {
 
   // Inspection modal
   const [inspectWorker, setInspectWorker] = useState<any | null>(null);
+  const [workerDossier, setWorkerDossier] = useState<any | null>(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
   const [decisionReason, setDecisionReason] = useState('');
   const [openingDoc, setOpeningDoc] = useState<string | null>(null);
 
   const fetchWorkers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getWorkers({
+      const res = await adminApi.getWorkersPaged({
         search: search || undefined,
         status: statusFilter || undefined,
+        availability: availabilityFilter || undefined,
+        page,
+        limit: 25,
       });
-      setWorkers(res || []);
+      setWorkers(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load delivery workers:', err);
+      setErrorMessage(err?.message || 'Unable to load delivery fleet.');
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, availabilityFilter, page]);
 
   useEffect(() => {
     fetchWorkers();
   }, [fetchWorkers]);
+
+  const openWorkerDossier = async (w: any) => {
+    setInspectWorker(w);
+    setDecisionReason(w.verificationNote || '');
+    setWorkerDossier(null);
+    setDossierLoading(true);
+    try {
+      const res = await adminApi.getWorkerById(w.id);
+      setWorkerDossier(res);
+    } catch {
+      // ignore fallback gracefully
+    } finally {
+      setDossierLoading(false);
+    }
+  };
 
   const handleVerify = async (workerProfileId: string, status: string, customReason?: string) => {
     setErrorMessage(null);
@@ -143,15 +168,35 @@ export default function AdminWorkersPage() {
             type="text"
             placeholder="Search by worker name, vehicle plate, or phone..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           />
         </div>
 
         <div className="flex items-center gap-2">
           <select
+            value={availabilityFilter}
+            onChange={(e) => {
+              setAvailabilityFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
+          >
+            <option value="">All Duty States</option>
+            <option value="ONLINE">Online</option>
+            <option value="BUSY">Busy</option>
+            <option value="OFFLINE">Offline</option>
+          </select>
+
+          <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           >
             <option value="">All Verification States</option>
@@ -249,11 +294,8 @@ export default function AdminWorkersPage() {
 
                     <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
                       <button
-                        onClick={() => {
-                          setInspectWorker(w);
-                          setDecisionReason(w.verificationNote || '');
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-[#142E24] dark:text-[#E2EAE5] transition-all"
+                        onClick={() => openWorkerDossier(w)}
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-[#142E24] dark:text-[#E2EAE5] transition-all cursor-pointer"
                       >
                         Inspect
                       </button>
@@ -262,7 +304,7 @@ export default function AdminWorkersPage() {
                         <button
                           disabled={updatingId === w.id}
                           onClick={() => handleVerify(w.id, 'VERIFIED')}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-xs"
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-xs cursor-pointer"
                         >
                           Approve
                         </button>
@@ -271,7 +313,7 @@ export default function AdminWorkersPage() {
                         <button
                           disabled={updatingId === w.id}
                           onClick={() => handleVerify(w.id, 'SUSPENDED')}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-red-200 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all"
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-red-200 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer"
                         >
                           Suspend
                         </button>
@@ -282,6 +324,28 @@ export default function AdminWorkersPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="px-5 py-3 border-t border-[#E3EAE5] dark:border-[#163D2F] flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+          <span>
+            Page {meta.page} of {meta.totalPages} ({meta.total} drivers)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            </button>
+            <button
+              disabled={page >= meta.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="px-3 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              Next <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -425,6 +489,65 @@ export default function AdminWorkersPage() {
                 </div>
               ) : (
                 <p className="text-xs text-gray-400 italic">No document payload attached on file.</p>
+              )}
+            </div>
+
+            {/* Performance & Delivery History */}
+            <div className="space-y-3 text-xs border-t border-gray-100 dark:border-white/5 pt-3">
+              {dossierLoading ? (
+                <p className="text-gray-400">Loading courier delivery metrics...</p>
+              ) : (
+                workerDossier && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/5">
+                        <span className="text-[10px] uppercase text-gray-400 font-semibold">Delivered</span>
+                        <div className="font-bold text-sm text-emerald-600">
+                          {workerDossier.performance?.deliveredCount ?? 0}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/5">
+                        <span className="text-[10px] uppercase text-gray-400 font-semibold">Completion Rate</span>
+                        <div className="font-bold text-sm">
+                          {workerDossier.performance?.completionRate !== null &&
+                          workerDossier.performance?.completionRate !== undefined
+                            ? `${workerDossier.performance.completionRate}%`
+                            : 'N/A'}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/5">
+                        <span className="text-[10px] uppercase text-gray-400 font-semibold">Safety Reports</span>
+                        <div className="font-bold text-sm">{(workerDossier.reportsAgainst || []).length}</div>
+                      </div>
+                    </div>
+
+                    {(workerDossier.worker?.deliveryZones || []).length > 0 && (
+                      <p className="text-[11px] text-gray-500">
+                        Operating Zones:{' '}
+                        {workerDossier.worker.deliveryZones
+                          .map((z: any) => z.name || z.city?.name)
+                          .filter(Boolean)
+                          .join(', ')}
+                      </p>
+                    )}
+
+                    {(workerDossier.recentJobs || []).length > 0 && (
+                      <div className="max-h-28 overflow-y-auto space-y-1">
+                        {workerDossier.recentJobs.slice(0, 5).map((job: any) => (
+                          <div
+                            key={job.id}
+                            className="px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-white/5 flex justify-between"
+                          >
+                            <span>
+                              Order #{job.orderId?.slice(0, 8)} · {job.order?.deliveryAddress || 'Local'}
+                            </span>
+                            <span className="font-bold">{job.status}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
               )}
             </div>
 

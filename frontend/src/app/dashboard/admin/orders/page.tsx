@@ -2,52 +2,97 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  ClipboardList,
   Search,
   CheckCircle2,
-  AlertCircle,
   RefreshCw,
-  Eye,
-  MapPin,
-  Truck,
-  CreditCard,
+  RotateCcw,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, type PaginationMeta } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ page: 1, limit: 25, total: 0, totalPages: 1 });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [tradeTypeFilter, setTradeTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
+  // Refund modal state
+  const [refundOrderTarget, setRefundOrderTarget] = useState<any | null>(null);
+  const [refundReason, setRefundReason] = useState('');
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refunding, setRefunding] = useState(false);
+
   const fetchOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getOrders({
+      const res = await adminApi.getOrdersPaged({
         search: search || undefined,
         tradeType: tradeTypeFilter !== 'ALL' ? tradeTypeFilter : undefined,
         status: statusFilter || undefined,
+        paymentStatus: paymentStatusFilter || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        page,
+        limit: 25,
       });
-      setOrders(res || []);
+      setOrders(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load orders:', err);
+      setErrorMessage(err?.message || 'Unable to load orders.');
     } finally {
       setLoading(false);
     }
-  }, [search, tradeTypeFilter, statusFilter]);
+  }, [search, tradeTypeFilter, statusFilter, paymentStatusFilter, startDate, endDate, page]);
 
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  const handleConfirmRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundOrderTarget) return;
+    setRefunding(true);
+    setErrorMessage(null);
+    try {
+      const parsedAmount = refundAmount.trim() ? Number(refundAmount.trim()) : undefined;
+      if (parsedAmount !== undefined && (!Number.isFinite(parsedAmount) || parsedAmount <= 0)) {
+        setErrorMessage('Refund amount must be a positive number.');
+        setRefunding(false);
+        return;
+      }
+      await adminApi.refundOrder(refundOrderTarget.id, refundReason.trim(), parsedAmount);
+      setActionMessage(`Refund recorded for order #${refundOrderTarget.id.slice(0, 8)} with audit trail.`);
+      setRefundOrderTarget(null);
+      setRefundReason('');
+      setRefundAmount('');
+      await fetchOrders();
+      if (selectedOrder?.id === refundOrderTarget.id) {
+        const refreshed = await adminApi.getOrderById(refundOrderTarget.id);
+        setSelectedOrder(refreshed);
+      }
+      setTimeout(() => setActionMessage(null), 4000);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to refund order.');
+    } finally {
+      setRefunding(false);
+    }
+  };
 
   const handleInspect = async (orderId: string) => {
     setErrorMessage(null);
@@ -115,21 +160,27 @@ export default function AdminOrdersPage() {
       )}
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="flex-1 relative">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div className="lg:col-span-2 relative">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
             placeholder="Search by order ID, buyer name, or address..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           />
         </div>
 
         <select
           value={tradeTypeFilter}
-          onChange={(e) => setTradeTypeFilter(e.target.value)}
+          onChange={(e) => {
+            setTradeTypeFilter(e.target.value);
+            setPage(1);
+          }}
           className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
         >
           <option value="ALL">All Trade Types</option>
@@ -139,18 +190,63 @@ export default function AdminOrdersPage() {
 
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
           className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
         >
-          <option value="">All Statuses</option>
+          <option value="">All Order Statuses</option>
+          <option value="PENDING_APPROVAL">Pending Approval</option>
+          <option value="APPROVED">Approved</option>
           <option value="CONFIRMED">Confirmed</option>
           <option value="PREPARING">Preparing</option>
           <option value="READY_FOR_PICKUP">Ready For Pickup</option>
-          <option value="IN_TRANSIT">In Transit / Shipped</option>
+          <option value="IN_TRANSIT">In Transit</option>
           <option value="DELIVERED">Delivered</option>
-          <option value="PENDING_APPROVAL">Pending Approval</option>
+          <option value="DISPUTED">Disputed</option>
           <option value="CANCELLED">Cancelled</option>
+          <option value="REFUNDED">Refunded</option>
         </select>
+
+        <select
+          value={paymentStatusFilter}
+          onChange={(e) => {
+            setPaymentStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
+        >
+          <option value="">All Payment States</option>
+          <option value="COMPLETED">Paid / Completed</option>
+          <option value="PENDING">Pending</option>
+          <option value="FAILED">Failed</option>
+          <option value="REFUNDED">Refunded</option>
+          <option value="PARTIALLY_REFUNDED">Partially Refunded</option>
+        </select>
+
+        <div className="flex items-center gap-1.5">
+          <input
+            type="date"
+            aria-label="From date"
+            value={startDate}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setPage(1);
+            }}
+            className="w-full px-2 py-2 text-[11px] bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5]"
+          />
+          <input
+            type="date"
+            aria-label="To date"
+            value={endDate}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              setPage(1);
+            }}
+            className="w-full px-2 py-2 text-[11px] bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5]"
+          />
+        </div>
       </div>
 
       {/* Orders Table */}
@@ -242,17 +338,31 @@ export default function AdminOrdersPage() {
                       {o.assignedWorker || 'Unassigned'}
                     </td>
 
-                    <td className="px-5 py-3.5 text-right space-x-1.5">
+                    <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
                       <button
                         onClick={() => handleInspect(o.id)}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-[#0E2F22] border border-gray-200 dark:border-[#174A33] text-gray-700 dark:text-gray-200 hover:border-emerald-500 transition-all"
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-[#0E2F22] border border-gray-200 dark:border-[#174A33] text-gray-700 dark:text-gray-200 hover:border-emerald-500 transition-all cursor-pointer"
                       >
                         Details
                       </button>
-                      {o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && (
+                      {(o.paymentStatus === 'COMPLETED' || o.paymentStatus === 'PARTIALLY_REFUNDED') &&
+                        o.status !== 'REFUNDED' && (
+                          <button
+                            onClick={() => {
+                              setRefundOrderTarget(o);
+                              setRefundAmount(String(o.totalAmount));
+                              setRefundReason('');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition-all cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Refund
+                          </button>
+                        )}
+                      {o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'REFUNDED' && (
                         <button
                           onClick={() => handleCancelOrder(o.id)}
-                          className="px-2 py-1.5 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all"
+                          className="px-2 py-1.5 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -263,6 +373,28 @@ export default function AdminOrdersPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="px-5 py-3 border-t border-[#E3EAE5] dark:border-[#163D2F] flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+          <span>
+            Page {meta.page} of {meta.totalPages} ({meta.total} orders)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            </button>
+            <button
+              disabled={page >= meta.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="px-3 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              Next <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -342,14 +474,111 @@ export default function AdminOrdersPage() {
               </div>
             </div>
 
-            <div className="flex justify-end pt-2">
+            {/* Payment & Delivery Tracking */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-gray-50/75 dark:bg-[#0C2A1E]/40 p-4 rounded-2xl">
+              <div>
+                <p className="text-gray-400 font-medium">Payment Record</p>
+                <p className="font-bold text-gray-800 dark:text-gray-200 mt-0.5">
+                  {selectedOrder.paymentMethod} · {selectedOrder.paymentStatus}
+                </p>
+                {selectedOrder.payment?.gatewayReference && (
+                  <p className="text-[11px] font-mono text-gray-500 mt-0.5">
+                    Ref: {selectedOrder.payment.gatewayReference}
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="text-gray-400 font-medium">Delivery Job Status</p>
+                <p className="font-semibold text-gray-800 dark:text-gray-200 mt-0.5">
+                  {selectedOrder.deliveryJob?.status || 'UNASSIGNED'}
+                  {selectedOrder.deliveryJob?.worker?.fullName
+                    ? ` · ${selectedOrder.deliveryJob.worker.fullName}`
+                    : ''}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              {(selectedOrder.paymentStatus === 'COMPLETED' || selectedOrder.paymentStatus === 'PARTIALLY_REFUNDED') &&
+                selectedOrder.status !== 'REFUNDED' && (
+                  <button
+                    onClick={() => {
+                      setRefundOrderTarget(selectedOrder);
+                      setRefundAmount(String(selectedOrder.totalAmount));
+                      setRefundReason('');
+                    }}
+                    className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                  >
+                    Process Refund
+                  </button>
+                )}
               <button
                 onClick={() => setSelectedOrder(null)}
-                className="px-4 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold text-xs rounded-xl hover:bg-gray-200 transition-colors"
+                className="px-4 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold text-xs rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
               >
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Refund Order Modal */}
+      {refundOrderTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
+                Refund Order #{refundOrderTarget.id.slice(0, 8)}
+              </h3>
+              <button onClick={() => setRefundOrderTarget(null)} className="text-gray-400 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Refunds are executed atomically across payment, settlement, and audit log tables. Provide a clear reason.
+            </p>
+            <form onSubmit={handleConfirmRefund} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold mb-1">Refund Amount (ETB)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  value={refundAmount}
+                  onChange={(e) => setRefundAmount(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F7F5] dark:bg-[#0E261D] border border-[#D4DFD9] dark:border-[#173D2F]"
+                />
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Audit Reason</label>
+                <textarea
+                  required
+                  minLength={3}
+                  rows={3}
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="Enter verified refund reason..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#F4F7F5] dark:bg-[#0E261D] border border-[#D4DFD9] dark:border-[#173D2F]"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRefundOrderTarget(null)}
+                  className="px-4 py-2 rounded-xl font-semibold text-gray-600 dark:text-gray-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={refunding}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                >
+                  {refunding ? 'Refunding...' : 'Confirm Refund'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

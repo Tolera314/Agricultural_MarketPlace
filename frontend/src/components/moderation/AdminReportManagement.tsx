@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { adminApi } from '@/lib/adminApi';
+import { useAuth } from '@/context/AuthContext';
 import { REPORT_REASON_OPTIONS } from '@/lib/reportApi';
 import { resolveBackendMediaUrl } from '@/lib/socialApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
@@ -28,6 +29,7 @@ const STATUS_BADGES: Record<string, string> = {
 };
 
 export function AdminReportManagement() {
+  const { user } = useAuth();
   const [reports, setReports] = useState<any[]>([]);
   const [counts, setCounts] = useState({ pending: 0, underReview: 0 });
   const [page, setPage] = useState(1);
@@ -47,6 +49,7 @@ export function AdminReportManagement() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailData, setDetailData] = useState<{ report: any; auditHistory: any[] } | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
+  const [investigationNotes, setInvestigationNotes] = useState('');
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -84,10 +87,12 @@ export function AdminReportManagement() {
     setActionError(null);
     setActionSuccess(null);
     setResolutionNote('');
+    setInvestigationNotes('');
     try {
       const data = await adminApi.getModerationReportDetail(reportId);
       setDetailData(data);
       setResolutionNote(data.report?.resolution || '');
+      setInvestigationNotes(data.report?.investigationNotes || '');
     } catch (err: any) {
       setActionError(getHumanReadableErrorMessage(err, 'Unable to load report details.'));
     } finally {
@@ -98,6 +103,7 @@ export function AdminReportManagement() {
   async function executeModeration(payload: {
     status?: 'PENDING' | 'UNDER_REVIEW' | 'RESOLVED' | 'DISMISSED';
     action?: any;
+    assignedToId?: string | null;
   }) {
     if (!selectedId || acting) return;
     setActing(true);
@@ -108,6 +114,7 @@ export function AdminReportManagement() {
       await adminApi.moderateReport(selectedId, {
         ...payload,
         resolution: resolutionNote.trim() || undefined,
+        investigationNotes: investigationNotes.trim() || undefined,
       });
       setActionSuccess('Moderation decision saved and audit-logged.');
       const refreshed = await adminApi.getModerationReportDetail(selectedId);
@@ -172,7 +179,9 @@ export function AdminReportManagement() {
           >
             <option value="ALL">All Targets</option>
             <option value="FARMER">Farmer Accounts</option>
+            <option value="BUYER">Buyer Accounts</option>
             <option value="DELIVERY_WORKER">Delivery Workers</option>
+            <option value="LISTING">Product Listings</option>
             <option value="POST">Farmer Posts</option>
             <option value="COMMENT">Comments</option>
           </select>
@@ -263,8 +272,10 @@ export function AdminReportManagement() {
                     </td>
                     <td className="py-3 px-4 text-xs text-zinc-700 dark:text-zinc-300">
                       {rep.reportedUser?.fullName || '—'}
+                      {rep.reportedListing && <div className="text-zinc-500 truncate max-w-[160px]">Listing: {rep.reportedListing.name}</div>}
                       {rep.reportedPost && <div className="text-zinc-500 truncate max-w-[160px]">Post: {rep.reportedPost.textContent || 'Image post'}</div>}
                       {rep.reportedComment && <div className="text-zinc-500 truncate max-w-[160px]">Comment: {rep.reportedComment.content}</div>}
+                      {rep.assignedTo && <div className="text-[11px] text-emerald-600 mt-0.5">Assigned: {rep.assignedTo.fullName}</div>}
                     </td>
                     <td className="py-3 px-4 text-xs text-zinc-600 dark:text-zinc-400">
                       {rep.reporter?.fullName || 'User'} ({rep.reporter?.role})
@@ -425,6 +436,18 @@ export function AdminReportManagement() {
                         </div>
                       )}
 
+                      {rep.reportedListing && (
+                        <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 p-3.5 text-xs space-y-1">
+                          <div className="flex items-center justify-between font-semibold">
+                            <span>Reported Product Listing: {rep.reportedListing.name}</span>
+                            <span>Status: {rep.reportedListing.status}</span>
+                          </div>
+                          <div className="text-zinc-600 dark:text-zinc-300">
+                            Price: ETB {Number(rep.reportedListing.pricePerUnit).toLocaleString()} / {rep.reportedListing.unit}
+                          </div>
+                        </div>
+                      )}
+
                       {rep.relatedOrder && (
                         <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3.5 text-xs space-y-1">
                           <div className="font-semibold text-zinc-600 dark:text-zinc-400">
@@ -435,6 +458,19 @@ export function AdminReportManagement() {
                           </div>
                         </div>
                       )}
+
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
+                          Internal Investigation Notes
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={investigationNotes}
+                          onChange={(e) => setInvestigationNotes(e.target.value)}
+                          placeholder="Internal review notes, verification steps, or investigator context..."
+                          className="w-full rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
+                        />
+                      </div>
 
                       <div>
                         <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1">
@@ -461,6 +497,17 @@ export function AdminReportManagement() {
                       )}
 
                       <div className="flex flex-wrap gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                        {user?.id && rep.assignedToId !== user.id && (
+                          <button
+                            type="button"
+                            disabled={acting}
+                            onClick={() => executeModeration({ status: 'UNDER_REVIEW', action: 'NONE', assignedToId: user.id })}
+                            className="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-medium hover:bg-emerald-100"
+                          >
+                            Assign to Me & Review
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           disabled={acting}
@@ -479,6 +526,30 @@ export function AdminReportManagement() {
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Dismiss Invalid Report
                         </button>
+
+                        {rep.reportedListingId && (
+                          rep.reportedListing?.status === 'ACTIVE' ? (
+                            <button
+                              type="button"
+                              disabled={acting}
+                              onClick={() => executeModeration({ action: 'HIDE_LISTING', status: 'RESOLVED' })}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-600 text-white text-xs font-medium hover:bg-amber-700"
+                            >
+                              <EyeOff className="h-3.5 w-3.5" />
+                              Hide Listing
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={acting}
+                              onClick={() => executeModeration({ action: 'RESTORE_LISTING', status: 'RESOLVED' })}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-medium hover:bg-emerald-800"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Restore Listing
+                            </button>
+                          )
+                        )}
 
                         {rep.reportedPostId && (
                           rep.reportedPost?.status === 'ACTIVE' ? (
@@ -537,6 +608,18 @@ export function AdminReportManagement() {
                           >
                             <Ban className="h-3.5 w-3.5" />
                             Suspend Farmer
+                          </button>
+                        )}
+
+                        {rep.reportedUser?.role === 'BUYER' && (
+                          <button
+                            type="button"
+                            disabled={acting}
+                            onClick={() => executeModeration({ action: 'DEACTIVATE_BUYER', status: 'RESOLVED' })}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-medium hover:bg-rose-700"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                            Restrict Buyer
                           </button>
                         )}
 

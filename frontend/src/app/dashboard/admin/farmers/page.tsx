@@ -5,23 +5,23 @@ import {
   Sprout,
   Search,
   CheckCircle2,
-  AlertCircle,
   RefreshCw,
   MapPin,
   FileText,
   ExternalLink,
   X,
-  ShieldCheck,
-  Clock,
-  XCircle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, type PaginationMeta } from '@/lib/adminApi';
 import { openProtectedDocument } from '@/lib/documentAccess';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminFarmersPage() {
   const [farmers, setFarmers] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ page: 1, limit: 25, total: 0, totalPages: 1 });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -32,27 +32,48 @@ export default function AdminFarmersPage() {
 
   // Inspection modal state
   const [inspectFarmer, setInspectFarmer] = useState<any | null>(null);
+  const [farmerDossier, setFarmerDossier] = useState<any | null>(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
   const [decisionReason, setDecisionReason] = useState('');
   const [openingDoc, setOpeningDoc] = useState<string | null>(null);
 
   const fetchFarmers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getFarmers({
+      const res = await adminApi.getFarmersPaged({
         search: search || undefined,
         status: statusFilter || undefined,
+        page,
+        limit: 25,
       });
-      setFarmers(res || []);
+      setFarmers(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load farmers:', err);
+      setErrorMessage(err?.message || 'Unable to load farmers.');
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, page]);
 
   useEffect(() => {
     fetchFarmers();
   }, [fetchFarmers]);
+
+  const openFarmerDossier = async (f: any) => {
+    setInspectFarmer(f);
+    setDecisionReason(f.verificationNote || '');
+    setFarmerDossier(null);
+    setDossierLoading(true);
+    try {
+      const data = await adminApi.getFarmerById(f.id);
+      setFarmerDossier(data);
+    } catch {
+      // fallback gracefully to summary row fields
+    } finally {
+      setDossierLoading(false);
+    }
+  };
 
   const handleVerify = async (farmerProfileId: string, status: string, customNote?: string) => {
     setErrorMessage(null);
@@ -134,7 +155,10 @@ export default function AdminFarmersPage() {
             type="text"
             placeholder="Search by farmer name, farm name, or phone..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           />
         </div>
@@ -142,7 +166,10 @@ export default function AdminFarmersPage() {
         <div className="flex items-center gap-2">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           >
             <option value="">All Verification States</option>
@@ -233,11 +260,8 @@ export default function AdminFarmersPage() {
 
                     <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
                       <button
-                        onClick={() => {
-                          setInspectFarmer(f);
-                          setDecisionReason(f.verificationNote || '');
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-[#142E24] dark:text-[#E2EAE5] transition-all"
+                        onClick={() => openFarmerDossier(f)}
+                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-[#142E24] dark:text-[#E2EAE5] transition-all cursor-pointer"
                       >
                         Inspect
                       </button>
@@ -246,7 +270,7 @@ export default function AdminFarmersPage() {
                         <button
                           disabled={updatingId === f.id}
                           onClick={() => handleVerify(f.id, 'VERIFIED')}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-xs"
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-xs cursor-pointer"
                         >
                           Approve
                         </button>
@@ -255,7 +279,7 @@ export default function AdminFarmersPage() {
                         <button
                           disabled={updatingId === f.id}
                           onClick={() => handleVerify(f.id, 'SUSPENDED')}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-red-200 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all"
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-red-200 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer"
                         >
                           Suspend
                         </button>
@@ -266,6 +290,28 @@ export default function AdminFarmersPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        <div className="px-5 py-3 border-t border-[#E3EAE5] dark:border-[#163D2F] flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+          <span>
+            Page {meta.page} of {meta.totalPages} ({meta.total} farmers)
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" /> Prev
+            </button>
+            <button
+              disabled={page >= meta.totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="px-3 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+            >
+              Next <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -407,6 +453,53 @@ export default function AdminFarmersPage() {
                 </div>
               ) : (
                 <p className="text-xs text-gray-400 italic">No document payload attached on file.</p>
+              )}
+            </div>
+
+            {/* Activity, Listings & Reports Summary from Full Dossier */}
+            <div className="space-y-3 text-xs">
+              {dossierLoading ? (
+                <p className="text-gray-400">Loading farmer listings & compliance history...</p>
+              ) : (
+                farmerDossier && (
+                  <div className="space-y-3 border-t border-gray-100 dark:border-white/5 pt-3">
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/5">
+                        <span className="text-[10px] uppercase text-gray-400 font-semibold">Orders Fulfilled</span>
+                        <div className="font-bold text-sm">{farmerDossier.ordersCount ?? 0}</div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/5">
+                        <span className="text-[10px] uppercase text-gray-400 font-semibold">Active Listings</span>
+                        <div className="font-bold text-sm">
+                          {(farmerDossier.farmer?.productListings || []).length}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-white/5">
+                        <span className="text-[10px] uppercase text-gray-400 font-semibold">Safety Reports</span>
+                        <div className="font-bold text-sm">{(farmerDossier.reportsAgainst || []).length}</div>
+                      </div>
+                    </div>
+
+                    {(farmerDossier.farmer?.productListings || []).length > 0 && (
+                      <div>
+                        <p className="font-bold text-gray-500 uppercase text-[11px] mb-1.5">Recent Farm Listings</p>
+                        <div className="max-h-28 overflow-y-auto space-y-1">
+                          {farmerDossier.farmer.productListings.slice(0, 5).map((item: any) => (
+                            <div
+                              key={item.id}
+                              className="px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-white/5 flex justify-between"
+                            >
+                              <span className="font-semibold">{item.name}</span>
+                              <span className="text-emerald-600 font-bold">
+                                ETB {Number(item.pricePerUnit).toLocaleString()} / {item.unit} ({item.status})
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )
               )}
             </div>
 
