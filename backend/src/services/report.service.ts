@@ -1,5 +1,6 @@
 import {
   AuditAction,
+  ListingStatus,
   PostStatus,
   CommentStatus,
   ReviewStatus,
@@ -27,7 +28,9 @@ function getReportEscalationThreshold(): number {
 
 export const ALLOWED_REPORT_TARGET_TYPES = [
   'FARMER',
+  'BUYER',
   'DELIVERY_WORKER',
+  'LISTING',
   'POST',
   'COMMENT',
 ] as const;
@@ -46,6 +49,8 @@ export const ALLOWED_REPORT_REASONS = [
 export type ModerationActionType =
   | 'NONE'
   | 'DISMISS'
+  | 'HIDE_LISTING'
+  | 'RESTORE_LISTING'
   | 'HIDE_POST'
   | 'RESTORE_POST'
   | 'HIDE_COMMENT'
@@ -60,7 +65,7 @@ function parseTargetType(raw: unknown): ReportTargetType {
   const upper = String(raw || '').trim().toUpperCase();
   if (!ALLOWED_REPORT_TARGET_TYPES.includes(upper as any)) {
     throw new ValidationError(
-      'Report targetType must be FARMER, DELIVERY_WORKER, POST, or COMMENT.',
+      'Report targetType must be FARMER, BUYER, DELIVERY_WORKER, LISTING, POST, or COMMENT.',
       'targetType',
       undefined,
       'INVALID_REPORT_TARGET'
@@ -121,6 +126,7 @@ export class ReportService {
       targetType: unknown;
       targetId?: string;
       reportedUserId?: string | null;
+      reportedListingId?: string | null;
       reportedPostId?: string | null;
       reportedCommentId?: string | null;
       relatedOrderId?: string | null;
@@ -135,6 +141,7 @@ export class ReportService {
     const reasonLabel = formatReasonLabel(reasonCategory);
 
     let resolvedUserId: string | null = null;
+    let resolvedListingId: string | null = null;
     let resolvedPostId: string | null = null;
     let resolvedCommentId: string | null = null;
 
@@ -154,6 +161,36 @@ export class ReportService {
         throw new NotFoundError('farmer', 'REPORT_TARGET_NOT_FOUND');
       }
       resolvedUserId = farmer.id;
+    } else if (targetType === ReportTargetType.BUYER) {
+      const targetKey = String(input.reportedUserId || input.targetId || '').trim();
+      if (!targetKey) {
+        throw new ValidationError('Buyer target ID is required.', 'targetId');
+      }
+      const buyer = await prisma.user.findFirst({
+        where: {
+          role: 'BUYER',
+          OR: [{ id: targetKey }, { buyerProfile: { id: targetKey } }],
+        },
+        select: { id: true },
+      });
+      if (!buyer) {
+        throw new NotFoundError('buyer', 'REPORT_TARGET_NOT_FOUND');
+      }
+      resolvedUserId = buyer.id;
+    } else if (targetType === ReportTargetType.LISTING) {
+      const listingKey = String(input.reportedListingId || input.targetId || '').trim();
+      if (!listingKey) {
+        throw new ValidationError('Product listing ID is required.', 'targetId');
+      }
+      const listing = await prisma.productListing.findUnique({
+        where: { id: listingKey },
+        select: { id: true, farmerId: true },
+      });
+      if (!listing) {
+        throw new NotFoundError('listing', 'REPORT_TARGET_NOT_FOUND');
+      }
+      resolvedListingId = listing.id;
+      resolvedUserId = listing.farmerId;
     } else if (targetType === ReportTargetType.DELIVERY_WORKER) {
       const targetKey = String(input.reportedUserId || input.targetId || '').trim();
       if (!targetKey) {
@@ -222,7 +259,9 @@ export class ReportService {
       reporterId,
       targetType,
       status: { in: [ReportStatus.PENDING, ReportStatus.UNDER_REVIEW] },
-      ...(resolvedPostId
+      ...(resolvedListingId
+        ? { reportedListingId: resolvedListingId }
+        : resolvedPostId
         ? { reportedPostId: resolvedPostId }
         : resolvedCommentId
         ? { reportedCommentId: resolvedCommentId }
@@ -246,6 +285,7 @@ export class ReportService {
         reporterId,
         reportedUserId: resolvedUserId,
         relatedOrderId: verifiedOrderId,
+        reportedListingId: resolvedListingId,
         reportedPostId: resolvedPostId,
         reportedCommentId: resolvedCommentId,
         targetType,
@@ -414,7 +454,11 @@ export class ReportService {
               deliveryProfile: { select: { id: true, vehicleType: true, verificationStatus: true } },
             },
           },
+          assignedTo: { select: { id: true, fullName: true, role: true } },
           reviewedBy: { select: { id: true, fullName: true } },
+          reportedListing: {
+            select: { id: true, name: true, status: true, pricePerUnit: true, unit: true },
+          },
           reportedPost: {
             select: { id: true, contentType: true, textContent: true, imageUrl: true, status: true, createdAt: true },
           },
@@ -462,7 +506,18 @@ export class ReportService {
             deliveryProfile: { select: { id: true, vehicleType: true, verificationStatus: true } },
           },
         },
+        assignedTo: { select: { id: true, fullName: true, role: true } },
         reviewedBy: { select: { id: true, fullName: true } },
+        reportedListing: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            pricePerUnit: true,
+            unit: true,
+            farmer: { select: { id: true, fullName: true } },
+          },
+        },
         reportedPost: {
           select: {
             id: true,
@@ -531,6 +586,8 @@ export class ReportService {
       status?: string;
       action?: ModerationActionType;
       resolution?: string | null;
+      investigationNotes?: string | null;
+      assignedToId?: string | null;
       reviewId?: string | null;
     }
   ) {
@@ -554,6 +611,23 @@ export class ReportService {
 
     const action: ModerationActionType = (input.action || 'NONE') as ModerationActionType;
     const resolutionText = sanitizeDescription(input.resolution);
+    const notesText = sanitizeDescription(input.investigationNotes);
+
+    let verifiedAssigneeId: string | null | undefined = undefined;
+    if (input.assignedToId !== undefined) {
+      if (input.assignedToId === null || input.assignedToId === '') {
+        verifiedAssigneeId = null;
+      } else {
+        const assignee = await prisma.user.findFirst({
+          where: { id: String(input.assignedToId), role: { in: ['ADMIN', 'SUPERADMIN'] }, isActive: true },
+          select: { id: true },
+        });
+        if (!assignee) {
+          throw new ValidationError('Assignee must be an active administrator.', 'assignedToId');
+        }
+        verifiedAssigneeId = assignee.id;
+      }
+    }
 
     let nextStatus: ReportStatus = existing.status;
     if (input.status) {
@@ -582,7 +656,17 @@ export class ReportService {
 
     const updatedReport = await prisma.$transaction(async (tx) => {
       // Execute targeted content moderation atomically
-      if (action === 'HIDE_POST' && existing.reportedPostId) {
+      if (action === 'HIDE_LISTING' && existing.reportedListingId) {
+        await tx.productListing.update({
+          where: { id: existing.reportedListingId },
+          data: { status: ListingStatus.PAUSED },
+        });
+      } else if (action === 'RESTORE_LISTING' && existing.reportedListingId) {
+        await tx.productListing.update({
+          where: { id: existing.reportedListingId },
+          data: { status: ListingStatus.ACTIVE },
+        });
+      } else if (action === 'HIDE_POST' && existing.reportedPostId) {
         await tx.farmerPost.update({
           where: { id: existing.reportedPostId },
           data: {
@@ -656,6 +740,8 @@ export class ReportService {
           status: nextStatus,
           moderationAction: action !== 'NONE' ? action : existing.moderationAction,
           ...(resolutionText !== null ? { resolution: resolutionText } : {}),
+          ...(notesText !== null ? { investigationNotes: notesText } : {}),
+          ...(verifiedAssigneeId !== undefined ? { assignedToId: verifiedAssigneeId } : {}),
           reviewedById: adminId,
           reviewedAt: new Date(),
           ...(nextStatus === ReportStatus.RESOLVED || nextStatus === ReportStatus.DISMISSED
