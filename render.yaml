@@ -47,10 +47,12 @@ services:
         sync: false
       - key: BREVO_SENDER_NAME
         value: "AgriMarket Ethiopia"
+      - key: GEEZ_SMS_API_KEY
+        sync: false
       - key: GEEZ_SMS_TOKEN
         sync: false
       - key: GEEZ_SMS_SENDER_ID
-        value: "AgriMarket"
+        sync: false
       - key: CHAPA_BASE_URL
         value: https://api.chapa.co/v1
       - key: CHAPA_PUBLIC_KEY

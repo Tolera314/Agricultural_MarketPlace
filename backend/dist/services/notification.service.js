@@ -124,10 +124,15 @@ export class NotificationService {
         return getFrontendUrl({ preferHosted: true });
     }
     static get geezSmsToken() {
-        return getCleanEnv(process.env.GEEZ_SMS_TOKEN);
+        // GEEZ_SMS_API_KEY is the primary key (matches .env configuration).
+        // GEEZ_SMS_TOKEN is kept as a backward-compatible alias.
+        return (getCleanEnv(process.env.GEEZ_SMS_API_KEY) ||
+            getCleanEnv(process.env.GEEZ_SMS_TOKEN));
     }
     static get geezSmsSenderId() {
-        return getCleanEnv(process.env.GEEZ_SMS_SENDER_ID, 'AgriMarket');
+        // GEEZ_SMS_SENDER_ID should be the numeric shortcode_id from the Geez SMS
+        // dashboard — NOT the string brand name. If unset we omit it entirely.
+        return getCleanEnv(process.env.GEEZ_SMS_SENDER_ID);
     }
     static get ethioTelecomKey() {
         return getCleanEnv(process.env.ETHIO_TELECOM_SMS_API_KEY);
@@ -258,18 +263,25 @@ export class NotificationService {
         }
         for (let attempt = 1; attempt <= 2; attempt++) {
             try {
+                // GeezSMS API: POST https://api.geezsms.com/api/v1/sms/send
+                // Body (JSON): { token, phone, msg, shortcode_id? }
+                // Docs source: https://github.com/mdmasudsikdar71/geezsms-php-client
+                const body = {
+                    token,
+                    phone: cleanPhone,
+                    msg: message,
+                };
+                // Only include shortcode_id when it is a numeric ID from the dashboard
+                if (senderId && /^\d+$/.test(senderId)) {
+                    body.shortcode_id = senderId;
+                }
                 const response = await fetch('https://api.geezsms.com/api/v1/sms/send', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         Accept: 'application/json',
                     },
-                    body: JSON.stringify({
-                        token,
-                        phone: cleanPhone,
-                        msg: message,
-                        ...(senderId ? { shortcode_id: senderId } : {}),
-                    }),
+                    body: JSON.stringify(body),
                     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
                 });
                 const data = (await response.json().catch(() => ({})));
@@ -301,6 +313,66 @@ export class NotificationService {
             }
         }
         return { success: false, mocked: false, error: 'GEEZ_SMS_FAILED' };
+    }
+    /**
+     * Send a raw OTP code via Geez SMS's dedicated /otp endpoint.
+     * The /otp endpoint is a GET request and uses a simpler format than /send.
+     * Use this when you already have the numeric OTP code and want to send it
+     * directly without constructing a message body.
+     *
+     * API: GET https://api.geezsms.com/api/v1/sms/otp?phone=X&token=Y
+     * Source: https://github.com/mdmasudsikdar71/geezsms-php-client
+     */
+    static async sendSMSOtp(phone) {
+        const cleanPhone = normalizeEthiopianSmsPhone(phone);
+        if (!cleanPhone || cleanPhone.length < 9) {
+            return { success: false, error: 'INVALID_PHONE' };
+        }
+        const token = this.geezSmsToken;
+        if (!token) {
+            if (process.env.NODE_ENV === 'production') {
+                return { success: false, mocked: false, error: 'SMS_GATEWAY_NOT_CONFIGURED' };
+            }
+            console.log(`[Geez OTP Mock] Would send OTP to ***${cleanPhone.slice(-4)}`);
+            return { success: true, mocked: true };
+        }
+        const url = new URL('https://api.geezsms.com/api/v1/sms/otp');
+        url.searchParams.set('phone', cleanPhone);
+        url.searchParams.set('token', token);
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                const response = await fetch(url.toString(), {
+                    method: 'GET',
+                    headers: { Accept: 'application/json' },
+                    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+                });
+                const data = (await response.json().catch(() => ({})));
+                const failed = data?.error === true ||
+                    data?.ack === false ||
+                    String(data?.status ?? '').toLowerCase() === 'error';
+                if (!response.ok || failed) {
+                    if ((response.status >= 500 || response.status === 429) && attempt === 1) {
+                        await new Promise((r) => setTimeout(r, 250));
+                        continue;
+                    }
+                    const errMsg = typeof data?.msg === 'string' ? data.msg : `HTTP ${response.status}`;
+                    console.error('[Geez OTP Error]', errMsg);
+                    return { success: false, mocked: false, error: errMsg };
+                }
+                console.log(`[Geez OTP Sent] ***${cleanPhone.slice(-4)}`);
+                return { success: true, mocked: false };
+            }
+            catch (err) {
+                if (attempt === 1) {
+                    await new Promise((r) => setTimeout(r, 250));
+                    continue;
+                }
+                const msg = err instanceof Error ? err.message : 'GEEZ_NETWORK_ERROR';
+                console.error('[Geez OTP Exception]', msg);
+                return { success: false, mocked: false, error: msg };
+            }
+        }
+        return { success: false, mocked: false, error: 'GEEZ_OTP_FAILED' };
     }
     /**
      * Send OTP Verification Code.
