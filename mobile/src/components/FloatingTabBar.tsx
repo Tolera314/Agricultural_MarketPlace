@@ -111,7 +111,7 @@ export function FloatingTabBar({
               <View key={item.name} style={styles.activeSlot}>
                 <AnimatedPressable
                   onPress={() => handlePress(item, true)}
-                  scaleTo={0.93}
+                  scaleTo={1}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: true }}
                   accessibilityLabel={item.accessibilityLabel || item.label}
@@ -176,7 +176,7 @@ export function FloatingTabBar({
             <AnimatedPressable
               key={item.name}
               onPress={() => handlePress(item, false)}
-              scaleTo={0.92}
+              scaleTo={1}
               pressedBg={isDark ? 'rgba(16,185,129,0.10)' : 'rgba(7,92,59,0.07)'}
               accessibilityRole="tab"
               accessibilityState={{ selected: false }}

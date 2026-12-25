@@ -111,9 +111,13 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
     else void setThemeMode('light');
   }
 
-  function navigate(path: string) {
+  function navigate(path: string, params?: Record<string, string>) {
     onClose();
-    router.push(path as Parameters<typeof router.push>[0]);
+    if (params) {
+      router.push({ pathname: path as Parameters<typeof router.push>[0], params } as Parameters<typeof router.push>[0]);
+    } else {
+      router.push(path as Parameters<typeof router.push>[0]);
+    }
   }
 
   const currentLang = orderedLanguages.find((l) => l.code === language);
@@ -123,14 +127,15 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
     label: string;
     icon: keyof typeof Ionicons.glyphMap;
     path: string;
+    params?: Record<string, string>;
   }[] = [
     { label: 'Home', icon: 'home-outline', path: '/(buyer)/home' },
     { label: 'Farmers', icon: 'people-outline', path: '/shared/farmers' },
     { label: 'Marketplace', icon: 'storefront-outline', path: '/(buyer)/browse' },
-    { label: 'Categories', icon: 'grid-outline', path: '/(buyer)/browse' },
-    { label: 'How It Works', icon: 'information-circle-outline', path: '/(buyer)/browse' },
-    { label: 'Intercity Trade', icon: 'bus-outline', path: '/(buyer)/browse' },
-    { label: 'About', icon: 'leaf-outline', path: '/(buyer)/browse' },
+    { label: 'Categories', icon: 'grid-outline', path: '/(buyer)/browse', params: { scrollTo: 'categories' } },
+    { label: 'How It Works', icon: 'information-circle-outline', path: '/shared/how-it-works' },
+    { label: 'Intercity Trade', icon: 'bus-outline', path: '/(buyer)/browse', params: { intercity: '1' } },
+    { label: 'About', icon: 'leaf-outline', path: '/shared/about' },
   ];
 
   return (
@@ -266,7 +271,7 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
                 <TouchableOpacity
                   key={item.label}
                   style={styles.drawerNavItem}
-                  onPress={() => navigate(item.path)}
+                  onPress={() => navigate(item.path, item.params)}
                   activeOpacity={0.7}
                 >
                   <Ionicons name={item.icon} size={20} color={theme.primary} />
