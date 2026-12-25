@@ -26,14 +26,33 @@ async function fetchSuperadmin<T>(path: string, options: RequestInit = {}): Prom
 
 export interface DashboardMetrics {
   totalUsers: number;
-  totalUsersTrend: string;
+  totalUsersTrend?: string;
   totalFarmers: number;
-  totalFarmersTrend: string;
+  totalFarmersTrend?: string;
   totalBuyers: number;
-  totalBuyersTrend: string;
+  totalBuyersTrend?: string;
   totalDeliveries: number;
-  totalDeliveriesTrend: string;
+  totalDeliveriesTrend?: string;
   totalOrders: number;
+  deliveredOrders?: number;
+  verifiedUsers?: number;
+  unverifiedUsers?: number;
+  activeAdmins?: number;
+  suspendedAdmins?: number;
+  totalProducts?: number;
+  activeProducts?: number;
+  grossRevenue?: number;
+  platformCommission?: number;
+  refundedVolume?: number;
+  netRevenue?: number;
+  securityEventsLast24h?: number;
+  pendingTasks?: {
+    pendingApprovals: number;
+    pendingFarmerVerifications: number;
+    pendingWorkerVerifications: number;
+    openDisputes: number;
+    pendingWithdrawals: number;
+  };
 }
 
 export interface PlatformGrowthPoint {
@@ -67,6 +86,7 @@ export interface RecentActivityItem {
 
 export interface SuperadminDashboardData {
   metrics: DashboardMetrics;
+  usersByRole?: Record<string, number>;
   platformGrowth: PlatformGrowthPoint[];
   cityTradeOverview: CityTradeItem[];
   recentActivities: RecentActivityItem[];
@@ -81,6 +101,9 @@ export interface AdminUser {
   isActive: boolean;
   isVerified: boolean;
   onboardingStatus?: string;
+  adminPermissions?: string[] | null;
+  effectivePermissions?: string[];
+  temporaryPassword?: string;
   tokenVersion: number;
   createdAt: string;
   updatedAt: string;
@@ -113,6 +136,8 @@ export interface SystemSettings {
     tagline: string;
     currency: string;
     supportedLanguages: string[];
+    supportedUnits?: string[];
+    supportedQualityGrades?: string[];
     supportContact: string;
     supportEmail: string;
     maintenanceMode: boolean;
@@ -217,6 +242,17 @@ export interface DatabaseHealthData {
   provider: string;
   connectionLatencyMs: number;
   timestamp: string;
+  runtime?: {
+    uptimeSeconds: number;
+    nodeVersion: string;
+    redisConfigured: boolean;
+  };
+  monitoring?: {
+    failedNotifications24h: number;
+    failedDeliveries24h: number;
+    openShipmentIncidents: number;
+    securityAlerts24h: number;
+  };
   tables: {
     users: number;
     orders: number;
@@ -229,7 +265,7 @@ export interface DatabaseHealthData {
   backups: {
     automatedFrequency: string;
     retentionDays: number;
-    lastBackupAt: string;
+    lastBackupAt: string | null;
     backupStatus: string;
   };
 }
@@ -267,11 +303,35 @@ export const superadminApi = {
       body: JSON.stringify({ status, reason }),
     }),
 
-  provisionAdmin: (data: { fullName: string; phone: string; email?: string; role: 'ADMIN' | 'SUPERADMIN'; password?: string }) =>
+  provisionAdmin: (data: {
+    fullName: string;
+    phone: string;
+    email?: string;
+    role: 'ADMIN' | 'SUPERADMIN';
+    password?: string;
+    permissions?: string[];
+  }) =>
     fetchSuperadmin<AdminUser>('/api/superadmin/users/provision', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+
+  getRolesAndPermissions: () =>
+    fetchSuperadmin<{
+      roles: Array<{ role: string; userCount: number; permissions: string[] }>;
+      catalog: Array<{ key: string; scope: string; group: string; description: string }>;
+    }>('/api/superadmin/roles-permissions'),
+
+  updateUserPermissions: (id: string, permissions: string[] | null, reason: string) =>
+    fetchSuperadmin<AdminUser>(`/api/superadmin/users/${encodeURIComponent(id)}/permissions`, {
+      method: 'PATCH',
+      body: JSON.stringify({ permissions, reason }),
+    }),
+
+  getUserActivity: (id: string, limit = 30) =>
+    fetchSuperadmin<{ user: any; logs: AuditLogItem[] }>(
+      `/api/superadmin/users/${encodeURIComponent(id)}/activity?limit=${limit}`
+    ),
 
   updateUserRole: (id: string, role: string, reason?: string) =>
     fetchSuperadmin<AdminUser>(`/api/superadmin/users/${id}/role`, {
@@ -296,6 +356,17 @@ export const superadminApi = {
 
   updateSettings: (patch: Partial<SystemSettings>, reason?: string) =>
     fetchSuperadmin<SystemSettings>('/api/superadmin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ patch, reason }),
+    }),
+
+  getSettingsHistory: (limit = 20) =>
+    fetchSuperadmin<AuditLogItem[]>(`/api/superadmin/settings/history?limit=${limit}`),
+
+  getLogisticsPolicy: () => fetchSuperadmin<any>('/api/superadmin/logistics-policy'),
+
+  updateLogisticsPolicy: (patch: Record<string, any>, reason: string) =>
+    fetchSuperadmin<any>('/api/superadmin/logistics-policy', {
       method: 'PATCH',
       body: JSON.stringify({ patch, reason }),
     }),
@@ -360,6 +431,42 @@ export const superadminApi = {
       body: JSON.stringify(data),
     }),
 
+  // 6b. Financial Oversight
+  getFinancialOverview: (period = '30d') =>
+    fetchSuperadmin<{
+      period: string;
+      summary: {
+        grossRevenue: number;
+        refundedVolume: number;
+        refundedCount: number;
+        netRevenue: number;
+        platformCommission: number;
+        deliveryFees: number;
+        farmerProduceShare: number;
+        completedOrders: number;
+        disputedOrdersCount: number;
+        failedPaymentsCount: number;
+        pendingWithdrawalsAmount: number;
+        pendingWithdrawalsCount: number;
+        completedPayoutsAmount: number;
+      };
+      settlements: any[];
+      withdrawals: any[];
+      financialAuditLogs: any[];
+    }>(`/api/superadmin/financials/overview?period=${encodeURIComponent(period)}`),
+
+  decideWithdrawal: (id: string, status: string, reason: string) =>
+    fetchSuperadmin<any>(`/api/superadmin/financials/withdrawals/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, reason }),
+    }),
+
+  adjustSettlement: (id: string, adjustmentAmount: number, target: 'CARRIER' | 'FARMER', reason: string) =>
+    fetchSuperadmin<any>(`/api/superadmin/financials/settlements/${encodeURIComponent(id)}/adjust`, {
+      method: 'POST',
+      body: JSON.stringify({ adjustmentAmount, target, reason }),
+    }),
+
   // 7. Reports
   getReports: (period = '30d') =>
     fetchSuperadmin<{
@@ -379,12 +486,24 @@ export const superadminApi = {
     }>(`/api/superadmin/reports?period=${period}`),
 
   // 8. Audit Logs
-  getAuditLogs: (params?: { page?: number; limit?: number; action?: string; entityType?: string; search?: string }) => {
+  getAuditLogs: (params?: {
+    page?: number;
+    limit?: number;
+    action?: string;
+    entityType?: string;
+    actorId?: string;
+    startDate?: string;
+    endDate?: string;
+    search?: string;
+  }) => {
     const q = new URLSearchParams();
     if (params?.page) q.set('page', String(params.page));
     if (params?.limit) q.set('limit', String(params.limit));
     if (params?.action) q.set('action', params.action);
     if (params?.entityType) q.set('entityType', params.entityType);
+    if (params?.actorId) q.set('actorId', params.actorId);
+    if (params?.startDate) q.set('startDate', params.startDate);
+    if (params?.endDate) q.set('endDate', params.endDate);
     if (params?.search) q.set('search', params.search);
     return fetchSuperadmin<{ logs: AuditLogItem[]; pagination: { total: number; page: number; limit: number; totalPages: number } }>(
       `/api/superadmin/audit-logs?${q.toString()}`
@@ -399,9 +518,13 @@ export const superadminApi = {
         superadminCount: number;
         adminCount: number;
         activeSessionsCount: number;
-        mfaEnforced: boolean;
+        failedAuthEvents24h?: number;
+        logins24h?: number;
+        otpLockedAccountsCount?: number;
+        suspendedUsersCount?: number;
+        maintenanceMode?: boolean;
         rateLimiterActive: boolean;
-        csrfProtected: boolean;
+        jwtRotationEnforced?: boolean;
       };
       policies: any;
       limits: any;

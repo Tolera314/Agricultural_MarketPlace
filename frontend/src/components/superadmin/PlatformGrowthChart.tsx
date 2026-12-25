@@ -10,15 +10,22 @@ interface PlatformGrowthChartProps {
 export function PlatformGrowthChart({ data = [] }: PlatformGrowthChartProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
-  const points: PlatformGrowthPoint[] =
-    data && data.length === 4
-      ? data
-      : [
-          { label: 'Week 1', users: 12, orders: 8, startDate: '', endDate: '' },
-          { label: 'Week 2', users: 22, orders: 17, startDate: '', endDate: '' },
-          { label: 'Week 3', users: 31, orders: 27, startDate: '', endDate: '' },
-          { label: 'Week 4', users: 43, orders: 36, startDate: '', endDate: '' },
-        ];
+  const points: PlatformGrowthPoint[] = Array.isArray(data) ? data : [];
+
+  if (points.length === 0) {
+    return (
+      <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-xs flex flex-col justify-between min-h-[300px]">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB] font-display">
+            Platform Growth
+          </h3>
+        </div>
+        <div className="flex-1 flex items-center justify-center text-xs text-gray-400 dark:text-gray-500">
+          No growth time-series data available yet.
+        </div>
+      </div>
+    );
+  }
 
   const svgWidth = 600;
   const svgHeight = 260;
@@ -31,11 +38,12 @@ export function PlatformGrowthChart({ data = [] }: PlatformGrowthChartProps) {
   const chartH = svgHeight - paddingTop - paddingBottom;
 
   const maxVal = Math.max(
-    50,
+    10,
     ...points.map((p) => Math.max(p.users, p.orders))
   );
 
-  const getX = (index: number) => paddingLeft + (index / (points.length - 1)) * chartW;
+  const getX = (index: number) =>
+    points.length <= 1 ? paddingLeft + chartW / 2 : paddingLeft + (index / (points.length - 1)) * chartW;
   const getY = (val: number) => paddingTop + chartH - (Math.min(val, maxVal) / maxVal) * chartH;
 
   const buildSmoothPath = (key: 'users' | 'orders') => {

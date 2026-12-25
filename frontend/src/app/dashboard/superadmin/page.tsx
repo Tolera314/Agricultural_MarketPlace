@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
   Users,
   UserCheck,
@@ -10,6 +11,10 @@ import {
   ChevronDown,
   RefreshCw,
   AlertCircle,
+  ShieldCheck,
+  Banknote,
+  Package,
+  ShieldAlert,
 } from 'lucide-react';
 import { StatCard } from '@/components/admin/StatCard';
 import { PlatformGrowthChart } from '@/components/superadmin/PlatformGrowthChart';
@@ -132,7 +137,10 @@ export default function SuperadminDashboardPage() {
               ? data.metrics.totalUsers.toLocaleString()
               : '0'
           }
-          trend={data?.metrics?.totalUsersTrend}
+          trend={
+            data?.metrics?.totalUsersTrend ??
+            (data ? `${data.metrics.verifiedUsers ?? 0} verified · ${data.metrics.unverifiedUsers ?? 0} unverified` : undefined)
+          }
           icon={Users}
         />
         <StatCard
@@ -172,6 +180,78 @@ export default function SuperadminDashboardPage() {
           icon={Truck}
         />
       </div>
+
+      {/* Executive Governance Strip */}
+      {data && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Link
+            href="/dashboard/superadmin/users?role=ADMIN"
+            className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-4 hover:border-[#10B981] transition-colors"
+          >
+            <p className="text-[11px] font-bold uppercase text-gray-400 flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Admin Accounts
+            </p>
+            <p className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB] mt-1">
+              {data.metrics.activeAdmins ?? 0} Active{' '}
+              <span className="text-xs font-normal text-gray-400">
+                / {data.metrics.suspendedAdmins ?? 0} suspended
+              </span>
+            </p>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              Roles: {data.usersByRole?.SUPERADMIN ?? 0} SuperAdmin · {data.usersByRole?.ADMIN ?? 0} Admin
+            </p>
+          </Link>
+
+          <Link
+            href="/dashboard/admin/products"
+            className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-4 hover:border-[#10B981] transition-colors"
+          >
+            <p className="text-[11px] font-bold uppercase text-gray-400 flex items-center gap-1.5">
+              <Package className="w-3.5 h-3.5 text-emerald-600" /> Marketplace Catalog
+            </p>
+            <p className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB] mt-1">
+              {(data.metrics.activeProducts ?? 0).toLocaleString()} Active Listings
+            </p>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              {(data.metrics.totalProducts ?? 0).toLocaleString()} total · {(data.metrics.deliveredOrders ?? 0).toLocaleString()} orders delivered
+            </p>
+          </Link>
+
+          <Link
+            href="/dashboard/superadmin/financials"
+            className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-4 hover:border-[#10B981] transition-colors"
+          >
+            <p className="text-[11px] font-bold uppercase text-gray-400 flex items-center gap-1.5">
+              <Banknote className="w-3.5 h-3.5 text-emerald-600" /> Net Platform Revenue
+            </p>
+            <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+              ETB {(data.metrics.netRevenue ?? 0).toLocaleString()}
+            </p>
+            <p className="text-[11px] text-gray-500 mt-0.5">
+              Commission ETB {(data.metrics.platformCommission ?? 0).toLocaleString()} · Refunded ETB{' '}
+              {(data.metrics.refundedVolume ?? 0).toLocaleString()}
+            </p>
+          </Link>
+
+          <Link
+            href="/dashboard/superadmin/security"
+            className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-4 hover:border-[#10B981] transition-colors"
+          >
+            <p className="text-[11px] font-bold uppercase text-gray-400 flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-500" /> Security & System Tasks
+            </p>
+            <p className="text-lg font-bold text-[#142E24] dark:text-[#E6F0EB] mt-1">
+              {data.metrics.securityEventsLast24h ?? 0} Events (24h)
+            </p>
+            <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-0.5">
+              {(data.metrics.pendingTasks?.pendingFarmerVerifications ?? 0) +
+                (data.metrics.pendingTasks?.pendingWorkerVerifications ?? 0)}{' '}
+              KYC · {data.metrics.pendingTasks?.pendingWithdrawals ?? 0} payouts ·{' '}
+              {data.metrics.pendingTasks?.openDisputes ?? 0} disputes
+            </p>
+          </Link>
+        </div>
+      )}
 
       {/* Middle Row: Platform Growth Chart & City Trade Overview Table */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
