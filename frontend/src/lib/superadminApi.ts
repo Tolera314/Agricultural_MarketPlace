@@ -2,6 +2,24 @@ import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 import type { ManagedCategoryItem, CategoryUpsertPayload } from './adminApi';
 
+export interface AboutTeamMember {
+  id: string;
+  name: string;
+  title: string;
+  imageUrl: string | null;
+  bio?: string | null;
+  order: number;
+}
+
+export interface AboutContent {
+  headline: string;
+  description: string;
+  mission: string;
+  vision: string;
+  teamMembers: AboutTeamMember[];
+  updatedAt: string;
+}
+
 async function fetchSuperadmin<T>(path: string, options: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
@@ -441,6 +459,14 @@ export const superadminApi = {
   deleteCategory: (id: string) =>
     fetchSuperadmin<{ deletedId: string; name: string }>(`/api/superadmin/categories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
+    }),
+  // 12. About Page Content
+  getAbout: () =>
+    fetchSuperadmin<AboutContent>('/api/superadmin/about'),
+  updateAbout: (patch: Partial<AboutContent>) =>
+    fetchSuperadmin<AboutContent>('/api/superadmin/about', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     }),
 };
 

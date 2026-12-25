@@ -343,13 +343,13 @@ export declare class SuperadminService {
         marketId?: string;
         intercityRouteId?: string;
     }, actorId: string): Promise<{
-        value: import("@prisma/client-runtime-utils").Decimal;
         id: string;
         createdAt: Date;
         updatedAt: Date;
         name: string;
-        intercityRouteId: string | null;
         description: string | null;
+        value: import("@prisma/client-runtime-utils").Decimal;
+        intercityRouteId: string | null;
         type: import("@prisma/client").$Enums.PricingRuleType;
         scope: import("@prisma/client").$Enums.PricingRuleScope;
         categoryId: string | null;
@@ -364,13 +364,13 @@ export declare class SuperadminService {
         description?: string;
         name?: string;
     }, actorId: string): Promise<{
-        value: import("@prisma/client-runtime-utils").Decimal;
         id: string;
         createdAt: Date;
         updatedAt: Date;
         name: string;
-        intercityRouteId: string | null;
         description: string | null;
+        value: import("@prisma/client-runtime-utils").Decimal;
+        intercityRouteId: string | null;
         type: import("@prisma/client").$Enums.PricingRuleType;
         scope: import("@prisma/client").$Enums.PricingRuleScope;
         categoryId: string | null;

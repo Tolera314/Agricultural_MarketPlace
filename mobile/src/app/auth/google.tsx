@@ -6,13 +6,13 @@ import { useAuth } from '../../contexts/AuthContext';
 import { ApiClientError } from '../../services/api';
 import {
   GOOGLE_REDIRECT_URI,
-  consumePendingGoogleAuth,
+  consumePendingGoogleAuthAsync,
   describeGoogleAuthError,
   resolvePostGoogleRoute,
   stashPendingGoogleLink,
 } from '../../services/googleRedirect';
 import { Button } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
 /**
  * Deep-link target for the native Google Sign-In flow. Google redirects to the
@@ -23,6 +23,7 @@ import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
  */
 export default function GoogleAuthCallback() {
   const router = useRouter();
+  const theme = useThemeColors();
   const { loginWithGoogle } = useAuth();
   const params = useLocalSearchParams<{
     code?: string;
@@ -45,44 +46,47 @@ export default function GoogleAuthCallback() {
     if (handledRef.current) return;
     handledRef.current = true;
 
+    let active = true;
+
     const fail = (message: string) => {
+      if (!active) return;
       setFailed(message);
       Alert.alert('Google Sign-In', message, [{ text: 'OK', onPress: goBack }]);
     };
 
-    const pending = consumePendingGoogleAuth();
-    if (!pending) {
-      fail('Sign-in session expired. Please try again.');
-      return;
-    }
-    if (params.state !== pending.state) {
-      fail('Invalid sign-in response. Please try again.');
-      return;
-    }
-    if (params.error) {
-      fail(describeGoogleAuthError(params.error, params.error_description));
-      return;
-    }
+    void (async () => {
+      const pending = await consumePendingGoogleAuthAsync();
+      if (!active) return;
+      if (!pending) {
+        fail('Sign-in session expired. Please try again.');
+        return;
+      }
+      if (params.state !== pending.state) {
+        fail('Invalid sign-in response. Please try again.');
+        return;
+      }
+      if (params.error) {
+        fail(describeGoogleAuthError(params.error, params.error_description));
+        return;
+      }
 
-    const code = typeof params.code === 'string' ? params.code : '';
-    if (!code) {
-      fail('Google did not return an authorization code. Please try again.');
-      return;
-    }
+      const code = typeof params.code === 'string' ? params.code : '';
+      if (!code) {
+        fail('Google did not return an authorization code. Please try again.');
+        return;
+      }
 
-    if (pending.mode === 'link') {
-      stashPendingGoogleLink({ credential: code, redirectUri: GOOGLE_REDIRECT_URI });
-      goBack();
-      return;
-    }
+      if (pending.mode === 'link') {
+        stashPendingGoogleLink({ credential: code, redirectUri: GOOGLE_REDIRECT_URI });
+        goBack();
+        return;
+      }
 
-    let active = true;
-    loginWithGoogle(code, GOOGLE_REDIRECT_URI)
-      .then((user) => {
+      try {
+        const user = await loginWithGoogle(code, GOOGLE_REDIRECT_URI);
         if (!active) return;
         router.replace(resolvePostGoogleRoute(user, pending.redirect));
-      })
-      .catch((err: unknown) => {
+      } catch (err: unknown) {
         if (!active) return;
         if (err instanceof ApiClientError && err.code === 'REQUIRES_LINK_VERIFICATION') {
           stashPendingGoogleLink({
@@ -99,7 +103,8 @@ export default function GoogleAuthCallback() {
         Alert.alert('Google Sign-In failed', message, [
           { text: 'OK', onPress: () => router.replace('/(auth)/login') },
         ]);
-      });
+      }
+    })();
 
     return () => {
       active = false;
@@ -108,20 +113,20 @@ export default function GoogleAuthCallback() {
   }, []);
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
       {failed ? (
-        <View style={styles.card}>
-          <View style={styles.iconWrap}>
-            <Ionicons name="alert-circle-outline" size={36} color={Colors.danger} />
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <View style={[styles.iconWrap, { backgroundColor: theme.dangerBg }]}>
+            <Ionicons name="alert-circle-outline" size={36} color={theme.danger} />
           </View>
-          <Text style={styles.title}>Sign-in incomplete</Text>
-          <Text style={styles.body}>{failed}</Text>
+          <Text style={[styles.title, { color: theme.text }]}>Sign-in incomplete</Text>
+          <Text style={[styles.body, { color: theme.textSecondary }]}>{failed}</Text>
           <Button title="Back to Sign In" onPress={goBack} style={{ marginTop: Spacing.lg }} />
         </View>
       ) : (
         <View style={styles.loading}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={styles.loadingText}>Completing Google sign-in…</Text>
+          <ActivityIndicator size="large" color={theme.primary} />
+          <Text style={[styles.loadingText, { color: theme.textSecondary }]}>Completing Google sign-in…</Text>
         </View>
       )}
     </View>
@@ -131,18 +136,15 @@ export default function GoogleAuthCallback() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.xl,
   },
   loading: { alignItems: 'center', gap: Spacing.md },
-  loadingText: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  loadingText: { fontSize: FontSize.sm },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.xxl,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.xxxl,
     alignItems: 'center',
     maxWidth: 380,
@@ -152,15 +154,13 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: Radius.full,
-    backgroundColor: Colors.dangerBg,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.lg,
   },
-  title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.text },
+  title: { fontSize: FontSize.xxl, fontWeight: '800' },
   body: {
     fontSize: FontSize.sm,
-    color: Colors.textSecondary,
     textAlign: 'center',
     marginTop: Spacing.sm,
     lineHeight: 20,

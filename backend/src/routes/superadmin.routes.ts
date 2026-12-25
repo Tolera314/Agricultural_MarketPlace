@@ -26,6 +26,8 @@ import {
   getSecurityOverview,
   getDatabaseHealth,
   triggerBackup,
+  handleGetAbout,
+  handleUpdateAbout,
 } from '../controllers/superadmin.controller.js';
 import {
   handleListCategories,
@@ -35,6 +37,9 @@ import {
 } from '../controllers/category.controller.js';
 
 const router = Router();
+
+// ─── PUBLIC: About page content (readable by anyone) ─────────────────────────
+router.get('/about', handleGetAbout);
 
 // ─── STRICT SUPERADMIN AUTHORIZATION ─────────────────────────────────────────
 // Requires valid authentication AND strictly the SUPERADMIN role.
@@ -56,6 +61,8 @@ router.post('/users/:id/revoke-sessions', revokeUserSessions);
 // 3. System Settings & Transaction Limits
 router.get('/settings', getSettings);
 router.patch('/settings', updateSettings);
+// 3b. About Page Content (superadmin editable)
+router.patch('/about', handleUpdateAbout);
 
 // 4. Geographic Regions & Markets
 router.get('/markets', getMarketsAndCities);

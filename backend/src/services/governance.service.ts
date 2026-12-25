@@ -2,6 +2,77 @@ import { PricingRuleScope, PricingRuleType } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import cacheService from '../config/redis.js';
 
+// ─── About page content types ─────────────────────────────────────────────────
+
+export interface AboutTeamMember {
+  id: string;           // uuid, client-generated
+  name: string;
+  title: string;        // e.g. "CEO & Co-founder"
+  imageUrl: string | null;
+  bio?: string | null;
+  order: number;        // display order
+}
+
+export interface AboutContent {
+  headline: string;
+  description: string;
+  mission: string;
+  vision: string;
+  teamMembers: AboutTeamMember[];
+  updatedAt: string;    // ISO timestamp set by server on each save
+}
+
+export const DEFAULT_ABOUT_CONTENT: AboutContent = {
+  headline: 'AgriMarket Ethiopia',
+  description:
+    "Ethiopia's trusted farm-direct marketplace — connecting verified growers with buyers across every region.",
+  mission:
+    'We eliminate the middleman between Ethiopian farmers and consumers, giving growers fair prices and buyers direct access to the freshest seasonal produce.',
+  vision:
+    'A future where every Ethiopian family can easily access affordable, farm-fresh food and every farmer has a fair digital marketplace.',
+  teamMembers: [],
+  updatedAt: new Date().toISOString(),
+};
+
+const ABOUT_REDIS_KEY = 'about_content:v1';
+const ABOUT_REDIS_TTL = 300; // 5 min
+
+export async function getAboutContent(): Promise<AboutContent> {
+  try {
+    const cached = await cacheService.get<AboutContent>(ABOUT_REDIS_KEY);
+    if (cached) return cached;
+  } catch {
+    // Redis miss — fall through to DB
+  }
+  const row = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+  const content =
+    row?.aboutContent && typeof row.aboutContent === 'object'
+      ? (row.aboutContent as unknown as AboutContent)
+      : DEFAULT_ABOUT_CONTENT;
+  void cacheService.set(ABOUT_REDIS_KEY, content, ABOUT_REDIS_TTL).catch(() => {});
+  return content;
+}
+
+export async function updateAboutContent(
+  patch: Partial<AboutContent>,
+  actorId: string
+): Promise<AboutContent> {
+  const current = await getAboutContent();
+  const next: AboutContent = {
+    ...current,
+    ...patch,
+    teamMembers: patch.teamMembers ?? current.teamMembers,
+    updatedAt: new Date().toISOString(),
+  };
+  await prisma.platformSettings.upsert({
+    where: { id: 'default' },
+    update: { aboutContent: next as object, updatedById: actorId },
+    create: { id: 'default', aboutContent: next as object, updatedById: actorId },
+  });
+  void cacheService.del(ABOUT_REDIS_KEY).catch(() => {});
+  return next;
+}
+
 export interface SystemSettingsConfig {
   platform: {
     name: string;

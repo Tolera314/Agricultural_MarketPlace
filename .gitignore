@@ -2,6 +2,9 @@
 # AgriMarket — Unified Root .gitignore
 # ==============================================================================
 
+# Git worktrees (never track worktree checkouts)
+.worktrees/
+
 # Dependencies
 node_modules/
 */node_modules/

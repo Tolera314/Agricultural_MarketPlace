@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../contexts/ThemeContext';
 import { FontSize, Spacing } from '../constants/theme';
 
+// ─── Public types ─────────────────────────────────────────────────────────────
+
 export interface FloatingTabItemConfig {
   name: string;
   label: string;
@@ -41,19 +43,35 @@ export interface FloatingTabBarProps {
   navigateToTab?: (routeKey: string) => void;
 }
 
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
 function formatBadgeCount(count?: number): string | null {
   if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) return null;
   return count > 99 ? '99+' : String(Math.floor(count));
 }
 
-// ─── Orb size constants ───────────────────────────────────────────────────────
-// The orb sits centred above the pill. Its bottom edge is flush with the pill
-// top so the halo ring overlaps the pill boundary without shifting any layout.
-const ORB_SIZE = 64;          // outer halo diameter
-const ORB_INNER = 54;         // green circle diameter inside the halo
-const ORB_LIFT = ORB_SIZE / 2; // top half protrudes above pill, bottom half inside
-// dock only needs to reserve the protruding top half
+// ─── Orb geometry ─────────────────────────────────────────────────────────────
+//
+// The active tab shows a green circle (orb) that is half inside the pill and
+// half above it. We achieve this by absolutely positioning the orb on each
+// tab slot so it has ZERO effect on flex layout — the tab buttons never move.
+//
+//  ORB_SIZE   = total diameter of the white halo ring
+//  ORB_INNER  = diameter of the green circle inside the halo
+//  ORB_LIFT   = how many px the top of the orb protrudes above the pill top
+//               ORB_LIFT = ORB_SIZE / 2 → orb centre sits exactly on pill top
+//               → bottom half inside pill, top half above
+//
+// The dock needs paddingTop ≥ ORB_LIFT so the protruding top half isn't clipped
+// by whatever is above the tab bar.
+
+const ORB_SIZE = 64;
+const ORB_INNER = 54;
+const ORB_LIFT = ORB_SIZE / 2; // = 32
+const PILL_HEIGHT = 76;
 const DOCK_PADDING_TOP = ORB_LIFT + 4; // = 36
+
+// ─── Component ────────────────────────────────────────────────────────────────
 
 export function FloatingTabBar({
   state,
@@ -74,7 +92,7 @@ export function FloatingTabBar({
   const orbGreen = isDark ? '#059669' : '#1A7A47';
   const orbHighlight = isDark ? '#10B981' : '#22A05A';
 
-  const handlePress = (item: FloatingTabItemConfig, isFocused: boolean) => {
+  function handlePress(item: FloatingTabItemConfig, isFocused: boolean) {
     const matched = state.routes.find((r) => r.name === item.name);
     if (!matched) return;
     const event = emitter?.emit({
@@ -85,7 +103,7 @@ export function FloatingTabBar({
     if (!isFocused && !event?.defaultPrevented) {
       navigateToTab?.(matched.key);
     }
-  };
+  }
 
   return (
     <View
@@ -110,9 +128,7 @@ export function FloatingTabBar({
         {items.map((item) => {
           const isFocused = activeRouteName === item.name;
           const badge = formatBadgeCount(item.badgeCount);
-          const iconName = isFocused
-            ? item.activeIcon ?? item.icon
-            : item.icon;
+          const iconName = isFocused ? (item.activeIcon ?? item.icon) : item.icon;
 
           return (
             <Pressable
@@ -123,10 +139,13 @@ export function FloatingTabBar({
               accessibilityLabel={item.accessibilityLabel ?? item.label}
               style={styles.tabSlot}
             >
-              {/* ── Active orb — absolutely positioned above pill, zero layout impact ── */}
+              {/* ── Active orb — absolutely positioned, zero layout impact ── */}
               {isFocused ? (
-                <View style={styles.orbAnchor} pointerEvents="none">
-                  {/* Halo ring (white circle that creates the lifted ring effect) */}
+                <View
+                  style={styles.orbAnchor}
+                  pointerEvents="none"
+                >
+                  {/* White halo ring */}
                   <View
                     style={[
                       styles.orbHalo,
@@ -136,15 +155,11 @@ export function FloatingTabBar({
                       },
                     ]}
                   >
-                    {/* Green orb */}
+                    {/* Green circle */}
                     <View style={[styles.orbInner, { backgroundColor: orbGreen }]}>
-                      {/* Top-right accent glow */}
-                      <View
-                        style={[styles.orbAccent, { backgroundColor: orbHighlight }]}
-                      />
-                      {/* Top sheen */}
+                      <View style={[styles.orbAccent, { backgroundColor: orbHighlight }]} />
                       <View style={styles.orbSheen} />
-                      <Ionicons name={iconName} size={24} color="#FFFFFF" />
+                      <Ionicons name={iconName} size={26} color="#FFFFFF" />
                     </View>
 
                     {/* Badge on orb */}
@@ -162,11 +177,14 @@ export function FloatingTabBar({
                 </View>
               ) : null}
 
-              {/* ── Icon area (always at same vertical position) ── */}
-              <View style={styles.iconWrap}>
-                {!isFocused ? (
-                  <>
-                    <Ionicons name={iconName} size={22} color={inactiveIconColor} />
+              {/* ── Icon slot — same fixed height for active and inactive ── */}
+              <View style={styles.iconSlot}>
+                {isFocused ? (
+                  // Invisible spacer — orb shows the icon, this keeps label Y aligned
+                  <View style={styles.iconSpacer} />
+                ) : (
+                  <View style={styles.iconSpacer}>
+                    <Ionicons name={iconName} size={23} color={inactiveIconColor} />
                     {badge ? (
                       <View
                         style={[
@@ -177,14 +195,11 @@ export function FloatingTabBar({
                         <Text style={styles.badgeText}>{badge}</Text>
                       </View>
                     ) : null}
-                  </>
-                ) : (
-                  /* Spacer so active tab label sits at the same height as inactive */
-                  <View style={styles.iconSpacer} />
+                  </View>
                 )}
               </View>
 
-              {/* ── Label ── */}
+              {/* ── Label — always rendered, same position ── */}
               <Text
                 numberOfLines={1}
                 style={[
@@ -215,17 +230,19 @@ export function FloatingTabBar({
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
+  // Outer container — paddingTop reserves space for the orb top-half protrusion
   dock: {
     paddingTop: DOCK_PADDING_TOP,
     paddingHorizontal: Spacing.md,
-    // Overflow visible so the orb can protrude above the pill
     overflow: 'visible',
   },
+
+  // The pill itself — overflow visible so the orb (absolute child) shows above
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 76,
-    borderRadius: 38,
+    height: PILL_HEIGHT,
+    borderRadius: PILL_HEIGHT / 2,
     paddingHorizontal: 4,
     borderWidth: Platform.OS === 'android' ? 0.8 : 0.6,
     shadowColor: '#052E16',
@@ -235,7 +252,9 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
 
-  // Every tab occupies the same flex slot — layout never shifts
+  // Every tab occupies an equal flex slot — NOTHING changes in layout when
+  // the active tab changes. The orb is absolutely positioned so it does not
+  // push or pull any sibling.
   tabSlot: {
     flex: 1,
     height: '100%',
@@ -245,15 +264,20 @@ const styles = StyleSheet.create({
     overflow: 'visible',
   },
 
-  // The orb is absolutely positioned relative to tabSlot.
-  // top: -(ORB_SIZE - ORB_LIFT) places it so the bottom of the halo sits at
-  // the vertical midpoint of the pill, and the top protrudes ORB_LIFT px above.
+  // Orb anchor: position:absolute, centred over the tab slot, lifted so its
+  // centre sits at the pill top edge (top half above pill, bottom half inside).
+  //   top = -(ORB_SIZE - ORB_LIFT) = -(64 - 32) = -32
+  //   This means: orb top at -32 from tabSlot top (= pill top),
+  //               orb centre at -32 + 32 = 0 (= pill top),
+  //               orb bottom at 0 + 32 = +32px inside the pill.
   orbAnchor: {
     position: 'absolute',
-    top: -(ORB_SIZE - ORB_LIFT),   // = -36 → orb bottom at pill midpoint area
+    top: -(ORB_SIZE - ORB_LIFT),
     alignSelf: 'center',
     zIndex: 10,
   },
+
+  // White halo ring surrounding the green circle
   orbHalo: {
     width: ORB_SIZE,
     height: ORB_SIZE,
@@ -264,6 +288,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     elevation: 14,
   },
+
+  // Green circle
   orbInner: {
     width: ORB_INNER,
     height: ORB_INNER,
@@ -272,6 +298,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+
+  // Subtle top-right accent glow inside orb
   orbAccent: {
     position: 'absolute',
     top: -10,
@@ -279,8 +307,10 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    opacity: 0.65,
+    opacity: 0.6,
   },
+
+  // Top sheen gloss effect
   orbSheen: {
     position: 'absolute',
     top: 0,
@@ -289,6 +319,8 @@ const styles = StyleSheet.create({
     height: '44%',
     backgroundColor: 'rgba(255,255,255,0.16)',
   },
+
+  // Badge on the orb (top-right)
   orbBadge: {
     position: 'absolute',
     top: 0,
@@ -302,25 +334,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
 
-  // Icon area — fixed height so the label row is always at the same Y
-  iconWrap: {
-    width: 28,
-    height: 28,
+  // Fixed-height wrapper so icon and spacer occupy the same vertical space,
+  // keeping the label at the same Y position regardless of active state.
+  iconSlot: {
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+
+  // The spacer (active) and icon container (inactive) share the same dimensions
+  iconSpacer: {
+    width: 30,
+    height: 30,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
-    marginBottom: 2,
   },
-  iconSpacer: {
-    // Active tab: orb shows the icon. Spacer keeps label at same Y as inactive.
-    width: 28,
-    height: 28,
-    marginBottom: 2,
-  },
+
+  // Badge next to the icon (inactive tabs)
   inlineBadge: {
     position: 'absolute',
-    top: -4,
-    right: -8,
+    top: -2,
+    right: -6,
     minWidth: 17,
     height: 17,
     borderRadius: 9,
@@ -330,17 +366,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
 
+  // Label below icon/spacer
   tabLabel: {
-    fontSize: 10,
+    fontSize: FontSize.xs,
     letterSpacing: 0.1,
     marginBottom: 1,
   },
 
+  // Green underbar for the active tab
   underbar: {
     width: 36,
     height: 4,
     borderRadius: 4,
-    marginTop: 4,
+    marginTop: 3,
   },
 
   badgeText: {

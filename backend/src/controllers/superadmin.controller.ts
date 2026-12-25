@@ -1,6 +1,43 @@
 import type { Request, Response, NextFunction } from 'express';
 import { SuperadminService } from '../services/superadmin.service.js';
 import { AdminService } from '../services/admin.service.js';
+import { getAboutContent, updateAboutContent } from '../services/governance.service.js';
+
+// ─── About page handlers ─────────────────────────────────────────────────────
+
+export async function handleGetAbout(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await getAboutContent();
+    return res.json({ success: true, data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleUpdateAbout(req: Request, res: Response, next: NextFunction) {
+  try {
+    const actorId = req.auth?.sub;
+    if (!actorId) return res.status(401).json({ success: false, error: { message: 'Authentication required.' } });
+    const { headline, description, mission, vision, teamMembers } = req.body as Record<string, unknown>;
+    // Basic validation
+    if (headline !== undefined && typeof headline !== 'string') {
+      return res.status(400).json({ success: false, error: { message: 'headline must be a string.' } });
+    }
+    if (teamMembers !== undefined && !Array.isArray(teamMembers)) {
+      return res.status(400).json({ success: false, error: { message: 'teamMembers must be an array.' } });
+    }
+    const patch: Record<string, unknown> = {};
+    if (headline !== undefined) patch.headline = String(headline).trim();
+    if (description !== undefined) patch.description = String(description).trim();
+    if (mission !== undefined) patch.mission = String(mission).trim();
+    if (vision !== undefined) patch.vision = String(vision).trim();
+    if (teamMembers !== undefined) patch.teamMembers = teamMembers;
+    const data = await updateAboutContent(patch as never, actorId);
+    return res.json({ success: true, data, message: 'About page content updated successfully.' });
+  } catch (err) {
+    return next(err);
+  }
+}
 
 function paramId(req: Request): string {
   const raw = req.params.id;

@@ -611,6 +611,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.xs,
+    // Explicit background so scrolling product list doesn't bleed through
+    // (actual color is applied inline via { backgroundColor: theme.background })
   },
   searchRow: {
     flexDirection: 'row',

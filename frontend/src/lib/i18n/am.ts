@@ -139,6 +139,7 @@ export const AM_DICTIONARY: TranslationDictionary = {
   "superadmin.nav.reportsAnalytics": "ሪፖርቶች እና ትንታኔዎች",
   "superadmin.nav.auditLogs": "የኦዲት መዝገቦች",
   "superadmin.nav.security": "ደህንነት",
+  "superadmin.nav.aboutPage": "ስለ ገጽ",
   "superadmin.nav.backupDatabase": "ማጠቃለያ እና የዳታቤዝ",
   "superadmin.brand": "ገበሬዎች - ገዢዎች - የተሻለ ነገር",
   "common.needHelp": "እርዳታ ይፈልጋሉ?",
