@@ -1,25 +1,21 @@
 import React from 'react';
 import { StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { usePathname, useRouter } from 'expo-router';
+import { useSegments, useRouter } from 'expo-router';
 import { useThemeColors } from '../constants/theme';
 
-const HIDDEN_PATTERNS = [
-  /^\/(auth)\//,
-  /^\/(onboarding)\//,
-  /^\/admin-blocked/,
-];
-
-function shouldHide(pathname: string): boolean {
-  return HIDDEN_PATTERNS.some((re) => re.test(pathname));
+function shouldHide(segments: string[]): boolean {
+  if (segments.length === 0) return false;
+  const root = segments[0];
+  return root === '(auth)' || root === '(onboarding)' || root === 'admin-blocked';
 }
 
 export function FloatingAIButton() {
   const theme = useThemeColors();
   const router = useRouter();
-  const pathname = usePathname();
+  const segments = useSegments();
 
-  if (shouldHide(pathname)) return null;
+  if (shouldHide(segments)) return null;
 
   return (
     <TouchableOpacity
