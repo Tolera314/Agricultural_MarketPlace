@@ -6,11 +6,17 @@ import {
   verifyFarmer,
   verifyWorker,
   provisionAdministrator,
+  getRolesAndPermissions,
+  updateUserPermissions,
+  getUserActivity,
   updateUserRole,
   updateUserStatus,
   revokeUserSessions,
   getSettings,
   updateSettings,
+  getSettingsHistory,
+  getLogisticsPolicy,
+  updateLogisticsPolicy,
   getMarketsAndCities,
   createCity,
   createMarket,
@@ -21,6 +27,9 @@ import {
   getPricingRules,
   createPricingRule,
   updatePricingRule,
+  getFinancialOverview,
+  decideWithdrawal,
+  adjustSettlement,
   getReports,
   getAuditLogs,
   getSecurityOverview,
@@ -46,9 +55,12 @@ router.get('/dashboard', getDashboardOverview);
 
 // 2. Users & Roles Governance
 router.get('/users', getUsers);
+router.get('/roles-permissions', getRolesAndPermissions);
 router.patch('/farmers/:id/verify', verifyFarmer);
 router.patch('/workers/:id/verify', verifyWorker);
 router.post('/users/provision', provisionAdministrator);
+router.get('/users/:id/activity', getUserActivity);
+router.patch('/users/:id/permissions', updateUserPermissions);
 router.patch('/users/:id/role', updateUserRole);
 router.patch('/users/:id/status', updateUserStatus);
 router.post('/users/:id/revoke-sessions', revokeUserSessions);
@@ -56,6 +68,9 @@ router.post('/users/:id/revoke-sessions', revokeUserSessions);
 // 3. System Settings & Transaction Limits
 router.get('/settings', getSettings);
 router.patch('/settings', updateSettings);
+router.get('/settings/history', getSettingsHistory);
+router.get('/logistics-policy', getLogisticsPolicy);
+router.patch('/logistics-policy', updateLogisticsPolicy);
 
 // 4. Geographic Regions & Markets
 router.get('/markets', getMarketsAndCities);
@@ -74,10 +89,13 @@ router.get('/routes', getIntercityRoutes);
 router.post('/routes', createIntercityRoute);
 router.patch('/routes/:id', updateIntercityRoute);
 
-// 6. Commissions & Fees (Pricing Rules)
+// 6. Commissions & Fees (Pricing Rules) & Financial Oversight
 router.get('/commissions', getPricingRules);
 router.post('/commissions', createPricingRule);
 router.patch('/commissions/:id', updatePricingRule);
+router.get('/financials/overview', getFinancialOverview);
+router.patch('/financials/withdrawals/:id', decideWithdrawal);
+router.post('/financials/settlements/:id/adjust', adjustSettlement);
 
 // 7. Platform Reports & Analytics
 router.get('/reports', getReports);

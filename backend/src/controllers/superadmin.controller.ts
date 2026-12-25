@@ -75,7 +75,7 @@ export async function verifyWorker(req: Request, res: Response, next: NextFuncti
 
 export async function provisionAdministrator(req: Request, res: Response, next: NextFunction) {
   try {
-    const { fullName, phone, email, role, password } = req.body;
+    const { fullName, phone, email, role, password, permissions } = req.body;
     const actorId = req.auth?.sub;
 
     if (!fullName || !phone || !role) {
@@ -86,7 +86,7 @@ export async function provisionAdministrator(req: Request, res: Response, next: 
     }
 
     const created = await SuperadminService.provisionAdministrator(
-      { fullName, phone, email, role, password },
+      { fullName, phone, email, role, password, permissions },
       actorId
     );
     return res.status(201).json({
@@ -94,6 +94,53 @@ export async function provisionAdministrator(req: Request, res: Response, next: 
       data: created,
       message: `Administrator account for ${created.fullName} created successfully.`,
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getRolesAndPermissions(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await SuperadminService.getRolesAndPermissions();
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateUserPermissions(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const { permissions, reason } = req.body || {};
+    const actorId = req.auth?.sub!;
+
+    if (!id || permissions === undefined) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'User ID and permissions array (or null) are required.' },
+      });
+    }
+
+    const updated = await SuperadminService.updateUserPermissions(id, permissions, reason, actorId);
+    return res.json({
+      success: true,
+      data: updated,
+      message: 'Administrative permissions updated.',
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getUserActivity(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const limit = req.query.limit ? Number(req.query.limit) : 30;
+    if (!id) {
+      return res.status(400).json({ success: false, error: { message: 'User ID is required.' } });
+    }
+    const data = await SuperadminService.getUserActivity(id, limit);
+    return res.json({ success: true, data });
   } catch (err) {
     next(err);
   }
@@ -195,6 +242,46 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       success: true,
       data: updated,
       message: 'System settings saved successfully.',
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getSettingsHistory(req: Request, res: Response, next: NextFunction) {
+  try {
+    const limit = req.query.limit ? Number(req.query.limit) : 20;
+    const data = await SuperadminService.getSettingsHistory(limit);
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getLogisticsPolicy(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const data = await SuperadminService.getLogisticsPolicy();
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateLogisticsPolicy(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { patch, reason } = req.body || {};
+    const actorId = req.auth?.sub!;
+    if (!patch || !reason) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Logistics policy patch payload and change reason are required.' },
+      });
+    }
+    const updated = await SuperadminService.updateLogisticsPolicy(patch, reason, actorId);
+    return res.json({
+      success: true,
+      data: updated,
+      message: 'Logistics policy updated with audit record.',
     });
   } catch (err) {
     next(err);
@@ -428,6 +515,60 @@ export async function updatePricingRule(req: Request, res: Response, next: NextF
   }
 }
 
+// ─── Financials Oversight ────────────────────────────────────────────────────
+
+export async function getFinancialOverview(req: Request, res: Response, next: NextFunction) {
+  try {
+    const period = (req.query.period as string) || '30d';
+    const data = await SuperadminService.getFinancialOverview(period);
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function decideWithdrawal(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const { status, reason } = req.body || {};
+    const actorId = req.auth?.sub!;
+    if (!id || !status || !reason) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Withdrawal ID, status, and documented reason are required.' },
+      });
+    }
+    const data = await SuperadminService.decideWithdrawal(id, status, reason, actorId);
+    return res.json({ success: true, data, message: `Withdrawal status updated to ${status}.` });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function adjustSettlement(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const { adjustmentAmount, target, reason } = req.body || {};
+    const actorId = req.auth?.sub!;
+    if (!id || adjustmentAmount === undefined || !target || !reason) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Settlement ID, adjustmentAmount, target (CARRIER|FARMER), and reason are required.' },
+      });
+    }
+    const data = await SuperadminService.adjustSettlement(
+      id,
+      Number(adjustmentAmount),
+      target === 'FARMER' ? 'FARMER' : 'CARRIER',
+      reason,
+      actorId
+    );
+    return res.json({ success: true, data, message: 'Settlement adjustment recorded in audit ledger.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // ─── Reports & Analytics ─────────────────────────────────────────────────────
 
 export async function getReports(req: Request, res: Response, next: NextFunction) {
@@ -444,12 +585,15 @@ export async function getReports(req: Request, res: Response, next: NextFunction
 
 export async function getAuditLogs(req: Request, res: Response, next: NextFunction) {
   try {
-    const { page, limit, action, entityType, search } = req.query as any;
+    const { page, limit, action, entityType, actorId, startDate, endDate, search } = req.query as any;
     const data = await SuperadminService.getAuditLogs({
       page: Number(page) || 1,
       limit: Number(limit) || 25,
       action,
       entityType,
+      actorId,
+      startDate,
+      endDate,
       search,
     });
     return res.json({ success: true, data });
