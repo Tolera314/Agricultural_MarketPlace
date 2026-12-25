@@ -1,7 +1,7 @@
-'use client';
+"use client";
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useState } from "react";
+import Link from "next/link";
 import {
   Users,
   ShoppingBag,
@@ -14,15 +14,16 @@ import {
   Truck,
   X,
   MapPin,
-} from 'lucide-react';
+} from "lucide-react";
 
-import { PublicMarketplaceOverview } from '@/types';
+import { PublicMarketplaceOverview } from "@/types";
+import { useT } from "@/context/LanguageContext";
 
-const statsFarmBg = '/images/stats_farm_bg_clean.jpg';
+const statsFarmBg = "/images/stats_farm_bg_clean.jpg";
 
 interface CommunityImpactProps {
-  stats?: PublicMarketplaceOverview['stats'] | null;
-  cities?: PublicMarketplaceOverview['cities'];
+  stats?: PublicMarketplaceOverview["stats"] | null;
+  cities?: PublicMarketplaceOverview["cities"];
   loading?: boolean;
   onLearnMore?: () => void;
 }
@@ -33,40 +34,44 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
   loading = false,
   onLearnMore,
 }) => {
+  const t = useT();
   const [impactModalOpen, setImpactModalOpen] = useState(false);
 
   const pillars = [
     {
-      title: 'Direct Farm-Gate Value',
-      desc: 'Farmers set transparent prices and retain stronger harvest margins by connecting directly with households, shops, and institutional buyers.',
+      titleKey: "landing.impact.p1Title" as const,
+      descKey: "landing.impact.p1Desc" as const,
       icon: TrendingUp,
     },
     {
-      title: 'Verified Trust & Accountability',
-      desc: 'Identity checks, documented KYC onboarding, Chapa payment verification, and earned transaction reviews protect every order.',
+      titleKey: "landing.impact.p2Title" as const,
+      descKey: "landing.impact.p2Desc" as const,
       icon: ShieldCheck,
     },
     {
-      title: 'Smart Local & Inter-City Logistics',
-      desc: 'GPS-matched nearby deliveries and fixed-rate regional bulk corridors cut transit delays and reduce post-harvest spoilage.',
+      titleKey: "landing.impact.p3Title" as const,
+      descKey: "landing.impact.p3Desc" as const,
       icon: Truck,
     },
   ];
 
   return (
-    <section id="about" className="py-10 sm:py-14 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20">
+    <section
+      id="about"
+      className="py-10 sm:py-14 px-3 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-20"
+    >
       {/* Executive About Header */}
       <div className="mb-6 sm:mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="max-w-3xl">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs font-semibold tracking-wide mb-3 border border-emerald-200/60 dark:border-emerald-800/40">
             <Sprout className="w-3.5 h-3.5" />
-            <span>About AgriMarket</span>
+            <span>{t("landing.impact.badge")}</span>
           </div>
           <h2 className="text-xl xs:text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#11382B] dark:text-[#E8F7EE] tracking-tight">
-            Building a Transparent Agricultural Economy for Ethiopia
+            {t("landing.impact.headerTitle")}
           </h2>
           <p className="mt-2 text-xs sm:text-base text-[#4A675B] dark:text-[#88A89A] leading-relaxed">
-            AgriMarket connects verified regional producers directly with households, retailers, and food businesses — combining real-time price visibility, secure Chapa settlements, and accountable local and inter-city delivery.
+            {t("landing.impact.headerSubtitle")}
           </p>
         </div>
 
@@ -75,7 +80,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
           prefetch={false}
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#075C3B] dark:text-[#10B981] hover:underline shrink-0"
         >
-          <span>Read Full About &amp; Mission</span>
+          <span>{t("landing.impact.readMore")}</span>
           <ArrowRight className="w-4 h-4" />
         </Link>
       </div>
@@ -93,10 +98,10 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
           {/* Clean Floating Card: ONLY card rendered (No overlapping/intercepted div) */}
           <div className="relative z-10 w-full max-w-2xl bg-white/95 dark:bg-[#11221C]/95 backdrop-blur-md rounded-xl sm:rounded-2xl p-4 sm:p-7 shadow-xl border border-white/80 dark:border-[#1E3A2F] transition-colors">
             <h3 className="text-sm xs:text-base sm:text-lg lg:text-xl font-bold text-[#11382B] dark:text-[#EDF7F1]">
-              Trusted by Farmers, Buyers &amp; Communities
+              {t("landing.impact.title")}
             </h3>
             <p className="text-[11px] sm:text-sm text-[#4A675B] dark:text-[#88A89A] mt-1 mb-4 sm:mb-6">
-              Real-time platform activity measured directly from verified transactions and regional agricultural hubs.
+              {t("landing.impact.subtitle")}
             </p>
 
             {/* 4 Stats Grid */}
@@ -108,10 +113,14 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    {stats ? stats.verifiedFarmersCount.toLocaleString() : loading ? '...' : '0'}
+                    {stats
+                      ? stats.verifiedFarmersCount.toLocaleString()
+                      : loading
+                        ? "..."
+                        : "0"}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
-                    Verified Farmers
+                    {t("landing.impact.verifiedFarmers")}
                   </div>
                 </div>
               </div>
@@ -123,10 +132,14 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    {stats ? stats.activeBuyersCount.toLocaleString() : loading ? '...' : '0'}
+                    {stats
+                      ? stats.activeBuyersCount.toLocaleString()
+                      : loading
+                        ? "..."
+                        : "0"}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
-                    Buyers
+                    {t("landing.impact.buyers")}
                   </div>
                 </div>
               </div>
@@ -138,10 +151,14 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs xs:text-sm sm:text-base font-extrabold text-[#11382B] dark:text-[#EDF7F1] leading-none truncate">
-                    {stats ? stats.activeCitiesCount.toLocaleString() : loading ? '...' : '0'}
+                    {stats
+                      ? stats.activeCitiesCount.toLocaleString()
+                      : loading
+                        ? "..."
+                        : "0"}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
-                    Cities &amp; Towns
+                    {t("landing.impact.cities")}
                   </div>
                 </div>
               </div>
@@ -158,13 +175,14 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                         ? `${stats.deliverySuccessRatePct}%`
                         : stats.totalProductsCount.toLocaleString()
                       : loading
-                      ? '...'
-                      : '—'}
+                        ? "..."
+                        : "—"}
                   </div>
                   <div className="text-[10px] sm:text-[11px] text-[#638275] dark:text-[#7A9C8D] font-medium mt-0.5 sm:mt-1 truncate">
-                    {stats?.deliverySuccessRatePct !== null && stats?.deliverySuccessRatePct !== undefined
-                      ? 'Delivery Rate'
-                      : 'Active Listings'}
+                    {stats?.deliverySuccessRatePct !== null &&
+                    stats?.deliverySuccessRatePct !== undefined
+                      ? t("landing.impact.deliveryRate")
+                      : t("landing.impact.activeListings")}
                   </div>
                 </div>
               </div>
@@ -179,10 +197,10 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
           </div>
 
           <h3 className="text-lg sm:text-2xl font-bold tracking-tight text-white">
-            More Than a Marketplace
+            {t("landing.impact.moreTitle")}
           </h3>
           <p className="mt-2 text-xs sm:text-sm text-[#A5D6A7] dark:text-[#8ECFB0] leading-relaxed">
-            We empower local farmers, strengthen rural livelihoods, and bring verified harvests directly to households and food businesses across Ethiopia.
+            {t("landing.impact.moreDesc")}
           </p>
 
           <div className="mt-5 sm:mt-6 flex flex-wrap items-center gap-2.5">
@@ -191,7 +209,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
               onClick={() => setImpactModalOpen(true)}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
             >
-              <span>Our Impact</span>
+              <span>{t("landing.impact.button")}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
@@ -201,7 +219,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 onClick={onLearnMore}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full border border-white/35 hover:border-white text-xs sm:text-sm font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
-                <span>About Us</span>
+                <span>{t("landing.impact.aboutUs")}</span>
               </button>
             ) : null}
           </div>
@@ -214,17 +232,17 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
           const IconComp = pillar.icon;
           return (
             <div
-              key={pillar.title}
+              key={pillar.titleKey}
               className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] shadow-2xs transition-colors"
             >
               <div className="w-9 h-9 rounded-xl bg-[#E8F5E9] dark:bg-[#18352A] flex items-center justify-center text-[#075C3B] dark:text-[#34D399] mb-3">
                 <IconComp className="w-4 h-4" />
               </div>
               <h4 className="text-sm sm:text-base font-bold text-[#11382B] dark:text-[#EDF7F1]">
-                {pillar.title}
+                {t(pillar.titleKey)}
               </h4>
               <p className="mt-1.5 text-xs text-[#527063] dark:text-[#88A89A] leading-relaxed">
-                {pillar.desc}
+                {t(pillar.descKey)}
               </p>
             </div>
           );
@@ -250,10 +268,10 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                     id="agrimarket-impact-modal-title"
                     className="font-extrabold text-base sm:text-lg text-[#11382B] dark:text-[#E8F7EE]"
                   >
-                    AgriMarket Impact &amp; Regional Reach
+                    {t("landing.impact.modalTitle")}
                   </h3>
                   <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Live metrics from verified farmers, buyers, active listings, and regional trade hubs.
+                    {t("landing.impact.modalSubtitle")}
                   </p>
                 </div>
               </div>
@@ -261,7 +279,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 type="button"
                 onClick={() => setImpactModalOpen(false)}
                 className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer"
-                aria-label="Close impact dialog"
+                aria-label={t("landing.impact.modalCloseAria")}
               >
                 <X className="w-5 h-5 text-gray-500" />
               </button>
@@ -270,40 +288,42 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
                 <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
-                  {stats ? stats.verifiedFarmersCount.toLocaleString() : '—'}
+                  {stats ? stats.verifiedFarmersCount.toLocaleString() : "—"}
                 </div>
                 <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
-                  Verified Farmers
+                  {t("landing.impact.verifiedFarmers")}
                 </div>
               </div>
               <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
                 <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
-                  {stats ? stats.activeBuyersCount.toLocaleString() : '—'}
+                  {stats ? stats.activeBuyersCount.toLocaleString() : "—"}
                 </div>
                 <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
-                  Registered Buyers
+                  {t("landing.impact.buyers")}
                 </div>
               </div>
               <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
                 <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
-                  {stats ? stats.totalProductsCount.toLocaleString() : '—'}
+                  {stats ? stats.totalProductsCount.toLocaleString() : "—"}
                 </div>
                 <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
-                  Active Listings
+                  {t("landing.impact.activeListings")}
                 </div>
               </div>
               <div className="p-3.5 rounded-2xl bg-[#F4F8F4] dark:bg-[#11241B] border border-[#E2EAE5] dark:border-[#1E3A2F]">
                 <div className="text-lg font-extrabold text-[#075C3B] dark:text-[#10B981]">
-                  {stats?.deliverySuccessRatePct !== null && stats?.deliverySuccessRatePct !== undefined
+                  {stats?.deliverySuccessRatePct !== null &&
+                  stats?.deliverySuccessRatePct !== undefined
                     ? `${stats.deliverySuccessRatePct}%`
                     : stats
-                    ? stats.activeCitiesCount.toLocaleString()
-                    : '—'}
+                      ? stats.activeCitiesCount.toLocaleString()
+                      : "—"}
                 </div>
                 <div className="text-[11px] font-semibold text-gray-600 dark:text-gray-300 mt-0.5">
-                  {stats?.deliverySuccessRatePct !== null && stats?.deliverySuccessRatePct !== undefined
-                    ? 'Delivery Success'
-                    : 'Active Cities'}
+                  {stats?.deliverySuccessRatePct !== null &&
+                  stats?.deliverySuccessRatePct !== undefined
+                    ? t("landing.impact.deliveryRate")
+                    : t("landing.impact.cities")}
                 </div>
               </div>
             </div>
@@ -311,7 +331,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
             {cities.length > 0 && (
               <div className="space-y-2.5">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  Active Ethiopian Agricultural Hubs ({cities.length})
+                  {t("landing.impact.hubsTitle", { count: cities.length })}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-48 overflow-y-auto pr-1">
                   {cities.map((c) => (
@@ -322,12 +342,19 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                       <div className="flex items-center gap-2 min-w-0">
                         <MapPin className="w-4 h-4 text-[#075C3B] dark:text-[#10B981] shrink-0" />
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-gray-900 dark:text-white truncate">{c.name}</div>
-                          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">{c.region}</div>
+                          <div className="text-xs font-bold text-gray-900 dark:text-white truncate">
+                            {c.name}
+                          </div>
+                          <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                            {c.region}
+                          </div>
                         </div>
                       </div>
                       <span className="text-[11px] font-bold text-[#075C3B] dark:text-[#34D399] shrink-0">
-                        {c.activeFarmersCount} {c.activeFarmersCount === 1 ? 'farmer' : 'farmers'}
+                        {c.activeFarmersCount}{" "}
+                        {c.activeFarmersCount === 1
+                          ? t("landing.impact.farmerSingular")
+                          : t("landing.impact.farmerPlural")}
                       </span>
                     </div>
                   ))}
@@ -341,7 +368,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 onClick={() => setImpactModalOpen(false)}
                 className="px-4 py-2 rounded-full border border-gray-200 dark:border-white/15 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-white/5 cursor-pointer"
               >
-                Close
+                {t("landing.impact.modalClose")}
               </button>
               <Link
                 href="/about#impact"
@@ -349,7 +376,7 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
                 onClick={() => setImpactModalOpen(false)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs font-bold transition-colors"
               >
-                <span>Open Full About &amp; Impact Report</span>
+                <span>{t("landing.impact.openReport")}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>

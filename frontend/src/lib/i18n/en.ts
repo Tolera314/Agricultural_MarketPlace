@@ -1093,6 +1093,206 @@ export const EN_DICTIONARY = {
   "terms.heading.governing-law": "Governing law and jurisdiction in Ethiopia",
   "terms.heading.changes": "Changes to these Terms",
   "terms.heading.contact": "Contact information",
+
+  // ─── LANDING PAGE ────────────────────────────────────────────────────────────
+  // Hero section
+  "landing.hero.ariaSection": "AgriMarket Hero Section",
+  "landing.hero.pill": "Ethiopian Agriculture Marketplace",
+  "landing.hero.headline1": "Better Prices.",
+  "landing.hero.headline2": "Stronger Farmers.",
+  "landing.hero.headline3": "A Healthier Future.",
+  "landing.hero.subtitle":
+    "Buy and sell agricultural products, get real-time market prices, receive weather alerts, and access expert tips — all in one trusted platform.",
+  "landing.hero.getStarted": "Get Started",
+  "landing.hero.getStartedAria": "Get started on AgriMarket",
+  "landing.hero.explore": "Explore Marketplace",
+  "landing.hero.exploreAria": "Browse fresh agricultural products",
+  "landing.hero.cardAria": "Market price details",
+  "landing.hero.priceToday": "Market Price (Today)",
+  "landing.hero.priceLive": "Market Price (Live)",
+  "landing.hero.directMarketplace": "Direct Marketplace",
+  "landing.hero.farmGate": "Farm Gate Pricing",
+  "landing.hero.catalog": "Direct Harvest Catalog",
+  "landing.hero.exploreListings": "Explore Farm Listings",
+  "landing.hero.liveCount": "{n} live",
+  "landing.hero.exploreLink": "Explore",
+  "landing.hero.toastProduct": "{product} · {price}/{unit} in {city}",
+  "landing.hero.toastLive": "Live marketplace · {city}",
+  "landing.hero.fallbackCity": "Ethiopia Marketplace",
+
+  // Shop by Category section
+  "landing.shop.badge": "Popular Categories",
+  "landing.shop.title": "Shop by Category",
+  "landing.shop.subtitle":
+    "Find the freshest harvest and agricultural inputs from verified local farmers, all in one place.",
+  "landing.shop.loadError": "Unable to load product categories.",
+  "landing.shop.retry": "Retry",
+  "landing.shop.empty": "No product categories published yet.",
+  "landing.shop.itemCount": "{n} Items",
+
+  // How It Works section
+  "landing.how.badge": "How It Works",
+  "landing.how.title": "Simple Steps to Get Fresh Products",
+  "landing.how.subtitle":
+    "From verified local farms to your home or shop — easy, transparent, and dependable.",
+  "landing.how.step": "Step {n}",
+  "landing.how.s1Title": "Find Products",
+  "landing.how.s1Desc":
+    "Browse and discover seasonal fresh produce directly from nearby farmers.",
+  "landing.how.s2Title": "Place Order",
+  "landing.how.s2Desc":
+    "Select preferred harvest, set custom quantity, and checkout securely.",
+  "landing.how.s3Title": "Track Delivery",
+  "landing.how.s3Desc":
+    "Follow cold-chain logistics in real-time until it arrives at your doorstep.",
+  "landing.how.s4Title": "Enjoy Freshness",
+  "landing.how.s4Desc":
+    "Receive farm-fresh harvests and support local farming families directly.",
+  "landing.how.explore": "Explore All Products",
+  "landing.how.imgAlt":
+    "How AgriMarket Works - Order farm fresh produce delivered to your doorstep",
+
+  // Fresh & Seasonal Products section
+  "landing.products.toastAdded": "Added {name} to your cart",
+  "landing.products.badge": "Featured Products",
+  "landing.products.title": "Fresh & Seasonal Products",
+  "landing.products.subtitle":
+    "Directly from verified local family farmers, harvested at peak ripeness.",
+  "landing.products.viewAll": "View All Products",
+  "landing.products.viewAllShort": "View All",
+  "landing.products.loadError":
+    "Unable to load fresh seasonal products from server.",
+  "landing.products.retry": "Retry",
+  "landing.products.emptyFiltered":
+    "No active farm listings match your current search or category filter.",
+  "landing.products.empty":
+    "No active farm listings available right now. Check back soon as local harvests are posted.",
+  "landing.products.clearFilters": "Clear Filters",
+  "landing.products.favoriteAria": "Favorite {name}",
+  "landing.products.noRatings": "No ratings yet",
+  "landing.products.cart": "Cart",
+  "landing.products.buy": "Buy",
+
+  // Community Impact section
+  "landing.impact.title": "Trusted by Farmers, Buyers & Communities",
+  "landing.impact.subtitle":
+    "We are building a transparent, resilient agricultural economy across Ethiopia, one transaction at a time.",
+  "landing.impact.verifiedFarmers": "Verified Farmers",
+  "landing.impact.buyers": "Buyers",
+  "landing.impact.cities": "Cities & Towns",
+  "landing.impact.deliveryRate": "Delivery Rate",
+  "landing.impact.activeListings": "Active Listings",
+  "landing.impact.moreTitle": "More Than a Marketplace",
+  "landing.impact.moreDesc":
+    "We empower local farmers, support rural communities, and bring fresh, healthy food to every household and culinary business.",
+  "landing.impact.button": "Our Impact",
+
+  // Connect Across Cities (Intercity) section
+  "landing.intercity.badge": "Inter-City Trade & Bulk Freight",
+  "landing.intercity.title": "Connect Across Regional Cities",
+  "landing.intercity.subtitle":
+    "Purchase bulk agricultural harvests directly from regional farmers with verified commercial truck dispatch, active cold-chain monitoring, and transparent fixed-price transportation.",
+  "landing.intercity.f1Title": "Configured City Corridors",
+  "landing.intercity.f1Desc":
+    "Dedicated cold & dry freight transit routes connecting regional hubs",
+  "landing.intercity.f2Title": "Fixed Transparent Rates",
+  "landing.intercity.f2Desc":
+    "Admin-governed distance & payload pricing with zero hidden surcharges",
+  "landing.intercity.f3Title": "Quality & Scale Checks",
+  "landing.intercity.f3Desc":
+    "Farm gate pickup handshakes and recipient digital scale verification",
+  "landing.intercity.f4Title": "Secure Escrow Settlement",
+  "landing.intercity.f4Desc":
+    "6-digit OTP delivery release protecting farmers, buyers & carriers",
+  "landing.intercity.exploreRates": "Explore Trade Corridors & Rates",
+  "landing.intercity.browseBulk": "Browse Bulk Harvests",
+  "landing.intercity.portal": "Delivery & Freight Portal",
+  "landing.intercity.imgAlt":
+    "Intercity agricultural route between Addis Ababa and regional hubs",
+  "landing.intercity.modalTitle": "Regional Agricultural Corridors & Tariffs",
+  "landing.intercity.modalDesc":
+    "Admin-configured fixed freight pricing with verified road kilometers and cold-chain support.",
+  "landing.intercity.loading":
+    "Loading active regional corridors and published freight tariffs...",
+  "landing.intercity.loadError": "Unable to load regional intercity corridors.",
+  "landing.intercity.retry": "Retry",
+  "landing.intercity.empty":
+    "No active intercity corridors configured by administrators yet.",
+  "landing.intercity.eta": "{km} km · Est. {days} day(s)",
+  "landing.intercity.routeNotes": "Main Harvests & Route Notes:",
+  "landing.intercity.tariffs": "Published Fleet Tariff Schedules (Live DB)",
+  "landing.intercity.tariffLine":
+    "Base: ETB {base} · {perKm}/km · Stop: ETB {stop}",
+  "landing.intercity.guaranteeTitle": "Zero Hard-Coded Prices Guarantee",
+  "landing.intercity.guaranteeDesc":
+    "All transportation quotations are computed dynamically through the central backend logistics engine based on payload weight tiers, actual highway arterial mileage, and cold-chain temperature control. Payments are held in escrow and released only upon 6-digit PIN handshake after digital gate scale inspection.",
+  "landing.intercity.registerWorker":
+    "Register as Truck / Freight Delivery Worker",
+  "landing.intercity.close": "Close",
+
+  // Testimonials section
+  "landing.testimonials.badge": "What Our Community Says",
+  "landing.testimonials.title": "Verified Community Reviews",
+  "landing.testimonials.subtitle":
+    "Feedback submitted by verified producers and buyers across the AgriMarket platform.",
+  "landing.testimonials.emptyTitle": "No published reviews yet",
+  "landing.testimonials.emptyDesc":
+    "Verified reviews submitted by buyers after completed harvest deliveries will appear here automatically.",
+  "landing.testimonials.prevAria": "Previous testimonial",
+  "landing.testimonials.nextAria": "Next testimonial",
+  "landing.testimonials.slideAria": "Go to slide {n}",
+
+  // CTA Banner section
+  "landing.cta.badge": "Join AgriMarket Today",
+  "landing.cta.title1": "Be Part of a Healthier",
+  "landing.cta.title2": "Food Future",
+  "landing.cta.subtitle":
+    "Whether you're a farmer, buyer, food cooperative, or delivery partner — AgriMarket is your trusted partner in agricultural trade.",
+  "landing.cta.getStarted": "Get Started",
+  "landing.cta.learnMore": "Learn More",
+  "landing.cta.imgAlt": "Farmer partner harvesting organic produce",
+
+  // New keys for main's Hero redesign and CommunityImpact expansion
+  // ⚠️ REVIEW: Amharic and Oromoo translations for the keys below (marked with
+  // "pending linguistic review") require professional review before production use.
+  "landing.hero.liveBadge": "Live",
+  "landing.hero.trendsTitle": "Live Market Trends",
+  "landing.hero.watchTitle": "Fresh Market Watch",
+  "landing.hero.trendsAria": "Live agricultural market price trends",
+  "landing.hero.imgAlt":
+    "Ethiopian farmer smiling with fresh agricultural produce",
+  "landing.hero.directFarmMarketplace": "Direct Farm Marketplace",
+  "landing.hero.verifiedCatalog": "Verified Harvest Catalog",
+  "landing.hero.orderSingle": "order",
+  "landing.hero.ordersMultiple": "orders",
+  "landing.shop.showAll": "Show All Categories",
+  "landing.shop.openMarketplace": "Open Marketplace Sidebar",
+  "landing.impact.badge": "About AgriMarket",
+  "landing.impact.headerTitle":
+    "Building a Transparent Agricultural Economy for Ethiopia",
+  "landing.impact.headerSubtitle":
+    "AgriMarket connects verified regional producers directly with households, retailers, and food businesses — combining real-time price visibility, secure Chapa settlements, and accountable local and inter-city delivery.",
+  "landing.impact.readMore": "Read Full About & Mission",
+  "landing.impact.p1Title": "Direct Farm-Gate Value",
+  "landing.impact.p1Desc":
+    "Farmers set transparent prices and retain stronger harvest margins by connecting directly with households, shops, and institutional buyers.",
+  "landing.impact.p2Title": "Verified Trust & Accountability",
+  "landing.impact.p2Desc":
+    "Identity checks, documented KYC onboarding, Chapa payment verification, and earned transaction reviews protect every order.",
+  "landing.impact.p3Title": "Smart Local & Inter-City Logistics",
+  "landing.impact.p3Desc":
+    "GPS-matched nearby deliveries and fixed-rate regional bulk corridors cut transit delays and reduce post-harvest spoilage.",
+  "landing.impact.aboutUs": "About Us",
+  "landing.impact.modalTitle": "AgriMarket Impact & Regional Reach",
+  "landing.impact.modalSubtitle":
+    "Live metrics from verified farmers, buyers, active listings, and regional trade hubs.",
+  "landing.impact.modalCloseAria": "Close impact dialog",
+  "landing.impact.modalClose": "Close",
+  "landing.impact.hubsTitle": "Active Ethiopian Agricultural Hubs ({count})",
+  "landing.impact.openReport": "Open Full About & Impact Report",
+  "landing.impact.farmerSingular": "farmer",
+  "landing.impact.farmerPlural": "farmers",
+  "landing.intercity.learnMoreEscrow": "Learn More About Escrow & Hubs",
 } as const;
 
 export type TranslationKey = keyof typeof EN_DICTIONARY;

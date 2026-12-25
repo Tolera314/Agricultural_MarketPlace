@@ -1,7 +1,14 @@
-'use client';
+"use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import Link from "next/link";
+
 import {
   ArrowRight,
   MapPin,
@@ -9,9 +16,10 @@ import {
   Sparkles,
   Sprout,
   TrendingUp,
-} from 'lucide-react';
-import { MarketLocation, PublicTrendingProduct } from '@/types';
-import { SmartImage } from '@/components/ui/SmartImage';
+} from "lucide-react";
+import { MarketLocation, PublicTrendingProduct } from "@/types";
+import { useT } from "@/context/LanguageContext";
+import { SmartImage } from "@/components/ui/SmartImage";
 
 interface HeroProps {
   currentLocation?: MarketLocation | null;
@@ -31,7 +39,10 @@ function formatTrendPrice(trend: PublicTrendingProduct): string {
     : `ETB ${trend.minPrice.toLocaleString()}–${trend.maxPrice.toLocaleString()}`;
 }
 
-const TrendThumbnail: React.FC<{ src?: string | null; alt: string }> = ({ src, alt }) => {
+const TrendThumbnail: React.FC<{ src?: string | null; alt: string }> = ({
+  src,
+  alt,
+}) => {
   const [failed, setFailed] = useState(false);
 
   if (!src || failed) {
@@ -69,6 +80,7 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
   overviewLoading,
   onExploreTrend,
 }) => {
+  const t = useT();
   const displayCity = trend?.cityName || fallbackCity;
 
   return (
@@ -77,7 +89,7 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onExploreTrend(trend);
         }
@@ -96,7 +108,7 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
         </div>
 
         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#075C3B] dark:bg-[#10B981] text-white dark:text-[#042419] text-[10px] font-bold shrink-0">
-          Live
+          {t("landing.hero.liveBadge")}
         </span>
       </div>
 
@@ -132,10 +144,16 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
               </div>
               <div className="flex items-center gap-1.5 text-[10px] sm:text-[11px] font-semibold text-[#0F7638] dark:text-[#34D399] mt-0.5">
                 <TrendingUp className="w-3 h-3 shrink-0" />
-                <span>{trend.listingsCount} live</span>
-                {typeof trend.orderCount === 'number' && trend.orderCount > 0 ? (
+                <span>
+                  {t("landing.hero.liveCount", { n: trend.listingsCount })}
+                </span>
+                {typeof trend.orderCount === "number" &&
+                trend.orderCount > 0 ? (
                   <span className="text-gray-500 dark:text-gray-400">
-                    · {trend.orderCount} {trend.orderCount === 1 ? 'order' : 'orders'}
+                    · {trend.orderCount}{" "}
+                    {trend.orderCount === 1
+                      ? t("landing.hero.orderSingle")
+                      : t("landing.hero.ordersMultiple")}
                   </span>
                 ) : trend.trendSignal ? (
                   <span className="text-gray-500 dark:text-gray-400 truncate">
@@ -152,10 +170,10 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-xs text-gray-500 dark:text-gray-400 font-medium">
-                Direct Farm Marketplace
+                {t("landing.hero.directFarmMarketplace")}
               </div>
               <div className="text-sm font-extrabold text-[#111827] dark:text-white">
-                Verified Harvest Catalog
+                {t("landing.hero.verifiedCatalog")}
               </div>
             </div>
           </div>
@@ -169,7 +187,7 @@ const SingleTrendCard: React.FC<SingleTrendCardProps> = ({
           <span className="truncate">{displayCity}</span>
         </span>
         <span className="text-[#075C3B] dark:text-[#10B981] font-bold hover:underline shrink-0">
-          Explore →
+          {t("landing.hero.exploreLink")} →
         </span>
       </div>
     </div>
@@ -195,10 +213,13 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
   onHoverChange,
   onExploreTrend,
 }) => {
+  const tr = useT();
   const safeIndex = trends.length > 0 ? activeIndex % trends.length : 0;
   const active = trends.length > 0 ? trends[safeIndex] : null;
   const outgoing =
-    outgoingIndex !== null && trends[outgoingIndex] && outgoingIndex !== safeIndex
+    outgoingIndex !== null &&
+    trends[outgoingIndex] &&
+    outgoingIndex !== safeIndex
       ? trends[outgoingIndex]
       : null;
 
@@ -206,11 +227,11 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
   const headerTitle =
     trends.length > 1
       ? hasDemand
-        ? 'Live Market Trends'
-        : 'Fresh Market Watch'
+        ? tr("landing.hero.trendsTitle")
+        : tr("landing.hero.watchTitle")
       : active
-      ? 'Market Price (Live)'
-      : 'Direct Harvest Catalog';
+        ? tr("landing.hero.priceLive")
+        : tr("landing.hero.catalog");
 
   return (
     <div
@@ -220,7 +241,7 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
       onFocus={() => onHoverChange(true)}
       onBlur={() => onHoverChange(false)}
       role="region"
-      aria-label="Live agricultural market price trends"
+      aria-label={tr("landing.hero.trendsAria")}
     >
       {/* Full-card automatic sliding stage with generous vertical padding so shadows stay unclipped */}
       <div className="relative w-full overflow-hidden px-3 py-4 -mx-3 -my-4">
@@ -240,8 +261,12 @@ const HeroTrendCard: React.FC<HeroTrendCardProps> = ({
             </div>
           )}
           <div
-            key={`${active?.listingId || 'empty'}-${safeIndex}`}
-            className={outgoing ? 'relative z-20 trend-card-slide-in-right' : 'relative z-20'}
+            key={`${active?.listingId || "empty"}-${safeIndex}`}
+            className={
+              outgoing
+                ? "relative z-20 trend-card-slide-in-right"
+                : "relative z-20"
+            }
           >
             <SingleTrendCard
               trend={active}
@@ -265,6 +290,7 @@ export const Hero: React.FC<HeroProps> = ({
   onSelectSuggestion,
   onExploreClick,
 }) => {
+  const t = useT();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [outgoingIndex, setOutgoingIndex] = useState<number | null>(null);
@@ -313,16 +339,21 @@ export const Hero: React.FC<HeroProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const fallbackCity = currentLocation?.name || 'Ethiopia Marketplace';
+  const fallbackCity = currentLocation?.name || t("landing.hero.fallbackCity");
 
   const handleMarketCardClick = (trend: PublicTrendingProduct | null) => {
     if (trend) {
       showToast(
-        `${trend.productName} · ${formatTrendPrice(trend)}/${trend.unit} in ${trend.cityName || fallbackCity}`
+        t("landing.hero.toastProduct", {
+          product: trend.productName,
+          price: formatTrendPrice(trend),
+          unit: trend.unit,
+          city: trend.cityName || fallbackCity,
+        }),
       );
       onSelectSuggestion(trend.productName);
     } else {
-      showToast(`Live marketplace · ${fallbackCity}`);
+      showToast(t("landing.hero.toastLive", { city: fallbackCity }));
     }
     onExploreClick();
   };
@@ -412,10 +443,9 @@ export const Hero: React.FC<HeroProps> = ({
 
       <section
         id="hero"
-        aria-label="AgriMarket Hero Section"
+        aria-label={t("landing.hero.ariaSection")}
         className="relative w-full overflow-hidden bg-[#FAF8F5] dark:bg-[#0B1512] pt-4 sm:pt-8 lg:pt-10 pb-10 sm:pb-12 lg:pb-14 transition-colors"
       >
-
         {/* Delicate Floating Leaf Accents */}
         <svg
           aria-hidden="true"
@@ -461,17 +491,17 @@ export const Hero: React.FC<HeroProps> = ({
               {/* Pill Tag */}
               <div className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1 sm:py-1.5 rounded-full bg-[#E6F4EA] dark:bg-emerald-950/70 border border-emerald-200/80 dark:border-emerald-800/60 text-[#075C3B] dark:text-[#10B981] text-[11px] sm:text-xs font-bold tracking-wide mb-4">
                 <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                <span>Ethiopian Agriculture Marketplace</span>
+                <span>{t("landing.hero.pill")}</span>
               </div>
 
               {/* Headline with signature green curved underline */}
               <h1 className="text-3xl sm:text-4xl md:text-5xl xl:text-[52px] font-extrabold text-[#111827] dark:text-[#F3FAF6] tracking-tight leading-[1.12] mb-4">
-                Better Prices.
+                {t("landing.hero.headline1")}
                 <br />
-                Stronger Farmers.
+                {t("landing.hero.headline2")}
                 <br />
                 <span className="text-[#0F7638] dark:text-[#10B981] relative inline-block">
-                  A Healthier Future.
+                  {t("landing.hero.headline3")}
                   <svg
                     aria-hidden="true"
                     viewBox="0 0 260 14"
@@ -490,7 +520,7 @@ export const Hero: React.FC<HeroProps> = ({
 
               {/* Subtitle */}
               <p className="text-xs sm:text-base lg:text-[17px] text-[#374151] dark:text-[#A7BFB2] font-medium leading-relaxed max-w-lg mb-6 sm:mb-7">
-                Buy and sell agricultural products, get real-time market prices, receive weather alerts, and access expert tips — all in one trusted platform.
+                {t("landing.hero.subtitle")}
               </p>
 
               {/* Action Buttons */}
@@ -499,9 +529,9 @@ export const Hero: React.FC<HeroProps> = ({
                   href="/signup"
                   prefetch={false}
                   className="inline-flex items-center justify-center gap-2 bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042419] font-bold text-sm sm:text-base px-7 py-3.5 rounded-full shadow-lg shadow-emerald-900/20 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]"
-                  aria-label="Get started on AgriMarket"
+                  aria-label={t("landing.hero.getStartedAria")}
                 >
-                  <span>Get Started</span>
+                  <span>{t("landing.hero.getStarted")}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
 
@@ -509,10 +539,10 @@ export const Hero: React.FC<HeroProps> = ({
                   type="button"
                   onClick={onExploreClick}
                   className="inline-flex items-center justify-center gap-2 border-2 border-[#075C3B]/80 dark:border-[#10B981] text-[#075C3B] dark:text-[#10B981] hover:bg-emerald-50/90 dark:hover:bg-[#18352A] bg-white/85 dark:bg-[#0E1E19]/85 backdrop-blur-sm font-bold text-sm sm:text-base px-6 py-3.5 rounded-full transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
-                  aria-label="Browse fresh agricultural products"
+                  aria-label={t("landing.hero.exploreAria")}
                 >
                   <PlayCircle className="w-4 h-4 shrink-0" />
-                  <span>Explore Marketplace</span>
+                  <span>{t("landing.hero.explore")}</span>
                 </button>
               </div>
             </div>
@@ -523,7 +553,7 @@ export const Hero: React.FC<HeroProps> = ({
                 {/* Crisp Transparent PNG Farmer Standing Directly on Hero Canvas (No blurry box or extra backdrop colors) */}
                 <SmartImage
                   src="/images/hero_farm_bg.jpg"
-                  alt="Ethiopian farmer smiling with fresh agricultural produce"
+                  alt={t("landing.hero.imgAlt")}
                   width={620}
                   height={620}
                   priority
