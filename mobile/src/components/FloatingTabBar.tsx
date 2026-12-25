@@ -51,9 +51,9 @@ function formatBadgeCount(count?: number): string | null {
 // top so the halo ring overlaps the pill boundary without shifting any layout.
 const ORB_SIZE = 60;         // outer halo diameter
 const ORB_INNER = 50;        // green circle diameter inside the halo
-const ORB_LIFT = 24;         // how many px above the pill top the orb rises
-// dock paddingTop must be at least ORB_SIZE - ORB_LIFT + a few px breathing room
-const DOCK_PADDING_TOP = ORB_SIZE - ORB_LIFT + 6; // = 42
+const ORB_LIFT = 10;         // px the orb top protrudes above the pill
+// dock paddingTop must accommodate the protruding part
+const DOCK_PADDING_TOP = ORB_LIFT + 6; // = 16
 
 export function FloatingTabBar({
   state,
@@ -338,10 +338,10 @@ const styles = StyleSheet.create({
   },
 
   underbar: {
-    width: 22,
-    height: 3,
-    borderRadius: 2,
-    marginTop: 2,
+    width: 36,
+    height: 4,
+    borderRadius: 4,
+    marginTop: 4,
   },
 
   badgeText: {
