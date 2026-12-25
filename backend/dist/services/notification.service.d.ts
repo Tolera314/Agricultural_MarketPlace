@@ -47,6 +47,20 @@ export declare class NotificationService {
         error?: string;
     }>;
     /**
+     * Send a raw OTP code via Geez SMS's dedicated /otp endpoint.
+     * The /otp endpoint is a GET request and uses a simpler format than /send.
+     * Use this when you already have the numeric OTP code and want to send it
+     * directly without constructing a message body.
+     *
+     * API: GET https://api.geezsms.com/api/v1/sms/otp?phone=X&token=Y
+     * Source: https://github.com/mdmasudsikdar71/geezsms-php-client
+     */
+    static sendSMSOtp(phone: string): Promise<{
+        success: boolean;
+        mocked?: boolean;
+        error?: string;
+    }>;
+    /**
      * Send OTP Verification Code.
      * Rule: Send via email if user provided an email; otherwise send via SMS.
      */
