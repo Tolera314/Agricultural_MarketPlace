@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { LayoutGrid, ArrowRight, RefreshCw } from "lucide-react";
 import { buyerApi } from "@/lib/buyerApi";
+import { SmartImage } from "@/components/ui/SmartImage";
 import { useT } from "@/context/LanguageContext";
 
 interface CategoryItem {
@@ -34,7 +35,13 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
     setError(null);
     try {
       const res = await buyerApi.getCategories();
-      const raw: any[] = Array.isArray(res?.data) ? res.data : [];
+      // Handle both { data: [...] } and { data: { data: [...] } } response shapes
+      const rawData = res?.data;
+      const raw: any[] = Array.isArray(rawData)
+        ? rawData
+        : Array.isArray(rawData?.data)
+          ? rawData.data
+          : [];
       const filtered = raw
         .filter((c) => c.id !== "all")
         .map((c) => ({
@@ -145,10 +152,12 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
                 }`}
               >
                 <div className="w-full h-24 xs:h-28 sm:h-32 overflow-hidden bg-slate-100 dark:bg-slate-900 relative">
-                  <img
-                    src={cat.image}
+                  <SmartImage
+                    src={cat.image || "/images/cat_vegetables.jpg"}
                     alt={cat.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    fill
+                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
+                    className="object-cover transition-transform duration-300 group-hover:scale-105"
                     loading="lazy"
                   />
                 </div>

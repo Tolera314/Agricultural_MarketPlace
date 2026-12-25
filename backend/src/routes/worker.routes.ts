@@ -8,6 +8,7 @@ import {
   rejectOffer,
   getMyDeliveries,
   getActiveDelivery,
+  getDeliveryById,
   updateDeliveryStatus,
   reportDeliveryIncident,
   getEarnings,
@@ -40,6 +41,7 @@ router.post('/corridors/batches/accept', acceptCorridorBatchAction);
 
 router.get('/deliveries', getMyDeliveries);
 router.get('/deliveries/active', getActiveDelivery);
+router.get('/deliveries/:jobId', getDeliveryById);
 router.patch('/deliveries/:jobId/status', updateDeliveryStatus);
 router.post('/deliveries/:jobId/incident', reportDeliveryIncident);
 router.post('/deliveries/upload-proof', handleSingleUpload('file', uploadMemoryImage), uploadProofOfDelivery);

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { resolveBackendMediaUrl, type FarmerPostItem } from '@/lib/socialApi';
 import { useT } from '@/context/LanguageContext';
+import { SmartImage } from '@/components/ui/SmartImage';
 
 interface PostContentProps {
   post: FarmerPostItem;
@@ -34,9 +35,11 @@ export function PostContent({ post }: PostContentProps) {
 
       {post.contentType === 'IMAGE' && imageSrc && !imageError && (
         <div className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-950">
-          <img
+          <SmartImage
             src={imageSrc}
             alt={post.textContent ? post.textContent.slice(0, 80) : t('social.imageAlt')}
+            width={900}
+            height={520}
             loading="lazy"
             onError={() => setImageError(true)}
             className="w-full max-h-[440px] object-cover"

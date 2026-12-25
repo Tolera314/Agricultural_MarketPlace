@@ -209,17 +209,30 @@ export function GoogleAuthButton({
   const performOAuthRedirect = () => {
     const redirectUri = `${window.location.origin}/auth/google/callback`;
     const queryRedirect = new URLSearchParams(window.location.search).get('redirect');
-    const stateParam =
+    const safeRedirect =
       queryRedirect && queryRedirect.startsWith('/') && !queryRedirect.startsWith('//')
-        ? `&state=${encodeURIComponent(queryRedirect)}`
+        ? queryRedirect
         : '';
+
+    const nonceBytes = new Uint8Array(16);
+    if (typeof window.crypto?.getRandomValues === 'function') {
+      window.crypto.getRandomValues(nonceBytes);
+    }
+    const nonce = Array.from(nonceBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    try {
+      sessionStorage.setItem('agrimarket_google_oauth_nonce', nonce);
+    } catch {
+      // ignore sessionStorage availability
+    }
+
+    const statePayload = JSON.stringify({ n: nonce, ...(safeRedirect ? { r: safeRedirect } : {}) });
     const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
       clientId
     )}&redirect_uri=${encodeURIComponent(
       redirectUri
     )}&response_type=code&scope=${encodeURIComponent(
       'openid email profile'
-    )}&prompt=select_account&access_type=online${stateParam}`;
+    )}&prompt=select_account&access_type=online&state=${encodeURIComponent(statePayload)}`;
 
     window.location.href = oauthUrl;
   };

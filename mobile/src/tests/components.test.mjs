@@ -108,53 +108,83 @@ test('ProductCard renders minimalist collapsed state with details tucked behind 
   assert.doesNotMatch(html, /Sheger Farm/);
 });
 
-test('FloatingTabBar renders modern elevated center action, active indicator, and unread badge across role layouts', async () => {
+test('FloatingTabBar moves elevated active focus orb to whichever tab is selected across role layouts', async () => {
   const fs = await import('node:fs/promises');
   const path = await import('node:path');
   const { SafeAreaProvider } = await import('react-native-safe-area-context');
 
-  const html = renderToStaticMarkup(
-    React.createElement(
-      SafeAreaProvider,
-      null,
-      React.createElement(
-        ThemeProvider,
-        null,
-        React.createElement(FloatingTabBar, {
-          state: {
-            index: 0,
-            routes: [
-              { key: 'k-home', name: 'dashboard' },
-              { key: 'k-products', name: 'products' },
-              { key: 'k-orders', name: 'orders' },
-              { key: 'k-messages', name: 'messages' },
-              { key: 'k-profile', name: 'profile' },
-            ],
-          },
-          emitter: { emit: () => ({ defaultPrevented: false }) },
-          navigateToTab: () => {},
-          insets: { bottom: 16 },
-          items: [
-            { name: 'dashboard', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-            { name: 'products', label: 'Products', icon: 'leaf-outline', activeIcon: 'leaf' },
-            { name: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle', isCenter: true, badgeCount: 2 },
-            { name: 'messages', label: 'Messages', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles', badgeCount: 3 },
-            { name: 'profile', label: 'Profile', icon: 'person-outline', activeIcon: 'person' },
-          ],
-        })
-      )
-    )
-  );
+  const routes = [
+    { key: 'k-home', name: 'dashboard' },
+    { key: 'k-products', name: 'products' },
+    { key: 'k-orders', name: 'orders' },
+    { key: 'k-messages', name: 'messages' },
+    { key: 'k-profile', name: 'profile' },
+  ];
+  const items = [
+    { name: 'dashboard', label: 'Home', icon: 'home-outline', activeIcon: 'home' },
+    { name: 'products', label: 'Products', icon: 'leaf-outline', activeIcon: 'leaf' },
+    { name: 'orders', label: 'Orders', icon: 'bag-handle-outline', activeIcon: 'bag-handle', isCenter: true, badgeCount: 2 },
+    { name: 'messages', label: 'Messages', icon: 'chatbubbles-outline', activeIcon: 'chatbubbles', badgeCount: 3 },
+    { name: 'profile', label: 'Profile', icon: 'person-outline', activeIcon: 'person' },
+  ];
 
-  assert.match(html, /Home/);
-  assert.match(html, /Products/);
-  assert.match(html, /Messages/);
-  assert.match(html, /Profile/);
-  assert.match(html, />3</);
-  assert.match(html, />2</);
+  const renderTabBar = (index) =>
+    renderToStaticMarkup(
+      React.createElement(
+        SafeAreaProvider,
+        null,
+        React.createElement(
+          ThemeProvider,
+          null,
+          React.createElement(FloatingTabBar, {
+            state: { index, routes },
+            emitter: { emit: () => ({ defaultPrevented: false }) },
+            navigateToTab: () => {},
+            insets: { bottom: 16 },
+            items,
+          })
+        )
+      )
+    );
+
+  const homeActiveHtml = renderTabBar(0);
+  assert.match(homeActiveHtml, /Home/);
+  assert.match(homeActiveHtml, /Products/);
+  assert.match(homeActiveHtml, /Messages/);
+  assert.match(homeActiveHtml, /Profile/);
+  assert.match(homeActiveHtml, />3</);
+  assert.match(homeActiveHtml, />2</);
+  assert.match(homeActiveHtml, /data-icon="home"/);
+  assert.match(homeActiveHtml, /data-icon="bag-handle-outline"/);
+
+  const ordersActiveHtml = renderTabBar(2);
+  assert.match(ordersActiveHtml, /data-icon="home-outline"/);
+  assert.match(ordersActiveHtml, /data-icon="bag-handle"/);
 
   const buyerHome = await fs.readFile(path.resolve('src/app/(buyer)/home.tsx'), 'utf8');
   const buyerBrowse = await fs.readFile(path.resolve('src/app/(buyer)/browse.tsx'), 'utf8');
+  const floatingTabBarSrc = await fs.readFile(path.resolve('src/components/FloatingTabBar.tsx'), 'utf8');
   assert.doesNotMatch(buyerHome, /NearestFarmersLocationModal/);
   assert.doesNotMatch(buyerBrowse, /NearestFarmersLocationModal/);
+  assert.match(floatingTabBarSrc, /if \(isFocused\)/);
+  assert.doesNotMatch(floatingTabBarSrc, /if \(item\.isCenter\)/);
+});
+
+test('Mobile browse FlatLists use distinct column keys, AuthContext avoids require cycles, and shared layout exists', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+
+  const browseSrc = await fs.readFile(path.resolve('src/app/(buyer)/browse.tsx'), 'utf8');
+  assert.match(browseSrc, /key="browse-products-grid"/);
+  assert.match(browseSrc, /key="browse-farmers-list"/);
+
+  const authCtxSrc = await fs.readFile(path.resolve('src/contexts/AuthContext.tsx'), 'utf8');
+  assert.doesNotMatch(authCtxSrc, /hooks\/useAutoLocationDiscovery/);
+  assert.match(authCtxSrc, /services\/autoLocationSession/);
+
+  const sharedLayoutSrc = await fs.readFile(path.resolve('src/app/shared/_layout.tsx'), 'utf8');
+  assert.match(sharedLayoutSrc, /SharedLayout/);
+
+  const motionSrc = await fs.readFile(path.resolve('src/utils/motion.ts'), 'utf8');
+  assert.match(motionSrc, /nativeFabricUIManager/);
 });

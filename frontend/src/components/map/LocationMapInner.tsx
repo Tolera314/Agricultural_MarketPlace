@@ -156,7 +156,7 @@ export function LocationMapInner({
       map.remove();
       mapRef.current = null;
     };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   // Smooth pan when center prop changes explicitly without bounds
   useEffect(() => {
@@ -166,7 +166,7 @@ export function LocationMapInner({
       center: [center.longitude, center.latitude],
       duration: 500,
     });
-  }, [center?.latitude, center?.longitude, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [center?.latitude, center?.longitude, mapReady]);
 
   // Fit bounds smoothly when multiple spatial actors/stops exist
   const boundsKey = (boundsPoints || [])
@@ -192,7 +192,7 @@ export function LocationMapInner({
     } catch {
       // Ignore degenerate identical bounds
     }
-  }, [boundsKey, mapReady]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [boundsKey, mapReady]);
 
   const executePlaceSearch = async (rawQuery: string) => {
     const trimmed = rawQuery.trim();

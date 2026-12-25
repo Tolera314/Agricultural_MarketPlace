@@ -4,10 +4,75 @@ import crypto from "crypto";
 import { OAuth2Client } from "google-auth-library";
 import prisma from "../config/prisma.js";
 import { NotificationService } from "./notification.service.js";
+import { getCleanEnv, getFrontendUrl } from "../config/env.js";
 import { getJwtSecret } from "../middleware/requireAuth.js";
 
 const SALT_ROUNDS = 12;
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+const PASSWORD_RESET_TOKEN_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const ACCESS_TOKEN_EXPIRES_IN = process.env.ACCESS_TOKEN_EXPIRES_IN || "15m";
+
+function assertOtpNotLocked(user: { otpLockedUntil?: Date | null }) {
+  if (user.otpLockedUntil && user.otpLockedUntil > new Date()) {
+    const err = new Error(
+      "Too many invalid verification attempts. Please wait 15 minutes before requesting or trying another code."
+    );
+    (err as any).status = 429;
+    (err as any).code = "OTP_LOCKED";
+    (err as any).field = "otpCode";
+    throw err;
+  }
+}
+
+async function recordFailedOtpAttempt(userId: string, currentAttempts: number) {
+  const nextAttempts = currentAttempts + 1;
+  const lockedUntil = nextAttempts >= MAX_OTP_ATTEMPTS ? new Date(Date.now() + OTP_LOCKOUT_MS) : null;
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      otpFailedAttempts: nextAttempts,
+      ...(lockedUntil ? { otpLockedUntil: lockedUntil } : {}),
+    },
+  });
+  if (lockedUntil) {
+    const err = new Error(
+      "Too many invalid verification attempts. Verification has been locked for 15 minutes."
+    );
+    (err as any).status = 429;
+    (err as any).code = "OTP_LOCKED";
+    (err as any).field = "otpCode";
+    throw err;
+  }
+}
+
+export function generateSecureOtpCode(): string {
+  return crypto.randomInt(100000, 1000000).toString();
+}
+
+export function hashOtpCode(rawCode: string): string {
+  return crypto.createHash("sha256").update(String(rawCode || "").trim()).digest("hex");
+}
+
+export function verifyOtpDigest(candidateCode: string, storedValue: string): boolean {
+  const cleanCandidate = String(candidateCode || "").trim();
+  const cleanStored = String(storedValue || "").trim();
+  if (!cleanCandidate || !cleanStored) return false;
+
+  const candidateDigest = hashOtpCode(cleanCandidate);
+  const storedDigest = /^[a-f0-9]{64}$/i.test(cleanStored)
+    ? cleanStored.toLowerCase()
+    : hashOtpCode(cleanStored);
+
+  const a = Buffer.from(candidateDigest, "utf8");
+  const b = Buffer.from(storedDigest, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function hashResetToken(rawToken: string): string {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+}
 export const STANDARD_SESSION_HOURS = Math.max(1, Number(process.env.STANDARD_SESSION_HOURS) || 24);
 export const REMEMBER_ME_REFRESH_DAYS = Math.max(1, Number(process.env.REFRESH_TOKEN_DAYS) || 30);
 
@@ -353,8 +418,9 @@ export async function registerUser(input: RegisterInput, meta: RequestMetadata =
   // Hash password
   const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
 
-  // Generate 6-digit OTP and 15-minute expiration
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  // Generate cryptographically random 6-digit OTP; store SHA-256 hash only (never plaintext on User)
+  const otpCode = generateSecureOtpCode();
+  const otpCodeHash = hashOtpCode(otpCode);
   const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
   // Create user
@@ -368,17 +434,17 @@ export async function registerUser(input: RegisterInput, meta: RequestMetadata =
       onboardingStatus: "PENDING_ROLE",
       isVerified: false,
       isActive: true,
-      otpCode,
+      otpCode: null,
       otpExpiresAt,
       tokenVersion: 1,
     },
   });
 
-  // Also create OTPVerification audit record
+  // Persist hashed OTPVerification audit record
   await prisma.oTPVerification.create({
     data: {
       userId: user.id,
-      code: otpCode,
+      code: otpCodeHash,
       purpose: "REGISTER",
       expiresAt: otpExpiresAt,
     },
@@ -427,8 +493,9 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
   });
 
   if (!user) {
-    const err = new Error("User account not found.");
-    (err as any).status = 404;
+    const err = new Error("Invalid or expired verification code. Please check your message or email and try again.");
+    (err as any).status = 400;
+    (err as any).field = "otpCode";
     throw err;
   }
 
@@ -444,38 +511,54 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
     };
   }
 
-  if (!user.otpCode || user.otpCode !== cleanCode) {
-    const err = new Error("Invalid verification code. Please check your message or email and try again.");
+  assertOtpNotLocked(user);
+
+  const activeRegisterOtps = await prisma.oTPVerification.findMany({
+    where: {
+      userId: user.id,
+      purpose: "REGISTER",
+      isUsed: false,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 3,
+  });
+
+  const matchedOtpRecord = activeRegisterOtps.find((rec) => verifyOtpDigest(cleanCode, rec.code));
+  const legacyDirectMatch =
+    !matchedOtpRecord &&
+    Boolean(user.otpCode) &&
+    (!user.otpExpiresAt || user.otpExpiresAt > new Date()) &&
+    verifyOtpDigest(cleanCode, user.otpCode!);
+
+  if (!matchedOtpRecord && !legacyDirectMatch) {
+    await recordFailedOtpAttempt(user.id, user.otpFailedAttempts ?? 0);
+    const err = new Error("Invalid or expired verification code. Please check your message or email and try again.");
     (err as any).status = 400;
     (err as any).field = "otpCode";
     throw err;
   }
 
-  if (user.otpExpiresAt && user.otpExpiresAt < new Date()) {
-    const err = new Error("Verification code has expired. Please request a new code.");
-    (err as any).status = 400;
-    (err as any).field = "otpCode";
-    throw err;
-  }
-
-  // Activate user
-  const updated = await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      isVerified: true,
-      otpCode: null,
-      otpExpiresAt: null,
-    },
-    include: {
-      userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
-    },
-  });
-
-  // Mark OTPVerification as used
-  await prisma.oTPVerification.updateMany({
-    where: { userId: user.id, purpose: "REGISTER", isUsed: false },
-    data: { isUsed: true },
-  });
+  // Activate user & consume all active REGISTER OTPs atomically
+  const [updated] = await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: {
+        isVerified: true,
+        otpCode: null,
+        otpExpiresAt: null,
+        otpFailedAttempts: 0,
+        otpLockedUntil: null,
+      },
+      include: {
+        userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
+      },
+    }),
+    prisma.oTPVerification.updateMany({
+      where: { userId: user.id, purpose: "REGISTER", isUsed: false },
+      data: { isUsed: true },
+    }),
+  ]);
 
   // Send Welcome Notification
   await NotificationService.sendWelcomeNotification({
@@ -511,31 +594,39 @@ export async function resendOTPUser(identifier: string) {
     },
   });
 
-  if (!user) {
-    const err = new Error("User account not found.");
-    (err as any).status = 404;
-    throw err;
+  if (!user || !user.isActive || user.isVerified) {
+    return {
+      success: true,
+      message: "If an unverified account exists for this phone or email, a new 6-digit verification code has been sent.",
+    };
   }
 
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  assertOtpNotLocked(user);
+
+  const otpCode = generateSecureOtpCode();
+  const otpCodeHash = hashOtpCode(otpCode);
   const otpExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
   await prisma.$transaction([
     prisma.user.update({
       where: { id: user.id },
-      data: { otpCode, otpExpiresAt },
+      data: { otpCode: null, otpExpiresAt, otpFailedAttempts: 0, otpLockedUntil: null },
+    }),
+    prisma.oTPVerification.updateMany({
+      where: { userId: user.id, purpose: "REGISTER", isUsed: false },
+      data: { isUsed: true },
     }),
     prisma.oTPVerification.create({
       data: {
         userId: user.id,
-        code: otpCode,
+        code: otpCodeHash,
         purpose: "REGISTER",
         expiresAt: otpExpiresAt,
       },
     }),
   ]);
 
-  const delivery = await NotificationService.sendOTPVerification({
+  await NotificationService.sendOTPVerification({
     phone: user.phone || "",
     email: user.email,
     fullName: user.fullName,
@@ -544,9 +635,7 @@ export async function resendOTPUser(identifier: string) {
 
   return {
     success: true,
-    channel: delivery.channel,
-    recipient: delivery.recipient,
-    message: `A new 6-digit verification code has been sent via ${delivery.channel === "EMAIL" ? "email" : "SMS"}.`,
+    message: "If an unverified account exists for this phone or email, a new 6-digit verification code has been sent.",
   };
 }
 
@@ -626,35 +715,40 @@ export async function forgotPassword(identifier: string) {
     },
   });
 
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || (user.otpLockedUntil && user.otpLockedUntil > new Date())) {
     return {
       success: true,
       message: "If an account exists with this phone or email, a recovery code has been sent.",
     };
   }
 
-  // Generate 6-digit recovery OTP
-  const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+  // Generate cryptographically random 6-digit recovery OTP and store SHA-256 hash
+  const otpCode = generateSecureOtpCode();
+  const otpCodeHash = hashOtpCode(otpCode);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
-  // Invalidate previous password reset OTPs
+  // Invalidate previous password reset OTPs and clear expired lockout counter
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { otpFailedAttempts: 0, otpLockedUntil: null },
+  });
   await prisma.oTPVerification.updateMany({
     where: { userId: user.id, purpose: "PASSWORD_RESET", isUsed: false },
     data: { isUsed: true },
   });
 
-  // Record OTP in database
+  // Record hashed OTP in database
   await prisma.oTPVerification.create({
     data: {
       userId: user.id,
-      code: otpCode,
+      code: otpCodeHash,
       purpose: "PASSWORD_RESET",
       expiresAt,
     },
   });
 
   // Dispatch OTP notification
-  const delivery = await NotificationService.sendPasswordResetOTP({
+  await NotificationService.sendPasswordResetOTP({
     phone: user.phone || "",
     email: user.email,
     fullName: user.fullName,
@@ -663,11 +757,7 @@ export async function forgotPassword(identifier: string) {
 
   return {
     success: true,
-    channel: delivery.channel,
-    recipient: delivery.recipient,
-    message: `If an account exists with this identifier, a recovery code has been sent via ${
-      delivery.channel === "EMAIL" ? "email" : "SMS"
-    }.`,
+    message: "If an account exists with this phone or email, a recovery code has been sent.",
   };
 }
 
@@ -693,34 +783,74 @@ export async function verifyPasswordResetCode(identifier: string, code: string) 
     throw err;
   }
 
-  const otpRecord = await prisma.oTPVerification.findFirst({
+  assertOtpNotLocked(user);
+
+  const resetOtps = await prisma.oTPVerification.findMany({
     where: {
       userId: user.id,
-      code: cleanCode,
       purpose: "PASSWORD_RESET",
       isUsed: false,
       expiresAt: { gt: new Date() },
     },
     orderBy: { createdAt: "desc" },
+    take: 3,
   });
+  const otpRecord = resetOtps.find((rec) => verifyOtpDigest(cleanCode, rec.code));
 
   if (!otpRecord) {
+    await recordFailedOtpAttempt(user.id, user.otpFailedAttempts ?? 0);
     const err = new Error("Invalid or expired password reset code. Please request a new code.");
     (err as any).status = 400;
     throw err;
   }
 
+  // Consume the 6-digit OTP immediately and issue a single-use short-lived resetToken
+  const resetToken = crypto.randomBytes(32).toString("hex");
+  const resetTokenHash = hashResetToken(resetToken);
+  const resetTokenExpiresAt = new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS);
+
+  await prisma.$transaction([
+    prisma.oTPVerification.update({
+      where: { id: otpRecord.id },
+      data: { isUsed: true },
+    }),
+    prisma.oTPVerification.updateMany({
+      where: { userId: user.id, purpose: "PASSWORD_RESET_TOKEN", isUsed: false },
+      data: { isUsed: true },
+    }),
+    prisma.oTPVerification.create({
+      data: {
+        userId: user.id,
+        code: resetTokenHash,
+        purpose: "PASSWORD_RESET_TOKEN",
+        expiresAt: resetTokenExpiresAt,
+      },
+    }),
+    prisma.user.update({
+      where: { id: user.id },
+      data: { otpFailedAttempts: 0, otpLockedUntil: null },
+    }),
+  ]);
+
   return {
     valid: true,
+    resetToken,
+    expiresInMinutes: 10,
     message: "Code verified. Please choose a new password.",
   };
 }
 
 /**
- * Reset Password with Verified Code
+ * Reset Password with Verified Reset Token (or unverified 6-digit OTP for direct single-step reset)
  */
-export async function resetPasswordWithCode(identifier: string, code: string, newPassword: string) {
-  const cleanCode = (code || "").trim();
+export async function resetPasswordWithCode(
+  identifier: string,
+  codeOrToken: string,
+  newPassword: string,
+  explicitResetToken?: string
+) {
+  const rawToken = (explicitResetToken || "").trim();
+  const cleanCode = (codeOrToken || "").trim();
 
   // Validate new password against policy
   const passCheck = validatePasswordStrength(newPassword);
@@ -747,18 +877,37 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
     throw err;
   }
 
-  const otpRecord = await prisma.oTPVerification.findFirst({
-    where: {
-      userId: user.id,
-      code: cleanCode,
-      purpose: "PASSWORD_RESET",
-      isUsed: false,
-      expiresAt: { gt: new Date() },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  assertOtpNotLocked(user);
+
+  const candidateToken = rawToken || (/^[a-f0-9]{64}$/i.test(cleanCode) ? cleanCode : "");
+  const otpRecord = candidateToken
+    ? await prisma.oTPVerification.findFirst({
+        where: {
+          userId: user.id,
+          code: hashResetToken(candidateToken),
+          purpose: "PASSWORD_RESET_TOKEN",
+          isUsed: false,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    : (
+        await prisma.oTPVerification.findMany({
+          where: {
+            userId: user.id,
+            purpose: "PASSWORD_RESET",
+            isUsed: false,
+            expiresAt: { gt: new Date() },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 3,
+        })
+      ).find((rec) => verifyOtpDigest(cleanCode, rec.code));
 
   if (!otpRecord) {
+    if (!candidateToken) {
+      await recordFailedOtpAttempt(user.id, user.otpFailedAttempts ?? 0);
+    }
     const err = new Error("Invalid or expired verification code.");
     (err as any).status = 400;
     throw err;
@@ -766,20 +915,30 @@ export async function resetPasswordWithCode(identifier: string, code: string, ne
 
   const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
 
-  // Atomically update password, consume OTP, revoke all active sessions, increment tokenVersion
+  // Atomically update password, consume token/OTP, clear lockout state, revoke active sessions, increment tokenVersion
   await prisma.$transaction([
     prisma.oTPVerification.update({
       where: { id: otpRecord.id },
       data: { isUsed: true },
     }),
+    prisma.oTPVerification.updateMany({
+      where: {
+        userId: user.id,
+        purpose: { in: ["PASSWORD_RESET", "PASSWORD_RESET_TOKEN"] },
+        isUsed: false,
+      },
+      data: { isUsed: true },
+    }),
     prisma.refreshToken.updateMany({
       where: { userId: user.id, isRevoked: false },
-      data: { isRevoked: true },
+      data: { isRevoked: true, revokedAt: new Date() },
     }),
     prisma.user.update({
       where: { id: user.id },
       data: {
         passwordHash,
+        otpFailedAttempts: 0,
+        otpLockedUntil: null,
         tokenVersion: { increment: 1 },
       },
     }),
@@ -1212,13 +1371,15 @@ export async function verifyGoogleCredential(credentialOrCode: string, explicitR
   const isJwt = credentialOrCode.split(".").length === 3;
   if (!isJwt) {
     const defaultCallbackUri =
-      process.env.GOOGLE_REDIRECT_URI ||
-      `${(process.env.FRONTEND_URL || "http://localhost:3000").replace(/\/+$/, "")}/auth/google/callback`;
+      getCleanEnv(process.env.GOOGLE_REDIRECT_URI) ||
+      `${getFrontendUrl()}/auth/google/callback`;
 
     // GIS popup code flows require 'postmessage', whereas standard redirect flows require callback URL
+    const devFallback =
+      process.env.NODE_ENV !== "production" ? ["http://localhost:3000/auth/google/callback"] : [];
     const candidateUris = explicitRedirectUri
-      ? [explicitRedirectUri, "postmessage", defaultCallbackUri, "http://localhost:3000/auth/google/callback"]
-      : ["postmessage", defaultCallbackUri, "http://localhost:3000/auth/google/callback"];
+      ? [explicitRedirectUri, "postmessage", defaultCallbackUri, ...devFallback]
+      : ["postmessage", defaultCallbackUri, ...devFallback];
 
     const uniqueUris = Array.from(new Set(candidateUris.filter(Boolean) as string[]));
     let tokens: any = null;

@@ -47,6 +47,8 @@ export default function FarmerOrdersPage(props: any) {
   const [orders, setOrders] = useState<FarmerOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [ordersActionError, setOrdersActionError] = useState<string | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<FarmerOrder | null>(null);
@@ -106,15 +108,31 @@ export default function FarmerOrdersPage(props: any) {
   });
 
   const confirmAvailability = async (id: string) => {
+    const previousOrders = orders;
+    const previousSelected = selectedOrder;
+    setUpdatingOrderId(id);
+    setOrdersActionError(null);
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'READY_FOR_PICKUP' } : o)));
+    if (selectedOrder?.id === id) {
+      setSelectedOrder((prev) => (prev ? { ...prev, status: 'READY_FOR_PICKUP' } : null));
+    }
     try {
       await logisticsApi.confirmFarmerAvailability(id);
-      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: 'READY_FOR_PICKUP' } : o)));
     } catch (err: any) {
-      console.warn('Confirm availability warning:', err?.message);
+      setOrders(previousOrders);
+      setSelectedOrder(previousSelected);
+      setOrdersActionError(err?.message || 'Unable to confirm produce availability. Reverted status.');
+      await loadOrders();
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
   const updateOrderStatus = async (id: string, newStatus: string) => {
+    const previousOrders = orders;
+    const previousSelected = selectedOrder;
+    setUpdatingOrderId(id);
+    setOrdersActionError(null);
     setOrders((prev) =>
       prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o))
     );
@@ -124,7 +142,12 @@ export default function FarmerOrdersPage(props: any) {
     try {
       await farmerApi.updateOrderStatus(id, newStatus);
     } catch (err: any) {
-      console.warn('Status update sync error:', err?.message);
+      setOrders(previousOrders);
+      setSelectedOrder(previousSelected);
+      setOrdersActionError(err?.message || 'Unable to update order status. Please try again.');
+      await loadOrders();
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -186,6 +209,14 @@ export default function FarmerOrdersPage(props: any) {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        {ordersActionError && (
+          <div role="alert" className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+            <span className="font-semibold">{ordersActionError}</span>
+            <button onClick={() => setOrdersActionError(null)} className="underline font-bold cursor-pointer shrink-0">
+              Dismiss
+            </button>
+          </div>
+        )}
         {ordersError && (
           <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
             <span className="font-semibold">{ordersError}</span>
@@ -300,24 +331,27 @@ export default function FarmerOrdersPage(props: any) {
                         <div className="flex items-center justify-end gap-1.5">
                           {ord.status === 'CONFIRMED' && ord.tradeType === 'INTERCITY' && (
                             <button
+                              disabled={updatingOrderId === ord.id}
                               onClick={() => confirmAvailability(ord.id)}
-                              className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
                             >
                               Confirm Availability
                             </button>
                           )}
                           {(ord.status === 'PENDING' || (ord.status === 'CONFIRMED' && ord.tradeType !== 'INTERCITY')) && (
                             <button
+                              disabled={updatingOrderId === ord.id}
                               onClick={() => updateOrderStatus(ord.id, 'PREPARING')}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 transition-colors cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-700 disabled:opacity-50 transition-colors cursor-pointer"
                             >
                               Accept
                             </button>
                           )}
                           {ord.status === 'PREPARING' && (
                             <button
+                              disabled={updatingOrderId === ord.id}
                               onClick={() => updateOrderStatus(ord.id, 'READY_FOR_PICKUP')}
-                              className="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-bold hover:bg-purple-700 transition-colors"
+                              className="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-bold hover:bg-purple-700 disabled:opacity-50 transition-colors cursor-pointer"
                             >
                               Mark Ready
                             </button>

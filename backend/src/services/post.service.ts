@@ -199,7 +199,10 @@ function formatCommentResponse(c: any) {
 
 export class PostService {
   /** Upload & validate a single activity image via memory buffer + Cloudinary */
-  static async uploadPostImage(farmerId: string, file?: Express.Multer.File) {
+  static async uploadPostImage(
+    farmerId: string,
+    file?: { buffer: Buffer; originalname: string; mimetype: string }
+  ) {
     await assertApprovedFarmer(farmerId);
 
     if (!file || !file.buffer) {
@@ -232,9 +235,12 @@ export class PostService {
     };
   }
 
-  /** Serves fallback in-memory post media for offline/CI test runs */
+  /** Serves fallback in-memory post media for offline/CI test runs only (disabled in production) */
   static getFallbackMediaAsset(filename: string) {
-    if (!filename || filename.includes('..') || filename.includes('/')) {
+    if (process.env.NODE_ENV === 'production' || process.env.ALLOW_MEMORY_MEDIA_FALLBACK === 'false') {
+      return null;
+    }
+    if (!filename || !/^[A-Za-z0-9._-]+$/.test(filename) || filename.includes('..')) {
       return null;
     }
     const baseName = filename.replace(/\.[^.]+$/, '');

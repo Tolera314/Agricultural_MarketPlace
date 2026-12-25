@@ -94,11 +94,8 @@ export async function provisionAdministrator(req: Request, res: Response, next: 
       data: created,
       message: `Administrator account for ${created.fullName} created successfully.`,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to provision administrator.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -121,11 +118,8 @@ export async function updateUserRole(req: Request, res: Response, next: NextFunc
       data: updated,
       message: `User role updated to ${role}.`,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to update user role.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -148,11 +142,8 @@ export async function updateUserStatus(req: Request, res: Response, next: NextFu
       data: updated,
       message: `Account status updated to ${isActive ? 'Active' : 'Suspended'}.`,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to update user status.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -171,11 +162,8 @@ export async function revokeUserSessions(req: Request, res: Response, next: Next
 
     const result = await SuperadminService.revokeUserSessions(id, reason, actorId);
     return res.json({ success: true, data: result });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to revoke user sessions.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -208,11 +196,8 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       data: updated,
       message: 'System settings saved successfully.',
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to update system settings.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -245,11 +230,8 @@ export async function createCity(req: Request, res: Response, next: NextFunction
       data: city,
       message: `City ${city.name} created.`,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to create city.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -274,11 +256,8 @@ export async function createMarket(req: Request, res: Response, next: NextFuncti
       data: market,
       message: `Market ${market.name} created.`,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to create market.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -301,11 +280,8 @@ export async function updateMarket(req: Request, res: Response, next: NextFuncti
       data: updated,
       message: 'Market configuration updated.',
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to update market.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -354,11 +330,8 @@ export async function createIntercityRoute(req: Request, res: Response, next: Ne
       data: route,
       message: 'Intercity route established successfully.',
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to create route.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -385,11 +358,8 @@ export async function updateIntercityRoute(req: Request, res: Response, next: Ne
       data: updated,
       message: 'Intercity route policy updated.',
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to update route.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -425,11 +395,8 @@ export async function createPricingRule(req: Request, res: Response, next: NextF
       data: rule,
       message: `Pricing fee rule ${rule.name} configured.`,
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to create fee rule.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 
@@ -456,11 +423,8 @@ export async function updatePricingRule(req: Request, res: Response, next: NextF
       data: updated,
       message: 'Fee policy rule updated.',
     });
-  } catch (err: any) {
-    return res.status(400).json({
-      success: false,
-      error: { message: err?.message || 'Failed to update fee rule.' },
-    });
+  } catch (err) {
+    next(err);
   }
 }
 

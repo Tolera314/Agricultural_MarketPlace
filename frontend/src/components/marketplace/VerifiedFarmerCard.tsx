@@ -10,6 +10,7 @@ import {
   Star,
 } from 'lucide-react';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { SmartImage } from '@/components/ui/SmartImage';
 import { formatDistanceRangeKm } from '@/lib/distance';
 
 export interface FarmerThumbnailItem {
@@ -58,10 +59,12 @@ const FarmerProductThumb: React.FC<{ item: FarmerThumbnailItem }> = ({ item }) =
   }
 
   return (
-    <img
+    <SmartImage
       src={item.imageUrl}
       alt={item.name}
       title={item.name}
+      width={36}
+      height={36}
       onError={() => setFailed(true)}
       className="w-9 h-9 rounded-lg object-cover border border-[#DCE7E0] dark:border-[#1E4433] shrink-0 bg-slate-100 dark:bg-[#0D2419]"
       loading="lazy"

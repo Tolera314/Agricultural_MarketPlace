@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
+
 import {
   ArrowRight,
   MapPin,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { MarketLocation, PublicTrendingProduct } from "@/types";
 import { useT } from "@/context/LanguageContext";
+import { SmartImage } from "@/components/ui/SmartImage";
 
 interface HeroProps {
   currentLocation?: MarketLocation | null;
@@ -52,9 +54,11 @@ const TrendThumbnail: React.FC<{ src?: string | null; alt: string }> = ({
   }
 
   return (
-    <img
+    <SmartImage
       src={src}
       alt={alt}
+      width={64}
+      height={64}
       onError={() => setFailed(true)}
       className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover border border-emerald-500/20 shadow-xs shrink-0"
     />
@@ -547,9 +551,12 @@ export const Hero: React.FC<HeroProps> = ({
             <div className="lg:col-span-6 xl:col-span-7 flex justify-center lg:justify-end">
               <div className="relative w-full max-w-[580px] xl:max-w-[660px] flex flex-col items-center justify-end">
                 {/* Crisp Transparent PNG Farmer Standing Directly on Hero Canvas (No blurry box or extra backdrop colors) */}
-                <img
+                <SmartImage
                   src="/images/hero_farm_bg.jpg"
                   alt={t("landing.hero.imgAlt")}
+                  width={620}
+                  height={620}
+                  priority
                   className="w-[106%] sm:w-full max-w-[560px] xl:max-w-[620px] h-auto -mt-[16%] -mb-[5%] object-contain select-none pointer-events-none"
                 />
 

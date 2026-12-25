@@ -108,12 +108,14 @@ export function useLiveTracking(options: {
   useEffect(() => {
     if (!targetId || !enabled || typeof window === 'undefined') return;
 
-    const token = getAccessToken();
     const baseUrl = getApiBaseUrl();
     setSocketState('connecting');
 
     const socket = io(baseUrl, {
-      auth: token ? { token } : undefined,
+      auth: (cb) => {
+        const liveToken = getAccessToken();
+        cb(liveToken ? { token: liveToken } : {});
+      },
       withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnection: true,
@@ -227,11 +229,17 @@ export function useLiveTracking(options: {
       socketRef.current = null;
       setSocketState('idle');
     };
-  }, [targetId, enabled, staleThresholdSeconds]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [targetId, enabled, staleThresholdSeconds]);
 
-  // Fallback polling only while active & socket is NOT connected
+  // Fallback polling only while active & socket is neither connected nor actively handshaking
   useEffect(() => {
-    if (!targetId || !enabled || socketState === 'connected' || snapshot?.trackingStopped) {
+    if (
+      !targetId ||
+      !enabled ||
+      socketState === 'connected' ||
+      socketState === 'connecting' ||
+      snapshot?.trackingStopped
+    ) {
       return;
     }
     const timer = setInterval(() => {
@@ -407,7 +415,7 @@ export function useWorkerLocationBroadcast(options: {
     return () => {
       geo.stopWatch();
     };
-  }, [enabled, deliveryJobId, shipmentId, updateIntervalMs, minMovementMeters]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [enabled, deliveryJobId, shipmentId, updateIntervalMs, minMovementMeters]);
 
   const manualFlushQueue = useCallback(async () => {
     const res = await flushGpsQueue();

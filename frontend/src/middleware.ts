@@ -36,9 +36,10 @@ export function middleware(request: NextRequest) {
   }
 
   // 2. Check for authentication tokens / session flags in cookies
+  const strictCookieOnly = process.env.COOKIE_ONLY_WEB_AUTH === 'true';
   const hasRefreshCookie = Boolean(request.cookies.get('agrimarket_refresh')?.value);
   const hasAccessCookie = Boolean(request.cookies.get('accessToken')?.value);
-  const hasClientSession = Boolean(request.cookies.get('agrimarket_session')?.value);
+  const hasClientSession = !strictCookieOnly && Boolean(request.cookies.get('agrimarket_session')?.value);
 
   const isAuthenticated = hasRefreshCookie || hasAccessCookie || hasClientSession;
 

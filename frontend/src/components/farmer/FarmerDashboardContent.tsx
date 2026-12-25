@@ -783,7 +783,13 @@ export default function FarmerDashboardContent({
           <div className="text-center space-y-3 p-8">
             <BarChart2 className="w-14 h-14 mx-auto opacity-20" />
             <p className="text-base font-semibold capitalize text-gray-500 dark:text-gray-400">{activePage.replace('-', ' ')}</p>
-            <p className="text-sm text-gray-400 dark:text-gray-600">This section is coming soon.</p>
+            <button
+              type="button"
+              onClick={() => onNavigate('overview')}
+              className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold hover:opacity-90 cursor-pointer"
+            >
+              Return to Farm Overview
+            </button>
           </div>
         </div>
       </div>

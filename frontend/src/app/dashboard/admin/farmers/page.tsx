@@ -16,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
-import { API_BASE_URL } from '@/lib/apiConfig';
+import { openProtectedDocument } from '@/lib/documentAccess';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
@@ -33,6 +33,7 @@ export default function AdminFarmersPage() {
   // Inspection modal state
   const [inspectFarmer, setInspectFarmer] = useState<any | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
+  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
 
   const fetchFarmers = useCallback(async () => {
     setLoading(true);
@@ -83,9 +84,17 @@ export default function AdminFarmersPage() {
     }
   };
 
-  const resolveDocUrl = (url?: string | null) => {
-    if (!url) return '';
-    return url.startsWith('http://') || url.startsWith('https://') ? url : `${API_BASE_URL}${url}`;
+  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+    if (!url) return;
+    setErrorMessage(null);
+    setOpeningDoc(label);
+    try {
+      await openProtectedDocument(url);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to open the verification document.');
+    } finally {
+      setOpeningDoc(null);
+    }
   };
 
   return (
@@ -326,20 +335,52 @@ export default function AdminFarmersPage() {
                       </div>
                     </div>
                     {inspectFarmer.verificationDocuments.identityDocUrl ? (
-                      <a
-                        href={resolveDocUrl(inspectFarmer.verificationDocuments.identityDocUrl)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5"
+                      <button
+                        type="button"
+                        disabled={openingDoc === 'identity'}
+                        onClick={() =>
+                          handleOpenDocument(inspectFarmer.verificationDocuments.identityDocUrl, 'identity')
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>View Document</span>
+                        <span>{openingDoc === 'identity' ? 'Opening…' : 'View Document'}</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </button>
                     ) : (
                       <span className="text-[11px] text-gray-400 italic">No document image attached</span>
                     )}
                   </div>
+
+                  {(inspectFarmer.verificationDocuments.faydaNumber ||
+                    inspectFarmer.verificationDocuments.faydaDocUrl) && (
+                    <div className="p-3 rounded-xl border border-gray-100 dark:border-white/5 bg-gray-50/50 dark:bg-white/5 flex items-center justify-between">
+                      <div>
+                        <div className="font-bold text-xs text-[#11261D] dark:text-[#E8F5EF]">
+                          Fayda National ID
+                        </div>
+                        <div className="text-[11px] text-gray-400">
+                          Fayda No: {inspectFarmer.verificationDocuments.faydaNumber || 'N/A'}
+                        </div>
+                      </div>
+                      {inspectFarmer.verificationDocuments.faydaDocUrl ? (
+                        <button
+                          type="button"
+                          disabled={openingDoc === 'fayda'}
+                          onClick={() =>
+                            handleOpenDocument(inspectFarmer.verificationDocuments.faydaDocUrl, 'fayda')
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-gray-400 italic">No Fayda document attached</span>
+                      )}
+                    </div>
+                  )}
 
                   {inspectFarmer.verificationDocuments.landCertificateUrl && (
                     <div className="p-3 rounded-xl border border-gray-100 dark:border-white/5 bg-gray-50/50 dark:bg-white/5 flex items-center justify-between">
@@ -349,16 +390,18 @@ export default function AdminFarmersPage() {
                         </div>
                         <div className="text-[11px] text-gray-400">Agricultural land verification evidence</div>
                       </div>
-                      <a
-                        href={resolveDocUrl(inspectFarmer.verificationDocuments.landCertificateUrl)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5"
+                      <button
+                        type="button"
+                        disabled={openingDoc === 'land'}
+                        onClick={() =>
+                          handleOpenDocument(inspectFarmer.verificationDocuments.landCertificateUrl, 'land')
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>View Certificate</span>
+                        <span>{openingDoc === 'land' ? 'Opening…' : 'View Certificate'}</span>
                         <ExternalLink className="w-3 h-3" />
-                      </a>
+                      </button>
                     </div>
                   )}
                 </div>

@@ -348,40 +348,54 @@ export class CategoryService {
   }
 
   /**
-   * Deletes an unused category. Refuses deletion if product listings still reference it.
+   * Soft-deactivates a marketplace category (`isActive = false`) to preserve historical
+   * product listings, order snapshots, and analytics integrity.
    */
-  static async deleteCategory(id: string, actorId?: string): Promise<{ deletedId: string; name: string }> {
+  static async deleteCategory(
+    id: string,
+    actorId?: string
+  ): Promise<{ deletedId: string; id: string; name: string; isActive: boolean; deactivated: boolean }> {
     const existing = await prisma.category.findUnique({
       where: { id },
-      include: { _count: { select: { productListings: true } } },
+      select: { id: true, name: true, slug: true, isActive: true },
     });
 
     if (!existing) {
       throw new NotFoundError('category', 'CATEGORY_NOT_FOUND', 'id');
     }
 
-    if (existing._count.productListings > 0) {
-      throw new ConflictError(
-        `Cannot delete "${existing.name}" because ${existing._count.productListings} product listing(s) reference it. Set it to inactive instead.`,
-        'CATEGORY_IN_USE'
-      );
-    }
-
-    await prisma.category.delete({ where: { id } });
+    const updated = existing.isActive
+      ? await prisma.category.update({
+          where: { id },
+          data: { isActive: false },
+          select: { id: true, name: true, slug: true, isActive: true },
+        })
+      : existing;
 
     await AdminService.logAction({
       actorId,
-      action: AuditAction.DELETE,
+      action: AuditAction.UPDATE,
       entityType: 'Category',
-      entityId: existing.id,
+      entityId: updated.id,
       previousValue: {
         name: existing.name,
         slug: existing.slug,
         isActive: existing.isActive,
       },
-      reason: `Deleted unused marketplace category "${existing.name}"`,
+      newValue: {
+        name: updated.name,
+        slug: updated.slug,
+        isActive: false,
+      },
+      reason: `Soft-deactivated marketplace category "${updated.name}"`,
     });
 
-    return { deletedId: existing.id, name: existing.name };
+    return {
+      deletedId: updated.id,
+      id: updated.id,
+      name: updated.name,
+      isActive: false,
+      deactivated: true,
+    };
   }
 }

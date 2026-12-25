@@ -44,6 +44,18 @@ export function getOfflineQueue(): QueuedAction[] {
   }
 }
 
+/** Clear all queued actions and offline GPS fixes cleanly (e.g. on sign-out) */
+export function clearAllOfflineQueues(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(GPS_QUEUE_KEY);
+  } catch {
+    // ignore storage removal errors
+  }
+  notifyQueueChanged([]);
+}
+
 /** Save actions to persistent storage and notify listeners */
 function saveQueue(queue: QueuedAction[]): void {
   if (typeof window === 'undefined') return;

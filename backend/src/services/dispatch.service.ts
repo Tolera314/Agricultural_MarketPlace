@@ -4,6 +4,8 @@ import { getPlatformSettings } from './governance.service.js';
 import { getLocationConfig } from '../config/location.js';
 import { geospatialService } from './geospatial.service.js';
 import { haversineMeters } from './location.service.js';
+import { estimateItemWeightKg } from '../utils/cargoWeight.js';
+import { resolveCityByCoordinatesOrName } from './logistics/policy.service.js';
 
 /** Haversine distance in km between two lat/lon pairs */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -65,7 +67,11 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
       items: {
         include: {
           listing: {
-            include: { farmerProfile: true },
+            include: {
+              farmerProfile: {
+                include: { market: { include: { city: true } } },
+              },
+            },
           },
         },
       },
@@ -109,15 +115,38 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
     }
   }
 
-  // 4. Calculate total cargo weight
-  const totalWeightKg = order.items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+  // 4. Calculate accurate cargo weight from item quantities & agricultural unit weights
+  const totalWeightKg = Number(
+    order.items
+      .reduce(
+        (sum, item) =>
+          sum +
+          estimateItemWeightKg(
+            Number(item.quantity) || 1,
+            item.listing?.unit,
+            item.listing?.cargoVolumePerUnitM3
+          ),
+        0
+      )
+      .toFixed(2)
+  );
 
-  // 5. Determine pickup coordinates (from first product listing or farmer profile)
-  const pickupLat = order.items[0]?.listing?.pickupLatitude ?? order.items[0]?.listing?.farmerProfile?.farmLatitude ?? 9.01;
-  const pickupLon = order.items[0]?.listing?.pickupLongitude ?? order.items[0]?.listing?.farmerProfile?.farmLongitude ?? 38.75;
-  const pickupAddress = order.items[0]?.listing?.farmerProfile?.farmName
-    ? `${order.items[0].listing.farmerProfile.farmName}, Addis Ababa Hub`
-    : 'Farmer Collection Point, Addis Ababa';
+  // 5. Determine pickup coordinates and real city/region label
+  const primaryProfile = order.items[0]?.listing?.farmerProfile;
+  const pickupLat = order.items[0]?.listing?.pickupLatitude ?? primaryProfile?.farmLatitude ?? 9.01;
+  const pickupLon = order.items[0]?.listing?.pickupLongitude ?? primaryProfile?.farmLongitude ?? 38.75;
+  const explicitOriginCity = primaryProfile?.market?.city?.name || primaryProfile?.region;
+  const resolvedOriginCity =
+    explicitOriginCity ||
+    (
+      await resolveCityByCoordinatesOrName({
+        latitude: pickupLat,
+        longitude: pickupLon,
+      })
+    ).cityName;
+  const pickupAddress = primaryProfile?.farmName
+    ? `${primaryProfile.farmName}, ${resolvedOriginCity}`
+    : `Farm Gate, ${resolvedOriginCity}`;
 
   // 6. Find or create DeliveryJob
   let job = order.deliveryJob;
@@ -269,6 +298,7 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
         userId: cand.workerId,
         channel: 'IN_APP',
         status: 'SENT',
+        sentAt: new Date(),
         type: 'DELIVERY_OFFER',
         title: 'New Delivery Offer Available',
         message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
@@ -278,6 +308,7 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
           distanceKm: cand.distanceKm,
           deliveryFee: order.deliveryFee,
           expiresAt: expiryDate.toISOString(),
+          actionPath: '/dashboard/worker?tab=deliveries',
         },
       },
     });
@@ -374,7 +405,11 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
           items: {
             include: {
               listing: {
-                include: { farmerProfile: true },
+                include: {
+                  farmerProfile: {
+                    include: { market: { include: { city: true } } },
+                  },
+                },
               },
             },
           },
@@ -392,12 +427,32 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
 
   const usedJobIds = new Set<string>();
 
+  const estimateJobWeightKg = (job: (typeof pendingJobs)[number]): number => {
+    if (typeof job.requiredCapacityKg === 'number' && job.requiredCapacityKg > 0) {
+      return job.requiredCapacityKg;
+    }
+    return Number(
+      job.order.items
+        .reduce(
+          (sum, it) =>
+            sum +
+            estimateItemWeightKg(
+              Number(it.quantity) || 1,
+              it.listing?.unit,
+              it.listing?.cargoVolumePerUnitM3
+            ),
+          0
+        )
+        .toFixed(2)
+    );
+  };
+
   for (let i = 0; i < pendingJobs.length; i++) {
     const jobA = pendingJobs[i];
     if (!jobA || usedJobIds.has(jobA.id)) continue;
 
     const clusterJobs = [jobA];
-    let clusterWeight = jobA.requiredCapacityKg || 25;
+    let clusterWeight = estimateJobWeightKg(jobA);
 
     for (let j = i + 1; j < pendingJobs.length; j++) {
       if (clusterJobs.length >= Math.min(3, maxSlots)) break;
@@ -418,7 +473,7 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
         jobB.dropoffLongitude
       );
 
-      const combinedWeight = clusterWeight + (jobB.requiredCapacityKg || 25);
+      const combinedWeight = clusterWeight + estimateJobWeightKg(jobB);
 
       if (
         pickupDist <= CORRIDOR_PICKUP_RADIUS_KM &&
@@ -456,7 +511,7 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
           address: j.pickupAddress || 'Farm Collection Point',
           latitude: j.pickupLatitude,
           longitude: j.pickupLongitude,
-          cargoWeightKg: j.requiredCapacityKg || 25,
+          cargoWeightKg: estimateJobWeightKg(j),
           contactName: farmerName,
           instructions: 'Inspect produce crates and confirm quality handover with farmer.',
         });
@@ -475,7 +530,7 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
           address: j.dropoffAddress || 'Customer Destination',
           latitude: j.dropoffLatitude,
           longitude: j.dropoffLongitude,
-          cargoWeightKg: j.requiredCapacityKg || 25,
+          cargoWeightKg: estimateJobWeightKg(j),
           contactName: buyerName,
           contactPhone: j.order.buyer?.phone || undefined,
           instructions: 'Verify multi-factor POD (OTP code or photo confirmation).',
@@ -509,22 +564,32 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
         }
       }
 
-      const distSaved = Math.max(1.5, Number((separateDistance - batchedDistance).toFixed(1)));
+      const distSaved = Math.max(0, Number((separateDistance - batchedDistance).toFixed(1)));
       const carbonSaved = Number((distSaved * 0.192).toFixed(2)); // ~192g CO2 per km
 
       const totalBaseFee = clusterJobs.reduce(
-        (sum, j) => sum + Number(j?.order?.deliveryFee || 100),
+        (sum, j) => sum + Number(j?.order?.deliveryFee || 0),
         0
       );
       const corridorIncentive = 120 + (clusterJobs.length - 2) * 60; // Extra bonus for multi-stop efficiency
 
       const validJobs = clusterJobs.filter((j): j is typeof clusterJobs[0] => Boolean(j));
+      const firstProfile = firstJob.order.items[0]?.listing?.farmerProfile;
+      const derivedOriginRegion =
+        firstProfile?.market?.city?.name ||
+        firstProfile?.region ||
+        firstJob.pickupAddress?.split(',').slice(-1)[0]?.trim() ||
+        'Regional Agricultural Hub';
+      const derivedDestinationZone =
+        firstJob.dropoffAddress?.split(',').slice(-1)[0]?.trim() ||
+        firstJob.dropoffAddress?.split(',')[0]?.trim() ||
+        'Delivery Destination';
 
       batches.push({
         corridorId: `corridor-${firstJob.id.slice(0, 6)}`,
-        corridorName: `${firstJob.pickupAddress?.split(',')[0] || 'Agricultural Zone'} → ${firstJob.dropoffAddress?.split(',')[0] || 'Urban Central'}`,
-        originRegion: 'Shewa / Oromia Agricultural Belt',
-        destinationZone: 'Metropolitan Commercial Core',
+        corridorName: `${derivedOriginRegion} → ${derivedDestinationZone}`,
+        originRegion: derivedOriginRegion,
+        destinationZone: derivedDestinationZone,
         jobIds: validJobs.map(j => j.id),
         jobs: validJobs.map(j => ({
           id: j.id,
@@ -532,8 +597,8 @@ export async function getAvailableCorridorBatches(workerId: string): Promise<Cor
           orderNumber: j.orderId.slice(0, 8).toUpperCase(),
           pickupAddress: j.pickupAddress || 'Farm Collection Point',
           dropoffAddress: j.dropoffAddress || 'Customer Destination',
-          cargoWeightKg: j.requiredCapacityKg || 25,
-          deliveryFee: Number(j.order.deliveryFee || 100),
+          cargoWeightKg: estimateJobWeightKg(j),
+          deliveryFee: Number(j.order.deliveryFee || 0),
           farmerName: j.order.items[0]?.listing?.farmerProfile?.farmName || 'Farmer Hub',
           buyerName: j.order.buyer?.fullName || 'Buyer',
         })),
@@ -602,28 +667,30 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
     throw Object.assign(new Error('Valid real delivery job IDs are required to accept a corridor batch.'), { status: 400 });
   }
 
-  // Atomic database assignment for real jobs
+  // Atomic concurrency-safe batch assignment inside transaction
   return await prisma.$transaction(async tx => {
-    const jobs = await tx.deliveryJob.findMany({
-      where: { id: { in: realJobIds } },
+    const claimedSlot = await tx.deliveryWorkerProfile.updateMany({
+      where: {
+        userId: workerId,
+        availability: 'ONLINE',
+        activeJobCount: { lte: 3 - realJobIds.length },
+      },
+      data: { activeJobCount: { increment: realJobIds.length } },
     });
-
-    for (const j of jobs) {
-      if (j.status !== 'BROADCASTING' && j.status !== 'UNASSIGNED') {
-        throw Object.assign(new Error(`Delivery job ${j.id.slice(0, 8)} is no longer available.`), { status: 409 });
-      }
+    if (claimedSlot.count === 0) {
+      throw Object.assign(
+        new Error('Accepting this batch would exceed maximum active limit (3) or worker is offline.'),
+        { status: 409 }
+      );
     }
 
-    // Invalidate competing pending offers
-    await tx.deliveryOffer.updateMany({
-      where: { jobId: { in: realJobIds }, status: 'PENDING' },
-      data: { status: 'WITHDRAWN' },
-    });
-
-    // Assign jobs to worker
     const now = new Date();
-    await tx.deliveryJob.updateMany({
-      where: { id: { in: realJobIds } },
+    const claimedJobs = await tx.deliveryJob.updateMany({
+      where: {
+        id: { in: realJobIds },
+        assignedWorker: null,
+        status: { in: ['BROADCASTING', 'UNASSIGNED'] },
+      },
       data: {
         status: 'ASSIGNED',
         assignedWorker: workerId,
@@ -631,10 +698,17 @@ export async function acceptCorridorBatch(workerId: string, jobIds: string[]) {
       },
     });
 
-    // Increment worker active job count
-    await tx.deliveryWorkerProfile.update({
-      where: { userId: workerId },
-      data: { activeJobCount: { increment: realJobIds.length } },
+    if (claimedJobs.count !== realJobIds.length) {
+      throw Object.assign(
+        new Error('One or more delivery jobs in this batch are no longer available.'),
+        { status: 409 }
+      );
+    }
+
+    // Invalidate competing pending offers
+    await tx.deliveryOffer.updateMany({
+      where: { jobId: { in: realJobIds }, status: 'PENDING' },
+      data: { status: 'WITHDRAWN' },
     });
 
     // Create event logs

@@ -269,6 +269,10 @@ async function runIntercityE2ETests() {
       },
     });
 
+    process.env.PAYMENT_SANDBOX_MODE = process.env.PAYMENT_SANDBOX_MODE || 'true';
+    process.env.PAYMENT_SIMULATION_ENABLED = process.env.PAYMENT_SIMULATION_ENABLED || 'true';
+    process.env.CHAPA_WEBHOOK_SECRET = process.env.CHAPA_WEBHOOK_SECRET || 'test_chapa_webhook_secret_phase0';
+
     const adminToken = jwt.sign({ sub: adminUser.id, role: 'ADMIN' }, JWT_SECRET, { expiresIn: '1h' });
     const farmerToken = jwt.sign({ sub: farmerUser.id, role: 'FARMER' }, JWT_SECRET, { expiresIn: '1h' });
     const buyer1Token = jwt.sign({ sub: buyer1User.id, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
@@ -453,7 +457,7 @@ async function runIntercityE2ETests() {
     const failTxRef = chapaInitFail.body?.data?.txRef;
 
     // Simulate Chapa failure webhook
-    const rawWebhookSecret = (process.env.CHAPA_WEBHOOK_SECRET || process.env.CHAPA_SECRET_KEY || 'dev').split('#')[0]!.trim();
+    const rawWebhookSecret = (process.env.CHAPA_WEBHOOK_SECRET || process.env.CHAPA_SECRET_KEY || '').split('#')[0]!.trim();
     const failPayload = { tx_ref: failTxRef, status: 'failed', event: 'charge.failed' };
     const failSig = crypto.createHmac('sha256', rawWebhookSecret).update(JSON.stringify(failPayload)).digest('hex');
     await makeRequest(server, 'POST', '/api/payment/chapa/webhook', { 'x-chapa-signature': failSig }, failPayload);
@@ -564,14 +568,15 @@ async function runIntercityE2ETests() {
 
     const anonVerifyRes = await makeRequest(server, 'GET', `/api/payment/chapa/verify/${txRef}`, {});
     const idorVerifyRes = await makeRequest(server, 'GET', `/api/payment/chapa/verify/${txRef}`, authHeader(buyer2Token));
+    const buyer1SimRes = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer1Token), { txRef });
     const idorSimRes = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer2Token), { txRef });
     assert(
-      anonVerifyRes.status === 401 && idorVerifyRes.status === 403 && idorSimRes.status === 403,
-      'Payment verification/simulation enforces authentication (401) and buyer ownership (403)'
+      anonVerifyRes.status === 401 && idorVerifyRes.status === 403 && buyer1SimRes.status === 403 && idorSimRes.status === 403,
+      'Payment verification/simulation enforces authentication (401), buyer ownership (403), and admin-only simulation (403)'
     );
 
-    const sim1 = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer1Token), { txRef });
-    const sim2 = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(buyer1Token), { txRef });
+    const sim1 = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(adminToken), { txRef });
+    const sim2 = await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(adminToken), { txRef });
     const shipmentLinks = await prisma.shipmentOrder.findMany({ where: { orderId: mainOrderId } });
     const mainShipmentId = shipmentLinks[0]?.shipmentId || '';
     const mainShipmentOrderId = shipmentLinks[0]?.id || '';
@@ -627,7 +632,7 @@ async function runIntercityE2ETests() {
       orderId: coldWinnerOrderId,
     });
     if (coldPay.body?.data?.txRef) {
-      await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(coldWinnerBuyerTok), {
+      await makeRequest(server, 'POST', '/api/payment/simulate-success', authHeader(adminToken), {
         txRef: coldPay.body.data.txRef,
       });
     }
