@@ -1,25 +1,33 @@
 import React from 'react';
-import { StyleSheet, TouchableOpacity } from 'react-native';
+import { Platform, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { usePathname, useRouter } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import { useThemeColors } from '../constants/theme';
 
-const HIDDEN_PATTERNS = [
-  /^\/(auth)\//,
-  /^\/(onboarding)\//,
-  /^\/admin-blocked/,
-];
+/**
+ * Global floating AI assistant button.
+ * Rendered in _layout.tsx so it appears on every screen.
+ * Hidden on auth, onboarding, and admin-blocked screens.
+ *
+ * Uses useSegments() — not usePathname() — because Expo Router
+ * preserves route-group parentheses in segments but strips them
+ * from pathnames, making regex matching unreliable.
+ */
 
-function shouldHide(pathname: string): boolean {
-  return HIDDEN_PATTERNS.some((re) => re.test(pathname));
+const HIDDEN_SEGMENTS = new Set(['(auth)', '(onboarding)', 'admin-blocked']);
+
+function useShouldHide(): boolean {
+  const segments = useSegments();
+  // segments[0] is the first path segment, e.g. '(auth)', '(buyer)', 'shared', etc.
+  return HIDDEN_SEGMENTS.has(segments[0] as string);
 }
 
 export function FloatingAIButton() {
   const theme = useThemeColors();
   const router = useRouter();
-  const pathname = usePathname();
+  const hidden = useShouldHide();
 
-  if (shouldHide(pathname)) return null;
+  if (hidden) return null;
 
   return (
     <TouchableOpacity
@@ -45,12 +53,10 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    // iOS shadow
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
-    // Android
-    elevation: 6,
+    elevation: Platform.OS === 'android' ? 6 : 0,
   },
 });
