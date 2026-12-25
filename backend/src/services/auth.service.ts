@@ -1,11 +1,45 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
+import { AuditAction } from "@prisma/client";
 import { OAuth2Client } from "google-auth-library";
 import prisma from "../config/prisma.js";
 import { NotificationService } from "./notification.service.js";
 import { getCleanEnv, getFrontendUrl } from "../config/env.js";
 import { getJwtSecret } from "../middleware/requireAuth.js";
+import { getEffectivePermissions } from "../config/permissions.js";
+import { getRequestMeta } from "../utils/requestMeta.js";
+
+async function recordAuthAuditEvent(params: {
+  actorId?: string | null;
+  action: AuditAction;
+  entityType: string;
+  entityId: string;
+  reason: string;
+  newValue?: Record<string, unknown>;
+  meta?: RequestMetadata;
+}) {
+  try {
+    const reqMeta = getRequestMeta();
+    const auditLogRepo = (prisma as any)?.auditLog;
+    if (!auditLogRepo || typeof auditLogRepo.create !== "function") return;
+
+    await auditLogRepo.create({
+      data: {
+        actorId: params.actorId ?? null,
+        action: params.action,
+        entityType: params.entityType,
+        entityId: params.entityId,
+        reason: params.reason,
+        newValue: params.newValue ? JSON.parse(JSON.stringify(params.newValue)) : undefined,
+        ipAddress: params.meta?.ipAddress ?? reqMeta.ipAddress ?? null,
+        userAgent: params.meta?.userAgent ?? reqMeta.userAgent ?? null,
+      },
+    });
+  } catch {
+    // Audit telemetry must never break authentication flows
+  }
+}
 
 const SALT_ROUNDS = 12;
 const MAX_OTP_ATTEMPTS = 5;
@@ -97,6 +131,7 @@ export function serializeAuthUser(user: {
   isActive?: boolean;
   isVerified: boolean;
   onboardingStatus?: string | null;
+  adminPermissions?: unknown;
   createdAt?: Date;
   userProfile?: {
     avatarUrl?: string | null;
@@ -117,6 +152,7 @@ export function serializeAuthUser(user: {
     phone: user.phone,
     email: user.email,
     role: user.role,
+    permissions: getEffectivePermissions(user.role, user.adminPermissions),
     ...(user.isActive !== undefined ? { isActive: user.isActive } : {}),
     isVerified: user.isVerified,
     onboardingStatus: user.onboardingStatus || "PENDING_ROLE",
@@ -292,6 +328,16 @@ export async function rotateRefreshToken(rawRefreshToken: string, meta: RequestM
     await prisma.refreshToken.updateMany({
       where: { family: existingToken.family },
       data: { isRevoked: true },
+    });
+
+    await recordAuthAuditEvent({
+      actorId: existingToken.userId,
+      action: AuditAction.SECURITY_EVENT,
+      entityType: "RefreshToken",
+      entityId: existingToken.userId,
+      reason: "Refresh token reuse detected; entire session family revoked",
+      newValue: { family: existingToken.family, outcome: "TOKEN_REUSE_REVOKED" },
+      meta,
     });
 
     const err = new Error("Suspicious session reuse detected. For security, all sessions have been signed out.");
@@ -501,6 +547,15 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
 
   if (user.isVerified) {
     const session = await createSession(user, meta);
+    await recordAuthAuditEvent({
+      actorId: user.id,
+      action: AuditAction.LOGIN,
+      entityType: "AuthSession",
+      entityId: user.id,
+      reason: "Authenticated via Google OAuth",
+      newValue: { outcome: "SUCCESS", method: "GOOGLE", role: user.role },
+      meta,
+    });
     return {
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
@@ -568,6 +623,16 @@ export async function verifyOTPUser(identifier: string, otpCode: string, meta: R
   });
 
   const session = await createSession(updated, meta);
+
+  await recordAuthAuditEvent({
+    actorId: updated.id,
+    action: AuditAction.LOGIN,
+    entityType: "OTPVerification",
+    entityId: updated.id,
+    reason: "Account verified via OTP and initial session issued",
+    newValue: { method: "OTP", role: updated.role },
+    meta,
+  });
 
   return {
     accessToken: session.accessToken,
@@ -661,6 +726,15 @@ export async function loginUser(
 
   // Constant-time comparison prevention of timing attacks
   if (!user || !user.isActive) {
+    await recordAuthAuditEvent({
+      actorId: user?.id ?? null,
+      action: AuditAction.SECURITY_EVENT,
+      entityType: "AuthSession",
+      entityId: user?.id ?? resolved.value,
+      reason: user ? "Password login blocked for deactivated account" : "Failed login attempt for unrecognized account",
+      newValue: { outcome: "FAILED", method: "PASSWORD", identifier: resolved.value },
+      meta,
+    });
     const err = new Error("Invalid phone/email or password.");
     (err as any).status = 401;
     throw err;
@@ -674,12 +748,31 @@ export async function loginUser(
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
+    await recordAuthAuditEvent({
+      actorId: user.id,
+      action: AuditAction.SECURITY_EVENT,
+      entityType: "AuthSession",
+      entityId: user.id,
+      reason: "Failed password verification attempt",
+      newValue: { outcome: "FAILED", method: "PASSWORD", role: user.role },
+      meta,
+    });
     const err = new Error("Invalid phone/email or password.");
     (err as any).status = 401;
     throw err;
   }
 
   const session = await createSession(user, meta, { rememberMe });
+
+  await recordAuthAuditEvent({
+    actorId: user.id,
+    action: AuditAction.LOGIN,
+    entityType: "AuthSession",
+    entityId: user.id,
+    reason: "Authenticated via password credentials",
+    newValue: { outcome: "SUCCESS", method: "PASSWORD", role: user.role, rememberMe },
+    meta,
+  });
 
   return {
     accessToken: session.accessToken,
@@ -951,6 +1044,15 @@ export async function resetPasswordWithCode(
     fullName: user.fullName,
   });
 
+  await recordAuthAuditEvent({
+    actorId: user.id,
+    action: AuditAction.SECURITY_EVENT,
+    entityType: "User",
+    entityId: user.id,
+    reason: "Password reset completed and active sessions revoked",
+    newValue: { sessionsRevoked: true },
+  });
+
   return {
     success: true,
     message: "Password reset successful. All active sessions have been signed out. Please log in with your new password.",
@@ -972,6 +1074,7 @@ export async function getUserById(userId: string) {
       isActive: true,
       isVerified: true,
       onboardingStatus: true,
+      adminPermissions: true,
       createdAt: true,
       userProfile: { select: USER_PROFILE_PUBLIC_SELECT },
     },
@@ -1487,6 +1590,15 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
 
     // Check account status
     if (!user.isActive) {
+      await recordAuthAuditEvent({
+        actorId: user.id,
+        action: AuditAction.SECURITY_EVENT,
+        entityType: "AuthSession",
+        entityId: user.id,
+        reason: "Google sign-in blocked for deactivated account",
+        newValue: { outcome: "FAILED", method: "GOOGLE" },
+        meta,
+      });
       const err = new Error("Your account has been deactivated or suspended. Please contact support.");
       (err as any).status = 403;
       throw err;
@@ -1504,6 +1616,15 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
     }
 
     const session = await createSession(user, meta);
+    await recordAuthAuditEvent({
+      actorId: user.id,
+      action: AuditAction.LOGIN,
+      entityType: "AuthSession",
+      entityId: user.id,
+      reason: "Authenticated via Google OAuth",
+      newValue: { outcome: "SUCCESS", method: "GOOGLE", role: user.role },
+      meta,
+    });
     return {
       success: true,
       isNewUser: false,
@@ -1580,6 +1701,15 @@ export async function authenticateWithGoogle(credential: string, meta: RequestMe
   }).catch((e) => console.warn("[Welcome Notification Failed]", e));
 
   const session = await createSession(newUser, meta);
+  await recordAuthAuditEvent({
+    actorId: newUser.id,
+    action: AuditAction.CREATE,
+    entityType: "User",
+    entityId: newUser.id,
+    reason: "New account registered via Google OAuth",
+    newValue: { method: "GOOGLE", role: newUser.role },
+    meta,
+  });
   return {
     success: true,
     isNewUser: true,

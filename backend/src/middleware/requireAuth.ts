@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import prisma from '../config/prisma.js';
+import { getEffectivePermissions, hasPermission } from '../config/permissions.js';
 
 export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET?.trim();
@@ -40,7 +41,9 @@ export function sanitizeActorId(actorId?: string | null): string | null {
 export interface AuthPayload {
   sub: string;   // user ID
   role: string;
-  tokenVersion?: number;
+  tokenVersion?: number | undefined;
+  adminPermissions?: unknown;
+  permissions?: string[] | undefined;
 }
 
 /** Extend Express Request to carry the verified auth payload */
@@ -120,7 +123,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     try {
       const dbUser = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { isActive: true, tokenVersion: true, role: true },
+        select: { isActive: true, tokenVersion: true, role: true, adminPermissions: true },
       });
 
       if (dbUser) {
@@ -152,6 +155,18 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
           sub: payload.sub,
           role: dbUser.role,
           tokenVersion: dbUser.tokenVersion,
+          adminPermissions: dbUser.adminPermissions,
+          permissions: getEffectivePermissions(dbUser.role, dbUser.adminPermissions),
+        };
+      } else {
+        // Strip any untrusted claims if JWT is synthetic/non-DB-backed
+        payload = {
+          sub: payload.sub,
+          role: payload.role,
+          ...(typeof payload.tokenVersion === 'number'
+            ? { tokenVersion: payload.tokenVersion }
+            : {}),
+          permissions: getEffectivePermissions(payload.role),
         };
       }
     } catch (dbErr) {
@@ -207,6 +222,71 @@ export function requireRole(...roles: string[]) {
 }
 
 /**
+ * Middleware factory: Enforce granular least-privilege permissions stored server-side.
+ */
+export function requirePermission(...permissions: string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'AUTH_REQUIRED',
+          message: 'Please sign in to access this feature.',
+          status: 401,
+        },
+      });
+    }
+
+    const missing = permissions.filter(
+      (perm) => !hasPermission(req.auth!.role, req.auth!.adminPermissions, perm)
+    );
+    if (missing.length > 0) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_PERMISSION',
+          message: `Access denied. Missing required administrative permission (${missing.join(', ')}).`,
+          status: 403,
+        },
+      });
+    }
+
+    return next();
+  };
+}
+
+export function requireAnyPermission(...permissions: string[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: 'AUTH_REQUIRED',
+          message: 'Please sign in to access this feature.',
+          status: 401,
+        },
+      });
+    }
+
+    const allowed = permissions.some((perm) =>
+      hasPermission(req.auth!.role, req.auth!.adminPermissions, perm)
+    );
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: 'FORBIDDEN_PERMISSION',
+          message: 'Access denied. You do not hold any of the required permissions.',
+          status: 403,
+        },
+      });
+    }
+
+    return next();
+  };
+}
+
+/**
  * Optional authentication middleware: attaches verified req.auth if a valid Bearer
  * token or cookie is present, otherwise allows anonymous access without throwing.
  */
@@ -226,7 +306,7 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
     if (payload?.sub) {
       const dbUser = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, role: true, isActive: true, tokenVersion: true },
+        select: { id: true, role: true, isActive: true, tokenVersion: true, adminPermissions: true },
       });
       if (
         dbUser &&
@@ -237,6 +317,8 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
           sub: dbUser.id,
           role: dbUser.role,
           tokenVersion: dbUser.tokenVersion,
+          adminPermissions: dbUser.adminPermissions,
+          permissions: getEffectivePermissions(dbUser.role, dbUser.adminPermissions),
         };
       }
     }

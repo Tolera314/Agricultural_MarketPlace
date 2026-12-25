@@ -8,6 +8,8 @@ export interface SystemSettingsConfig {
     tagline: string;
     currency: string;
     supportedLanguages: string[];
+    supportedUnits: string[];
+    supportedQualityGrades: string[];
     supportContact: string;
     supportEmail: string;
     maintenanceMode: boolean;
@@ -38,6 +40,8 @@ export const DEFAULT_SETTINGS: SystemSettingsConfig = {
     tagline: 'Farmers · Buyers · Better Tomorrow',
     currency: 'ETB',
     supportedLanguages: ['English', 'Amharic', 'Oromiffa'],
+    supportedUnits: ['kg', 'quintal', 'ton', 'crate', 'bag', 'liter'],
+    supportedQualityGrades: ['Grade A', 'Grade B', 'Grade C', 'Organic'],
     supportContact: '+251 911 22 33 44',
     supportEmail: 'support@agrimarket.et',
     maintenanceMode: false,
@@ -67,6 +71,8 @@ export function mapDbSettingsToConfig(row: {
   tagline: string;
   currency: string;
   supportedLanguages: string[];
+  supportedUnits?: string[] | null;
+  supportedQualityGrades?: string[] | null;
   supportContact: string;
   supportEmail: string;
   maintenanceMode: boolean;
@@ -89,6 +95,14 @@ export function mapDbSettingsToConfig(row: {
       tagline: row.tagline,
       currency: row.currency,
       supportedLanguages: row.supportedLanguages,
+      supportedUnits:
+        Array.isArray(row.supportedUnits) && row.supportedUnits.length > 0
+          ? row.supportedUnits
+          : DEFAULT_SETTINGS.platform.supportedUnits,
+      supportedQualityGrades:
+        Array.isArray(row.supportedQualityGrades) && row.supportedQualityGrades.length > 0
+          ? row.supportedQualityGrades
+          : DEFAULT_SETTINGS.platform.supportedQualityGrades,
       supportContact: row.supportContact,
       supportEmail: row.supportEmail,
       maintenanceMode: row.maintenanceMode,
@@ -116,7 +130,7 @@ export function mapDbSettingsToConfig(row: {
 
 let cachedSettings: { value: SystemSettingsConfig; expiresAt: number } | null = null;
 const SETTINGS_CACHE_TTL_MS = 5000;
-const SETTINGS_REDIS_KEY = 'platform_settings:v1';
+const SETTINGS_REDIS_KEY = 'platform_settings:v2';
 const SETTINGS_REDIS_TTL_SECONDS = 60;
 
 export function invalidateSettingsCache() {

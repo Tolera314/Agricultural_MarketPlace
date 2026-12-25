@@ -5,6 +5,8 @@ import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../utils/errors.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
+import { getRequestMeta } from '../utils/requestMeta.js';
+import { getPlatformSettings } from './governance.service.js';
 
 export interface DateFilterOptions {
   period?: 'today' | '7d' | '30d' | 'month' | 'all' | undefined;
@@ -135,6 +137,7 @@ export class AdminService {
         if (userExists) validActorId = userExists.id;
       }
 
+      const reqMeta = getRequestMeta();
       await prisma.auditLog.create({
         data: {
           actorId: validActorId,
@@ -144,8 +147,8 @@ export class AdminService {
           previousValue: data.previousValue ? JSON.parse(JSON.stringify(data.previousValue)) : undefined,
           newValue: data.newValue ? JSON.parse(JSON.stringify(data.newValue)) : undefined,
           reason: data.reason || null,
-          ipAddress: data.ipAddress || null,
-          userAgent: data.userAgent || null,
+          ipAddress: data.ipAddress ?? reqMeta.ipAddress ?? null,
+          userAgent: data.userAgent ?? reqMeta.userAgent ?? null,
         },
       });
     } catch (e) {
@@ -422,8 +425,14 @@ export class AdminService {
   }
 
   static async updateProductStatus(productId: string, status: ListingStatus, reason: string, adminId: string) {
+    if (!Object.values(ListingStatus).includes(status)) {
+      throw new ValidationError(
+        `Invalid listing status "${String(status)}". Expected one of: ${Object.values(ListingStatus).join(', ')}.`
+      );
+    }
+
     const prev = await prisma.productListing.findUnique({ where: { id: productId } });
-    if (!prev) throw new Error('Product not found.');
+    if (!prev) throw new NotFoundError('Product not found.');
 
     const updated = await prisma.productListing.update({
       where: { id: productId },
@@ -432,7 +441,7 @@ export class AdminService {
 
     await this.logAction({
       actorId: adminId,
-      action: AuditAction.UPDATE,
+      action: AuditAction.MODERATE,
       entityType: 'ProductListing',
       entityId: productId,
       previousValue: { status: prev.status },
@@ -1629,9 +1638,12 @@ export class AdminService {
    * Platform Settings & Pricing Rules
    */
   static async getSettings() {
-    const pricingRules = await prisma.pricingRule.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
+    const [pricingRules, settings] = await Promise.all([
+      prisma.pricingRule.findMany({
+        orderBy: { createdAt: 'desc' },
+      }),
+      getPlatformSettings(),
+    ]);
 
     return {
       pricingRules: pricingRules.map((r) => ({
@@ -1643,19 +1655,29 @@ export class AdminService {
         value: Number(r.value),
         isActive: r.isActive,
       })),
-      platform: {
-        name: 'AgriMarket Ethiopia',
-        tagline: 'Farmers - Buyers - Better Tomorrow',
-        currency: 'ETB',
-        supportedLanguages: ['English', 'Amharic', 'Oromiffa'],
-        supportContact: '+251 911 22 33 44',
-      },
+      platform: settings.platform,
+      policies: settings.policies,
+      notifications: settings.notifications,
+      limits: settings.limits,
     };
   }
 
   static async updatePricingRule(ruleId: string, value: number, isActive: boolean, adminId: string) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new ValidationError('Pricing rule value must be a non-negative finite number.');
+    }
+
     const prev = await prisma.pricingRule.findUnique({ where: { id: ruleId } });
-    if (!prev) throw new Error('Pricing rule not found.');
+    if (!prev) throw new NotFoundError('Pricing rule not found.');
+
+    if (
+      (prev.type === 'COMMISSION_PERCENTAGE' ||
+        prev.type === 'TAX_PERCENTAGE' ||
+        prev.type === 'DISCOUNT_PERCENTAGE') &&
+      value > 100
+    ) {
+      throw new ValidationError('Percentage pricing rule cannot exceed 100%.');
+    }
 
     const updated = await prisma.pricingRule.update({
       where: { id: ruleId },
@@ -1669,7 +1691,7 @@ export class AdminService {
       entityId: ruleId,
       previousValue: { value: Number(prev.value), isActive: prev.isActive },
       newValue: { value, isActive },
-      reason: 'Administrative fee policy update',
+      reason: 'SuperAdmin pricing policy update',
     });
 
     return updated;

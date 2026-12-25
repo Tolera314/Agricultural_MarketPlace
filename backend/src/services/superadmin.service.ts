@@ -11,6 +11,7 @@ import {
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
+import { getRequestMeta } from '../utils/requestMeta.js';
 import {
   type SystemSettingsConfig,
   getPlatformSettings,
@@ -38,17 +39,18 @@ export class SuperadminService {
     userAgent?: string | null | undefined;
   }) {
     try {
+      const reqMeta = getRequestMeta();
       await prisma.auditLog.create({
         data: {
-          actorId: data.actorId || null,
+          actorId: sanitizeActorId(data.actorId),
           action: data.action,
           entityType: data.entityType,
           entityId: data.entityId,
           previousValue: data.previousValue ? JSON.parse(JSON.stringify(data.previousValue)) : undefined,
           newValue: data.newValue ? JSON.parse(JSON.stringify(data.newValue)) : undefined,
           reason: data.reason || null,
-          ipAddress: data.ipAddress || null,
-          userAgent: data.userAgent || null,
+          ipAddress: data.ipAddress ?? reqMeta.ipAddress ?? null,
+          userAgent: data.userAgent ?? reqMeta.userAgent ?? null,
         },
       });
     } catch (e) {

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
+import { extractRequestMeta, runWithRequestMeta } from './requestMeta.js';
 
 const REDACTED_KEYS = new Set([
   'password',
@@ -104,5 +105,7 @@ export function requestCorrelationMiddleware(req: Request, res: Response, next: 
     });
   });
 
-  next();
+  runWithRequestMeta(extractRequestMeta(req, requestId), () => {
+    next();
+  });
 }
