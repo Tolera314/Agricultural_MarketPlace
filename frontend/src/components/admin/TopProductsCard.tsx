@@ -8,7 +8,7 @@ interface TopProductItem {
   id: string;
   name: string;
   soldCount: number;
-  image: string;
+  image?: string | null;
 }
 
 interface TopProductsCardProps {

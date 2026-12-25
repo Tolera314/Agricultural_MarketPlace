@@ -6,11 +6,14 @@ import { LucideIcon } from 'lucide-react';
 interface StatCardProps {
   label: string;
   value: string | number;
-  trend?: string;
+  trend?: string | null;
   icon: LucideIcon;
 }
 
 export function StatCard({ label, value, trend, icon: Icon }: StatCardProps) {
+  const isNegative = typeof trend === 'string' && trend.startsWith('-');
+  const isNeutral = typeof trend === 'string' && (trend === '0%' || !trend.includes('%'));
+
   return (
     <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-6 shadow-sm hover:shadow-md transition-all duration-200 flex items-center justify-between">
       <div className="flex items-center gap-4">
@@ -28,7 +31,15 @@ export function StatCard({ label, value, trend, icon: Icon }: StatCardProps) {
             {value}
           </div>
           {trend && (
-            <div className="text-xs font-semibold text-[#0B9660] dark:text-[#34D399] mt-0.5 flex items-center gap-1">
+            <div
+              className={`text-xs font-semibold mt-0.5 flex items-center gap-1 ${
+                isNegative
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : isNeutral
+                  ? 'text-gray-500 dark:text-gray-400'
+                  : 'text-[#0B9660] dark:text-[#34D399]'
+              }`}
+            >
               <span>{trend}</span>
             </div>
           )}

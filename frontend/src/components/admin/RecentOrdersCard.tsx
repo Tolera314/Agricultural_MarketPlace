@@ -12,7 +12,7 @@ interface RecentOrderItem {
   status: string;
   rawStatus?: string;
   date: string;
-  image: string;
+  image?: string | null;
 }
 
 interface RecentOrdersCardProps {
