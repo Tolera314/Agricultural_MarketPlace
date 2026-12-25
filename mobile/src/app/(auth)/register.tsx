@@ -5,25 +5,32 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
-import { Button, Input } from '../../components/ui';
-import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
+import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 
 export default function RegisterScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { register } = useAuth();
+
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,6 +39,7 @@ export default function RegisterScreen() {
     if (fullName.trim().length < 2) return setError('Enter your full name.');
     if (!phone.trim()) return setError('Phone number is required.');
     if (password.length < 8) return setError('Password must be at least 8 characters.');
+    if (!agreedToTerms) return setError('Please accept the Terms of Service and Privacy Policy.');
     setLoading(true);
     try {
       await register({
@@ -51,103 +59,310 @@ export default function RegisterScreen() {
     }
   };
 
+  const bg = theme.isDark ? '#0D1F17' : '#EBF5EE';
+  const cardBg = theme.isDark ? '#111F17' : '#FFFFFF';
+  const borderCol = theme.isDark ? '#1E3A28' : '#E2EDE6';
+  const inputBg = theme.isDark ? '#0A1A11' : '#FFFFFF';
+  const labelCol = theme.isDark ? '#C8E6D4' : '#1A2E22';
+  const mutedCol = theme.isDark ? '#6B9B80' : '#6B8F76';
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <Ionicons name="leaf" size={36} color={Colors.primary} />
-          <Text style={styles.title}>Create account</Text>
-          <Text style={styles.subtitle}>Join AgriMarket as a buyer, farmer, or driver</Text>
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: bg }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 16 }]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ── Top bar ── */}
+        <View style={styles.topBar}>
+          <View style={styles.logoRow}>
+            <Ionicons name="leaf" size={22} color={theme.primary} />
+            <Text style={[styles.logoText, { color: theme.text }]}>AgriMarket</Text>
+          </View>
+          <View style={styles.topActions}>
+            <TouchableOpacity
+              style={[styles.topBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
+            >
+              <Ionicons name="globe-outline" size={17} color={theme.text} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.topBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
+            >
+              <Ionicons name="moon-outline" size={17} color={theme.text} />
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <View style={styles.card}>
+        {/* ── Card ── */}
+        <View style={[styles.card, { backgroundColor: cardBg, borderColor: borderCol }]}>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>Create account</Text>
+          <Text style={[styles.cardSub, { color: mutedCol }]}>
+            Join your trusted farm marketplace.
+          </Text>
+
           {error ? (
-            <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={16} color={Colors.danger} />
-              <Text style={styles.errorText}>{error}</Text>
+            <View style={[styles.errorBox, { backgroundColor: theme.dangerBg }]}>
+              <Ionicons name="alert-circle" size={15} color={theme.danger} />
+              <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
             </View>
           ) : null}
 
-          <Input label="Full name" icon="person-outline" value={fullName} onChangeText={setFullName} placeholder="Abebe Kebede" />
-          <Input
-            label="Phone number"
-            icon="call-outline"
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-            placeholder="+251 9..."
-            autoCapitalize="none"
-          />
-          <Input
-            label="Email (optional)"
-            icon="mail-outline"
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            placeholder="you@example.com"
-          />
-          <Input
-            label="Password"
-            icon="lock-closed-outline"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder="At least 8 characters"
-          />
-
-          <Button title="Create Account" onPress={submit} loading={loading} />
-
-          <View style={styles.orRow}>
-            <View style={styles.orLine} />
-            <Text style={styles.orText}>or</Text>
-            <View style={styles.orLine} />
+          {/* Full name */}
+          <Text style={[styles.fieldLabel, { color: labelCol }]}>Full name</Text>
+          <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: borderCol }]}>
+            <Ionicons name="person-outline" size={17} color={mutedCol} style={styles.inputIcon} />
+            <TextInput
+              style={[styles.textInput, { color: theme.text }]}
+              placeholder="Enter your full name"
+              placeholderTextColor={mutedCol}
+              value={fullName}
+              onChangeText={setFullName}
+              autoCapitalize="words"
+              returnKeyType="next"
+            />
           </View>
+
+          {/* Phone */}
+          <Text style={[styles.fieldLabel, { color: labelCol, marginTop: Spacing.md }]}>Phone number</Text>
+          <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: borderCol }]}>
+            <Ionicons name="call-outline" size={17} color={mutedCol} style={styles.inputIcon} />
+            <TextInput
+              style={[styles.textInput, { color: theme.text }]}
+              placeholder="+251 9XX XXX XXX"
+              placeholderTextColor={mutedCol}
+              value={phone}
+              onChangeText={setPhone}
+              keyboardType="phone-pad"
+              returnKeyType="next"
+            />
+          </View>
+          <Text style={[styles.hint, { color: mutedCol }]}>
+            Ethio Telecom (+251 9…) and Safaricom (+251 7…)
+          </Text>
+
+          {/* Email */}
+          <Text style={[styles.fieldLabel, { color: labelCol, marginTop: Spacing.md }]}>
+            Email (optional)
+          </Text>
+          <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: borderCol }]}>
+            <Ionicons name="mail-outline" size={17} color={mutedCol} style={styles.inputIcon} />
+            <TextInput
+              style={[styles.textInput, { color: theme.text }]}
+              placeholder="name@example.com"
+              placeholderTextColor={mutedCol}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              returnKeyType="next"
+            />
+          </View>
+
+          {/* Password */}
+          <Text style={[styles.fieldLabel, { color: labelCol, marginTop: Spacing.md }]}>Password</Text>
+          <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: borderCol }]}>
+            <Ionicons name="lock-closed-outline" size={17} color={mutedCol} style={styles.inputIcon} />
+            <TextInput
+              style={[styles.textInput, { color: theme.text }]}
+              placeholder="Create a strong password"
+              placeholderTextColor={mutedCol}
+              value={password}
+              onChangeText={setPassword}
+              secureTextEntry={!showPassword}
+              returnKeyType="done"
+              onSubmitEditing={submit}
+            />
+            <TouchableOpacity onPress={() => setShowPassword(v => !v)} style={styles.eyeBtn}>
+              <Ionicons
+                name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+                size={18}
+                color={mutedCol}
+              />
+            </TouchableOpacity>
+          </View>
+
+          {/* Terms checkbox */}
+          <TouchableOpacity
+            style={styles.termsRow}
+            onPress={() => setAgreedToTerms(v => !v)}
+            activeOpacity={0.7}
+          >
+            <View
+              style={[
+                styles.checkbox,
+                {
+                  borderColor: agreedToTerms ? theme.primary : borderCol,
+                  backgroundColor: agreedToTerms ? theme.primary : 'transparent',
+                },
+              ]}
+            >
+              {agreedToTerms ? (
+                <Ionicons name="checkmark" size={11} color="#fff" />
+              ) : null}
+            </View>
+            <Text style={[styles.termsText, { color: mutedCol }]}>
+              {'I have read and accept the '}
+              <Text
+                style={[styles.linkText, { color: theme.primary }]}
+                onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'terms' } })}
+              >
+                Terms of Service
+              </Text>
+              {' and '}
+              <Text
+                style={[styles.linkText, { color: theme.primary }]}
+                onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'privacy' } })}
+              >
+                Privacy Policy
+              </Text>
+              {'\nVersion 1.0, effective December 23, 2026'}
+            </Text>
+          </TouchableOpacity>
+
+          {/* Create account button */}
+          <TouchableOpacity
+            style={[
+              styles.primaryBtn,
+              { backgroundColor: loading ? theme.primary + 'AA' : theme.primary },
+            ]}
+            onPress={submit}
+            disabled={loading}
+            activeOpacity={0.88}
+          >
+            <Text style={[styles.primaryBtnText, { color: theme.isDark ? '#032216' : '#fff' }]}>
+              {loading ? 'Creating account…' : 'Create account →'}
+            </Text>
+          </TouchableOpacity>
+
+          {/* Or divider */}
+          <View style={styles.orRow}>
+            <View style={[styles.orLine, { backgroundColor: borderCol }]} />
+            <Text style={[styles.orText, { color: mutedCol }]}>or continue with</Text>
+            <View style={[styles.orLine, { backgroundColor: borderCol }]} />
+          </View>
+
+          {/* Google */}
           <GoogleAuthButton />
 
-          <Text style={styles.note}>
-            After registering you will verify your phone with a one-time code, then choose your role during onboarding.
-          </Text>
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: Spacing.md, marginTop: Spacing.md }}>
-            <TouchableOpacity onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'terms' } })}>
-              <Text style={{ fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700' }}>Terms of Service</Text>
-            </TouchableOpacity>
-            <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>·</Text>
-            <TouchableOpacity onPress={() => router.push({ pathname: '/shared/legal', params: { tab: 'privacy' } })}>
-              <Text style={{ fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700' }}>Privacy Policy</Text>
+          {/* Footer */}
+          <View style={styles.footerRow}>
+            <Text style={[styles.footerText, { color: mutedCol }]}>Already have an account?</Text>
+            <TouchableOpacity onPress={() => router.push('/(auth)/login')}>
+              <Text style={[styles.linkText, { color: theme.primary }]}> Sign in</Text>
             </TouchableOpacity>
           </View>
         </View>
+
+        <View style={{ height: 32 }} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: Colors.background },
-  container: { flexGrow: 1, justifyContent: 'center', padding: Spacing.xl },
-  header: { alignItems: 'center', marginBottom: Spacing.xl },
-  title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.text, marginTop: Spacing.sm },
-  subtitle: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 4, textAlign: 'center' },
+  flex: { flex: 1 },
+  scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingBottom: 40 },
+
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  logoText: { fontSize: FontSize.lg + 1, fontWeight: '800' },
+  topActions: { flexDirection: 'row', gap: 8 },
+  topBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.xxl,
     borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.xxl,
+    padding: Spacing.xl + 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
+  cardTitle: { fontSize: FontSize.xxl + 2, fontWeight: '800', marginBottom: 4 },
+  cardSub: { fontSize: FontSize.sm + 1, marginBottom: Spacing.lg },
+
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: Colors.dangerBg,
     borderRadius: Radius.md,
     padding: Spacing.md,
     marginBottom: Spacing.md,
   },
-  errorText: { flex: 1, fontSize: FontSize.sm, color: Colors.danger, fontWeight: '600' },
-  orRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginVertical: Spacing.md },
-  orLine: { flex: 1, height: 1, backgroundColor: Colors.border },
-  orText: { fontSize: FontSize.xs, color: Colors.textMuted, fontWeight: '700' },
-  note: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: Spacing.lg, textAlign: 'center', lineHeight: 18 },
+  errorText: { flex: 1, fontSize: FontSize.sm, fontWeight: '600' },
+
+  fieldLabel: { fontSize: FontSize.sm, fontWeight: '700', marginBottom: 6 },
+  hint: { fontSize: FontSize.xs + 1, marginTop: 4, marginBottom: 2 },
+  inputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.md,
+    height: 52,
+  },
+  inputIcon: { marginRight: 10 },
+  textInput: { flex: 1, fontSize: FontSize.md, paddingVertical: 0 },
+  eyeBtn: { padding: 4 },
+
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginTop: Spacing.lg,
+    marginBottom: Spacing.lg,
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
+  },
+  termsText: { flex: 1, fontSize: FontSize.xs + 1, lineHeight: 18 },
+  linkText: { fontSize: FontSize.sm, fontWeight: '700' },
+
+  primaryBtn: {
+    height: 52,
+    borderRadius: Radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryBtnText: { fontSize: FontSize.md, fontWeight: '800' },
+
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginVertical: Spacing.lg,
+  },
+  orLine: { flex: 1, height: 1 },
+  orText: { fontSize: FontSize.xs + 1, fontWeight: '600' },
+
+  footerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: Spacing.lg,
+  },
+  footerText: { fontSize: FontSize.sm + 1 },
 });

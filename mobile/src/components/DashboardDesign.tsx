@@ -705,7 +705,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   menuScrim: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(4, 24, 15, 0.45)',
   },
   menuSheet: {
