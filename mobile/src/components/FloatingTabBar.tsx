@@ -49,11 +49,11 @@ function formatBadgeCount(count?: number): string | null {
 // ─── Orb size constants ───────────────────────────────────────────────────────
 // The orb sits centred above the pill. Its bottom edge is flush with the pill
 // top so the halo ring overlaps the pill boundary without shifting any layout.
-const ORB_SIZE = 60;         // outer halo diameter
-const ORB_INNER = 50;        // green circle diameter inside the halo
-const ORB_LIFT = 10;         // px the orb top protrudes above the pill
-// dock paddingTop must accommodate the protruding part
-const DOCK_PADDING_TOP = ORB_LIFT + 6; // = 16
+const ORB_SIZE = 64;          // outer halo diameter
+const ORB_INNER = 54;         // green circle diameter inside the halo
+const ORB_LIFT = ORB_SIZE / 2; // top half protrudes above pill, bottom half inside
+// dock only needs to reserve the protruding top half
+const DOCK_PADDING_TOP = ORB_LIFT + 4; // = 36
 
 export function FloatingTabBar({
   state,
@@ -224,15 +224,14 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 66,
-    borderRadius: 33,
+    height: 76,
+    borderRadius: 38,
     paddingHorizontal: 4,
     borderWidth: Platform.OS === 'android' ? 0.8 : 0.6,
     shadowColor: '#052E16',
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 5 },
     elevation: 10,
-    // Must be visible so the orb (absolute child) shows above pill top
     overflow: 'visible',
   },
 
@@ -242,8 +241,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingBottom: 6,
-    // Clip nothing — orb must be allowed to overflow
+    paddingBottom: 8,
     overflow: 'visible',
   },
 
@@ -307,16 +305,17 @@ const styles = StyleSheet.create({
   // Icon area — fixed height so the label row is always at the same Y
   iconWrap: {
     width: 28,
-    height: 26,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
     marginBottom: 2,
   },
   iconSpacer: {
-    // Same height as the icon so the label doesn't jump up for active tab
+    // Active tab: orb shows the icon. Spacer keeps label at same Y as inactive.
     width: 28,
-    height: 24,
+    height: 28,
+    marginBottom: 2,
   },
   inlineBadge: {
     position: 'absolute',
