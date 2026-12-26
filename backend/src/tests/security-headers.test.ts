@@ -82,6 +82,7 @@ async function runSecurityHeaderTests() {
       buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
       mime: 'image/png',
       bytes: 4,
+      createdAt: new Date().toISOString(),
     });
     try {
       const publicMediaRes = await fetch(`http://127.0.0.1:${address.port}/api/posts/media/security_header_probe.png`);

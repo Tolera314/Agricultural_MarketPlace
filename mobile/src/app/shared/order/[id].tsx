@@ -1,6 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -15,7 +27,7 @@ import { extractList, formatAddress, getErrorMessage, unwrapResponse } from '../
 import { Button, Card, Divider, ErrorView, Input, LoadingView, ScreenHeader, StatusBadge } from '../../../components/ui';
 import { RatingModal, type RatingModalTarget } from '../../../components/RatingModal';
 import { ReportModal, type ReportModalTarget } from '../../../components/ReportModal';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
 import { DeliveryJob, DeliveryTrackingSnapshot, Order } from '../../../types';
 import { LiveTrackingMap } from '../../../components/map/LiveTrackingMap';
 
@@ -53,6 +65,7 @@ export default function OrderDetailScreen() {
   const { id, tracking } = useLocalSearchParams<{ id: string; tracking?: string }>();
   const router = useRouter();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
@@ -175,6 +188,8 @@ export default function OrderDetailScreen() {
   if (error || !order) return <ErrorView message={error || 'Order not found.'} onRetry={reload} />;
 
   const items = order.items || order.orderItems || [];
+  const childOrders = Array.isArray(order.childOrders) ? order.childOrders : [];
+  const isMultiFarmer = Boolean(order.isParentOrder) && childOrders.length > 0;
   const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
 
   const upperStatus = String(order.status).toUpperCase();
@@ -197,53 +212,32 @@ export default function OrderDetailScreen() {
     }
   };
 
-  // Auto-open rating prompt when a buyer's order is freshly delivered and not yet rated
-  useEffect(() => {
-    if (!order || !isBuyer || hasRated || ratingTarget) return;
-    const isDelivered =
-      order.status === 'DELIVERED' || order.status === 'COMPLETED' ||
-      order.status === 'PARTIALLY_DELIVERED';
-    if (!isDelivered) return;
-    void (async () => {
-      try {
-        const res = await socialApi.getOrderRatingEligibility(order.id);
-        const elig = unwrapResponse<{
-          farmer?: {
-            targetUserId: string;
-            name?: string;
-            canRate: boolean;
-            listingId?: string | null;
-            existingRating?: { id: string; rating: number; comment?: string | null } | null;
-          } | null;
-        }>(res);
-        if (elig?.farmer?.canRate && !elig.farmer.existingRating) {
-          setRatingTarget({
-            orderId: order.id,
-            targetUserId: elig.farmer.targetUserId,
-            targetRole: 'FARMER',
-            targetName: elig.farmer.name || order.farmerName || 'Farmer',
-            listingId: elig.farmer.listingId ?? null,
-            existingRating: null,
-          });
-        }
-      } catch {
-        // non-critical — silently skip
-      }
-    })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order?.id, order?.status]);
-
   return (
-    <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 40,
+        },
+      ]}
+    >
       <ScreenHeader
         title={order.orderNumber || `Order ${String(order.id).slice(0, 8)}`}
-        subtitle={order.createdAt ? new Date(order.createdAt).toLocaleString() : undefined}
+        subtitle={
+          isMultiFarmer
+            ? `${childOrders.length} Farms (Split Fulfillment)${order.createdAt ? ` · ${new Date(order.createdAt).toLocaleString()}` : ''}`
+            : order.createdAt
+            ? new Date(order.createdAt).toLocaleString()
+            : undefined
+        }
         right={<StatusBadge status={order.status} />}
       />
 
       {!CANCELLED && (
         <Card style={styles.timelineCard}>
-          <Text style={styles.sectionTitle}>Order Progress</Text>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Order Progress</Text>
           <Divider />
           {STEPS.map((s, i) => {
             const done = currentIdx >= i;
@@ -251,12 +245,38 @@ export default function OrderDetailScreen() {
             return (
               <View key={s} style={styles.stepRow}>
                 <View style={styles.stepLeft}>
-                  <View style={[styles.stepDot, done && styles.stepDotDone, isCurrent && styles.stepDotCurrent]}>
+                  <View
+                    style={[
+                      styles.stepDot,
+                      { backgroundColor: theme.border },
+                      done && { backgroundColor: theme.success },
+                      isCurrent && {
+                        backgroundColor: theme.primary,
+                        borderWidth: 3,
+                        borderColor: theme.primaryTint,
+                      },
+                    ]}
+                  >
                     {done ? <Ionicons name="checkmark" size={12} color="#fff" /> : null}
                   </View>
-                  {i < STEPS.length - 1 ? <View style={[styles.stepLine, done && styles.stepLineDone]} /> : null}
+                  {i < STEPS.length - 1 ? (
+                    <View
+                      style={[
+                        styles.stepLine,
+                        { backgroundColor: theme.border },
+                        done && { backgroundColor: theme.success },
+                      ]}
+                    />
+                  ) : null}
                 </View>
-                <Text style={[styles.stepLabel, done && styles.stepLabelDone, isCurrent && styles.stepLabelCurrent]}>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    { color: theme.textMuted },
+                    done && { color: theme.textSecondary, fontWeight: '600' },
+                    isCurrent && { color: theme.primary, fontWeight: '800' },
+                  ]}
+                >
                   {STEP_LABELS[s]}
                 </Text>
               </View>
@@ -267,15 +287,115 @@ export default function OrderDetailScreen() {
       {CANCELLED && (
         <Card style={{ marginBottom: Spacing.md }}>
           <View style={styles.cancelledRow}>
-            <Ionicons name="close-circle" size={20} color={Colors.danger} />
-            <Text style={styles.cancelledText}>
+            <Ionicons name="close-circle" size={20} color={theme.danger} />
+            <Text style={[styles.cancelledText, { color: theme.danger }]}>
               This order was {String(order.status).toLowerCase().replace(/_/g, ' ')}.
             </Text>
           </View>
         </Card>
       )}
 
-      {(track || order.deliveryJobId) && !CANCELLED ? (
+      {isMultiFarmer ? (
+        <View style={{ marginBottom: Spacing.md, gap: Spacing.sm }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Per-Farm Shipments ({childOrders.length})
+          </Text>
+          {childOrders.map((child, idx) => {
+            const childItems = child.items || child.orderItems || [];
+            const childTotal = child.totalAmount ?? child.subtotal ?? 0;
+            const childCanCancel = ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(
+              String(child.status).toUpperCase()
+            );
+            return (
+              <Card key={child.id} style={{ gap: Spacing.xs }}>
+                <View style={styles.trackHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.itemName, { color: theme.text }]}>
+                      Shipment {idx + 1}: {child.farmerName || 'Partner Farm'}
+                    </Text>
+                    <Text style={[styles.itemMeta, { color: theme.textMuted }]}>
+                      {child.orderNumber || `#AGRI-${String(child.id).slice(-6).toUpperCase()}`} · ETB {Number(childTotal).toLocaleString()}
+                    </Text>
+                  </View>
+                  <StatusBadge status={child.status} />
+                </View>
+                <Divider />
+                {childItems.map((it, itemIdx) => (
+                  <View key={it.id || `citem-${itemIdx}`} style={styles.itemRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.itemName, { color: theme.text }]}>
+                        {it.productName || it.name || 'Item'}
+                      </Text>
+                      <Text style={[styles.itemMeta, { color: theme.textMuted }]}>
+                        ×{it.quantity ?? 1}{it.unit ? ` ${it.unit}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={[styles.itemPrice, { color: theme.primary }]}>
+                      ETB {Number(it.subtotal ?? 0).toLocaleString()}
+                    </Text>
+                  </View>
+                ))}
+                {isBuyer && child.deliveryOtp && child.status !== 'DELIVERED' && child.status !== 'CANCELLED' ? (
+                  <View
+                    style={{
+                      padding: Spacing.sm,
+                      borderRadius: Radius.md,
+                      backgroundColor: theme.primaryTint,
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: theme.text }}>
+                      Delivery PIN
+                    </Text>
+                    <Text style={{ fontSize: FontSize.md, fontWeight: '900', letterSpacing: 3, color: theme.primary }}>
+                      {child.deliveryOtp}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={{ flexDirection: 'row', gap: Spacing.xs, marginTop: Spacing.xs, flexWrap: 'wrap' }}>
+                  <Button
+                    title="Manage / Track Shipment"
+                    variant="outline"
+                    onPress={() =>
+                      router.push({ pathname: '/shared/order/[id]', params: { id: child.id, tracking: '1' } })
+                    }
+                    style={{ flex: 1 }}
+                  />
+                  {isBuyer && childCanCancel ? (
+                    <Button
+                      title="Cancel Farm"
+                      variant="danger"
+                      loading={busy}
+                      onPress={() => {
+                        Alert.alert(
+                          'Cancel farm shipment?',
+                          `Cancel ${child.farmerName || 'this farm'} portion (${child.orderNumber || ''})?`,
+                          [
+                            { text: 'Keep', style: 'cancel' },
+                            {
+                              text: 'Cancel Shipment',
+                              style: 'destructive',
+                              onPress: () =>
+                                void act(
+                                  () => buyerApi.cancelOrder(child.id, 'Cancelled farm shipment from order detail'),
+                                  'Farm shipment cancelled.'
+                                ),
+                            },
+                          ]
+                        );
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </Card>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {(track || order.deliveryJobId) && !CANCELLED && !isMultiFarmer ? (
         <LiveTrackingMap
           deliveryId={order.deliveryJobId ?? track?.deliveryId}
           orderId={order.id}
@@ -286,7 +406,7 @@ export default function OrderDetailScreen() {
       {isBuyer && shipment ? (
         <Card style={{ marginBottom: Spacing.md }}>
           <View style={styles.trackHeader}>
-            <Text style={styles.sectionTitle}>Inter-City Freight Waybill</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Inter-City Freight Waybill</Text>
             <StatusBadge status={shipment.status || order.status} />
           </View>
           <Divider />
@@ -311,9 +431,9 @@ export default function OrderDetailScreen() {
           ) : null}
           {Array.isArray(shipment.pickups) && shipment.pickups.length > 0 ? (
             <View style={{ marginTop: Spacing.xs }}>
-              <Text style={styles.infoLabel}>Pickup Stops ({shipment.pickups.length})</Text>
+              <Text style={[styles.infoLabel, { color: theme.textMuted }]}>Pickup Stops ({shipment.pickups.length})</Text>
               {shipment.pickups.map((stop, idx) => (
-                <Text key={stop.id || idx} style={{ fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 }}>
+                <Text key={stop.id || idx} style={{ fontSize: FontSize.xs, color: theme.textSecondary, marginTop: 2 }}>
                   #{stop.pickupSequence || idx + 1} · {stop.pickupAddress} ({String(stop.status).replace(/_/g, ' ')})
                 </Text>
               ))}
@@ -321,9 +441,9 @@ export default function OrderDetailScreen() {
           ) : null}
           {Array.isArray(shipment.events) && shipment.events.length > 0 ? (
             <View style={{ marginTop: Spacing.sm }}>
-              <Text style={styles.infoLabel}>Shipment Events</Text>
+              <Text style={[styles.infoLabel, { color: theme.textMuted }]}>Shipment Events</Text>
               {shipment.events.slice(0, 5).map((ev, eIdx) => (
-                <Text key={ev.id || eIdx} style={{ fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 }}>
+                <Text key={ev.id || eIdx} style={{ fontSize: FontSize.xs, color: theme.textSecondary, marginTop: 2 }}>
                   • {ev.status.replace(/_/g, ' ')}
                   {ev.notes ? ` — ${ev.notes}` : ''}
                 </Text>
@@ -331,20 +451,20 @@ export default function OrderDetailScreen() {
             </View>
           ) : null}
           {Array.isArray(shipment.incidents) && shipment.incidents.length > 0 ? (
-            <View style={{ marginTop: Spacing.sm, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: Colors.dangerBg }}>
-              <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.danger }}>
+            <View style={{ marginTop: Spacing.sm, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: theme.dangerBg }}>
+              <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: theme.danger }}>
                 Reported Incidents ({shipment.incidents.length})
               </Text>
               {shipment.incidents.map((inc, iIdx) => (
-                <Text key={inc.id || iIdx} style={{ fontSize: FontSize.xs, color: Colors.danger, marginTop: 2 }}>
+                <Text key={inc.id || iIdx} style={{ fontSize: FontSize.xs, color: theme.danger, marginTop: 2 }}>
                   • {inc.title || inc.incidentType || 'Incident'}: {inc.description || ''}
                 </Text>
               ))}
             </View>
           ) : null}
           {shipment.confirmation ? (
-            <View style={{ marginTop: Spacing.sm, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: Colors.primaryLight }}>
-              <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.primary }}>
+            <View style={{ marginTop: Spacing.sm, padding: Spacing.sm, borderRadius: Radius.md, backgroundColor: theme.primaryTint }}>
+              <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: theme.primary }}>
                 Verified Scale Net: {shipment.confirmation.receivedQuantityKg ?? 0} kg
                 {(shipment.confirmation.shortageQuantityKg ?? 0) > 0
                   ? ` (Shortage: ${shipment.confirmation.shortageQuantityKg} kg)`
@@ -355,14 +475,14 @@ export default function OrderDetailScreen() {
         </Card>
       ) : null}
 
-      {isBuyer && (order.deliveryOtp || shipment?.deliveryOtp) && !CANCELLED && upperStatus !== 'DELIVERED' ? (
-        <Card style={{ marginBottom: Spacing.md, borderColor: Colors.primary }}>
-          <Text style={styles.sectionTitle}>Delivery Release PIN</Text>
+      {isBuyer && !isMultiFarmer && (order.deliveryOtp || shipment?.deliveryOtp) && !CANCELLED && upperStatus !== 'DELIVERED' ? (
+        <Card style={{ marginBottom: Spacing.md, borderColor: theme.primary }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Delivery Release PIN</Text>
           <Divider />
-          <Text style={{ fontSize: 28, fontWeight: '900', letterSpacing: 6, color: Colors.primary, textAlign: 'center', marginVertical: 4 }}>
+          <Text style={{ fontSize: 28, fontWeight: '900', letterSpacing: 6, color: theme.primary, textAlign: 'center', marginVertical: 4 }}>
             {order.deliveryOtp || shipment?.deliveryOtp}
           </Text>
-          <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center' }}>
+          <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary, textAlign: 'center' }}>
             Share this PIN with your verified driver only after inspecting your produce at drop-off.
           </Text>
         </Card>
@@ -403,16 +523,16 @@ export default function OrderDetailScreen() {
       ) : null}
 
       <Card style={{ marginBottom: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Items</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Items</Text>
         <Divider />
         {items.length > 0 ? (
           items.map((it, i) => (
             <View key={it.id || `item-${i}`} style={styles.itemRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.itemName}>{it.productName || it.name || 'Item'}</Text>
-                <Text style={styles.itemMeta}>×{it.quantity ?? 1}{it.unit ? ` ${it.unit}` : ''}</Text>
+                <Text style={[styles.itemName, { color: theme.text }]}>{it.productName || it.name || 'Item'}</Text>
+                <Text style={[styles.itemMeta, { color: theme.textMuted }]}>×{it.quantity ?? 1}{it.unit ? ` ${it.unit}` : ''}</Text>
               </View>
-              <Text style={styles.itemPrice}>
+              <Text style={[styles.itemPrice, { color: theme.primary }]}>
                 ETB {Number(it.totalPrice ?? it.subtotal ?? (it.unitPrice ?? it.agreedUnitPrice ?? it.pricePerUnit ?? 0) * (it.quantity ?? 1)).toLocaleString()}
               </Text>
             </View>
@@ -420,26 +540,28 @@ export default function OrderDetailScreen() {
         ) : order.productName ? (
           <View style={styles.itemRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.itemName}>{order.productName}</Text>
-              <Text style={styles.itemMeta}>×{order.quantity ?? 1}{order.unit ? ` ${order.unit}` : ''}</Text>
+              <Text style={[styles.itemName, { color: theme.text }]}>{order.productName}</Text>
+              <Text style={[styles.itemMeta, { color: theme.textMuted }]}>×{order.quantity ?? 1}{order.unit ? ` ${order.unit}` : ''}</Text>
             </View>
-            <Text style={styles.itemPrice}>ETB {Number(total).toLocaleString()}</Text>
+            <Text style={[styles.itemPrice, { color: theme.primary }]}>ETB {Number(total).toLocaleString()}</Text>
           </View>
         ) : (
-          <Text style={styles.muted}>{order.itemsCount ?? 0} item(s)</Text>
+          <Text style={[styles.muted, { color: theme.textMuted }]}>{order.itemsCount ?? 0} item(s)</Text>
         )}
         <Divider />
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalValue}>ETB {Number(total).toLocaleString()}</Text>
+          <Text style={[styles.totalLabel, { color: theme.text }]}>Total</Text>
+          <Text style={[styles.totalValue, { color: theme.primary }]}>ETB {Number(total).toLocaleString()}</Text>
         </View>
         {order.deliveryFee != null ? (
-          <Text style={styles.itemMeta}>Delivery fee: ETB {Number(order.deliveryFee).toLocaleString()}</Text>
+          <Text style={[styles.itemMeta, { color: theme.textMuted }]}>
+            Delivery fee: ETB {Number(order.deliveryFee).toLocaleString()}
+          </Text>
         ) : null}
       </Card>
 
       <Card style={{ marginBottom: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Details</Text>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>Details</Text>
         <Divider />
         {order.buyerName ? <Info label="Buyer" value={order.buyerName} /> : null}
         {order.buyerPhone ? <Info label="Buyer phone" value={order.buyerPhone} /> : null}
@@ -472,7 +594,7 @@ export default function OrderDetailScreen() {
         {order.paymentMethod ? <Info label="Payment" value={order.paymentMethod.replace(/_/g, ' ')} /> : null}
         {order.paymentStatus ? (
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Payment status</Text>
+            <Text style={[styles.infoLabel, { color: theme.textMuted }]}>Payment status</Text>
             <StatusBadge status={order.paymentStatus} />
           </View>
         ) : null}
@@ -481,7 +603,7 @@ export default function OrderDetailScreen() {
 
       {isBuyer && ['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'APPROVED', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(upperStatus) && (
         <Button
-          title="Cancel Order"
+          title={isMultiFarmer ? 'Cancel Entire Order' : 'Cancel Order'}
           variant="danger"
           loading={busy}
           onPress={() => {
@@ -655,152 +777,167 @@ export default function OrderDetailScreen() {
       <View style={{ height: 40 }} />
 
       <Modal visible={verifyOpen} animationType="slide" onRequestClose={() => setVerifyOpen(false)}>
-        <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View style={styles.trackHeader}>
-            <Text style={styles.sectionTitle}>Verify Cargo &amp; Scale Weight</Text>
-            <TouchableOpacity onPress={() => setVerifyOpen(false)}>
-              <Ionicons name="close" size={22} color={Colors.text} />
-            </TouchableOpacity>
-          </View>
-          <Divider />
-          <Input
-            label="Measured Net Weight Received (kg) *"
-            value={receivedKg}
-            onChangeText={setReceivedKg}
-            keyboardType="decimal-pad"
-            placeholder="0"
-          />
-          <Text style={[styles.infoLabel, { marginBottom: Spacing.xs }]}>Cargo Condition</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: Spacing.md }}>
-            {CARGO_CONDITIONS.map((cond) => {
-              const active = cargoCondition === cond.id;
-              return (
-                <TouchableOpacity
-                  key={cond.id}
-                  onPress={() => setCargoCondition(cond.id)}
-                  style={{
-                    paddingHorizontal: Spacing.md,
-                    paddingVertical: 7,
-                    borderRadius: Radius.full,
-                    borderWidth: 1,
-                    borderColor: active ? Colors.primary : Colors.border,
-                    backgroundColor: active ? Colors.primaryLight : Colors.surface,
-                  }}
-                >
-                  <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? Colors.primary : Colors.textSecondary }}>
-                    {cond.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-            <Text style={styles.infoLabel}>6-Digit Release OTP *</Text>
-            <TouchableOpacity
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: theme.background }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            style={[styles.screen, { backgroundColor: theme.background }]}
+            contentContainerStyle={[
+              styles.content,
+              { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 40 },
+            ]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.trackHeader}>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Verify Cargo &amp; Scale Weight</Text>
+              <TouchableOpacity onPress={() => setVerifyOpen(false)}>
+                <Ionicons name="close" size={22} color={theme.text} />
+              </TouchableOpacity>
+            </View>
+            <Divider />
+            <Input
+              label="Measured Net Weight Received (kg) *"
+              value={receivedKg}
+              onChangeText={setReceivedKg}
+              keyboardType="decimal-pad"
+              placeholder="0"
+            />
+            <Text style={[styles.infoLabel, { color: theme.textMuted, marginBottom: Spacing.xs }]}>Cargo Condition</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: Spacing.md }}>
+              {CARGO_CONDITIONS.map((cond) => {
+                const active = cargoCondition === cond.id;
+                return (
+                  <TouchableOpacity
+                    key={cond.id}
+                    onPress={() => setCargoCondition(cond.id)}
+                    style={{
+                      paddingHorizontal: Spacing.md,
+                      paddingVertical: 7,
+                      borderRadius: Radius.full,
+                      borderWidth: 1,
+                      borderColor: active ? theme.primary : theme.border,
+                      backgroundColor: active ? theme.primaryTint : theme.surface,
+                    }}
+                  >
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? theme.primary : theme.textSecondary }}>
+                      {cond.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+              <Text style={[styles.infoLabel, { color: theme.textMuted }]}>6-Digit Release OTP *</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  void (async () => {
+                    try {
+                      const res = await logisticsApi.regenerateOtp(order.id);
+                      const fresh = unwrapResponse<{ deliveryOtp?: string }>(res)?.deliveryOtp;
+                      if (fresh) {
+                        setVerifyOtp(fresh);
+                        Alert.alert('OTP Refreshed', `Fresh delivery PIN: ${fresh}`);
+                        reload();
+                      }
+                    } catch (e: unknown) {
+                      Alert.alert('Refresh failed', getErrorMessage(e, 'Could not refresh OTP.'));
+                    }
+                  })();
+                }}
+              >
+                <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: theme.primary }}>
+                  Refresh Expired/Locked OTP
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <Input
+              value={verifyOtp}
+              onChangeText={setVerifyOtp}
+              keyboardType="number-pad"
+              maxLength={6}
+              placeholder="6-digit OTP"
+            />
+            <Button
+              title={uploadingProof ? 'Uploading Photo…' : photoProofUrl ? 'Scale Photo Attached ✓' : 'Upload Scale Photo (Optional)'}
+              variant="outline"
+              loading={uploadingProof}
+              style={{ marginBottom: Spacing.md }}
               onPress={() => {
                 void (async () => {
+                  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                  if (!perm.granted) return;
+                  const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+                  if (picked.canceled || !picked.assets[0]) return;
+                  setUploadingProof(true);
                   try {
-                    const res = await logisticsApi.regenerateOtp(order.id);
-                    const fresh = unwrapResponse<{ deliveryOtp?: string }>(res)?.deliveryOtp;
-                    if (fresh) {
-                      setVerifyOtp(fresh);
-                      Alert.alert('OTP Refreshed', `Fresh delivery PIN: ${fresh}`);
-                      reload();
-                    }
+                    const asset = picked.assets[0];
+                    const upRes = await logisticsApi.uploadMedia({
+                      uri: asset.uri,
+                      name: asset.fileName || `scale-${Date.now()}.jpg`,
+                      type: asset.mimeType || 'image/jpeg',
+                    });
+                    const uploaded = unwrapResponse<{ secureUrl?: string }>(upRes);
+                    if (uploaded?.secureUrl) setPhotoProofUrl(uploaded.secureUrl);
                   } catch (e: unknown) {
-                    Alert.alert('Refresh failed', getErrorMessage(e, 'Could not refresh OTP.'));
+                    Alert.alert('Upload failed', getErrorMessage(e, 'Could not upload evidence photo.'));
+                  } finally {
+                    setUploadingProof(false);
                   }
                 })();
               }}
-            >
-              <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary }}>
-                Refresh Expired/Locked OTP
+            />
+            <Input
+              label="Inspector Notes (Optional)"
+              value={verifyNotes}
+              onChangeText={setVerifyNotes}
+              multiline
+              placeholder="Scale reading or condition notes…"
+            />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.lg }}>
+              <Text style={{ flex: 1, fontSize: FontSize.xs, color: theme.danger, fontWeight: '700', paddingRight: Spacing.sm }}>
+                Flag Cargo Dispute (hold payout for admin review)
               </Text>
-            </TouchableOpacity>
-          </View>
-          <Input
-            value={verifyOtp}
-            onChangeText={setVerifyOtp}
-            keyboardType="number-pad"
-            maxLength={6}
-            placeholder="6-digit OTP"
-          />
-          <Button
-            title={uploadingProof ? 'Uploading Photo…' : photoProofUrl ? 'Scale Photo Attached ✓' : 'Upload Scale Photo (Optional)'}
-            variant="outline"
-            loading={uploadingProof}
-            style={{ marginBottom: Spacing.md }}
-            onPress={() => {
-              void (async () => {
-                const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-                if (!perm.granted) return;
-                const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-                if (picked.canceled || !picked.assets[0]) return;
-                setUploadingProof(true);
-                try {
-                  const asset = picked.assets[0];
-                  const upRes = await logisticsApi.uploadMedia({
-                    uri: asset.uri,
-                    name: asset.fileName || `scale-${Date.now()}.jpg`,
-                    type: asset.mimeType || 'image/jpeg',
-                  });
-                  const uploaded = unwrapResponse<{ secureUrl?: string }>(upRes);
-                  if (uploaded?.secureUrl) setPhotoProofUrl(uploaded.secureUrl);
-                } catch (e: unknown) {
-                  Alert.alert('Upload failed', getErrorMessage(e, 'Could not upload evidence photo.'));
-                } finally {
-                  setUploadingProof(false);
+              <Switch value={raiseDispute} onValueChange={setRaiseDispute} />
+            </View>
+            <Button
+              title="Submit Delivery Verification"
+              loading={busy}
+              onPress={() => {
+                const kg = Number(receivedKg);
+                if (!Number.isFinite(kg) || kg < 0) {
+                  Alert.alert('Invalid weight', 'Enter a non-negative scale weight.');
+                  return;
                 }
-              })();
-            }}
-          />
-          <Input
-            label="Inspector Notes (Optional)"
-            value={verifyNotes}
-            onChangeText={setVerifyNotes}
-            multiline
-            placeholder="Scale reading or condition notes…"
-          />
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.lg }}>
-            <Text style={{ flex: 1, fontSize: FontSize.xs, color: Colors.danger, fontWeight: '700', paddingRight: Spacing.sm }}>
-              Flag Cargo Dispute (hold payout for admin review)
-            </Text>
-            <Switch value={raiseDispute} onValueChange={setRaiseDispute} />
-          </View>
-          <Button
-            title="Submit Delivery Verification"
-            loading={busy}
-            onPress={() => {
-              const kg = Number(receivedKg);
-              if (!Number.isFinite(kg) || kg < 0) {
-                Alert.alert('Invalid weight', 'Enter a non-negative scale weight.');
-                return;
-              }
-              if (!verifyOtp.trim() || !shipment?.shipmentOrderId) {
-                Alert.alert('Missing OTP', 'Enter your 6-digit release PIN.');
-                return;
-              }
-              void act(async () => {
-                await logisticsApi.verifyDelivery({
-                  shipmentOrderId: shipment.shipmentOrderId!,
-                  otpCode: verifyOtp.trim(),
-                  receivedQuantityKg: kg,
-                  cargoCondition,
-                  buyerNotes: verifyNotes.trim() || undefined,
-                  photoEvidenceUrl: photoProofUrl || undefined,
-                  raiseDispute: raiseDispute || undefined,
-                });
-                setVerifyOpen(false);
-              }, 'Delivery verification submitted.');
-            }}
-          />
-        </ScrollView>
+                if (!verifyOtp.trim() || !shipment?.shipmentOrderId) {
+                  Alert.alert('Missing OTP', 'Enter your 6-digit release PIN.');
+                  return;
+                }
+                void act(async () => {
+                  await logisticsApi.verifyDelivery({
+                    shipmentOrderId: shipment.shipmentOrderId!,
+                    otpCode: verifyOtp.trim(),
+                    receivedQuantityKg: kg,
+                    cargoCondition,
+                    buyerNotes: verifyNotes.trim() || undefined,
+                    photoEvidenceUrl: photoProofUrl || undefined,
+                    raiseDispute: raiseDispute || undefined,
+                  });
+                  setVerifyOpen(false);
+                }, 'Delivery verification submitted.');
+              }}
+            />
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={incidentOpen} transparent animationType="fade" onRequestClose={() => setIncidentOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.lg }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.lg }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <Card style={{ gap: Spacing.sm }}>
-            <Text style={styles.sectionTitle}>Report Transit Incident</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Report Transit Incident</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs }}>
               {INCIDENT_TYPES.map((t) => {
                 const active = incidentType === t.id;
@@ -813,11 +950,11 @@ export default function OrderDetailScreen() {
                       paddingVertical: 6,
                       borderRadius: Radius.full,
                       borderWidth: 1,
-                      borderColor: active ? Colors.primary : Colors.border,
-                      backgroundColor: active ? Colors.primaryLight : Colors.surfaceAlt,
+                      borderColor: active ? theme.primary : theme.border,
+                      backgroundColor: active ? theme.primaryTint : theme.surfaceAlt,
                     }}
                   >
-                    <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? Colors.primary : Colors.textSecondary }}>
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? theme.primary : theme.textSecondary }}>
                       {t.label}
                     </Text>
                   </TouchableOpacity>
@@ -851,14 +988,17 @@ export default function OrderDetailScreen() {
               />
             </View>
           </Card>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={cancelOpen} transparent animationType="fade" onRequestClose={() => setCancelOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.lg }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', padding: Spacing.lg }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <Card style={{ gap: Spacing.sm }}>
-            <Text style={styles.sectionTitle}>Cancel Order</Text>
-            <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary }}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Cancel Order</Text>
+            <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary }}>
               Reserved stock will be released immediately back to the farmer.
             </Text>
             <Input
@@ -883,7 +1023,7 @@ export default function OrderDetailScreen() {
               />
             </View>
           </Card>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <RatingModal
@@ -910,45 +1050,43 @@ export default function OrderDetailScreen() {
 }
 
 function Info({ label, value }: { label: string; value: string }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value}</Text>
+      <Text style={[styles.infoLabel, { color: theme.textMuted }]}>{label}</Text>
+      <Text style={[styles.infoValue, { color: theme.text }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg },
-  trackCard: { borderColor: Colors.info, marginBottom: Spacing.md },
   trackHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800' },
   itemRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: Spacing.sm },
-  itemName: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
-  itemMeta: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 2 },
-  itemPrice: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary },
+  itemName: { fontSize: FontSize.sm, fontWeight: '700' },
+  itemMeta: { fontSize: FontSize.xs, marginTop: 2 },
+  itemPrice: { fontSize: FontSize.sm, fontWeight: '700' },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: Spacing.sm },
-  totalLabel: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  totalValue: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.primary },
+  totalLabel: { fontSize: FontSize.md, fontWeight: '800' },
+  totalValue: { fontSize: FontSize.lg, fontWeight: '800' },
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, gap: Spacing.md },
-  infoLabel: { fontSize: FontSize.xs, color: Colors.textMuted },
-  infoValue: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, flex: 1, textAlign: 'right' },
-  muted: { fontSize: FontSize.sm, color: Colors.textMuted },
+  infoLabel: { fontSize: FontSize.xs },
+  infoValue: { fontSize: FontSize.sm, fontWeight: '600', flex: 1, textAlign: 'right' },
+  muted: { fontSize: FontSize.sm },
   timelineCard: { marginBottom: Spacing.md },
   stepRow: { flexDirection: 'row', alignItems: 'flex-start', minHeight: 30 },
   stepLeft: { width: 22, alignItems: 'center' },
   stepDot: {
-    width: 20, height: 20, borderRadius: 10, backgroundColor: Colors.border,
-    alignItems: 'center', justifyContent: 'center',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  stepDotDone: { backgroundColor: Colors.success },
-  stepDotCurrent: { backgroundColor: Colors.primary, borderWidth: 3, borderColor: Colors.primaryLight },
-  stepLine: { width: 2, flex: 1, backgroundColor: Colors.border, minHeight: 12 },
-  stepLineDone: { backgroundColor: Colors.success },
-  stepLabel: { fontSize: FontSize.sm, color: Colors.textMuted, marginLeft: Spacing.sm, paddingTop: 1 },
-  stepLabelDone: { color: Colors.textSecondary, fontWeight: '600' },
-  stepLabelCurrent: { color: Colors.primary, fontWeight: '800' },
+  stepLine: { width: 2, flex: 1, minHeight: 12 },
+  stepLabel: { fontSize: FontSize.sm, marginLeft: Spacing.sm, paddingTop: 1 },
   cancelledRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
-  cancelledText: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.danger },
+  cancelledText: { fontSize: FontSize.sm, fontWeight: '700' },
 });

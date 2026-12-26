@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
@@ -26,6 +27,7 @@ const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
 
 export default function FarmerSettingsScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { mode, setThemeMode } = useTheme();
   const router = useRouter();
   const { user } = useAuth();
@@ -84,9 +86,20 @@ export default function FarmerSettingsScreen() {
   };
 
   return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 80,
+        },
+      ]}
+      keyboardShouldPersistTaps="handled"
     >
       <ScreenHeader
         title="Farmer Settings"
@@ -172,6 +185,7 @@ export default function FarmerSettingsScreen() {
 
       <View style={{ height: 100 }} />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

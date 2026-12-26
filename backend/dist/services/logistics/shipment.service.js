@@ -7,6 +7,8 @@ import { getActiveLogisticsPolicy, haversineDistanceKm, resolveCityByCoordinates
 import { sanitizeActorId } from '../../middleware/requireAuth.js';
 import { locationService } from '../location.service.js';
 import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../../socket.js';
+import { syncParentOrderStatus } from '../order-hierarchy.service.js';
+import { FinancialLedgerService } from '../financial-ledger.service.js';
 /** Valid state transitions enforced by the shipment finite state machine */
 const VALID_SHIPMENT_TRANSITIONS = {
     REQUESTED: ['QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED', 'CANCELLED'],
@@ -529,6 +531,9 @@ export const shipmentService = {
                     where: { id: { in: orderIds }, status: { in: ['CONFIRMED', 'PREPARING'] } },
                     data: { status: 'READY_FOR_PICKUP' },
                 });
+                for (const oid of orderIds) {
+                    await syncParentOrderStatus(tx, oid);
+                }
             }
             await tx.shipmentEvent.create({
                 data: {
@@ -604,6 +609,9 @@ export const shipmentService = {
                         where: { id: { in: orderIds } },
                         data: { status: 'IN_TRANSIT' },
                     });
+                    for (const oid of orderIds) {
+                        await syncParentOrderStatus(tx, oid);
+                    }
                 }
                 if (shipment.assignedWorkerId && data.latitude !== undefined && data.longitude !== undefined) {
                     await tx.deliveryWorkerProfile.updateMany({
@@ -780,6 +788,7 @@ export const shipmentService = {
                     deliveryOtpAttempts: 0,
                 },
             });
+            await syncParentOrderStatus(tx, shipmentOrder.orderId);
             await tx.transportSettlement.updateMany({
                 where: { shipmentId: shipmentOrder.shipmentId, orderId: shipmentOrder.orderId },
                 data: {
@@ -1013,8 +1022,17 @@ export const shipmentService = {
             }
             const isRefundDecision = data.decision === 'FULL_REFUND' || data.decision === 'PARTIAL_REFUND';
             if (isRefundDecision && refundAmt > 0) {
-                const linkedPayment = await tx.payment.findUnique({ where: { orderId: dispute.orderId } });
-                if (linkedPayment && linkedPayment.status !== 'REFUNDED') {
+                const targetOrder = await tx.order.findUnique({
+                    where: { id: dispute.orderId },
+                    include: {
+                        items: { include: { listing: { select: { farmerId: true } } } },
+                        payment: true,
+                        parentOrder: { include: { payment: true } },
+                        childOrders: { include: { items: { include: { listing: { select: { farmerId: true } } } } } },
+                    },
+                });
+                const linkedPayment = targetOrder?.payment || targetOrder?.parentOrder?.payment;
+                if (linkedPayment && linkedPayment.status !== 'REFUNDED' && targetOrder) {
                     const totalPaid = Number(linkedPayment.amount || 0);
                     const cumulativeRefund = Math.min(totalPaid, Number(linkedPayment.refundAmount || 0) + refundAmt);
                     const nextPayStatus = data.decision === 'FULL_REFUND' || cumulativeRefund + 0.001 >= totalPaid
@@ -1036,6 +1054,39 @@ export const shipmentService = {
                             status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
                         },
                     });
+                    const scopedItems = targetOrder.isParentOrder && targetOrder.childOrders.length > 0
+                        ? targetOrder.childOrders.flatMap((c) => c.items)
+                        : targetOrder.items;
+                    const priorScopeRefundChunks = targetOrder.parentOrderId
+                        ? await tx.financialLedgerEntry.findMany({
+                            where: {
+                                orderId: targetOrder.id,
+                                paymentId: linkedPayment.id,
+                                entryType: { in: ['PARTIAL_REFUND_DEBIT', 'FULL_REFUND_DEBIT'] },
+                            },
+                            select: { metadata: true },
+                        })
+                        : [];
+                    const priorScopeChunkSum = priorScopeRefundChunks.reduce((sum, row) => sum + Number(row.metadata?.refundChunkAmount || 0), 0);
+                    await FinancialLedgerService.recordRefundDebitsInTx(tx, {
+                        paymentId: linkedPayment.id,
+                        paymentAmount: targetOrder.parentOrderId ? Number(targetOrder.totalAmount) : totalPaid,
+                        cumulativeRefundAmount: targetOrder.parentOrderId
+                            ? Math.min(Number(targetOrder.totalAmount), priorScopeChunkSum + refundAmt)
+                            : cumulativeRefund,
+                        refundChunkAmount: refundAmt,
+                        isFullRefund: data.decision === 'FULL_REFUND',
+                        orderIdsForCreditedCheck: targetOrder.isParentOrder && targetOrder.childOrders.length > 0
+                            ? targetOrder.childOrders.map((c) => c.id)
+                            : [targetOrder.id],
+                        farmerShares: scopedItems.map((it) => ({
+                            farmerId: it.listing.farmerId,
+                            subtotal: Number(it.subtotal || Number(it.agreedUnitPrice) * Number(it.quantity)),
+                        })),
+                        targetOrderIdForEntry: targetOrder.id,
+                        reason: data.resolutionNotes,
+                    });
+                    await syncParentOrderStatus(tx, dispute.orderId);
                 }
                 else {
                     await tx.order.update({
@@ -1044,6 +1095,7 @@ export const shipmentService = {
                             status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
                         },
                     });
+                    await syncParentOrderStatus(tx, dispute.orderId);
                 }
             }
             else {
@@ -1053,6 +1105,7 @@ export const shipmentService = {
                         status: data.decision === 'FULL_REFUND' ? 'REFUNDED' : 'DELIVERED',
                     },
                 });
+                await syncParentOrderStatus(tx, dispute.orderId);
             }
             await tx.auditLog.create({
                 data: {

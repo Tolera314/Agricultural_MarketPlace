@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../../contexts/ToastContext';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -25,6 +26,7 @@ interface FarmerDeliveriesPayload {
 
 export default function FarmerDeliveriesScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { showToast } = useToast();
 
@@ -88,7 +90,13 @@ export default function FarmerDeliveriesScreen() {
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 80,
+        },
+      ]}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
       }

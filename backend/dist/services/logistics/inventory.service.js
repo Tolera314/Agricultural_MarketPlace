@@ -90,11 +90,15 @@ export const inventoryService = {
     async releaseExpiredReservations() {
         const expiredOrders = await prisma.order.findMany({
             where: {
+                parentOrderId: null,
                 status: { in: ['PENDING_PAYMENT', 'PENDING_APPROVAL'] },
                 paymentStatus: { in: ['PENDING', 'FAILED'] },
                 reservationExpiresAt: { lt: new Date() },
             },
-            include: { items: true },
+            include: {
+                items: true,
+                childOrders: { include: { items: true } },
+            },
             take: 50,
         });
         let releasedCount = 0;
@@ -110,17 +114,31 @@ export const inventoryService = {
                     locked.reservationExpiresAt >= new Date()) {
                     return;
                 }
-                for (const item of order.items) {
+                const effectiveItems = order.isParentOrder && order.childOrders.length > 0
+                    ? order.childOrders.flatMap((c) => c.items)
+                    : order.items;
+                for (const item of effectiveItems) {
                     await this.releaseReservation(tx, item.listingId, Number(item.quantity));
                 }
+                const expirationReason = 'Inventory reservation expired prior to payment confirmation.';
                 await tx.order.update({
                     where: { id: order.id },
                     data: {
                         status: 'CANCELLED',
                         cancelledAt: new Date(),
-                        cancellationReason: 'Inventory reservation expired prior to payment confirmation.',
+                        cancellationReason: expirationReason,
                     },
                 });
+                if (order.isParentOrder && order.childOrders.length > 0) {
+                    await tx.order.updateMany({
+                        where: { parentOrderId: order.id, status: { not: 'CANCELLED' } },
+                        data: {
+                            status: 'CANCELLED',
+                            cancelledAt: new Date(),
+                            cancellationReason: expirationReason,
+                        },
+                    });
+                }
                 releasedCount++;
             });
         }

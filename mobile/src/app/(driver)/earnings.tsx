@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { workerApi, WorkerEarningsPeriod } from '../../services/workerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -27,6 +28,7 @@ interface EarningsPayload {
 
 export default function DriverEarningsScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const [period, setPeriod] = useState<WorkerEarningsPeriod>('month');
   const [codModalOpen, setCodModalOpen] = useState(false);
@@ -66,7 +68,13 @@ export default function DriverEarningsScreen() {
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 80,
+        },
+      ]}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
       }

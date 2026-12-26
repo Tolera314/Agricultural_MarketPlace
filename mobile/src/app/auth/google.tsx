@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { ApiClientError } from '../../services/api';
@@ -24,6 +25,7 @@ import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme
 export default function GoogleAuthCallback() {
   const router = useRouter();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { loginWithGoogle } = useAuth();
   const params = useLocalSearchParams<{
     code?: string;
@@ -113,7 +115,16 @@ export default function GoogleAuthCallback() {
   }, []);
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View
+      style={[
+        styles.screen,
+        {
+          backgroundColor: theme.background,
+          paddingTop: insets.top + Spacing.xl,
+          paddingBottom: insets.bottom + Spacing.xl,
+        },
+      ]}
+    >
       {failed ? (
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           <View style={[styles.iconWrap, { backgroundColor: theme.dangerBg }]}>

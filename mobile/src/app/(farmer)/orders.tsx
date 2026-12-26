@@ -79,7 +79,7 @@ export default function FarmerOrdersScreen() {
                 ]}
                 onPress={() => setSelectedFilter(f)}
               >
-                <Text style={[styles.chipText, { color: active ? '#fff' : theme.textSecondary }]}>
+                <Text style={[styles.chipText, { color: active ? theme.primaryOnDarkText : theme.textSecondary }]}>
                   {f.replace(/_/g, ' ')}
                 </Text>
               </TouchableOpacity>

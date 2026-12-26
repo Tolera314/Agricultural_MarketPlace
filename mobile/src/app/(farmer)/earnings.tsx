@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../../contexts/ToastContext';
 import { farmerApi } from '../../services/farmerApi';
@@ -24,6 +25,7 @@ interface EarningsScreenData {
 
 export default function FarmerEarningsScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { showToast } = useToast();
 
@@ -56,12 +58,16 @@ export default function FarmerEarningsScreen() {
 
   const earnings = data?.earnings;
   const availableBalance = Number(earnings?.availableBalance ?? 0);
+  const netRevenue = Number(earnings?.netRevenue ?? earnings?.lifetimeRevenue ?? 0);
+  const refundDeductions = Number(earnings?.refundDeductions ?? 0);
+  const pendingWithdrawals = Number(earnings?.pendingWithdrawals ?? 0);
+  const completedWithdrawals = Number(earnings?.completedWithdrawals ?? earnings?.totalWithdrawn ?? 0);
   const transactions = earnings?.transactions ?? [];
   const payout = earnings?.payoutDestination;
   const isVerified = String(data?.verificationStatus || '').toUpperCase() === 'VERIFIED';
 
   const openWithdraw = () => {
-    const rawDest = String(payout?.type || 'TELEBIRR').toUpperCase();
+    const rawDest = String(payout?.type || payout?.method || 'TELEBIRR').toUpperCase();
     setDestination(rawDest === 'CBE' ? 'CBE' : rawDest === 'BANK_TRANSFER' ? 'Bank Transfer' : 'Telebirr');
     setAccountNumber(payout?.account || payout?.phone || '');
     setAmount(availableBalance > 0 ? String(availableBalance) : '');
@@ -87,11 +93,12 @@ export default function FarmerEarningsScreen() {
       const res = await farmerApi.requestWithdrawal({
         amount: Number(amount),
         destination,
+        payoutMethod: destination.toUpperCase().replace(/\s+/g, '_'),
         accountNumber: accountNumber.trim(),
       });
       const result = unwrapResponse<{ reference?: string; amount?: number }>(res);
       showToast(
-        `Payout ${result?.reference || ''} queued: ETB ${Number(amount).toLocaleString()} to ${destination}.`,
+        `Withdrawal ${result?.reference || ''} submitted for admin verification (ETB ${Number(amount).toLocaleString()}).`,
         'success'
       );
       setWithdrawOpen(false);
@@ -118,14 +125,14 @@ export default function FarmerEarningsScreen() {
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Spacing.lg) + 72 }]}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
       }
     >
       <ScreenHeader
         title="Earnings & Payouts"
-        subtitle="Sales revenue, settlements & direct withdrawals"
+        subtitle="Sales revenue, admin-verified payouts & ledger history"
         right={
           <TouchableOpacity
             onPress={() => router.back()}
@@ -150,22 +157,34 @@ export default function FarmerEarningsScreen() {
           </Text>
         </Card>
         <Card style={styles.statCard}>
-          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Lifetime Revenue</Text>
+          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Net Earned Revenue</Text>
           <Text style={[styles.statValue, { color: theme.text }]}>
-            ETB {Number(earnings?.lifetimeRevenue ?? 0).toLocaleString()}
+            ETB {netRevenue.toLocaleString()}
           </Text>
         </Card>
         <Card style={styles.statCard}>
-          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Total Withdrawn</Text>
-          <Text style={[styles.statValue, { color: theme.text }]}>
-            ETB {Number(earnings?.totalWithdrawn ?? 0).toLocaleString()}
+          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Pending Withdrawals</Text>
+          <Text style={[styles.statValue, { color: theme.warning }]}>
+            ETB {pendingWithdrawals.toLocaleString()}
+          </Text>
+        </Card>
+        <Card style={styles.statCard}>
+          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Completed Payouts</Text>
+          <Text style={[styles.statValue, { color: theme.success }]}>
+            ETB {completedWithdrawals.toLocaleString()}
+          </Text>
+        </Card>
+        <Card style={styles.statCard}>
+          <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Refund Deductions</Text>
+          <Text style={[styles.statValue, { color: refundDeductions > 0 ? theme.danger : theme.text }]}>
+            {refundDeductions > 0 ? `-ETB ${refundDeductions.toLocaleString()}` : 'ETB 0'}
           </Text>
         </Card>
       </View>
 
       <View style={styles.actionRow}>
         <Button
-          title="Withdraw Funds"
+          title="Request Withdrawal"
           icon="arrow-up-circle-outline"
           disabled={availableBalance <= 0 || !isVerified}
           onPress={openWithdraw}
@@ -255,8 +274,8 @@ export default function FarmerEarningsScreen() {
 
       <BottomSheetModal
         visible={withdrawOpen}
-        title="Withdraw Earnings"
-        subtitle={`Available balance: ETB ${availableBalance.toLocaleString()}`}
+        title="Request Withdrawal"
+        subtitle={`Available: ETB ${availableBalance.toLocaleString()} · Verified manually by admin`}
         onClose={() => setWithdrawOpen(false)}
         footer={
           <View style={styles.modalFooter}>
@@ -267,7 +286,7 @@ export default function FarmerEarningsScreen() {
               style={{ flex: 1 }}
             />
             <Button
-              title={submitting ? 'Processing…' : 'Confirm Withdrawal'}
+              title={submitting ? 'Submitting…' : 'Submit Request'}
               loading={submitting}
               disabled={submitting}
               onPress={() => void handleWithdraw()}
@@ -327,7 +346,6 @@ export default function FarmerEarningsScreen() {
         </View>
       </BottomSheetModal>
 
-      <View style={{ height: 80 }} />
     </ScrollView>
   );
 }

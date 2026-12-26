@@ -96,6 +96,9 @@ export async function initializeChapaPayment(orderId, returnUrl, requesterUserId
         include: {
             buyer: true,
             items: true,
+            childOrders: {
+                include: { items: true },
+            },
             payment: true,
             adminApproval: true,
         },
@@ -203,9 +206,25 @@ export async function initializeChapaPayment(orderId, returnUrl, requesterUserId
                         throw new ConflictError('Payment initialization already transitioned this order concurrently. Please refresh and retry.', 'PAYMENT_INIT_CONFLICT');
                     }
                 }
-                for (const item of order.items) {
+                const effectiveItemsToReserve = order.isParentOrder && order.childOrders.length > 0
+                    ? order.childOrders.flatMap((c) => c.items)
+                    : order.items;
+                for (const item of effectiveItemsToReserve) {
                     const listingName = item.listingSnapshot?.name || 'Produce item';
                     await inventoryService.reserveStock(tx, item.listingId, Number(item.quantity), listingName);
+                }
+                if (order.isParentOrder && order.childOrders.length > 0) {
+                    await tx.order.updateMany({
+                        where: { parentOrderId: order.id, status: { not: 'CANCELLED' } },
+                        data: {
+                            status: 'PENDING_PAYMENT',
+                            paymentStatus: 'PENDING',
+                            paymentMethod: 'CHAPA',
+                            cancelledAt: null,
+                            cancellationReason: null,
+                            reservationExpiresAt: reservationExpiry,
+                        },
+                    });
                 }
             }
             else {
@@ -226,6 +245,19 @@ export async function initializeChapaPayment(orderId, returnUrl, requesterUserId
                 });
                 if (updatedOrder.count === 0) {
                     throw new ConflictError('Order state changed concurrently and cannot initialize Chapa payment.', 'PAYMENT_INIT_CONFLICT');
+                }
+                if (order.isParentOrder && order.childOrders.length > 0) {
+                    await tx.order.updateMany({
+                        where: { parentOrderId: order.id, status: { not: 'CANCELLED' } },
+                        data: {
+                            paymentMethod: 'CHAPA',
+                            paymentStatus: 'PENDING',
+                            status: 'PENDING_PAYMENT',
+                            cancelledAt: null,
+                            cancellationReason: null,
+                            reservationExpiresAt: reservationExpiry,
+                        },
+                    });
                 }
             }
             await tx.payment.upsert({
@@ -488,6 +520,15 @@ export async function finalizePaymentSuccess(txRef, gatewayResponse) {
                             listing: { select: { farmerId: true, name: true } },
                         },
                     },
+                    childOrders: {
+                        include: {
+                            items: {
+                                include: {
+                                    listing: { select: { farmerId: true, name: true } },
+                                },
+                            },
+                        },
+                    },
                     adminApproval: true,
                 },
             },
@@ -508,6 +549,9 @@ export async function finalizePaymentSuccess(txRef, gatewayResponse) {
     }
     const awaitingApproval = payment.order.status === 'PENDING_APPROVAL' || payment.order.adminApproval?.status === 'PENDING';
     const wasAlreadyConfirmed = payment.order.status === 'CONFIRMED';
+    const effectiveItems = payment.order.isParentOrder && payment.order.childOrders.length > 0
+        ? payment.order.childOrders.flatMap((c) => c.items)
+        : payment.order.items;
     // Atomic in-transaction conditional claim prevents concurrent webhooks from double-committing stock or dispatching
     const { alreadyProcessed } = await prisma.$transaction(async (tx) => {
         const claimedPayment = await tx.payment.updateMany({
@@ -524,20 +568,35 @@ export async function finalizePaymentSuccess(txRef, gatewayResponse) {
         if (claimedPayment.count === 0) {
             return { alreadyProcessed: true };
         }
+        const nextOrderStatus = awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED';
         const claimedOrder = await tx.order.updateMany({
             where: {
                 id: payment.orderId,
                 paymentStatus: { not: 'COMPLETED' },
             },
             data: {
-                status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
+                status: nextOrderStatus,
                 paymentStatus: 'COMPLETED',
                 confirmedAt: awaitingApproval ? null : new Date(),
                 reservationExpiresAt: null,
             },
         });
+        if (claimedOrder.count > 0 && payment.order.isParentOrder && payment.order.childOrders.length > 0) {
+            await tx.order.updateMany({
+                where: {
+                    parentOrderId: payment.orderId,
+                    status: { not: 'CANCELLED' },
+                },
+                data: {
+                    status: nextOrderStatus,
+                    paymentStatus: 'COMPLETED',
+                    confirmedAt: awaitingApproval ? null : new Date(),
+                    reservationExpiresAt: null,
+                },
+            });
+        }
         if (claimedOrder.count > 0 && !awaitingApproval && !wasAlreadyConfirmed) {
-            for (const item of payment.order.items) {
+            for (const item of effectiveItems) {
                 await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
             }
         }
@@ -553,19 +612,29 @@ export async function finalizePaymentSuccess(txRef, gatewayResponse) {
         };
     }
     if (!awaitingApproval) {
-        const order = await prisma.order.findUnique({ where: { id: payment.orderId } });
-        if (order?.tradeType === 'INTERCITY' || order?.fulfillmentType === 'INTERCITY_BULK' || order?.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
-            try {
-                await shipmentService.createShipmentFromOrder(payment.orderId);
+        const order = await prisma.order.findUnique({
+            where: { id: payment.orderId },
+            include: { childOrders: true },
+        });
+        const targets = order?.isParentOrder && order.childOrders.length > 0
+            ? order.childOrders.filter((c) => c.status !== 'CANCELLED')
+            : order
+                ? [order]
+                : [];
+        for (const target of targets) {
+            if (target.tradeType === 'INTERCITY' || target.fulfillmentType === 'INTERCITY_BULK' || target.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
+                try {
+                    await shipmentService.createShipmentFromOrder(target.id);
+                }
+                catch (err) {
+                    console.warn(`[Logistics activation after payment for order ${target.id}]:`, err?.message);
+                }
             }
-            catch (err) {
-                console.warn(`[Logistics activation after payment for order ${payment.orderId}]:`, err?.message);
+            else {
+                dispatchOrder(target.id).catch((err) => {
+                    console.warn(`[Local dispatch after payment for order ${target.id}]:`, err?.message);
+                });
             }
-        }
-        else {
-            dispatchOrder(payment.orderId).catch((err) => {
-                console.warn(`[Local dispatch after payment for order ${payment.orderId}]:`, err?.message);
-            });
         }
     }
     NotificationService.notifyUserLogisticsEvent({
@@ -582,7 +651,7 @@ export async function finalizePaymentSuccess(txRef, gatewayResponse) {
         sendEmail: true,
     });
     if (!awaitingApproval) {
-        const farmerIds = Array.from(new Set(payment.order.items.map((item) => item.listing?.farmerId).filter(Boolean)));
+        const farmerIds = Array.from(new Set(effectiveItems.map((item) => item.listing?.farmerId).filter(Boolean)));
         for (const farmerId of farmerIds) {
             NotificationService.notifyUserLogisticsEvent({
                 userId: farmerId,
@@ -613,6 +682,15 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
                     listing: { select: { farmerId: true, name: true } },
                 },
             },
+            childOrders: {
+                include: {
+                    items: {
+                        include: {
+                            listing: { select: { farmerId: true, name: true } },
+                        },
+                    },
+                },
+            },
             adminApproval: true,
             payment: true,
         },
@@ -622,14 +700,18 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
     }
     const awaitingApproval = existingOrder.status === 'PENDING_APPROVAL' || existingOrder.adminApproval?.status === 'PENDING';
     const wasAlreadyConfirmed = existingOrder.status === 'CONFIRMED';
+    const effectiveItems = existingOrder.isParentOrder && existingOrder.childOrders.length > 0
+        ? existingOrder.childOrders.flatMap((c) => c.items)
+        : existingOrder.items;
     const { alreadyProcessed } = await prisma.$transaction(async (tx) => {
+        const nextOrderStatus = awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED';
         const claimedOrder = await tx.order.updateMany({
             where: {
                 id: orderId,
                 paymentStatus: { not: 'COMPLETED' },
             },
             data: {
-                status: awaitingApproval ? 'PENDING_APPROVAL' : 'CONFIRMED',
+                status: nextOrderStatus,
                 paymentStatus: 'COMPLETED',
                 confirmedAt: awaitingApproval ? null : new Date(),
                 reservationExpiresAt: null,
@@ -637,6 +719,20 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
         });
         if (claimedOrder.count === 0) {
             return { alreadyProcessed: true };
+        }
+        if (existingOrder.isParentOrder && existingOrder.childOrders.length > 0) {
+            await tx.order.updateMany({
+                where: {
+                    parentOrderId: orderId,
+                    status: { not: 'CANCELLED' },
+                },
+                data: {
+                    status: nextOrderStatus,
+                    paymentStatus: 'COMPLETED',
+                    confirmedAt: awaitingApproval ? null : new Date(),
+                    reservationExpiresAt: null,
+                },
+            });
         }
         await tx.payment.upsert({
             where: { orderId },
@@ -657,7 +753,7 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
             },
         });
         if (!awaitingApproval && !wasAlreadyConfirmed) {
-            for (const item of existingOrder.items) {
+            for (const item of effectiveItems) {
                 await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
             }
         }
@@ -673,19 +769,29 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
         };
     }
     if (!awaitingApproval) {
-        const order = await prisma.order.findUnique({ where: { id: orderId } });
-        if (order?.tradeType === 'INTERCITY' || order?.fulfillmentType === 'INTERCITY_BULK' || order?.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
-            try {
-                await shipmentService.createShipmentFromOrder(orderId);
+        const order = await prisma.order.findUnique({
+            where: { id: orderId },
+            include: { childOrders: true },
+        });
+        const targets = order?.isParentOrder && order.childOrders.length > 0
+            ? order.childOrders.filter((c) => c.status !== 'CANCELLED')
+            : order
+                ? [order]
+                : [];
+        for (const target of targets) {
+            if (target.tradeType === 'INTERCITY' || target.fulfillmentType === 'INTERCITY_BULK' || target.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
+                try {
+                    await shipmentService.createShipmentFromOrder(target.id);
+                }
+                catch (err) {
+                    console.warn(`[Logistics activation fallback for order ${target.id}]:`, err?.message);
+                }
             }
-            catch (err) {
-                console.warn(`[Logistics activation fallback for order ${orderId}]:`, err?.message);
+            else {
+                dispatchOrder(target.id).catch((err) => {
+                    console.warn(`[Local dispatch fallback for order ${target.id}]:`, err?.message);
+                });
             }
-        }
-        else {
-            dispatchOrder(orderId).catch((err) => {
-                console.warn(`[Local dispatch fallback for order ${orderId}]:`, err?.message);
-            });
         }
     }
     NotificationService.notifyUserLogisticsEvent({
@@ -702,7 +808,7 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
         sendEmail: true,
     });
     if (!awaitingApproval) {
-        const farmerIds = Array.from(new Set(existingOrder.items.map((item) => item.listing?.farmerId).filter(Boolean)));
+        const farmerIds = Array.from(new Set(effectiveItems.map((item) => item.listing?.farmerId).filter(Boolean)));
         for (const farmerId of farmerIds) {
             NotificationService.notifyUserLogisticsEvent({
                 userId: farmerId,
@@ -728,7 +834,14 @@ async function finalizePaymentSuccessById(orderId, txRef, gatewayResponse) {
 export async function finalizePaymentFailure(txRef, reason = 'Payment failed or cancelled at gateway') {
     const payment = await prisma.payment.findFirst({
         where: { gatewayReference: txRef },
-        include: { order: { include: { items: true } } },
+        include: {
+            order: {
+                include: {
+                    items: true,
+                    childOrders: { include: { items: true } },
+                },
+            },
+        },
     });
     if (!payment || payment.status === 'COMPLETED' || payment.status === 'FAILED') {
         return { success: true, alreadyHandled: true };
@@ -760,7 +873,22 @@ export async function finalizePaymentFailure(txRef, reason = 'Payment failed or 
                 reservationExpiresAt: null,
             },
         });
-        for (const item of payment.order.items) {
+        if (payment.order.isParentOrder && payment.order.childOrders.length > 0) {
+            await tx.order.updateMany({
+                where: { parentOrderId: payment.orderId, status: { not: 'CANCELLED' } },
+                data: {
+                    paymentStatus: 'FAILED',
+                    status: 'CANCELLED',
+                    cancelledAt: new Date(),
+                    cancellationReason: reason,
+                    reservationExpiresAt: null,
+                },
+            });
+        }
+        const effectiveFailureItems = payment.order.isParentOrder && payment.order.childOrders.length > 0
+            ? payment.order.childOrders.flatMap((c) => c.items)
+            : payment.order.items;
+        for (const item of effectiveFailureItems) {
             await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
         }
         return true;

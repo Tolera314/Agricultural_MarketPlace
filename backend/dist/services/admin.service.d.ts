@@ -309,6 +309,9 @@ export declare class AdminService {
     }): Promise<{
         items: {
             id: string;
+            isParentOrder: boolean;
+            parentOrderId: string | null;
+            childOrdersCount: number;
             buyerName: string;
             buyerPhone: string | null;
             tradeType: import("@prisma/client").$Enums.TradeType;
@@ -434,6 +437,9 @@ export declare class AdminService {
         totalAmount: import("@prisma/client-runtime-utils").Decimal;
         status: import("@prisma/client").$Enums.OrderStatus;
         buyerId: string;
+        farmerId: string | null;
+        parentOrderId: string | null;
+        isParentOrder: boolean;
         tradeType: import("@prisma/client").$Enums.TradeType;
         deliveryAddress: string;
         deliveryLatitude: number;
@@ -477,6 +483,9 @@ export declare class AdminService {
             totalAmount: import("@prisma/client-runtime-utils").Decimal;
             status: import("@prisma/client").$Enums.OrderStatus;
             buyerId: string;
+            farmerId: string | null;
+            parentOrderId: string | null;
+            isParentOrder: boolean;
             tradeType: import("@prisma/client").$Enums.TradeType;
             deliveryAddress: string;
             deliveryLatitude: number;
@@ -527,6 +536,9 @@ export declare class AdminService {
         totalAmount: import("@prisma/client-runtime-utils").Decimal;
         status: import("@prisma/client").$Enums.OrderStatus;
         buyerId: string;
+        farmerId: string | null;
+        parentOrderId: string | null;
+        isParentOrder: boolean;
         tradeType: import("@prisma/client").$Enums.TradeType;
         deliveryAddress: string;
         deliveryLatitude: number;
@@ -611,11 +623,12 @@ export declare class AdminService {
         }[];
     }>;
     /**
-     * Transactions, Financial Ledger & Reconciliation
+     * Transactions, Financial Ledger, Farmer Withdrawals & COD Reconciliation
      */
     static getTransactions(query?: {
         page?: number;
         limit?: number;
+        withdrawalStatus?: string;
     }): Promise<{
         transactions: {
             id: string;
@@ -623,6 +636,7 @@ export declare class AdminService {
             buyerName: string;
             amount: number;
             amountFormatted: string;
+            refundAmount: number;
             commission: number;
             deliveryFee: number;
             paymentMethod: import("@prisma/client").$Enums.PaymentMethod;
@@ -638,12 +652,89 @@ export declare class AdminService {
             submittedAt: Date | null;
             notes: string | null;
         }[];
+        withdrawals: {
+            id: string;
+            reference: string;
+            farmerId: string;
+            farmerName: string;
+            farmerPhone: string | null;
+            farmName: string | null;
+            amount: number;
+            amountFormatted: string;
+            destination: string;
+            payoutMethod: string;
+            accountNumber: string | null;
+            status: import("@prisma/client").$Enums.FarmerWithdrawalStatus;
+            externalTransferRef: string | null;
+            rejectionReason: string | null;
+            notes: string | null;
+            reviewedBy: string | null;
+            requestedAt: Date;
+            reviewedAt: Date | null;
+            processedAt: Date | null;
+        }[];
         meta: {
             total: number;
             page: number;
             limit: number;
             totalPages: number;
         };
+    }>;
+    static getFarmerWithdrawals(query?: {
+        page?: number;
+        limit?: number;
+        status?: string;
+    }): Promise<{
+        withdrawals: {
+            id: string;
+            reference: string;
+            farmerId: string;
+            farmerName: string;
+            farmerPhone: string | null;
+            farmName: string | null;
+            amount: number;
+            amountFormatted: string;
+            destination: string;
+            payoutMethod: string;
+            accountNumber: string | null;
+            status: import("@prisma/client").$Enums.FarmerWithdrawalStatus;
+            externalTransferRef: string | null;
+            rejectionReason: string | null;
+            notes: string | null;
+            reviewedBy: string | null;
+            requestedAt: Date;
+            reviewedAt: Date | null;
+            processedAt: Date | null;
+        }[];
+        meta: {
+            total: number;
+            page: number;
+            limit: number;
+            totalPages: number;
+        };
+    }>;
+    static decideFarmerWithdrawal(withdrawalId: string, decision: 'APPROVE' | 'REJECT', params: {
+        externalTransferRef?: string;
+        notes?: string;
+        adminId: string;
+    }): Promise<{
+        id: string;
+        reference: string;
+        farmerId: string;
+        farmerName: string;
+        farmerPhone: string | null;
+        amount: number;
+        destination: string;
+        payoutMethod: string | null;
+        accountNumber: string | null;
+        status: import("@prisma/client").$Enums.FarmerWithdrawalStatus;
+        externalTransferRef: string | null;
+        rejectionReason: string | null;
+        notes: string | null;
+        reviewedBy: string | null;
+        requestedAt: Date;
+        reviewedAt: Date | null;
+        processedAt: Date | null;
     }>;
     static decideCashReconciliation(reconciliationId: string, decision: 'APPROVED' | 'REJECTED', notes: string, adminId: string): Promise<{
         id: string;

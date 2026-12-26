@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, FlatList, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useAuth } from '../../contexts/AuthContext';
@@ -40,6 +41,7 @@ interface DeliveriesPayload {
 
 export default function DriverDeliveriesScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -128,7 +130,7 @@ export default function DriverDeliveriesScreen() {
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader
           title="Deliveries"
@@ -210,7 +212,7 @@ export default function DriverDeliveriesScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(d) => d.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: 100 }}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 100 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
         }

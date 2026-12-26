@@ -472,6 +472,7 @@ export async function serveDocument(req, res, next) {
             res.setHeader('Content-Length', memoryAsset.bytes);
             res.setHeader('Cache-Control', 'private, no-store');
             res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
             return res.end(memoryAsset.buffer);
         }
         // 2. If Cloudinary is configured, stream the asset through this
@@ -497,6 +498,7 @@ export async function serveDocument(req, res, next) {
                 res.setHeader('Content-Length', buffer.length);
                 res.setHeader('Cache-Control', 'private, no-store');
                 res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
                 res.setHeader('Content-Disposition', `inline; filename="${filename.replace(/"/g, '')}"`);
                 return res.end(buffer);
             }

@@ -8,7 +8,7 @@ import { farmerApi } from '../../services/farmerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, getErrorMessage } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { ProductListing } from '../../types';
 
 function img(p: ProductListing): string | null {
@@ -64,8 +64,8 @@ export default function FarmerProductsScreen() {
           subtitle={`${items.length} listing(s)`}
           right={
             <TouchableOpacity style={[styles.addBtn, { backgroundColor: theme.primary }]} onPress={() => router.push('/(farmer)/product-new')}>
-              <Ionicons name="add" size={18} color="#fff" />
-              <Text style={styles.addText}>New</Text>
+              <Ionicons name="add" size={18} color={theme.primaryOnDarkText} />
+              <Text style={[styles.addText, { color: theme.primaryOnDarkText }]}>New</Text>
             </TouchableOpacity>
           }
         />
@@ -117,19 +117,19 @@ export default function FarmerProductsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: Colors.primary, borderRadius: Radius.lg, paddingHorizontal: Spacing.md, paddingVertical: 8 },
-  addText: { color: '#fff', fontWeight: '700', fontSize: FontSize.sm },
-  note: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: Spacing.sm, lineHeight: 16 },
+  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: Radius.lg, paddingHorizontal: Spacing.md, paddingVertical: 8 },
+  addText: { fontWeight: '700', fontSize: FontSize.sm },
+  note: { fontSize: FontSize.xs, marginTop: Spacing.sm, lineHeight: 16 },
   row: {
     flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
-    backgroundColor: Colors.surface, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.xl, borderWidth: 1,
     padding: Spacing.md, marginBottom: Spacing.sm,
   },
   thumb: { width: 52, height: 52, borderRadius: Radius.md },
-  thumbFallback: { backgroundColor: Colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
-  name: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
-  meta: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2 },
+  thumbFallback: { alignItems: 'center', justifyContent: 'center' },
+  name: { fontSize: FontSize.md, fontWeight: '700' },
+  meta: { fontSize: FontSize.xs, marginTop: 2 },
   delBtn: { padding: 8 },
 });

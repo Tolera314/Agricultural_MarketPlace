@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MOB_SRC = path.resolve(__dirname, '..');
+
+function listScreenFiles(dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listScreenFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith('.tsx')) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+test('Mobile farmer earnings & buyer multi-farmer order screens match V1 backend contracts', () => {
+  const earningsSrc = fs.readFileSync(path.join(MOB_SRC, 'app', '(farmer)', 'earnings.tsx'), 'utf8');
+  const orderDetailSrc = fs.readFileSync(path.join(MOB_SRC, 'app', 'shared', 'order', '[id].tsx'), 'utf8');
+  const orderCardSrc = fs.readFileSync(path.join(MOB_SRC, 'components', 'cards.tsx'), 'utf8');
+  const loginSrc = fs.readFileSync(path.join(MOB_SRC, 'app', '(auth)', 'login.tsx'), 'utf8');
+
+  assert.match(earningsSrc, /submitted for admin verification/i);
+  assert.match(earningsSrc, /Submit Request/);
+  assert.match(earningsSrc, /pendingWithdrawals/);
+  assert.match(orderDetailSrc, /Per-Farm Shipments/);
+  assert.match(orderDetailSrc, /Manage \/ Track Shipment/);
+  assert.match(orderCardSrc, /childCount > 1/);
+  assert.equal(loginSrc.includes('/* language toggle */'), false);
+  assert.equal(loginSrc.includes('/* theme toggle */'), false);
+  assert.match(loginSrc, /cycleLanguage/);
+  assert.match(loginSrc, /toggleTheme/);
+});
+
+test('V1 notification scope keeps remote push registration optional/deferred without expo-notifications dependency', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(MOB_SRC, '..', 'package.json'), 'utf8'));
+  const pushSrc = fs.readFileSync(path.join(MOB_SRC, 'services', 'pushNotifications.ts'), 'utf8');
+
+  assert.equal(Boolean(pkg.dependencies?.['expo-notifications']), false);
+  assert.match(pushSrc, /Degrades cleanly to no-op/);
+});
+
+test('All mobile app screens implement dynamic theme tokens and safe-area awareness', () => {
+  const screens = listScreenFiles(path.join(MOB_SRC, 'app'));
+  assert.ok(screens.length >= 50);
+
+  for (const filePath of screens) {
+    const src = fs.readFileSync(filePath, 'utf8');
+    const rel = path.relative(MOB_SRC, filePath);
+    assert.match(
+      src,
+      /useThemeColors|useTheme\(|ConversationListView|Redirect/,
+      `Screen missing dynamic theme hook: ${rel}`
+    );
+    assert.match(
+      src,
+      /useSafeAreaInsets|SafeAreaView|ConversationListView|Redirect|Stack|Tabs/,
+      `Screen missing safe area handling: ${rel}`
+    );
+  }
+});

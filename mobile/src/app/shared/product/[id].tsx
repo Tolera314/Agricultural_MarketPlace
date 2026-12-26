@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -10,13 +11,15 @@ import { useCart } from '../../../contexts/CartContext';
 import { useAsyncResource } from '../../../hooks/useAsyncResource';
 import { getErrorMessage, unwrapResponse } from '../../../utils/format';
 import { Button, ErrorView, LoadingView, StatusBadge } from '../../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../../constants/theme';
 import { ProductListing } from '../../../types';
 
 const { width } = Dimensions.get('window');
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const { addItem } = useCart();
@@ -127,42 +130,50 @@ export default function ProductDetailScreen() {
   };
 
   return (
-    <View style={styles.screen}>
-      <ScrollView>
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 120 }}>
         <View style={styles.imageWrap}>
           {images.length > 0 ? (
             <Image source={{ uri: images[0] }} style={styles.image} contentFit="cover" />
           ) : (
-            <View style={[styles.image, styles.imageFallback]}>
-              <Ionicons name="leaf" size={48} color={Colors.textMuted} />
+            <View style={[styles.image, styles.imageFallback, { backgroundColor: theme.surfaceAlt }]}>
+              <Ionicons name="leaf" size={48} color={theme.textMuted} />
             </View>
           )}
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={20} color={Colors.text} />
+          <TouchableOpacity
+            style={[styles.backBtn, { top: Math.max(Spacing.lg, insets.top + Spacing.xs), backgroundColor: theme.surface }]}
+            onPress={() => router.back()}
+          >
+            <Ionicons name="arrow-back" size={20} color={theme.text} />
           </TouchableOpacity>
-          <TouchableOpacity style={styles.favBtn} onPress={toggleFav}>
-            <Ionicons name={product.isFavorite ? 'heart' : 'heart-outline'} size={20} color={product.isFavorite ? Colors.danger : Colors.text} />
+          <TouchableOpacity
+            style={[styles.favBtn, { top: Math.max(Spacing.lg, insets.top + Spacing.xs), backgroundColor: theme.surface }]}
+            onPress={toggleFav}
+          >
+            <Ionicons name={product.isFavorite ? 'heart' : 'heart-outline'} size={20} color={product.isFavorite ? theme.danger : theme.text} />
           </TouchableOpacity>
         </View>
 
         <View style={styles.body}>
           <View style={styles.titleRow}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{product.name}</Text>
-              {categoryLabel ? <Text style={styles.category}>{categoryLabel}</Text> : null}
+              <Text style={[styles.name, { color: theme.text }]}>{product.name}</Text>
+              {categoryLabel ? <Text style={[styles.category, { color: theme.primary }]}>{categoryLabel}</Text> : null}
             </View>
             <StatusBadge status={product.status || 'ACTIVE'} />
           </View>
 
           <View style={styles.priceRow}>
-            <Text style={styles.price}>ETB {price.toLocaleString()}<Text style={styles.unit}> /{product.unit || 'unit'}</Text></Text>
-            {stock != null ? <Text style={styles.stock}>{stock} available</Text> : null}
+            <Text style={[styles.price, { color: theme.primary }]}>
+              ETB {price.toLocaleString()}<Text style={[styles.unit, { color: theme.textMuted }]}> /{product.unit || 'unit'}</Text>
+            </Text>
+            {stock != null ? <Text style={[styles.stock, { color: theme.textSecondary }]}>{stock} available</Text> : null}
           </View>
 
           {locationLabel || product.distanceKm != null ? (
             <View style={styles.metaRow}>
-              <Ionicons name="location-outline" size={14} color={Colors.primary} />
-              <Text style={styles.metaText}>
+              <Ionicons name="location-outline" size={14} color={theme.primary} />
+              <Text style={[styles.metaText, { color: theme.textSecondary }]}>
                 {locationLabel || ''}
                 {product.distanceKm != null ? ` · ${product.distanceKm} km away` : ''}
               </Text>
@@ -170,47 +181,56 @@ export default function ProductDetailScreen() {
           ) : null}
 
           <View style={styles.metaRow}>
-            <Ionicons name="star" size={14} color={hasRatings ? Colors.gold : Colors.textMuted} />
-            <Text style={styles.metaText}>
+            <Ionicons name="star" size={14} color={hasRatings ? Colors.gold : theme.textMuted} />
+            <Text style={[styles.metaText, { color: theme.textSecondary }]}>
               {hasRatings ? `${Number(ratingVal).toFixed(1)} rating` : 'No ratings yet'}
             </Text>
           </View>
 
           {product.description ? (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Description</Text>
-              <Text style={styles.desc}>{product.description}</Text>
+              <Text style={[styles.sectionTitle, { color: theme.text }]}>Description</Text>
+              <Text style={[styles.desc, { color: theme.textSecondary }]}>{product.description}</Text>
             </View>
           ) : null}
 
           {farmerName ? (
             <TouchableOpacity
-              style={styles.farmerRow}
+              style={[styles.farmerRow, { backgroundColor: theme.surface, borderColor: theme.border }]}
               onPress={() =>
                 farmerId && router.push({ pathname: '/shared/farmer/[id]', params: { id: farmerId } })
               }
             >
-              <Ionicons name="storefront-outline" size={18} color={Colors.primary} />
+              <Ionicons name="storefront-outline" size={18} color={theme.primary} />
               <View style={{ flex: 1, marginLeft: Spacing.sm }}>
-                <Text style={styles.farmerLabel}>Sold by</Text>
-                <Text style={styles.farmerName}>{farmerName}</Text>
+                <Text style={[styles.farmerLabel, { color: theme.textMuted }]}>Sold by</Text>
+                <Text style={[styles.farmerName, { color: theme.text }]}>{farmerName}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+              <Ionicons name="chevron-forward" size={16} color={theme.textMuted} />
             </TouchableOpacity>
           ) : null}
 
-          <View style={{ height: 110 }} />
+          <View style={{ height: 24 }} />
         </View>
       </ScrollView>
 
-      <View style={styles.footer}>
-        <View style={styles.qtyWrap}>
+      <View
+        style={[
+          styles.footer,
+          {
+            backgroundColor: theme.surface,
+            borderTopColor: theme.border,
+            paddingBottom: Math.max(Spacing.lg, insets.bottom + Spacing.sm),
+          },
+        ]}
+      >
+        <View style={[styles.qtyWrap, { borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}>
           <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty((q) => Math.max(1, q - 1))}>
-            <Ionicons name="remove" size={18} color={Colors.primary} />
+            <Ionicons name="remove" size={18} color={theme.primary} />
           </TouchableOpacity>
-          <Text style={styles.qtyText}>{qty}</Text>
+          <Text style={[styles.qtyText, { color: theme.text }]}>{qty}</Text>
           <TouchableOpacity style={styles.qtyBtn} onPress={() => setQty((q) => Math.min(stock ?? 999, q + 1))}>
-            <Ionicons name="add" size={18} color={Colors.primary} />
+            <Ionicons name="add" size={18} color={theme.primary} />
           </TouchableOpacity>
         </View>
         <View style={{ flex: 1, gap: Spacing.sm }}>
@@ -225,8 +245,8 @@ export default function ProductDetailScreen() {
             onPress={buyNow}
           />
         </View>
-        <TouchableOpacity style={styles.chatBtn} onPress={messageFarmer} disabled={messaging}>
-          <Ionicons name="chatbubble-ellipses-outline" size={20} color={Colors.primary} />
+        <TouchableOpacity style={[styles.chatBtn, { borderColor: theme.primary }]} onPress={messageFarmer} disabled={messaging}>
+          <Ionicons name="chatbubble-ellipses-outline" size={20} color={theme.primary} />
         </TouchableOpacity>
       </View>
     </View>
@@ -234,55 +254,51 @@ export default function ProductDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   imageWrap: { position: 'relative' },
   image: { width, height: width * 0.75 },
-  imageFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surfaceAlt },
+  imageFallback: { alignItems: 'center', justifyContent: 'center' },
   backBtn: {
-    position: 'absolute', top: 48, left: Spacing.lg, width: 38, height: 38,
-    borderRadius: Radius.full, backgroundColor: 'rgba(255,255,255,0.92)',
-    alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', left: Spacing.lg, width: 38, height: 38,
+    borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center',
   },
   favBtn: {
-    position: 'absolute', top: 48, right: Spacing.lg, width: 38, height: 38,
-    borderRadius: Radius.full, backgroundColor: 'rgba(255,255,255,0.92)',
-    alignItems: 'center', justifyContent: 'center',
+    position: 'absolute', right: Spacing.lg, width: 38, height: 38,
+    borderRadius: Radius.full, alignItems: 'center', justifyContent: 'center',
   },
   body: { padding: Spacing.lg },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.md },
-  name: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text },
-  category: { fontSize: FontSize.xs, color: Colors.primary, fontWeight: '700', marginTop: 2, textTransform: 'uppercase' },
+  name: { fontSize: FontSize.xl, fontWeight: '800' },
+  category: { fontSize: FontSize.xs, fontWeight: '700', marginTop: 2, textTransform: 'uppercase' },
   priceRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: Spacing.md },
-  price: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.primary },
-  unit: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textMuted },
-  stock: { fontSize: FontSize.xs, color: Colors.textSecondary, fontWeight: '600' },
+  price: { fontSize: FontSize.xxl, fontWeight: '800' },
+  unit: { fontSize: FontSize.sm, fontWeight: '600' },
+  stock: { fontSize: FontSize.xs, fontWeight: '600' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.sm },
-  metaText: { fontSize: FontSize.sm, color: Colors.textSecondary },
+  metaText: { fontSize: FontSize.sm },
   section: { marginTop: Spacing.lg },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, marginBottom: Spacing.xs },
-  desc: { fontSize: FontSize.sm, color: Colors.textSecondary, lineHeight: 20 },
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', marginBottom: Spacing.xs },
+  desc: { fontSize: FontSize.sm, lineHeight: 20 },
   farmerRow: {
     flexDirection: 'row', alignItems: 'center', marginTop: Spacing.lg,
-    backgroundColor: Colors.surface, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.xl, borderWidth: 1,
     padding: Spacing.md,
   },
-  farmerLabel: { fontSize: FontSize.xs, color: Colors.textMuted },
-  farmerName: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
+  farmerLabel: { fontSize: FontSize.xs },
+  farmerName: { fontSize: FontSize.sm, fontWeight: '700' },
   footer: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
     flexDirection: 'row', alignItems: 'center', gap: Spacing.md,
-    padding: Spacing.lg, backgroundColor: Colors.surface,
-    borderTopWidth: 1, borderTopColor: Colors.border,
+    padding: Spacing.lg, borderTopWidth: 1,
   },
   qtyWrap: {
     flexDirection: 'row', alignItems: 'center',
-    borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.full,
-    backgroundColor: Colors.surfaceAlt,
+    borderWidth: 1, borderRadius: Radius.full,
   },
   qtyBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
-  qtyText: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text, minWidth: 24, textAlign: 'center' },
+  qtyText: { fontSize: FontSize.md, fontWeight: '800', minWidth: 24, textAlign: 'center' },
   chatBtn: {
     width: 46, height: 46, borderRadius: Radius.full,
-    borderWidth: 1, borderColor: Colors.primary, alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1, alignItems: 'center', justifyContent: 'center',
   },
 });

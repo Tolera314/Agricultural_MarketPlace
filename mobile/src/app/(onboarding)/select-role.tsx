@@ -8,7 +8,7 @@ import { homeRouteForRole } from '../index';
 import { onboardingApi } from '../../services/onboardingApi';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { AuthTokensPayload, OnboardingStatusResponse } from '../../types';
 
 type SelectableRole = 'BUYER' | 'FARMER' | 'DELIVERY_WORKER';
@@ -46,6 +46,7 @@ const ROLES: RoleCardConfig[] = [
 ];
 
 export default function SelectRoleScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const insets = useSafeAreaInsets();
@@ -96,8 +97,14 @@ export default function SelectRoleScreen() {
 
   return (
     <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl),
+          paddingBottom: insets.bottom + Spacing.xxl,
+        },
+      ]}
     >
       <ScreenHeader
         title="Choose Your Account Role"
@@ -109,22 +116,37 @@ export default function SelectRoleScreen() {
           const active = selected === item.role;
           return (
             <TouchableOpacity key={item.role} activeOpacity={0.85} onPress={() => setSelected(item.role)}>
-              <Card style={[styles.roleCard, active && styles.roleCardActive]}>
+              <Card
+                style={[
+                  styles.roleCard,
+                  { borderColor: active ? theme.primary : theme.border },
+                  active ? { backgroundColor: theme.primaryTint } : undefined,
+                ]}
+              >
                 <View style={styles.row}>
-                  <View style={[styles.iconCircle, active && styles.iconCircleActive]}>
-                    <Ionicons name={item.icon} size={22} color={active ? '#fff' : Colors.primary} />
+                  <View
+                    style={[
+                      styles.iconCircle,
+                      { backgroundColor: active ? theme.primary : theme.primaryTint },
+                    ]}
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={22}
+                      color={active ? theme.primaryOnDarkText : theme.primary}
+                    />
                   </View>
                   <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                    <Text style={styles.roleTitle}>{item.title}</Text>
-                    <Text style={styles.roleBadge}>{item.badge}</Text>
+                    <Text style={[styles.roleTitle, { color: theme.text }]}>{item.title}</Text>
+                    <Text style={[styles.roleBadge, { color: theme.primary }]}>{item.badge}</Text>
                   </View>
                   <Ionicons
                     name={active ? 'checkmark-circle' : 'ellipse-outline'}
                     size={22}
-                    color={active ? Colors.primary : Colors.textMuted}
+                    color={active ? theme.primary : theme.textMuted}
                   />
                 </View>
-                <Text style={styles.roleDesc}>{item.subtitle}</Text>
+                <Text style={[styles.roleDesc, { color: theme.textSecondary }]}>{item.subtitle}</Text>
               </Card>
             </TouchableOpacity>
           );
@@ -142,31 +164,28 @@ export default function SelectRoleScreen() {
         style={styles.signOutBtn}
         onPress={() => void logout().then(() => router.replace('/(auth)/login'))}
       >
-        <Text style={styles.signOutText}>Use a different account</Text>
+        <Text style={[styles.signOutText, { color: theme.textSecondary }]}>Use a different account</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.lg, paddingTop: Spacing.xxl },
+  screen: { flex: 1 },
+  content: { padding: Spacing.lg },
   list: { gap: Spacing.md },
-  roleCard: { borderWidth: 1.5, borderColor: Colors.border },
-  roleCardActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight + '55' },
+  roleCard: { borderWidth: 1.5 },
   row: { flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm },
   iconCircle: {
     width: 44,
     height: 44,
     borderRadius: Radius.full,
-    backgroundColor: Colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCircleActive: { backgroundColor: Colors.primary },
-  roleTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  roleBadge: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary, marginTop: 2 },
-  roleDesc: { fontSize: FontSize.sm, color: Colors.textSecondary, lineHeight: 20 },
+  roleTitle: { fontSize: FontSize.md, fontWeight: '800' },
+  roleBadge: { fontSize: FontSize.xs, fontWeight: '700', marginTop: 2 },
+  roleDesc: { fontSize: FontSize.sm, lineHeight: 20 },
   signOutBtn: { marginTop: Spacing.lg, alignItems: 'center', paddingVertical: Spacing.sm },
-  signOutText: { fontSize: FontSize.sm, color: Colors.textSecondary, fontWeight: '600' },
+  signOutText: { fontSize: FontSize.sm, fontWeight: '600' },
 });

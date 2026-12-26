@@ -141,7 +141,7 @@ export default function BuyerFavoritesScreen() {
             ]}
             onPress={() => setTab('products')}
           >
-            <Text style={[styles.tabText, { color: tab === 'products' ? '#fff' : theme.textSecondary }]}>
+            <Text style={[styles.tabText, { color: tab === 'products' ? theme.primaryOnDarkText : theme.textSecondary }]}>
               Produce ({items.length})
             </Text>
           </TouchableOpacity>
@@ -157,7 +157,7 @@ export default function BuyerFavoritesScreen() {
             ]}
             onPress={() => setTab('farmers')}
           >
-            <Text style={[styles.tabText, { color: tab === 'farmers' ? '#fff' : theme.textSecondary }]}>
+            <Text style={[styles.tabText, { color: tab === 'farmers' ? theme.primaryOnDarkText : theme.textSecondary }]}>
               Farmers ({savedFarmers.length})
             </Text>
           </TouchableOpacity>

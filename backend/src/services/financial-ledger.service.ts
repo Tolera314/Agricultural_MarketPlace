@@ -182,20 +182,9 @@ export function allocateChildOrderShares(params: {
 }
 
 async function acquireFarmerLedgerLock(tx: PrismaLike, farmerId: string): Promise<void> {
-  const execRaw = (tx as any).$executeRaw;
-  if (typeof execRaw === 'function') {
-    await execRaw.call(
-      tx,
-      `SELECT pg_advisory_xact_lock(hashtext(${`'farmer-ledger:' || $1`}))` as any
-    ).catch(async () => {
-      // Fallback parameter-safe tagged call only if real PrismaClient is active
-      if (typeof (tx as any).$executeRawUnsafe === 'function') {
-        await (tx as any).$executeRawUnsafe(
-          'SELECT pg_advisory_xact_lock(hashtext($1))',
-          `farmer-ledger:${farmerId}`
-        );
-      }
-    });
+  const lockKey = `farmer-ledger:${farmerId}`;
+  if (typeof (tx as any).$queryRaw === 'function') {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
   }
 }
 

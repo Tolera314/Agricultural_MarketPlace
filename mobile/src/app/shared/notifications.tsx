@@ -9,7 +9,7 @@ import { workerApi } from '../../services/workerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { Notification } from '../../types';
 
 export default function NotificationsScreen() {
@@ -90,21 +90,21 @@ export default function NotificationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
   row: {
     flexDirection: 'row', alignItems: 'flex-start',
-    backgroundColor: Colors.surface, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.xl, borderWidth: 1,
     padding: Spacing.md, marginBottom: Spacing.sm,
   },
   rowRead: { opacity: 0.65 },
   iconWrap: {
-    width: 38, height: 38, borderRadius: Radius.md, backgroundColor: Colors.primaryLight,
+    width: 38, height: 38, borderRadius: Radius.md,
     alignItems: 'center', justifyContent: 'center',
   },
-  title: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.text },
+  title: { fontSize: FontSize.sm, fontWeight: '800' },
   titleRead: { fontWeight: '600' },
-  body: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 2, lineHeight: 16 },
-  time: { fontSize: 10, color: Colors.textMuted, marginTop: 4 },
-  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: Colors.primary, marginTop: 6, marginLeft: Spacing.sm },
+  body: { fontSize: FontSize.xs, marginTop: 2, lineHeight: 16 },
+  time: { fontSize: 10, marginTop: 4 },
+  dot: { width: 9, height: 9, borderRadius: 5, marginTop: 6, marginLeft: Spacing.sm },
 });

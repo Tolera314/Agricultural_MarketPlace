@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useToast } from '../../../contexts/ToastContext';
@@ -43,6 +44,7 @@ export default function WorkerReputationScreen() {
   const workerId = String(id || '').trim();
   const router = useRouter();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { isAuthenticated } = useAuth();
   const { showToast } = useToast();
 
@@ -146,7 +148,10 @@ export default function WorkerReputationScreen() {
     <View style={[styles.root, { backgroundColor: theme.background }]}>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 40 },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

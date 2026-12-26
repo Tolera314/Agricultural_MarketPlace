@@ -273,6 +273,9 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber?: string;
+  parentOrderId?: string | null;
+  isParentOrder?: boolean;
+  farmerId?: string | null;
   status: string;
   totalAmount?: number;
   subtotal?: number;
@@ -307,6 +310,7 @@ export interface Order {
   fulfillmentType?: string | null;
   items?: OrderItem[];
   orderItems?: OrderItem[];
+  childOrders?: Order[];
   itemsCount?: number;
   trackingStatus?: string;
 }
@@ -976,16 +980,25 @@ export interface FarmerEarningsTransaction {
   amount?: string;
   rawAmount?: number;
   status?: string;
+  rawStatus?: string;
+  externalTransferRef?: string | null;
+  rejectionReason?: string | null;
 }
 
 export interface FarmerEarnings {
   availableBalance?: number;
   pendingSettlement?: number;
   lifetimeRevenue?: number;
+  netRevenue?: number;
+  refundDeductions?: number;
+  pendingWithdrawals?: number;
+  completedWithdrawals?: number;
   totalWithdrawn?: number;
   transactions?: FarmerEarningsTransaction[];
+  withdrawals?: FarmerWithdrawalResult[];
   payoutDestination?: {
     type?: string;
+    method?: string;
     account?: string;
     phone?: string;
   } | null;
@@ -1045,6 +1058,7 @@ export interface FarmerProfileUpdateInput {
 export interface FarmerWithdrawalInput {
   amount: number;
   destination: string;
+  payoutMethod?: string;
   accountNumber?: string;
 }
 
@@ -1053,7 +1067,11 @@ export interface FarmerWithdrawalResult {
   reference: string;
   amount: number;
   destination: string;
+  payoutMethod?: string;
   status: string;
+  rawStatus?: string;
+  externalTransferRef?: string | null;
+  rejectionReason?: string | null;
   date: string;
   remainingBalance: number;
 }

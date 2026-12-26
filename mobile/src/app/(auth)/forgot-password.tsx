@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Button, Input } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { authApi } from '../../services/authApi';
 import { getErrorMessage } from '../../utils/format';
 
@@ -168,10 +168,10 @@ export default function ForgotPasswordScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background, padding: Spacing.lg },
+  screen: { flex: 1, padding: Spacing.lg },
   scrollCenter: { flexGrow: 1, justifyContent: 'center' },
-  card: { backgroundColor: Colors.surface, borderRadius: Radius.xxl, borderWidth: 1, borderColor: Colors.border, padding: Spacing.xxl },
-  title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.text },
-  sub: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: Spacing.sm, marginBottom: Spacing.lg, lineHeight: 20 },
-  error: { fontSize: FontSize.xs, color: Colors.danger, marginBottom: Spacing.md },
+  card: { borderRadius: Radius.xxl, borderWidth: 1, padding: Spacing.xxl },
+  title: { fontSize: FontSize.xxl, fontWeight: '800' },
+  sub: { fontSize: FontSize.sm, marginTop: Spacing.sm, marginBottom: Spacing.lg, lineHeight: 20 },
+  error: { fontSize: FontSize.xs, marginBottom: Spacing.md },
 });

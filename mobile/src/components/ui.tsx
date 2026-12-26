@@ -171,7 +171,15 @@ export function StatusBadge({ status }: { status?: string | null }) {
     'SETTLED',
     'ELIGIBLE_FOR_PAYOUT',
   ]);
-  const warningSet = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'PARTIALLY_DELIVERED', 'SUBMITTED']);
+  const warningSet = new Set([
+    'PENDING',
+    'PENDING_PAYMENT',
+    'PENDING_APPROVAL',
+    'PENDING ADMIN APPROVAL',
+    'PARTIALLY_DELIVERED',
+    'PARTIALLY_REFUNDED',
+    'SUBMITTED',
+  ]);
   const infoSet = new Set([
     'PREPARING',
     'READY_FOR_PICKUP',
@@ -190,7 +198,16 @@ export function StatusBadge({ status }: { status?: string | null }) {
     'ARRIVED',
     'UNLOADING',
   ]);
-  const dangerSet = new Set(['DISPUTED', 'ON_HOLD_DISPUTE', 'CANCELLED', 'FAILED', 'REJECTED', 'SUSPENDED']);
+  const dangerSet = new Set([
+    'DISPUTED',
+    'ON_HOLD_DISPUTE',
+    'CANCELLED',
+    'FAILED',
+    'REJECTED',
+    'SUSPENDED',
+    'REFUNDED',
+    'DEDUCTED',
+  ]);
 
   const badgeColors = successSet.has(key)
     ? { bg: theme.successBg, fg: theme.success }

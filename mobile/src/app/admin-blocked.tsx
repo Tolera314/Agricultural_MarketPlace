@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '../components/ui';
 import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
@@ -8,8 +9,18 @@ import { useAuth } from '../contexts/AuthContext';
 export default function AdminBlocked() {
   const { logout } = useAuth();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View
+      style={[
+        styles.screen,
+        {
+          backgroundColor: theme.background,
+          paddingTop: insets.top + Spacing.xl,
+          paddingBottom: insets.bottom + Spacing.xl,
+        },
+      ]}
+    >
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <View style={[styles.iconWrap, { backgroundColor: theme.primaryTint }]}>
           <Ionicons name="desktop-outline" size={36} color={theme.primary} />

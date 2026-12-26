@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -36,6 +37,7 @@ export default function FarmerDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const { isAuthenticated, user } = useAuth();
   const [messaging, setMessaging] = useState(false);
@@ -266,47 +268,60 @@ export default function FarmerDetailScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: theme.background }]}>
       <ScrollView
+        contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
       >
-        <View style={styles.header}>
-          <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={20} color={Colors.text} />
+        <View style={[styles.header, { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm) }]}>
+          <TouchableOpacity
+            style={[styles.backBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+            onPress={() => router.back()}
+          >
+            <Ionicons name="arrow-back" size={20} color={theme.text} />
           </TouchableOpacity>
           {!isOwn ? (
-            <TouchableOpacity style={styles.saveBtn} onPress={toggleSave}>
-              <Ionicons name={farmer.isSaved ? 'heart' : 'heart-outline'} size={18} color={farmer.isSaved ? Colors.danger : Colors.text} />
+            <TouchableOpacity
+              style={[styles.saveBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
+              onPress={toggleSave}
+            >
+              <Ionicons name={farmer.isSaved ? 'heart' : 'heart-outline'} size={18} color={farmer.isSaved ? theme.danger : theme.text} />
             </TouchableOpacity>
           ) : null}
         </View>
 
         <View style={styles.profileCard}>
           <Avatar uri={farmer.avatarUrl} name={farmer.name || farmer.farmName} size={72} />
-          <Text style={styles.name}>{farmer.name || farmer.fullName || farmer.farmName || 'Farmer'}</Text>
-          {farmer.farmName && farmer.name ? <Text style={styles.farm}>{farmer.farmName}</Text> : null}
+          <Text style={[styles.name, { color: theme.text }]}>{farmer.name || farmer.fullName || farmer.farmName || 'Farmer'}</Text>
+          {farmer.farmName && farmer.name ? <Text style={[styles.farm, { color: theme.primary }]}>{farmer.farmName}</Text> : null}
           <View style={styles.ratingRow}>
             <Ionicons
               name="star"
               size={14}
-              color={hasRatings ? Colors.gold : Colors.textMuted}
+              color={hasRatings ? Colors.gold : theme.textMuted}
             />
             {hasRatings ? (
               <>
-                <Text style={styles.rating}>{Number(effectiveRating).toFixed(1)}</Text>
-                {farmer.reviewsCount != null ? <Text style={styles.reviews}>({farmer.reviewsCount} reviews)</Text> : null}
+                <Text style={[styles.rating, { color: theme.text }]}>{Number(effectiveRating).toFixed(1)}</Text>
+                {farmer.reviewsCount != null ? (
+                  <Text style={[styles.reviews, { color: theme.textMuted }]}>({farmer.reviewsCount} reviews)</Text>
+                ) : null}
               </>
             ) : (
-              <Text style={styles.reviews}>No ratings yet</Text>
+              <Text style={[styles.reviews, { color: theme.textMuted }]}>No ratings yet</Text>
             )}
             <StatusBadge status={farmer.verificationStatus || (farmer.isVerified ? 'VERIFIED' : 'PENDING')} />
           </View>
           {farmer.locationName ? (
             <View style={styles.metaRow}>
-              <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
-              <Text style={styles.meta}>{farmer.locationName}{farmer.distanceDisplay ? ` · ${farmer.distanceDisplay}` : ''}</Text>
+              <Ionicons name="location-outline" size={13} color={theme.textMuted} />
+              <Text style={[styles.meta, { color: theme.textSecondary }]}>
+                {farmer.locationName}{farmer.distanceDisplay ? ` · ${farmer.distanceDisplay}` : ''}
+              </Text>
             </View>
           ) : null}
-          {farmer.productsSummary ? <Text style={styles.summary}>{farmer.productsSummary}</Text> : null}
-          {farmer.bio || farmer.description ? <Text style={styles.desc}>{farmer.bio || farmer.description}</Text> : null}
+          {farmer.productsSummary ? <Text style={[styles.summary, { color: theme.textSecondary }]}>{farmer.productsSummary}</Text> : null}
+          {farmer.bio || farmer.description ? (
+            <Text style={[styles.desc, { color: theme.textSecondary }]}>{farmer.bio || farmer.description}</Text>
+          ) : null}
         </View>
 
         {!isOwn && (
@@ -334,11 +349,11 @@ export default function FarmerDetailScreen() {
                   paddingVertical: 8,
                   borderRadius: Radius.full,
                   borderWidth: 1,
-                  borderColor: active ? Colors.primary : Colors.border,
-                  backgroundColor: active ? Colors.primary : Colors.surface,
+                  borderColor: active ? theme.primary : theme.border,
+                  backgroundColor: active ? theme.primary : theme.surface,
                 }}
               >
-                <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? '#fff' : Colors.textSecondary }}>
+                <Text style={{ fontSize: FontSize.xs, fontWeight: '700', color: active ? theme.primaryOnDarkText : theme.textSecondary }}>
                   {t.label}
                 </Text>
               </TouchableOpacity>
@@ -348,7 +363,7 @@ export default function FarmerDetailScreen() {
 
         {activeTab === 'products' ? (
           products.length === 0 ? (
-            <Text style={styles.muted}>No active products listed.</Text>
+            <Text style={[styles.muted, { color: theme.textMuted }]}>No active products listed.</Text>
           ) : (
             <View style={styles.grid}>
               {products.map((p) => (
@@ -373,23 +388,23 @@ export default function FarmerDetailScreen() {
           )
         ) : activeTab === 'posts' ? (
           posts.length === 0 ? (
-            <Text style={styles.muted}>No farm activity posts published yet.</Text>
+            <Text style={[styles.muted, { color: theme.textMuted }]}>No farm activity posts published yet.</Text>
           ) : (
             <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.md }}>
               {posts.map((post) => (
                 <View
                   key={post.id}
                   style={{
-                    backgroundColor: Colors.surface,
+                    backgroundColor: theme.surface,
                     borderRadius: Radius.xl,
                     borderWidth: 1,
-                    borderColor: Colors.border,
+                    borderColor: theme.border,
                     padding: Spacing.md,
                     gap: Spacing.sm,
                   }}
                 >
                   {post.textContent ? (
-                    <Text style={{ fontSize: FontSize.sm, color: Colors.text, lineHeight: 20 }}>
+                    <Text style={{ fontSize: FontSize.sm, color: theme.text, lineHeight: 20 }}>
                       {post.textContent}
                     </Text>
                   ) : null}
@@ -460,26 +475,26 @@ export default function FarmerDetailScreen() {
           )
         ) : (
           <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.sm }}>
-            <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: Colors.text, marginBottom: Spacing.xs }}>
+            <Text style={{ fontSize: FontSize.sm, fontWeight: '700', color: theme.text, marginBottom: Spacing.xs }}>
               {hasRatings ? `Average Rating: ${Number(effectiveRating).toFixed(1)} / 5 (${totalReviews} reviews)` : 'No ratings yet'}
             </Text>
             {reviews.length === 0 ? (
-              <Text style={styles.muted}>No written reviews yet.</Text>
+              <Text style={[styles.muted, { color: theme.textMuted }]}>No written reviews yet.</Text>
             ) : (
               reviews.map((rev) => (
                 <View
                   key={rev.id}
                   style={{
-                    backgroundColor: Colors.surface,
+                    backgroundColor: theme.surface,
                     borderRadius: Radius.xl,
                     borderWidth: 1,
-                    borderColor: Colors.border,
+                    borderColor: theme.border,
                     padding: Spacing.md,
                     gap: 4,
                   }}
                 >
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                    <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.text }}>
+                    <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: theme.text }}>
                       {rev.customer?.fullName || 'Verified Buyer'}
                     </Text>
                     <Text style={{ fontSize: FontSize.xs, fontWeight: '800', color: Colors.gold }}>
@@ -487,9 +502,9 @@ export default function FarmerDetailScreen() {
                     </Text>
                   </View>
                   {rev.review ? (
-                    <Text style={{ fontSize: FontSize.xs, color: Colors.textSecondary }}>{rev.review}</Text>
+                    <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary }}>{rev.review}</Text>
                   ) : null}
-                  <Text style={{ fontSize: 10, color: Colors.textMuted }}>
+                  <Text style={{ fontSize: 10, color: theme.textMuted }}>
                     {new Date(rev.createdAt).toLocaleDateString()}
                   </Text>
                 </View>
@@ -505,7 +520,10 @@ export default function FarmerDetailScreen() {
         animationType="slide"
         onRequestClose={() => setCommentsPost(null)}
       >
-        <View style={{ flex: 1, backgroundColor: Colors.background, paddingTop: 48 }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: theme.background, paddingTop: Math.max(Spacing.lg, insets.top) }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View
             style={{
               flexDirection: 'row',
@@ -514,21 +532,23 @@ export default function FarmerDetailScreen() {
               paddingHorizontal: Spacing.lg,
               paddingBottom: Spacing.md,
               borderBottomWidth: 1,
-              borderBottomColor: Colors.border,
+              borderBottomColor: theme.border,
             }}
           >
-            <Text style={{ fontSize: FontSize.lg, fontWeight: '800', color: Colors.text }}>
+            <Text style={{ fontSize: FontSize.lg, fontWeight: '800', color: theme.text }}>
               Post Comments ({commentsPost?.commentsCount ?? commentsList.length})
             </Text>
             <TouchableOpacity onPress={() => setCommentsPost(null)}>
-              <Ionicons name="close" size={22} color={Colors.text} />
+              <Ionicons name="close" size={22} color={theme.text} />
             </TouchableOpacity>
           </View>
-          <ScrollView contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm, flexGrow: 1 }}>
+          <ScrollView contentContainerStyle={{ padding: Spacing.lg, gap: Spacing.sm, flexGrow: 1 }} keyboardShouldPersistTaps="handled">
             {commentsLoading ? (
-              <Text style={styles.muted}>Loading comments…</Text>
+              <Text style={[styles.muted, { color: theme.textMuted }]}>Loading comments…</Text>
             ) : commentsList.length === 0 ? (
-              <Text style={styles.muted}>No comments yet. Be the first to ask about this harvest!</Text>
+              <Text style={[styles.muted, { color: theme.textMuted }]}>
+                No comments yet. Be the first to ask about this harvest!
+              </Text>
             ) : (
               commentsList.map((c) => {
                 const isAuthor = user?.id && c.authorId === user.id;
@@ -536,10 +556,10 @@ export default function FarmerDetailScreen() {
                   <View
                     key={c.id}
                     style={{
-                      backgroundColor: Colors.surface,
+                      backgroundColor: theme.surface,
                       borderRadius: Radius.lg,
                       borderWidth: 1,
-                      borderColor: Colors.border,
+                      borderColor: theme.border,
                       padding: Spacing.md,
                       gap: 4,
                     }}
@@ -569,8 +589,8 @@ export default function FarmerDetailScreen() {
                         </TouchableOpacity>
                       )}
                     </View>
-                    <Text style={{ fontSize: FontSize.sm, color: Colors.textSecondary }}>{c.content}</Text>
-                    <Text style={{ fontSize: 10, color: Colors.textMuted }}>
+                    <Text style={{ fontSize: FontSize.sm, color: theme.textSecondary }}>{c.content}</Text>
+                    <Text style={{ fontSize: 10, color: theme.textMuted }}>
                       {new Date(c.createdAt).toLocaleString()}
                     </Text>
                   </View>
@@ -584,25 +604,26 @@ export default function FarmerDetailScreen() {
               alignItems: 'center',
               gap: Spacing.sm,
               padding: Spacing.md,
+              paddingBottom: Math.max(Spacing.md, insets.bottom),
               borderTopWidth: 1,
-              borderTopColor: Colors.border,
-              backgroundColor: Colors.surface,
+              borderTopColor: theme.border,
+              backgroundColor: theme.surface,
             }}
           >
             <TextInput
               value={commentText}
               onChangeText={setCommentText}
               placeholder={isAuthenticated ? 'Write a comment…' : 'Sign in to comment…'}
-              placeholderTextColor={Colors.textMuted}
+              placeholderTextColor={theme.textMuted}
               style={{
                 flex: 1,
                 borderWidth: 1,
-                borderColor: Colors.border,
+                borderColor: theme.border,
                 borderRadius: Radius.lg,
                 paddingHorizontal: Spacing.md,
                 paddingVertical: 10,
                 fontSize: FontSize.sm,
-                color: Colors.text,
+                color: theme.text,
               }}
             />
             <Button
@@ -611,7 +632,7 @@ export default function FarmerDetailScreen() {
               onPress={() => void submitPostComment()}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <ReportModal
@@ -627,22 +648,22 @@ export default function FarmerDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   header: { flexDirection: 'row', justifyContent: 'space-between', padding: Spacing.lg },
-  backBtn: { width: 38, height: 38, borderRadius: Radius.full, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
-  saveBtn: { width: 38, height: 38, borderRadius: Radius.full, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center' },
+  backBtn: { width: 38, height: 38, borderRadius: Radius.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  saveBtn: { width: 38, height: 38, borderRadius: Radius.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   profileCard: { alignItems: 'center', paddingHorizontal: Spacing.lg, marginBottom: Spacing.lg },
-  name: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text, marginTop: Spacing.md },
-  farm: { fontSize: FontSize.sm, color: Colors.primary, fontWeight: '700' },
+  name: { fontSize: FontSize.xl, fontWeight: '800', marginTop: Spacing.md },
+  farm: { fontSize: FontSize.sm, fontWeight: '700' },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: Spacing.sm },
-  rating: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
-  reviews: { fontSize: FontSize.xs, color: Colors.textMuted },
+  rating: { fontSize: FontSize.sm, fontWeight: '700' },
+  reviews: { fontSize: FontSize.xs },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: Spacing.xs },
-  meta: { fontSize: FontSize.xs, color: Colors.textSecondary },
-  summary: { fontSize: FontSize.sm, color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.md },
-  desc: { fontSize: FontSize.sm, color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.sm, lineHeight: 20, paddingHorizontal: Spacing.lg },
+  meta: { fontSize: FontSize.xs },
+  summary: { fontSize: FontSize.sm, textAlign: 'center', marginTop: Spacing.md },
+  desc: { fontSize: FontSize.sm, textAlign: 'center', marginTop: Spacing.sm, lineHeight: 20, paddingHorizontal: Spacing.lg },
   actionsRow: { paddingHorizontal: Spacing.lg, marginBottom: Spacing.lg },
-  sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.text, paddingHorizontal: Spacing.lg, marginBottom: Spacing.md },
+  sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', paddingHorizontal: Spacing.lg, marginBottom: Spacing.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: Spacing.lg, gap: Spacing.md },
-  muted: { fontSize: FontSize.sm, color: Colors.textMuted, paddingHorizontal: Spacing.lg },
+  muted: { fontSize: FontSize.sm, paddingHorizontal: Spacing.lg },
 });

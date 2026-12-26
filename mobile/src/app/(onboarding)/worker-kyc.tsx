@@ -186,7 +186,7 @@ export default function WorkerKycScreen() {
                   ]}
                   onPress={() => setVehicleType(v.id)}
                 >
-                  <Text style={[styles.chipText, { color: active ? '#fff' : theme.textSecondary }]}>{v.label}</Text>
+                  <Text style={[styles.chipText, { color: active ? theme.primaryOnDarkText : theme.textSecondary }]}>{v.label}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -224,7 +224,7 @@ export default function WorkerKycScreen() {
                   ]}
                   onPress={() => setIdentityType(t.id)}
                 >
-                  <Text style={[styles.chipText, { color: active ? '#fff' : theme.textSecondary }]}>{t.label}</Text>
+                  <Text style={[styles.chipText, { color: active ? theme.primaryOnDarkText : theme.textSecondary }]}>{t.label}</Text>
                 </TouchableOpacity>
               );
             })}
