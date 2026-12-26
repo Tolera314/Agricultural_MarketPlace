@@ -7,13 +7,12 @@
     "node": ">=22.12.0"
   },
   "packageManager": "npm@10.9.2",
-
   "scripts": {
     "dev": "node --loader ts-node/esm --watch-path=src src/index.ts",
     "build": "prisma generate && tsc && node -e \"require('fs').existsSync('./dist/index.js')||process.exit(1)\"",
     "start": "node dist/index.js",
     "db:predeploy": "node scripts/predeploy-db.mjs",
-    "test": "node --loader ts-node/esm src/tests/boundary.test.ts && node --loader ts-node/esm src/tests/auth.test.ts && node --loader ts-node/esm src/tests/location.test.ts && node --loader ts-node/esm src/tests/delivery.test.ts && node --loader ts-node/esm src/tests/onboarding.test.ts && node --loader ts-node/esm src/tests/document-access.test.ts && node --loader ts-node/esm src/tests/cloudinary.test.ts && node --loader ts-node/esm src/tests/superadmin.test.ts && node --loader ts-node/esm src/tests/routes-auth.test.ts",
+    "test": "node --loader ts-node/esm src/tests/boundary.test.ts && node --loader ts-node/esm src/tests/auth.test.ts && node --loader ts-node/esm src/tests/location.test.ts && node --loader ts-node/esm src/tests/delivery.test.ts && node --loader ts-node/esm src/tests/onboarding.test.ts && node --loader ts-node/esm src/tests/document-access.test.ts && node --loader ts-node/esm src/tests/cloudinary.test.ts && node --loader ts-node/esm src/tests/superadmin.test.ts && node --loader ts-node/esm src/tests/routes-auth.test.ts && node --loader ts-node/esm src/tests/admin-superadmin-workflows.test.ts",
     "test:buyer": "node --loader ts-node/esm src/tests/buyer.test.ts",
     "test:cloudinary": "node --loader ts-node/esm src/tests/cloudinary.test.ts",
     "test:boundary": "node --loader ts-node/esm src/tests/boundary.test.ts",
@@ -41,6 +40,7 @@
     "test:phase2": "node --loader ts-node/esm src/tests/phase2.test.ts",
     "test:phase3": "node --loader ts-node/esm src/tests/phase3.test.ts",
     "test:phase4": "node --loader ts-node/esm src/tests/phase4.test.ts",
+    "test:admin-workflows": "node --loader ts-node/esm src/tests/admin-superadmin-workflows.test.ts",
     "ai:ingest": "node --loader ts-node/esm src/scripts/ingest-knowledge.ts",
     "seed": "node --loader ts-node/esm src/scripts/seed.ts"
   },
