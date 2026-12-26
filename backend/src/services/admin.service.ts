@@ -5,6 +5,7 @@ import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../utils/errors.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
+import { getPlatformSettings } from './governance.service.js';
 
 export interface DateFilterOptions {
   period?: 'today' | '7d' | '30d' | 'month' | 'all' | undefined;
@@ -422,8 +423,12 @@ export class AdminService {
   }
 
   static async updateProductStatus(productId: string, status: ListingStatus, reason: string, adminId: string) {
+    const validStatuses: ListingStatus[] = ['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED'];
+    if (!validStatuses.includes(status)) {
+      throw new ValidationError(`Invalid listing status "${status}".`, 'status');
+    }
     const prev = await prisma.productListing.findUnique({ where: { id: productId } });
-    if (!prev) throw new Error('Product not found.');
+    if (!prev) throw new NotFoundError('Product listing');
 
     const updated = await prisma.productListing.update({
       where: { id: productId },
@@ -554,7 +559,9 @@ export class AdminService {
               data: { status: 'PAUSED' },
             }),
           ]
-        : isVerified
+        : isVerified &&
+          (prev.verificationStatus === VerificationStatus.SUSPENDED ||
+            prev.verificationStatus === VerificationStatus.REJECTED)
         ? [
             prisma.productListing.updateMany({
               where: { farmerId: prev.userId, status: 'PAUSED' },
@@ -1174,8 +1181,8 @@ export class AdminService {
     }
 
     const updated = await prisma.$transaction(async (tx) => {
-      const nextOrder = await tx.order.update({
-        where: { id: orderId },
+      const claimed = await tx.order.updateMany({
+        where: { id: orderId, status: prev.status },
         data: {
           status,
           ...(status === OrderStatus.CANCELLED
@@ -1186,6 +1193,16 @@ export class AdminService {
             : {}),
         },
       });
+      if (claimed.count === 0) {
+        throw new BusinessRuleError(
+          'Order status changed concurrently. Please refresh and retry.',
+          'ORDER_CONFLICT',
+          'status',
+          409
+        );
+      }
+
+      const nextOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
 
       if (status === OrderStatus.CANCELLED && prev.status !== OrderStatus.CANCELLED) {
         const hadReservedStock =
@@ -1193,12 +1210,60 @@ export class AdminService {
             prev.status === OrderStatus.PENDING_APPROVAL ||
             prev.status === OrderStatus.APPROVED) &&
           prev.paymentStatus !== 'COMPLETED';
+        const hadCommittedStock =
+          prev.status === OrderStatus.CONFIRMED ||
+          prev.status === OrderStatus.PREPARING ||
+          prev.status === OrderStatus.READY_FOR_PICKUP;
 
         if (hadReservedStock) {
           for (const item of prev.items) {
             await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
           }
+        } else if (hadCommittedStock) {
+          for (const item of prev.items) {
+            await tx.productListing.update({
+              where: { id: item.listingId },
+              data: { stockQuantity: { increment: item.quantity }, status: ListingStatus.ACTIVE },
+            });
+          }
         }
+
+        const localJob = await tx.deliveryJob.findUnique({ where: { orderId } });
+        if (localJob && !['DELIVERED', 'CANCELLED', 'FAILED'].includes(localJob.status)) {
+          await tx.deliveryJob.update({
+            where: { id: localJob.id },
+            data: { status: 'CANCELLED', failedAt: new Date() },
+          });
+          await tx.deliveryOffer.updateMany({
+            where: { jobId: localJob.id, status: 'PENDING' },
+            data: { status: 'WITHDRAWN' },
+          });
+          if (localJob.assignedWorker) {
+            await tx.deliveryWorkerProfile.updateMany({
+              where: { userId: localJob.assignedWorker, activeJobCount: { gt: 0 } },
+              data: { activeJobCount: { decrement: 1 } },
+            });
+          }
+        }
+
+        const linkedShipments = await tx.shipmentOrder.findMany({
+          where: { orderId },
+          include: { shipment: true },
+        });
+        for (const so of linkedShipments) {
+          if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
+            await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
+            await tx.shipment.update({
+              where: { id: so.shipmentId },
+              data: { status: 'CANCELLED', assignedWorkerId: null },
+            });
+          }
+        }
+
+        await tx.transportSettlement.updateMany({
+          where: { orderId, status: { notIn: ['SETTLED', 'CANCELLED', 'REFUNDED'] } },
+          data: { status: 'CANCELLED', notes: reason || 'Cancelled by administrator' },
+        });
 
         await tx.adminApproval.updateMany({
           where: { orderId, status: ApprovalStatus.PENDING },
@@ -1629,9 +1694,12 @@ export class AdminService {
    * Platform Settings & Pricing Rules
    */
   static async getSettings() {
-    const pricingRules = await prisma.pricingRule.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
+    const [pricingRules, platformConfig] = await Promise.all([
+      prisma.pricingRule.findMany({
+        orderBy: { createdAt: 'desc' },
+      }),
+      getPlatformSettings(),
+    ]);
 
     return {
       pricingRules: pricingRules.map((r) => ({
@@ -1644,18 +1712,24 @@ export class AdminService {
         isActive: r.isActive,
       })),
       platform: {
-        name: 'AgriMarket Ethiopia',
-        tagline: 'Farmers - Buyers - Better Tomorrow',
-        currency: 'ETB',
-        supportedLanguages: ['English', 'Amharic', 'Oromiffa'],
-        supportContact: '+251 911 22 33 44',
+        name: platformConfig.platform.name,
+        tagline: platformConfig.platform.tagline,
+        currency: platformConfig.platform.currency,
+        supportedLanguages: platformConfig.platform.supportedLanguages,
+        supportContact: platformConfig.platform.supportContact,
       },
     };
   }
 
   static async updatePricingRule(ruleId: string, value: number, isActive: boolean, adminId: string) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new ValidationError('Pricing rule value must be a valid non-negative number.', 'value');
+    }
     const prev = await prisma.pricingRule.findUnique({ where: { id: ruleId } });
-    if (!prev) throw new Error('Pricing rule not found.');
+    if (!prev) throw new NotFoundError('Pricing rule');
+    if (prev.type === 'COMMISSION_PERCENTAGE' && value > 100) {
+      throw new ValidationError('Percentage commission rule cannot exceed 100%.', 'value');
+    }
 
     const updated = await prisma.pricingRule.update({
       where: { id: ruleId },

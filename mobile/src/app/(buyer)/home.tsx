@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Alert,
   Modal,
   RefreshControl,
   ScrollView,
@@ -11,15 +12,19 @@ import {
   FlatList,
   ListRenderItemInfo,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { extractList, unwrapResponse } from '../../utils/format';
+import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
+import { optimizeCloudinaryUrl } from '../../utils/cloudinaryUrl';
+import { extractList, getErrorMessage } from '../../utils/format';
 import { ErrorView } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
@@ -81,6 +86,7 @@ function productCategoryStr(p: ProductListing): string {
 
 interface HomeData {
   categories: Array<CategoryItem | string>;
+  categoriesFallback: boolean;
   products: ProductListing[];
   farmers: FarmerSummary[];
 }
@@ -133,9 +139,9 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
     { label: 'Farmers', icon: 'people-outline', path: '/shared/farmers' },
     { label: 'Marketplace', icon: 'storefront-outline', path: '/(buyer)/browse' },
     { label: 'Categories', icon: 'grid-outline', path: '/(buyer)/browse', params: { scrollTo: 'categories' } },
-    { label: 'How It Works', icon: 'information-circle-outline', path: '/shared/how-it-works' },
+    { label: 'How It Works', icon: 'information-circle-outline', path: '/shared/legal', params: { tab: 'how-it-works' } },
     { label: 'Intercity Trade', icon: 'bus-outline', path: '/(buyer)/browse', params: { intercity: '1' } },
-    { label: 'About', icon: 'leaf-outline', path: '/shared/about' },
+    { label: 'About', icon: 'leaf-outline', path: '/shared/legal', params: { tab: 'about' } },
   ];
 
   return (
@@ -313,7 +319,11 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
                       style={[styles.drawerUserRole, { color: theme.textMuted }]}
                       numberOfLines={1}
                     >
-                      Buyer Account
+                      {user.role === 'FARMER'
+                        ? 'Farmer Account'
+                        : user.role === 'DELIVERY_WORKER'
+                          ? 'Courier Account'
+                          : 'Buyer Account'}
                     </Text>
                   </View>
                 </View>
@@ -363,15 +373,27 @@ function SidebarDrawer({ visible, onClose }: SidebarProps) {
 interface ProductCardProps {
   product: ProductListing;
   tintIndex: number;
+  isFavorite: boolean;
   onPress: () => void;
+  onFavorite: () => void;
 }
 
-function ProductCard({ product, tintIndex, onPress }: ProductCardProps) {
+function ProductCard({ product, tintIndex, isFavorite, onPress, onFavorite }: ProductCardProps) {
   const theme = useThemeColors();
   const tint = categoryTint(tintIndex);
   const iconColor = categoryIconColor(tintIndex);
   const price = product.pricePerUnit || product.price || 0;
   const unit = product.unit || 'kg';
+
+  const imgs = product.images;
+  let rawImgUrl: string | null = null;
+  if (Array.isArray(imgs) && imgs.length > 0) {
+    const first = imgs[0];
+    rawImgUrl = typeof first === 'string' ? first : first?.url || null;
+  } else {
+    rawImgUrl = product.imageUrl || null;
+  }
+  const optimizedImgUrl = optimizeCloudinaryUrl(rawImgUrl, { width: 420, height: 320 });
 
   return (
     <TouchableOpacity
@@ -380,7 +402,11 @@ function ProductCard({ product, tintIndex, onPress }: ProductCardProps) {
       activeOpacity={0.85}
     >
       <View style={[styles.productImageArea, { backgroundColor: tint }]}>
-        <Ionicons name="leaf" size={32} color={iconColor} />
+        {optimizedImgUrl ? (
+          <Image source={{ uri: optimizedImgUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        ) : (
+          <Ionicons name="leaf" size={32} color={iconColor} />
+        )}
       </View>
       <View style={styles.productCardBody}>
         <Text style={[styles.productName, { color: theme.text }]} numberOfLines={2}>
@@ -393,8 +419,18 @@ function ProductCard({ product, tintIndex, onPress }: ProductCardProps) {
           <Text style={[styles.productUnit, { color: theme.textMuted }]}>/{unit}</Text>
         </View>
       </View>
-      <TouchableOpacity style={styles.heartBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-        <Ionicons name="heart-outline" size={18} color={theme.textMuted} />
+      <TouchableOpacity
+        style={styles.heartBtn}
+        onPress={onFavorite}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel={isFavorite ? 'Remove favorite product' : 'Save favorite product'}
+      >
+        <Ionicons
+          name={isFavorite ? 'heart' : 'heart-outline'}
+          size={18}
+          color={isFavorite ? theme.danger : theme.textMuted}
+        />
       </TouchableOpacity>
     </TouchableOpacity>
   );
@@ -435,25 +471,35 @@ export default function BuyerHomeScreen() {
   const insets = useSafeAreaInsets();
   const { user, isAuthenticated } = useAuth();
   const { t } = useLanguage();
+  const toast = useToast();
+  const autoGeo = useAutoLocationDiscovery();
+  const gps = autoGeo.gps;
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>({});
+  const [savedFarmerOverrides, setSavedFarmerOverrides] = useState<Record<string, boolean>>({});
 
   const fetchHome = useCallback(async (): Promise<HomeData> => {
+    let categoriesFallback = false;
     const [catRes, prodRes, farmRes] = await Promise.all([
-      buyerApi.categories().catch(() => null),
-      buyerApi.products({ limit: 8 }).catch(() => null),
-      buyerApi.farmers().catch(() => null),
+      buyerApi.categories().catch(() => {
+        categoriesFallback = true;
+        return null;
+      }),
+      buyerApi.products({ limit: 8, lat: gps?.latitude, lng: gps?.longitude }).catch(() => null),
+      buyerApi.farmers(gps?.latitude, gps?.longitude).catch(() => null),
     ]);
 
     const rawCats = extractList<CategoryItem | string>(catRes, 'categories', 'data');
 
     return {
       categories: rawCats,
+      categoriesFallback,
       products: extractList<ProductListing>(prodRes, 'products', 'items'),
       farmers: extractList<FarmerSummary>(farmRes, 'farmers'),
     };
-  }, []);
+  }, [gps?.latitude, gps?.longitude]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(
     fetchHome,
@@ -461,8 +507,49 @@ export default function BuyerHomeScreen() {
   );
 
   const categories = data?.categories ?? [];
+  const categoriesFallback = Boolean(data?.categoriesFallback);
   const products = data?.products ?? [];
   const farmers = data?.farmers ?? [];
+
+  const handleToggleFavoriteProduct = useCallback(
+    async (product: ProductListing) => {
+      if (!isAuthenticated) {
+        router.push('/(auth)/login');
+        return;
+      }
+      const prev = favoriteOverrides[product.id] ?? Boolean(product.isFavorite);
+      setFavoriteOverrides((curr) => ({ ...curr, [product.id]: !prev }));
+      try {
+        await buyerApi.toggleFavorite(product.id);
+      } catch (err) {
+        setFavoriteOverrides((curr) => ({ ...curr, [product.id]: prev }));
+        const msg = getErrorMessage(err, 'Could not update favorite product.');
+        toast.showToast(msg === 'Could not update favorite product.' ? msg : `Could not update favorite product. ${msg}`, 'error');
+      }
+    },
+    [favoriteOverrides, isAuthenticated, router, toast]
+  );
+
+  const handleToggleSavedFarmer = useCallback(
+    async (farmer: FarmerSummary) => {
+      if (!isAuthenticated) {
+        router.push('/(auth)/login');
+        return;
+      }
+      const farmerId = farmer.id || farmer.userId;
+      if (!farmerId) return;
+      const prev = savedFarmerOverrides[farmerId] ?? Boolean(farmer.isSaved);
+      setSavedFarmerOverrides((curr) => ({ ...curr, [farmerId]: !prev }));
+      try {
+        await buyerApi.toggleSavedFarmer(farmerId);
+      } catch (err) {
+        setSavedFarmerOverrides((curr) => ({ ...curr, [farmerId]: prev }));
+        const msg = getErrorMessage(err, 'Could not update saved farmer.');
+        toast.showToast(msg === 'Could not update saved farmer.' ? msg : `Could not update saved farmer. ${msg}`, 'error');
+      }
+    },
+    [savedFarmerOverrides, isAuthenticated, router, toast]
+  );
 
   // Build category chip list from real data
   const categoryNames = useMemo(() => {
@@ -479,8 +566,11 @@ export default function BuyerHomeScreen() {
   }, [products, selectedCategory]);
 
   const firstName = user?.fullName?.split(' ')[0] || 'Guest';
-  const heroLabel =
-    farmers.length > 0 ? 'GPS Active · Nearby Farms' : 'AgriMarket Direct';
+  const heroLabel = gps
+    ? 'GPS Active · Nearby Farms'
+    : farmers.length > 0
+      ? 'Verified Ethiopian Farms'
+      : 'AgriMarket Direct';
   const heroHeadline =
     products.length > 0
       ? `${products.length} fresh harvests live`
@@ -498,6 +588,8 @@ export default function BuyerHomeScreen() {
     <ProductCard
       product={item}
       tintIndex={index}
+      isFavorite={favoriteOverrides[item.id] ?? Boolean(item.isFavorite)}
+      onFavorite={() => void handleToggleFavoriteProduct(item)}
       onPress={() =>
         router.push({
           pathname: '/shared/product/[id]',
@@ -509,6 +601,49 @@ export default function BuyerHomeScreen() {
 
   const ListFooter = (
     <>
+      {farmers.length > 0 && (
+        <View style={{ marginTop: Spacing.md, marginBottom: Spacing.sm }}>
+          <View style={[styles.sectionHeader, { paddingHorizontal: Spacing.sm }]}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+              {gps ? 'Nearby Verified Farmers' : 'Featured Farms'}
+            </Text>
+            <TouchableOpacity onPress={() => router.push('/shared/farmers')}>
+              <Text style={[styles.seeAll, { color: theme.primary }]}>See All</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.md, paddingHorizontal: Spacing.sm }}>
+            {farmers.slice(0, 6).map((f) => {
+              const fId = f.id || f.userId || '';
+              const saved = fId ? (savedFarmerOverrides[fId] ?? Boolean(f.isSaved)) : false;
+              return (
+                <TouchableOpacity
+                  key={fId || f.farmName || f.fullName}
+                  onPress={() => fId && router.push({ pathname: '/shared/farmer/[id]', params: { id: fId } })}
+                  style={[styles.productCard, { width: 170, padding: Spacing.md, backgroundColor: theme.surface, borderColor: theme.border }]}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <Ionicons name="leaf-outline" size={18} color={theme.primary} />
+                    {fId ? (
+                      <TouchableOpacity
+                        onPress={() => void handleToggleSavedFarmer(f)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Ionicons name={saved ? 'bookmark' : 'bookmark-outline'} size={16} color={saved ? theme.primary : theme.textMuted} />
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                  <Text style={[styles.productName, { color: theme.text }]} numberOfLines={1}>
+                    {f.farmName || f.fullName || 'Verified Farm'}
+                  </Text>
+                  <Text style={[styles.productUnit, { color: theme.textSecondary }]} numberOfLines={1}>
+                    {f.locationName || 'Ethiopia'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
       {!isAuthenticated && (
         <View
           style={[
@@ -583,6 +718,11 @@ export default function BuyerHomeScreen() {
         </View>
 
         {/* Category Chips */}
+        {categoriesFallback && (
+          <Text style={[styles.productUnit, { color: theme.warning, paddingHorizontal: Spacing.lg, marginBottom: Spacing.xs }]}>
+            Categories unavailable right now — showing all fresh harvests.
+          </Text>
+        )}
         <FlatList
           data={categoryNames}
           horizontal

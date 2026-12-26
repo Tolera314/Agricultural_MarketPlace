@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
@@ -7,7 +7,7 @@ import { onboardingApi } from '../../services/onboardingApi';
 import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, Divider, Input, ScreenHeader } from '../../components/ui';
 import { DocumentUploadField } from '../../components/onboarding/DocumentUploadField';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { AuthTokensPayload, OnboardingVehicleType } from '../../types';
 
 const VEHICLES: { id: OnboardingVehicleType; label: string }[] = [
@@ -28,6 +28,7 @@ const ID_TYPES = [
 export default function WorkerKycScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const theme = useThemeColors();
   const { adoptSession } = useAuth();
 
   const [vehicleType, setVehicleType] = useState<OnboardingVehicleType>('MOTORCYCLE');
@@ -49,6 +50,18 @@ export default function WorkerKycScreen() {
 
   useEffect(() => {
     let active = true;
+    onboardingApi
+      .getStatus()
+      .then((res) => {
+        if (!active) return;
+        const st = unwrapResponse<{ onboardingStatus?: string }>(res);
+        if (st?.onboardingStatus === 'COMPLETED') {
+          router.replace('/(driver)/dashboard');
+        } else if (st?.onboardingStatus === 'PENDING_VERIFICATION') {
+          router.replace('/(onboarding)/verification-status');
+        }
+      })
+      .catch(() => {});
     onboardingApi
       .getDraft()
       .then((res) => {
@@ -143,111 +156,124 @@ export default function WorkerKycScreen() {
   };
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScreenHeader title="Delivery Fleet KYC" subtitle="Configure your vehicle & verification documents" />
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ScreenHeader title="Delivery Fleet KYC" subtitle="Configure your vehicle & verification documents" />
 
-      <Card>
-        <Text style={styles.section}>Vehicle & Capacity</Text>
-        <Divider />
-        <Text style={styles.fieldLabel}>Transport Method *</Text>
-        <View style={styles.chipRow}>
-          {VEHICLES.map((v) => {
-            const active = vehicleType === v.id;
-            return (
-              <TouchableOpacity
-                key={v.id}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setVehicleType(v.id)}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{v.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {isMotorized && (
-          <Input label="Vehicle Plate Number *" value={vehiclePlate} onChangeText={setVehiclePlate} placeholder="e.g. 3-12345 AA" />
-        )}
-        <Input label="Max Cargo Capacity (kg)" value={vehicleCapacityKg} onChangeText={setVehicleCapacityKg} keyboardType="numeric" />
-        <Input label="Primary Operating City" value={operatingCity} onChangeText={setOperatingCity} placeholder="Addis Ababa" />
-        {vehicleType === 'TRUCK' && (
-          <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>Refrigerated / cold-chain equipped</Text>
-            <Switch value={hasRefrigeration} onValueChange={setHasRefrigeration} trackColor={{ true: Colors.primary }} />
+        <Card>
+          <Text style={[styles.section, { color: theme.text }]}>Vehicle & Capacity</Text>
+          <Divider />
+          <Text style={[styles.fieldLabel, { color: theme.text }]}>Transport Method *</Text>
+          <View style={styles.chipRow}>
+            {VEHICLES.map((v) => {
+              const active = vehicleType === v.id;
+              return (
+                <TouchableOpacity
+                  key={v.id}
+                  style={[
+                    styles.chip,
+                    {
+                      borderColor: active ? theme.primary : theme.border,
+                      backgroundColor: active ? theme.primary : theme.surface,
+                    },
+                  ]}
+                  onPress={() => setVehicleType(v.id)}
+                >
+                  <Text style={[styles.chipText, { color: active ? '#fff' : theme.textSecondary }]}>{v.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        )}
-      </Card>
 
-      <Card style={{ marginTop: Spacing.md }}>
-        <Text style={styles.section}>Identity & License KYC</Text>
-        <Divider />
-        <Text style={styles.fieldLabel}>ID Type *</Text>
-        <View style={styles.chipRow}>
-          {ID_TYPES.map((t) => {
-            const active = identityType === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setIdentityType(t.id)}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{t.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
+          {isMotorized && (
+            <Input label="Vehicle Plate Number *" value={vehiclePlate} onChangeText={setVehiclePlate} placeholder="e.g. 3-12345 AA" />
+          )}
+          <Input label="Max Cargo Capacity (kg)" value={vehicleCapacityKg} onChangeText={setVehicleCapacityKg} keyboardType="numeric" />
+          <Input label="Primary Operating City" value={operatingCity} onChangeText={setOperatingCity} placeholder="Addis Ababa" />
+          {vehicleType === 'TRUCK' && (
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchLabel, { color: theme.textSecondary }]}>Refrigerated / cold-chain equipped</Text>
+              <Switch value={hasRefrigeration} onValueChange={setHasRefrigeration} trackColor={{ true: theme.primary }} />
+            </View>
+          )}
+        </Card>
+
+        <Card style={{ marginTop: Spacing.md }}>
+          <Text style={[styles.section, { color: theme.text }]}>Identity & License KYC</Text>
+          <Divider />
+          <Text style={[styles.fieldLabel, { color: theme.text }]}>ID Type *</Text>
+          <View style={styles.chipRow}>
+            {ID_TYPES.map((t) => {
+              const active = identityType === t.id;
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[
+                    styles.chip,
+                    {
+                      borderColor: active ? theme.primary : theme.border,
+                      backgroundColor: active ? theme.primary : theme.surface,
+                    },
+                  ]}
+                  onPress={() => setIdentityType(t.id)}
+                >
+                  <Text style={[styles.chipText, { color: active ? '#fff' : theme.textSecondary }]}>{t.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Input label="Identification Number *" value={identityNumber} onChangeText={setIdentityNumber} placeholder="Enter ID number" />
+          <DocumentUploadField label="Government / Kebele ID Document" value={identityDocUrl} onUploaded={setIdentityDocUrl} />
+
+          {isMotorized && (
+            <>
+              <Input label="Driver License Number *" value={driverLicenseNumber} onChangeText={setDriverLicenseNumber} placeholder="Enter license number" />
+              <DocumentUploadField label="Driver License Document" value={driverLicenseDocUrl} onUploaded={setDriverLicenseDocUrl} />
+            </>
+          )}
+
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchLabel, { color: theme.textSecondary }]}>I consent to share live GPS location while on active deliveries *</Text>
+            <Switch value={locationConsent} onValueChange={setLocationConsent} trackColor={{ true: theme.primary }} />
+          </View>
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchLabel, { color: theme.textSecondary }]}>I confirm all details are accurate and accept driver terms *</Text>
+            <Switch value={consentedToTerms} onValueChange={setConsentedToTerms} trackColor={{ true: theme.primary }} />
+          </View>
+        </Card>
+
+        <View style={styles.btnStack}>
+          <Button title={submitting ? 'Submitting…' : 'Submit Fleet Application'} loading={submitting} onPress={() => void submit()} />
+          <Button title={savingDraft ? 'Saving…' : 'Save Draft'} variant="outline" loading={savingDraft} onPress={() => void saveDraft()} />
         </View>
 
-        <Input label="Identification Number *" value={identityNumber} onChangeText={setIdentityNumber} placeholder="Enter ID number" />
-        <DocumentUploadField label="Government / Kebele ID Document" value={identityDocUrl} onUploaded={setIdentityDocUrl} />
-
-        {isMotorized && (
-          <>
-            <Input label="Driver License Number *" value={driverLicenseNumber} onChangeText={setDriverLicenseNumber} placeholder="Enter license number" />
-            <DocumentUploadField label="Driver License Document" value={driverLicenseDocUrl} onUploaded={setDriverLicenseDocUrl} />
-          </>
-        )}
-
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>I consent to share live GPS location while on active deliveries *</Text>
-          <Switch value={locationConsent} onValueChange={setLocationConsent} trackColor={{ true: Colors.primary }} />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>I confirm all details are accurate and accept driver terms *</Text>
-          <Switch value={consentedToTerms} onValueChange={setConsentedToTerms} trackColor={{ true: Colors.primary }} />
-        </View>
-      </Card>
-
-      <View style={styles.btnStack}>
-        <Button title={submitting ? 'Submitting…' : 'Submit Fleet Application'} loading={submitting} onPress={() => void submit()} />
-        <Button title={savingDraft ? 'Saving…' : 'Save Draft'} variant="outline" loading={savingDraft} onPress={() => void saveDraft()} />
-      </View>
-
-      <View style={{ height: 48 }} />
-    </ScrollView>
+        <View style={{ height: 48 }} />
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg, paddingTop: Spacing.xxl },
-  section: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  fieldLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: Spacing.xs },
+  section: { fontSize: FontSize.md, fontWeight: '800' },
+  fieldLabel: { fontSize: FontSize.sm, fontWeight: '600', marginBottom: Spacing.xs },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: Spacing.md },
   chip: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
   },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  chipTextActive: { color: '#fff' },
+  chipText: { fontSize: FontSize.xs, fontWeight: '700' },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -255,6 +281,6 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     marginVertical: Spacing.sm,
   },
-  switchLabel: { flex: 1, fontSize: FontSize.sm, color: Colors.textSecondary },
+  switchLabel: { flex: 1, fontSize: FontSize.sm },
   btnStack: { gap: Spacing.sm, marginTop: Spacing.lg },
 });

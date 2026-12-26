@@ -1,14 +1,15 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { buyerApi } from '../../services/buyerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
-import { extractList, unwrapResponse } from '../../utils/format';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
 import { FarmerCard, ProductCard } from '../../components/cards';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { FarmerSummary, FavoriteRecord, ProductListing } from '../../types';
 
 function resolveFavoriteProduct(entry: FavoriteRecord | ProductListing): ProductListing {
@@ -34,6 +35,8 @@ interface SavedData {
 
 export default function BuyerFavoritesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const theme = useThemeColors();
   const { isAuthenticated } = useAuth();
   const { addItem } = useCart();
   const [tab, setTab] = useState<SavedTab>('products');
@@ -65,7 +68,7 @@ export default function BuyerFavoritesScreen() {
 
   if (!isAuthenticated) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
         <View style={styles.headerPad}>
           <ScreenHeader title="Saved" subtitle="Save your preferred farm produce & growers" />
         </View>
@@ -92,8 +95,8 @@ export default function BuyerFavoritesScreen() {
     try {
       await buyerApi.toggleFavorite(listingId);
       reload();
-    } catch {
-      // ignore transient toggle error
+    } catch (err) {
+      Alert.alert('Error', getErrorMessage(err, 'Could not update favorite product.'));
     }
   };
 
@@ -101,8 +104,8 @@ export default function BuyerFavoritesScreen() {
     try {
       await buyerApi.toggleSavedFarmer(farmerId);
       reload();
-    } catch {
-      // ignore transient toggle error
+    } catch (err) {
+      Alert.alert('Error', getErrorMessage(err, 'Could not update saved farmer.'));
     }
   };
 
@@ -122,23 +125,39 @@ export default function BuyerFavoritesScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="Saved" subtitle="Favorites & followed farmers" />
         <View style={styles.tabsRow}>
           <TouchableOpacity
-            style={[styles.tabBtn, tab === 'products' && styles.tabBtnActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: tab === 'products' }}
+            style={[
+              styles.tabBtn,
+              {
+                backgroundColor: tab === 'products' ? theme.primary : theme.surface,
+                borderColor: tab === 'products' ? theme.primary : theme.border,
+              },
+            ]}
             onPress={() => setTab('products')}
           >
-            <Text style={[styles.tabText, tab === 'products' && styles.tabTextActive]}>
+            <Text style={[styles.tabText, { color: tab === 'products' ? '#fff' : theme.textSecondary }]}>
               Produce ({items.length})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.tabBtn, tab === 'farmers' && styles.tabBtnActive]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: tab === 'farmers' }}
+            style={[
+              styles.tabBtn,
+              {
+                backgroundColor: tab === 'farmers' ? theme.primary : theme.surface,
+                borderColor: tab === 'farmers' ? theme.primary : theme.border,
+              },
+            ]}
             onPress={() => setTab('farmers')}
           >
-            <Text style={[styles.tabText, tab === 'farmers' && styles.tabTextActive]}>
+            <Text style={[styles.tabText, { color: tab === 'farmers' ? '#fff' : theme.textSecondary }]}>
               Farmers ({savedFarmers.length})
             </Text>
           </TouchableOpacity>
@@ -152,8 +171,8 @@ export default function BuyerFavoritesScreen() {
           keyExtractor={(p) => p.id}
           numColumns={2}
           columnWrapperStyle={{ gap: Spacing.md, alignItems: 'flex-start' }}
-          contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+          contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 110, gap: Spacing.md }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
           ListEmptyComponent={<EmptyState icon="heart-outline" title="No favorite produce yet" subtitle="Tap the heart on any product to save it here." />}
           renderItem={({ item }) => (
             <View>
@@ -171,8 +190,8 @@ export default function BuyerFavoritesScreen() {
           key="saved-farmers-list"
           data={savedFarmers}
           keyExtractor={(f) => f.id || f.userId || f.farmName || 'saved-farmer'}
-          contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+          contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 110, gap: Spacing.md }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
           ListEmptyComponent={<EmptyState icon="storefront-outline" title="No saved farmers yet" subtitle="Bookmark verified growers to reorder quickly." />}
           renderItem={({ item }) => {
             const farmerId = item.id || item.userId || '';
@@ -191,19 +210,15 @@ export default function BuyerFavoritesScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
   tabsRow: { flexDirection: 'row', gap: Spacing.sm, marginBottom: Spacing.md },
   tabBtn: {
     flex: 1,
     paddingVertical: 9,
     borderRadius: Radius.full,
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
     alignItems: 'center',
   },
-  tabBtnActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  tabText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  tabTextActive: { color: '#fff' },
+  tabText: { fontSize: FontSize.xs, fontWeight: '700' },
 });

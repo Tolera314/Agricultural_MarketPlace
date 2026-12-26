@@ -6,6 +6,7 @@ import {
   ForbiddenError,
   NotFoundError,
   BusinessRuleError,
+  ConflictError,
 } from '../utils/errors.js';
 import { dispatchOrder } from './dispatch.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
@@ -468,7 +469,13 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
   const safeLat = typeof userLat === 'number' && Number.isFinite(userLat) ? userLat : 9.0125;
   const safeLng = typeof userLng === 'number' && Number.isFinite(userLng) ? userLng : 38.7636;
   const listing = await prisma.productListing.findFirst({
-    where: { id: productId, status: 'ACTIVE', category: { isActive: true } },
+    where: {
+      id: productId,
+      status: 'ACTIVE',
+      category: { isActive: true },
+      farmer: { isActive: true },
+      farmerProfile: { verificationStatus: 'VERIFIED' },
+    },
     include: {
       images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
       category: true,
@@ -568,7 +575,11 @@ export async function getFarmerProfile(
   const safeLat = typeof userLat === 'number' && Number.isFinite(userLat) ? userLat : 9.0125;
   const safeLng = typeof userLng === 'number' && Number.isFinite(userLng) ? userLng : 38.7636;
   const profile = await prisma.farmerProfile.findFirst({
-    where: { OR: [{ userId: farmerId }, { id: farmerId }] },
+    where: {
+      OR: [{ userId: farmerId }, { id: farmerId }],
+      verificationStatus: 'VERIFIED',
+      user: { isActive: true },
+    },
     include: {
       user: { select: { id: true, fullName: true, userProfile: { select: { avatarUrl: true } } } },
       market: { include: { city: true } },
@@ -710,22 +721,36 @@ export async function calculateCheckout(
   let totalVolumeM3 = 0;
   let dominantHandling: any = 'STANDARD_DRY';
 
+  const uniqueListingIds = Array.from(
+    new Set(
+      items
+        .map((it) => (it && typeof it.listingId === 'string' ? it.listingId.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+  const fetchedListings =
+    uniqueListingIds.length > 0
+      ? await prisma.productListing.findMany({
+          where: { id: { in: uniqueListingIds } },
+          include: {
+            farmer: true,
+            farmerProfile: {
+              include: {
+                market: { include: { city: true } },
+              },
+            },
+            images: true,
+          },
+        })
+      : [];
+  const listingById = new Map(fetchedListings.map((l) => [l.id, l]));
+  const requestedQtyByListing = new Map<string, number>();
+
   for (const item of items) {
     if (!item || !item.listingId || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0) {
       throw new ValidationError('Every cart item must have a valid positive quantity.', 'quantity');
     }
-    const listing = await prisma.productListing.findUnique({
-      where: { id: item.listingId },
-      include: {
-        farmer: true,
-        farmerProfile: {
-          include: {
-            market: { include: { city: true } },
-          },
-        },
-        images: true,
-      },
-    });
+    const listing = listingById.get(item.listingId);
 
     if (!listing) {
       throw new NotFoundError(`product with ID ${item.listingId}`, 'PRODUCT_NOT_FOUND', 'listingId');
@@ -740,11 +765,22 @@ export async function calculateCheckout(
       );
     }
 
+    const cumulativeQty = (requestedQtyByListing.get(listing.id) || 0) + Number(item.quantity);
+    requestedQtyByListing.set(listing.id, cumulativeQty);
+
     const availableStock = Math.max(0, Number(listing.stockQuantity) - Number(listing.reservedQuantity || 0));
-    if (item.quantity > availableStock) {
+    if (cumulativeQty > availableStock) {
       throw new BusinessRuleError(
         `Insufficient stock for "${listing.name}". Available unreserved: ${availableStock} ${listing.unit}`,
         'INSUFFICIENT_STOCK',
+        'quantity',
+        400
+      );
+    }
+    if (listing.maxOrderQty !== null && cumulativeQty > Number(listing.maxOrderQty)) {
+      throw new BusinessRuleError(
+        `Maximum allowed order quantity for "${listing.name}" is ${Number(listing.maxOrderQty)} ${listing.unit}.`,
+        'MAX_ORDER_QTY_EXCEEDED',
         'quantity',
         400
       );
@@ -1487,14 +1523,25 @@ export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reaso
   const wasReservedOnly = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PENDING_PAYMENT'].includes(order.status);
 
   await prisma.$transaction(async (tx) => {
-    await tx.order.update({
-      where: { id: order.id },
+    const claimed = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: {
+          notIn: ['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'],
+        },
+      },
       data: {
         status: 'CANCELLED',
         cancelledAt: new Date(),
         cancellationReason: reason || 'Cancelled by buyer',
       },
     });
+    if (claimed.count === 0) {
+      throw new ConflictError(
+        'Order has already been cancelled or moved into fulfillment concurrently.',
+        'ORDER_CANCELLATION_CONFLICT'
+      );
+    }
 
     for (const item of order.items) {
       if (wasReservedOnly) {

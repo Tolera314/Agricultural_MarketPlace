@@ -33,16 +33,20 @@ if (!globalThis.sessionStorage) {
 }
 globalThis.window.sessionStorage = globalThis.sessionStorage;
 
-test('INTEG-001 / FE-SEC-001: resolveApiBaseUrl omits hardcoded external Render domain', async () => {
+test('INTEG-001 / FE-SEC-001: resolveApiBaseUrl honors NEXT_PUBLIC_API_URL and avoids localhost in hosted production', async () => {
   const prevUrl = process.env.NEXT_PUBLIC_API_URL;
   const prevNodeEnv = process.env.NODE_ENV;
   try {
-    delete process.env.NEXT_PUBLIC_API_URL;
     process.env.NODE_ENV = 'production';
+    process.env.NEXT_PUBLIC_API_URL = 'https://api.agrimarket.example.com/';
     const { resolveApiBaseUrl } = await import('../lib/apiConfig.ts');
-    const resolved = resolveApiBaseUrl();
-    assert.doesNotMatch(resolved, /agricultural-marketplace-hthx\.onrender\.com/);
-    assert.equal(resolved, '');
+    assert.equal(resolveApiBaseUrl(), 'https://api.agrimarket.example.com');
+
+    // Hosted origin ignores unsafe localhost overrides and resolves over HTTPS to production API origin
+    process.env.NEXT_PUBLIC_API_URL = 'http://localhost:5000';
+    const hostedResolved = resolveApiBaseUrl();
+    assert.match(hostedResolved, /^https:\/\//);
+    assert.doesNotMatch(hostedResolved, /localhost|127\.0\.0\.1/);
   } finally {
     process.env.NEXT_PUBLIC_API_URL = prevUrl;
     process.env.NODE_ENV = prevNodeEnv;

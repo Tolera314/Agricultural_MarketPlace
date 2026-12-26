@@ -7,6 +7,7 @@ import { LocationConfig, QueuedLocationFix } from '../types';
 import { unwrapResponse } from '../utils/format';
 import { LatLngPoint, shouldAcceptGpsFix } from '../utils/location';
 import { getAccessToken } from '../services/api';
+import { loadSession } from '../services/storage';
 import { locationApi } from '../services/locationApi';
 import {
   enqueueOfflineLocation,
@@ -47,6 +48,9 @@ if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
           source: 'WORKER_TRACKING_BACKGROUND',
         };
 
+        if (!getAccessToken()) {
+          await loadSession().catch(() => null);
+        }
         if (!getAccessToken()) {
           await enqueueOfflineLocation(fix);
           return;

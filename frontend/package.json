@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "node -e \"const { spawnSync } = require('child_process'); const port = process.env.PORT || '3000'; const res = spawnSync(process.execPath, [require.resolve('next/dist/bin/next'), 'start', '-H', '0.0.0.0', '-p', String(port)], { stdio: 'inherit' }); process.exit(res.status ?? 1);\"",
     "lint": "next lint",
-    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs src/tests/social-reputation.test.mjs src/tests/buyer-flow.test.mjs src/tests/ai-assistant.test.mjs src/tests/document-access.test.mjs src/tests/i18n-completeness.test.mjs src/tests/legal-pages.test.mjs src/tests/phase0-guards.test.mjs src/tests/phase1-web-integrity.test.mjs src/tests/phase2-web-realtime.test.mjs src/tests/phase3-frontend.test.mjs src/tests/phase4-polish.test.mjs"
+    "test": "node --import ./src/tests/tsx-register.mjs --test src/tests/geolocation-tracking.test.mjs src/tests/social-reputation.test.mjs src/tests/buyer-flow.test.mjs src/tests/ai-assistant.test.mjs src/tests/document-access.test.mjs src/tests/i18n-completeness.test.mjs src/tests/legal-pages.test.mjs src/tests/phase0-guards.test.mjs src/tests/phase1-web-integrity.test.mjs src/tests/phase2-web-realtime.test.mjs src/tests/phase3-frontend.test.mjs src/tests/phase4-polish.test.mjs src/tests/phase5-audit.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.546.0",

@@ -508,6 +508,42 @@ export async function acceptOffer(req: Request, res: Response, next: NextFunctio
         );
       }
 
+      // Re-verify daily COD holding limit inside transaction to eliminate parallel accept races
+      if (settings.limits.dailyCodLimitPerWorker > 0) {
+        const jobOrder = await tx.order.findUnique({
+          where: { id: offer.job.orderId },
+          select: { paymentMethod: true, totalAmount: true },
+        });
+        if (jobOrder?.paymentMethod === 'CASH_ON_DELIVERY') {
+          const incomingCod = Number(jobOrder.totalAmount || 0);
+          const [pendingReconTx, activeCodTx] = await Promise.all([
+            tx.cashReconciliation.aggregate({
+              where: { workerId, status: { in: ['PENDING', 'SUBMITTED'] } },
+              _sum: { amount: true },
+            }),
+            tx.deliveryJob.findMany({
+              where: {
+                assignedWorker: workerId,
+                status: { in: ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'] },
+                order: { paymentMethod: 'CASH_ON_DELIVERY' },
+              },
+              include: { order: { select: { totalAmount: true } } },
+            }),
+          ]);
+          const totalHeld =
+            Number(pendingReconTx._sum?.amount || 0) +
+            activeCodTx.reduce((sum, j) => sum + Number(j.order?.totalAmount || 0), 0);
+          if (totalHeld + incomingCod > settings.limits.dailyCodLimitPerWorker) {
+            throw Object.assign(
+              new Error(
+                `Accepting this COD order exceeds your maximum Cash-on-Delivery holding limit (ETB ${settings.limits.dailyCodLimitPerWorker.toLocaleString()}).`
+              ),
+              { status: 403, code: 'DAILY_COD_LIMIT_EXCEEDED' }
+            );
+          }
+        }
+      }
+
       // Conditional claim on offer so double-taps cannot race
       const claimedOffer = await tx.deliveryOffer.updateMany({
         where: { id: offerId, workerId, status: 'PENDING', expiresAt: { gte: new Date() } },
@@ -960,9 +996,9 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
 
       // 3. Handle Completion or Terminal States
       if (['DELIVERED', 'FAILED', 'CANCELLED'].includes(status)) {
-        // Decrement worker's active job count
-        await tx.deliveryWorkerProfile.update({
-          where: { userId: workerId },
+        // Decrement worker's active job count safely without going negative
+        await tx.deliveryWorkerProfile.updateMany({
+          where: { userId: workerId, activeJobCount: { gt: 0 } },
           data: { activeJobCount: { decrement: 1 } },
         });
 
@@ -1106,8 +1142,8 @@ export async function reportDeliveryIncident(req: Request, res: Response, next: 
           data: { status: 'FAILED', failedAt: now },
         });
 
-        await tx.deliveryWorkerProfile.update({
-          where: { userId: workerId },
+        await tx.deliveryWorkerProfile.updateMany({
+          where: { userId: workerId, activeJobCount: { gt: 0 } },
           data: { activeJobCount: { decrement: 1 } },
         });
       }
@@ -1257,7 +1293,7 @@ export async function submitCashReconciliation(req: Request, res: Response, next
     const now = new Date();
     const memo = `Deposited via ${paymentService || 'Telebirr'} (Ref: ${referenceNumber || 'N/A'}). ${notes || ''}`;
 
-    await prisma.cashReconciliation.updateMany({
+    const result = await prisma.cashReconciliation.updateMany({
       where: {
         id: { in: reconciliationIds },
         workerId,
@@ -1270,9 +1306,17 @@ export async function submitCashReconciliation(req: Request, res: Response, next
       },
     });
 
+    if (result.count === 0) {
+      return res.status(404).json({
+        success: false,
+        error: { message: 'No eligible pending cash reconciliation records were found for submission.' },
+      });
+    }
+
     return res.json({
       success: true,
       message: 'Cash remittance submitted for administrative audit.',
+      submittedCount: result.count,
     });
   } catch (err) {
     next(err);
@@ -1368,7 +1412,20 @@ export async function updateWorkerProfile(req: Request, res: Response, next: Nex
       });
     }
 
-    if (vehicleType !== undefined) updateData.vehicleType = String(vehicleType).trim();
+    if (vehicleType !== undefined) {
+      const normalizedVehicle = String(vehicleType).trim().toUpperCase();
+      const allowedVehicles = ['BICYCLE', 'MOTORCYCLE', 'THREE_WHEELER', 'PICKUP_TRUCK', 'TRUCK', 'OTHER'];
+      if (!allowedVehicles.includes(normalizedVehicle)) {
+        return res.status(400).json({
+          success: false,
+          error: {
+            field: 'vehicleType',
+            message: `Invalid vehicleType. Allowed values: ${allowedVehicles.join(', ')}.`,
+          },
+        });
+      }
+      updateData.vehicleType = normalizedVehicle;
+    }
     if (vehiclePlate !== undefined) updateData.vehiclePlate = vehiclePlate ? String(vehiclePlate).trim().toUpperCase() : null;
     if (vehicleCapacityKg !== undefined) {
       const cap = Number(vehicleCapacityKg);
@@ -1494,10 +1551,31 @@ export async function submitWorkerSupportTicket(req: Request, res: Response, nex
         error: { message: 'Subject and message description are required.' },
       });
     }
+    let verifiedOrderId: string | null = null;
+    if (orderId !== undefined && orderId !== null && String(orderId).trim() !== '') {
+      const targetOrderId = String(orderId).trim();
+      const [localAssigned, freightAssigned] = await Promise.all([
+        prisma.deliveryJob.findFirst({
+          where: { orderId: targetOrderId, assignedWorker: workerId },
+          select: { id: true },
+        }),
+        prisma.shipmentOrder.findFirst({
+          where: { orderId: targetOrderId, shipment: { assignedWorkerId: workerId } },
+          select: { id: true },
+        }),
+      ]);
+      if (!localAssigned && !freightAssigned) {
+        return res.status(403).json({
+          success: false,
+          error: { field: 'orderId', message: 'You can only attach orders assigned to your courier account.' },
+        });
+      }
+      verifiedOrderId = targetOrderId;
+    }
     const ticket = await prisma.supportTicket.create({
       data: {
         buyerId: workerId,
-        orderId: orderId ? String(orderId) : null,
+        orderId: verifiedOrderId,
         subject: String(subject).trim(),
         message: String(message).trim(),
         category: String(category || 'COURIER_SUPPORT').trim(),

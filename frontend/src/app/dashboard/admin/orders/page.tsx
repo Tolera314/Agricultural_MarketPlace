@@ -28,6 +28,10 @@ export default function AdminOrdersPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [refundOrderTarget, setRefundOrderTarget] = useState<any | null>(null);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [refunding, setRefunding] = useState(false);
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
@@ -48,6 +52,47 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  const openRefundModal = (order: any) => {
+    setErrorMessage(null);
+    setRefundOrderTarget(order);
+    setRefundAmount(order?.totalAmount != null ? String(order.totalAmount) : '');
+    setRefundReason('Administrative refund / dispute settlement');
+  };
+
+  const confirmRefundOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundOrderTarget) return;
+    const parsedAmount = Number(refundAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > Number(refundOrderTarget.totalAmount)) {
+      setErrorMessage('Enter a valid refund amount greater than 0 and within the order total.');
+      return;
+    }
+    if (!refundReason.trim()) {
+      setErrorMessage('A refund reason is required.');
+      return;
+    }
+    setRefunding(true);
+    setErrorMessage(null);
+    try {
+      await adminApi.refundOrder(refundOrderTarget.id, {
+        amount: parsedAmount,
+        reason: refundReason.trim(),
+      });
+      setRefundOrderTarget(null);
+      setActionMessage('Refund recorded with administrative audit entry.');
+      setTimeout(() => setActionMessage(null), 3500);
+      fetchOrders();
+      if (selectedOrder && selectedOrder.id === refundOrderTarget.id) {
+        const refreshed = await adminApi.getOrderById(refundOrderTarget.id).catch(() => null);
+        if (refreshed) setSelectedOrder(refreshed);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to record refund.');
+    } finally {
+      setRefunding(false);
+    }
+  };
 
   const handleInspect = async (orderId: string) => {
     setErrorMessage(null);
@@ -191,7 +236,7 @@ export default function AdminOrdersPage() {
                       </div>
                       <div className="mt-0.5">
                         <span
-                          className={`px-2 py-0.2 rounded text-[10px] font-bold ${
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             o.tradeType === 'INTERCITY'
                               ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
                               : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -249,7 +294,15 @@ export default function AdminOrdersPage() {
                       >
                         Details
                       </button>
-                      {o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && (
+                      {o.paymentStatus === 'COMPLETED' && o.status !== 'REFUNDED' && (
+                        <button
+                          onClick={() => openRefundModal(o)}
+                          className="px-2 py-1.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 transition-all"
+                        >
+                          Refund
+                        </button>
+                      )}
+                      {o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'REFUNDED' && (
                         <button
                           onClick={() => handleCancelOrder(o.id)}
                           className="px-2 py-1.5 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all"
@@ -375,6 +428,81 @@ export default function AdminOrdersPage() {
         onConfirm={confirmCancelOrder}
         onClose={() => setCancelOrderId(null)}
       />
+
+      {refundOrderTarget && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={confirmRefundOrder}
+            className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#143427] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
+                  Record Refund · #{refundOrderTarget.id.slice(0, 8)}
+                </h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Order total: ETB {Number(refundOrderTarget.totalAmount).toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRefundOrderTarget(null)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">
+                Refund Amount (ETB)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                max={Number(refundOrderTarget.totalAmount)}
+                required
+                value={refundAmount}
+                onChange={(e) => setRefundAmount(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-white dark:bg-[#071912] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">
+                Reason (Audit Trail)
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+                placeholder="Explain the verified refund or dispute resolution..."
+                className="w-full px-3 py-2 text-xs bg-white dark:bg-[#071912] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRefundOrderTarget(null)}
+                disabled={refunding}
+                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-[#174A33] text-xs font-semibold text-gray-600 dark:text-gray-300"
+              >
+                Close
+              </button>
+              <button
+                type="submit"
+                disabled={refunding}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold"
+              >
+                {refunding ? 'Recording...' : 'Record Refund'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

@@ -146,7 +146,21 @@ export default function AddressesScreen() {
           title="Delivery Addresses"
           subtitle={`${items.length} saved`}
           right={
-            <TouchableOpacity style={styles.addBtn} onPress={() => setShowForm((v) => !v)}>
+            <TouchableOpacity
+              style={styles.addBtn}
+              accessibilityRole="button"
+              accessibilityLabel={showForm ? 'Close address form' : 'Add address'}
+              onPress={() =>
+                setShowForm((v) => {
+                  if (v) {
+                    setEditingId(null);
+                    setForm(INITIAL_FORM);
+                    setPinCoords(null);
+                  }
+                  return !v;
+                })
+              }
+            >
               <Ionicons name={showForm ? 'close' : 'add'} size={18} color="#fff" />
             </TouchableOpacity>
           }

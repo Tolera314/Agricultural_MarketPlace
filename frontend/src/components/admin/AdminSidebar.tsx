@@ -165,7 +165,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
           <div className="pt-2 border-t border-[#0D6B53]">
             <p className="text-[11px] font-bold text-white mb-2">{t('admin.operationsHelp')}</p>
             <Link
-              href="/dashboard/admin/reports"
+              href="/dashboard/admin/support-tickets"
               onClick={() => {
                 if (onClose) onClose();
               }}

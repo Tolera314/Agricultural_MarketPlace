@@ -27,6 +27,7 @@ import {
   Check,
 } from "lucide-react";
 import { onboardingApi } from "@/lib/onboardingApi";
+import { locationApi } from "@/lib/locationApi";
 import { LocationMap, FarmerMapMarker } from "@/components/map";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { compressDocumentImage } from "@/lib/imageCompressor";
@@ -294,39 +295,18 @@ export function FarmerOnboardingForm() {
       setGpsStatus("acquired");
       setGpsSource(isManualTrigger ? "manual_refresh" : "auto_gps");
 
-      // Non-blocking reverse lookup to auto-suggest Woreda and Region without typing
+      // Non-blocking reverse lookup via backend location API to auto-suggest Woreda and Region
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000);
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${realLat}&lon=${realLon}`,
-          { signal: controller.signal },
-        );
-        clearTimeout(timeoutId);
-        if (res.ok) {
-          const data = await res.json();
-          const addr = data.address || {};
-          const woredaOrDistrict =
-            addr.county ||
-            addr.district ||
-            addr.suburb ||
-            addr.town ||
-            addr.city ||
-            "";
-          const detectedState = addr.state || "";
-          if (woredaOrDistrict) {
-            setDetectedAddress(
-              data.display_name?.split(",").slice(0, 3).join(",") ||
-                woredaOrDistrict,
-            );
-            setFormData((prev) => ({
-              ...prev,
-              woreda: prev.woreda.trim() ? prev.woreda : woredaOrDistrict,
-              region:
-                prev.region ||
-                (detectedState.includes("Oromia") ? "Oromia" : prev.region),
-            }));
-          }
+        const rev = await locationApi.reverseGeocode(realLat, realLon);
+        const woredaOrDistrict = rev.subcity || rev.city || rev.streetAddress || "";
+        const detectedState = rev.region || "";
+        if (woredaOrDistrict || detectedState) {
+          setDetectedAddress(rev.label || woredaOrDistrict || detectedState);
+          setFormData((prev) => ({
+            ...prev,
+            woreda: prev.woreda.trim() ? prev.woreda : (woredaOrDistrict || prev.woreda),
+            region: prev.region || detectedState,
+          }));
         }
       } catch {
         // Ignore reverse geocoding errors silently

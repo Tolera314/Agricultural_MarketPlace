@@ -95,13 +95,13 @@ router.patch(
 router.post(
   '/shipments/deliver',
   requireAuth,
-  requireRole('BUYER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('BUYER'),
   logisticsController.verifyDelivery
 );
 router.post(
   '/shipments/:id/deliver',
   requireAuth,
-  requireRole('BUYER', 'ADMIN', 'SUPERADMIN'),
+  requireRole('BUYER'),
   logisticsController.verifyDelivery
 );
 router.post(

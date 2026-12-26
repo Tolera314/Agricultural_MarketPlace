@@ -24,6 +24,7 @@ import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
+import { getApiBaseUrl } from '@/lib/apiConfig';
 import { MarketLocation, PublicMarketplaceOverview } from '@/types';
 
 const CORE_VALUES = [
@@ -60,39 +61,27 @@ const CORE_VALUES = [
 ];
 
 interface TeamMember {
+  id?: string;
   name: string;
   role: string;
   responsibility: string;
   photoUrl?: string;
 }
 
-const TEAM_MEMBERS: TeamMember[] = [
-  {
-    name: 'Team Member 1',
-    role: 'Role to be added',
-    responsibility: 'Add photo, full name, and project responsibilities here.',
-  },
-  {
-    name: 'Team Member 2',
-    role: 'Role to be added',
-    responsibility: 'Add photo, full name, and project responsibilities here.',
-  },
-  {
-    name: 'Team Member 3',
-    role: 'Role to be added',
-    responsibility: 'Add photo, full name, and project responsibilities here.',
-  },
-  {
-    name: 'Team Member 4',
-    role: 'Role to be added',
-    responsibility: 'Add photo, full name, and project responsibilities here.',
-  },
-  {
-    name: 'Team Member 5',
-    role: 'Role to be added',
-    responsibility: 'Add photo, full name, and project responsibilities here.',
-  },
-];
+interface DynamicAboutContent {
+  headline?: string;
+  description?: string;
+  mission?: string;
+  vision?: string;
+  teamMembers?: Array<{
+    id: string;
+    name: string;
+    title: string;
+    imageUrl?: string | null;
+    bio?: string | null;
+    order?: number;
+  }>;
+}
 
 export default function AboutPage() {
   const {
@@ -106,11 +95,25 @@ export default function AboutPage() {
   } = useCart();
 
   const [overview, setOverview] = useState<PublicMarketplaceOverview | null>(null);
+  const [aboutContent, setAboutContent] = useState<DynamicAboutContent | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
-    buyerApi
+    const aboutReq = fetch(`${getApiBaseUrl()}/api/superadmin/about`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json) return;
+        const payload = json?.data ?? json;
+        if (payload && typeof payload === 'object') {
+          setAboutContent(payload);
+        }
+      })
+      .catch(() => {
+        // Non-blocking fallback to default copy if about endpoint is temporarily unavailable
+      });
+
+    const overviewReq = buyerApi
       .getPublicOverview()
       .then((res) => {
         if (!active) return;
@@ -121,10 +124,11 @@ export default function AboutPage() {
       })
       .catch(() => {
         // Leave overview null on error so honest fallback displays without mock data
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
+
+    Promise.allSettled([aboutReq, overviewReq]).finally(() => {
+      if (active) setLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -143,6 +147,17 @@ export default function AboutPage() {
         hubName: `${overview.cities[0].name} Hub`,
       }
     : null;
+
+  const teamMembers: TeamMember[] = (aboutContent?.teamMembers || [])
+    .slice()
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      role: m.title,
+      responsibility: m.bio || 'AgriMarket Engineering & Product Team',
+      photoUrl: m.imageUrl || undefined,
+    }));
 
   const stats = overview?.stats ?? null;
   const cities = overview?.cities ?? [];
@@ -241,7 +256,8 @@ export default function AboutPage() {
                 Our Mission
               </h3>
               <p className="text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed">
-                To empower Ethiopian farmers through direct market access while providing buyers with a convenient, transparent and reliable way to purchase agricultural products.
+                {aboutContent?.mission?.trim() ||
+                  'To empower Ethiopian farmers through direct market access while providing buyers with a convenient, transparent and reliable way to purchase agricultural products.'}
               </p>
             </div>
 
@@ -253,7 +269,8 @@ export default function AboutPage() {
                 Our Vision
               </h3>
               <p className="text-sm sm:text-base text-[#C8E6C9] leading-relaxed">
-                To become a trusted digital agricultural marketplace in Ethiopia, contributing to a more connected, accessible and sustainable agricultural trading ecosystem.
+                {aboutContent?.vision?.trim() ||
+                  'To become a trusted digital agricultural marketplace in Ethiopia, contributing to a more connected, accessible and sustainable agricultural trading ecosystem.'}
               </p>
             </div>
           </div>
@@ -300,51 +317,55 @@ export default function AboutPage() {
               Our Team
             </span>
             <h2 className="mt-1 text-xl sm:text-3xl font-extrabold text-[#11382B] dark:text-[#E8F7EE]">
-              Meet Our Team
+              {aboutContent?.headline?.trim() || 'Meet Our Team'}
             </h2>
             <p className="mt-3 text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed">
-              AgriMarket is developed by a dedicated team of five members, working collaboratively to address real challenges in agricultural marketing through technology. Our team combines different skills, ideas and perspectives to design, develop and improve a practical digital marketplace.
-            </p>
-            <p className="mt-2 text-sm sm:text-base text-[#4A675B] dark:text-[#A7BFB2] leading-relaxed">
-              We share a common goal: building a solution that makes agricultural trade easier for farmers, more convenient for buyers and more connected across Ethiopia.
+              {aboutContent?.description?.trim() ||
+                'AgriMarket is developed collaboratively to address real challenges in agricultural marketing through technology, connecting farmers, buyers, and verified logistics partners across Ethiopia.'}
             </p>
             <div className="mt-4 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs sm:text-sm font-bold border border-emerald-200/60 dark:border-emerald-800/40">
-              <span>Five Members. One Vision. A Better Agricultural Marketplace.</span>
+              <span>Built for Farmers, Buyers &amp; Transparent Agricultural Trade</span>
             </div>
           </div>
 
-          <div className="flex flex-wrap justify-center gap-5">
-            {TEAM_MEMBERS.map((member) => (
-              <div
-                key={member.name}
-                className="w-full sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.834rem)] p-6 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] flex flex-col items-center text-center shadow-2xs"
-              >
-                {member.photoUrl ? (
-                  <img
-                    src={member.photoUrl}
-                    alt={member.name}
-                    className="w-20 h-20 rounded-full object-cover border-2 border-[#E8F5E9] dark:border-[#1E3A2F] mb-4"
-                  />
-                ) : (
-                  <div
-                    className="w-20 h-20 rounded-full bg-[#E8F5E9] dark:bg-[#18352A] border-2 border-dashed border-[#075C3B]/30 dark:border-[#34D399]/40 flex items-center justify-center text-[#075C3B] dark:text-[#34D399] mb-4"
-                    aria-hidden="true"
-                  >
-                    <UserRound className="w-9 h-9" />
-                  </div>
-                )}
-                <h3 className="text-base font-bold text-[#11382B] dark:text-white">
-                  {member.name}
-                </h3>
-                <p className="text-xs font-semibold text-[#075C3B] dark:text-[#34D399] mt-0.5">
-                  {member.role}
-                </p>
-                <p className="mt-2.5 text-xs sm:text-sm text-[#527063] dark:text-[#88A89A] leading-relaxed">
-                  {member.responsibility}
-                </p>
-              </div>
-            ))}
-          </div>
+          {teamMembers.length > 0 ? (
+            <div className="flex flex-wrap justify-center gap-5">
+              {teamMembers.map((member) => (
+                <div
+                  key={member.id || member.name}
+                  className="w-full sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.834rem)] p-6 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] flex flex-col items-center text-center shadow-2xs"
+                >
+                  {member.photoUrl ? (
+                    <img
+                      src={member.photoUrl}
+                      alt={member.name}
+                      className="w-20 h-20 rounded-full object-cover border-2 border-[#E8F5E9] dark:border-[#1E3A2F] mb-4"
+                    />
+                  ) : (
+                    <div
+                      className="w-20 h-20 rounded-full bg-[#E8F5E9] dark:bg-[#18352A] border-2 border-dashed border-[#075C3B]/30 dark:border-[#34D399]/40 flex items-center justify-center text-[#075C3B] dark:text-[#34D399] mb-4"
+                      aria-hidden="true"
+                    >
+                      <UserRound className="w-9 h-9" />
+                    </div>
+                  )}
+                  <h3 className="text-base font-bold text-[#11382B] dark:text-white">
+                    {member.name}
+                  </h3>
+                  <p className="text-xs font-semibold text-[#075C3B] dark:text-[#34D399] mt-0.5">
+                    {member.role}
+                  </p>
+                  <p className="mt-2.5 text-xs sm:text-sm text-[#527063] dark:text-[#88A89A] leading-relaxed">
+                    {member.responsibility}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-6 rounded-2xl bg-white dark:bg-[#11221C] border border-[#E2EAE5] dark:border-[#1E3A2F] text-sm text-[#527063] dark:text-[#88A89A]">
+              Leadership profiles are managed dynamically via the platform CMS and appear here once published.
+            </div>
+          )}
         </section>
 
         {/* Measurable Impact & Regional Reach */}

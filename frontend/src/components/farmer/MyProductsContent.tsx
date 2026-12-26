@@ -679,15 +679,18 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
   };
 
   const doDelete = async (ids: string[]) => {
+    const previousProducts = products;
     setProducts(prev => prev.filter(p => !ids.includes(p.id)));
     setSelected(prev => { const n = new Set(prev); ids.forEach(id => n.delete(id)); return n; });
     setDeleteTarget(null);
     for (const id of ids) {
-      if (!id.startsWith('local-') && !['1', '2', '3', '4', '5', '6', '7', '8'].includes(id)) {
+      if (!id.startsWith('local-')) {
         try {
           await farmerApi.deleteProduct(id);
-        } catch (err) {
-          console.warn('Failed to delete product from backend:', err);
+        } catch (err: any) {
+          setProducts(previousProducts);
+          setLoadError(err?.message || 'Failed to delete product.');
+          break;
         }
       }
     }
@@ -695,15 +698,20 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
 
   const toggleStatus = async (id: string) => {
     const target = products.find(p => p.id === id);
-    const newStatus = target?.status === 'Active' ? 'Draft' : 'Active';
+    if (!target) return;
+    const prevStatus = target.status;
+    const newStatus = prevStatus === 'Active' ? 'Draft' : 'Active';
     setProducts(prev => prev.map(p =>
       p.id === id ? { ...p, status: newStatus } : p
     ));
-    if (!id.startsWith('local-') && !['1', '2', '3', '4', '5', '6', '7', '8'].includes(id)) {
+    if (!id.startsWith('local-')) {
       try {
         await farmerApi.updateProduct(id, { status: newStatus === 'Active' ? 'ACTIVE' : 'PAUSED' });
-      } catch (err) {
-        console.warn('Failed to update product status on backend:', err);
+      } catch (err: any) {
+        setProducts(prev => prev.map(p =>
+          p.id === id ? { ...p, status: prevStatus } : p
+        ));
+        setLoadError(err?.message || 'Failed to update product status.');
       }
     }
   };
@@ -959,7 +967,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
                       <Pencil className="w-3 h-3" /> EDIT
                     </button>
                     <span className="w-px h-5 bg-gray-100 dark:bg-white/5" />
-                    <button className="flex-1 flex items-center justify-center gap-1 py-2.5 text-[11px] font-bold text-sky-500 hover:bg-sky-50 dark:hover:bg-sky-900/20 transition-colors cursor-pointer">
+                    <button type="button" onClick={() => setZoomProduct(p)} className="flex-1 flex items-center justify-center gap-1 py-2.5 text-[11px] font-bold text-sky-500 hover:bg-sky-50 dark:hover:bg-sky-900/20 transition-colors cursor-pointer">
                       <Eye className="w-3 h-3" /> VIEW
                     </button>
                     <span className="w-px h-5 bg-gray-100 dark:bg-white/5" />
@@ -1019,7 +1027,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
                       </div>
                       <div className="flex items-center justify-end gap-1">
                         <button onClick={() => setModal(p)} className="p-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-emerald-900/20 text-gray-400 hover:text-emerald-600 transition-colors cursor-pointer"><Pencil className="w-3.5 h-3.5" /></button>
-                        <button className="p-1.5 rounded-lg hover:bg-sky-50 dark:hover:bg-sky-900/20 text-gray-400 hover:text-sky-600 transition-colors cursor-pointer"><Eye className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => setZoomProduct(p)} className="p-1.5 rounded-lg hover:bg-sky-50 dark:hover:bg-sky-900/20 text-gray-400 hover:text-sky-600 transition-colors cursor-pointer" aria-label="View product"><Eye className="w-3.5 h-3.5" /></button>
                         <button onClick={() => setDeleteTarget([p.id])} className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 text-gray-400 hover:text-rose-600 transition-colors cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                       </div>
                     </div>

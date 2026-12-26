@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, Divider, Input, ScreenHeader } from '../../components/ui';
 import { LocationPickerModal } from '../../components/map/LocationPickerModal';
 import { DocumentUploadField } from '../../components/onboarding/DocumentUploadField';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { AuthTokensPayload } from '../../types';
 
 const ID_TYPES = [
@@ -21,6 +21,7 @@ const ID_TYPES = [
 export default function FarmerKycScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const theme = useThemeColors();
   const { adoptSession } = useAuth();
 
   const [farmName, setFarmName] = useState('');
@@ -45,6 +46,18 @@ export default function FarmerKycScreen() {
 
   useEffect(() => {
     let active = true;
+    onboardingApi
+      .getStatus()
+      .then((res) => {
+        if (!active) return;
+        const st = unwrapResponse<{ onboardingStatus?: string; role?: string }>(res);
+        if (st?.onboardingStatus === 'COMPLETED') {
+          router.replace('/(farmer)/dashboard');
+        } else if (st?.onboardingStatus === 'PENDING_VERIFICATION') {
+          router.replace('/(onboarding)/verification-status');
+        }
+      })
+      .catch(() => {});
     onboardingApi
       .getDraft()
       .then((res) => {
@@ -143,117 +156,125 @@ export default function FarmerKycScreen() {
   };
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
-      keyboardShouldPersistTaps="handled"
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScreenHeader title="Farmer Verification" subtitle="Complete your farm & KYC details" />
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ScreenHeader title="Farmer Verification" subtitle="Complete your farm & KYC details" />
 
-      <Card>
-        <Text style={styles.section}>Farm Details</Text>
-        <Divider />
-        <Input label="Farm / Enterprise Name *" value={farmName} onChangeText={setFarmName} placeholder="e.g. Rift Valley Produce" />
-        <Input label="Description" value={farmDescription} onChangeText={setFarmDescription} multiline placeholder="What crops or livestock do you produce?" />
-        <Input label="Region" value={region} onChangeText={setRegion} placeholder="Oromia, Amhara, SNNPR…" />
-        <Input label="Woreda" value={woreda} onChangeText={setWoreda} placeholder="Local Woreda" />
-        <Input label="Kebele" value={kebele} onChangeText={setKebele} placeholder="Local Kebele" />
-        <Input label="Farm size (hectares)" value={farmSizeHectares} onChangeText={setFarmSizeHectares} keyboardType="decimal-pad" />
-        <Input label="Expected main crops" value={expectedProducts} onChangeText={setExpectedProducts} placeholder="Tomatoes, Teff, Potatoes…" />
+        <Card>
+          <Text style={[styles.section, { color: theme.text }]}>Farm Details</Text>
+          <Divider />
+          <Input label="Farm / Enterprise Name *" value={farmName} onChangeText={setFarmName} placeholder="e.g. Rift Valley Produce" />
+          <Input label="Description" value={farmDescription} onChangeText={setFarmDescription} multiline placeholder="What crops or livestock do you produce?" />
+          <Input label="Region" value={region} onChangeText={setRegion} placeholder="Oromia, Amhara, SNNPR…" />
+          <Input label="Woreda" value={woreda} onChangeText={setWoreda} placeholder="Local Woreda" />
+          <Input label="Kebele" value={kebele} onChangeText={setKebele} placeholder="Local Kebele" />
+          <Input label="Farm size (hectares)" value={farmSizeHectares} onChangeText={setFarmSizeHectares} keyboardType="decimal-pad" />
+          <Input label="Expected main crops" value={expectedProducts} onChangeText={setExpectedProducts} placeholder="Tomatoes, Teff, Potatoes…" />
 
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Organic farming practices</Text>
-          <Switch value={isOrganic} onValueChange={setIsOrganic} trackColor={{ true: Colors.primary }} />
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchLabel, { color: theme.textSecondary }]}>Organic farming practices</Text>
+            <Switch value={isOrganic} onValueChange={setIsOrganic} trackColor={{ true: theme.primary }} />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.pinBtn, { backgroundColor: theme.primaryTint, borderColor: theme.primary + '55' }]}
+            onPress={() => setPickerOpen(true)}
+          >
+            <Ionicons name="location-outline" size={18} color={theme.primary} />
+            <Text style={[styles.pinText, { color: theme.primary }]}>
+              {coords
+                ? `Farm Coordinates: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+                : 'Pin Farm Location on Map / GPS *'}
+            </Text>
+          </TouchableOpacity>
+        </Card>
+
+        <Card style={{ marginTop: Spacing.md }}>
+          <Text style={[styles.section, { color: theme.text }]}>Identity & KYC Documents</Text>
+          <Divider />
+          <Text style={[styles.fieldLabel, { color: theme.text }]}>ID Type *</Text>
+          <View style={styles.chipRow}>
+            {ID_TYPES.map((t) => {
+              const active = identityType === t.id;
+              return (
+                <TouchableOpacity
+                  key={t.id}
+                  style={[
+                    styles.chip,
+                    {
+                      borderColor: active ? theme.primary : theme.border,
+                      backgroundColor: active ? theme.primary : theme.surface,
+                    },
+                  ]}
+                  onPress={() => setIdentityType(t.id)}
+                >
+                  <Text style={[styles.chipText, { color: active ? '#fff' : theme.textSecondary }]}>{t.label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Input label="Identification Number *" value={identityNumber} onChangeText={setIdentityNumber} placeholder="Enter ID number" />
+          <DocumentUploadField label="Government / Kebele ID Photo or PDF" value={identityDocUrl} onUploaded={setIdentityDocUrl} />
+          <DocumentUploadField label="Land Holding Certificate (optional)" value={landCertificateUrl} onUploaded={setLandCertificateUrl} />
+
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchLabel, { color: theme.textSecondary }]}>I confirm all details are genuine and accept AgriMarket seller terms *</Text>
+            <Switch value={consentedToTerms} onValueChange={setConsentedToTerms} trackColor={{ true: theme.primary }} />
+          </View>
+        </Card>
+
+        <View style={styles.btnStack}>
+          <Button title={submitting ? 'Submitting…' : 'Submit Application'} loading={submitting} onPress={() => void submit()} />
+          <Button title={savingDraft ? 'Saving…' : 'Save Progress Draft'} variant="outline" loading={savingDraft} onPress={() => void saveDraft()} />
         </View>
 
-        <TouchableOpacity style={styles.pinBtn} onPress={() => setPickerOpen(true)}>
-          <Ionicons name="location-outline" size={18} color={Colors.primary} />
-          <Text style={styles.pinText}>
-            {coords
-              ? `Farm Coordinates: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
-              : 'Pin Farm Location on Map / GPS *'}
-          </Text>
-        </TouchableOpacity>
-      </Card>
-
-      <Card style={{ marginTop: Spacing.md }}>
-        <Text style={styles.section}>Identity & KYC Documents</Text>
-        <Divider />
-        <Text style={styles.fieldLabel}>ID Type *</Text>
-        <View style={styles.chipRow}>
-          {ID_TYPES.map((t) => {
-            const active = identityType === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setIdentityType(t.id)}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{t.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        <Input label="Identification Number *" value={identityNumber} onChangeText={setIdentityNumber} placeholder="Enter ID number" />
-        <DocumentUploadField label="Government / Kebele ID Photo or PDF" value={identityDocUrl} onUploaded={setIdentityDocUrl} />
-        <DocumentUploadField label="Land Holding Certificate (optional)" value={landCertificateUrl} onUploaded={setLandCertificateUrl} />
-
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>I confirm all details are genuine and accept AgriMarket seller terms *</Text>
-          <Switch value={consentedToTerms} onValueChange={setConsentedToTerms} trackColor={{ true: Colors.primary }} />
-        </View>
-      </Card>
-
-      <View style={styles.btnStack}>
-        <Button title={submitting ? 'Submitting…' : 'Submit Application'} loading={submitting} onPress={() => void submit()} />
-        <Button title={savingDraft ? 'Saving…' : 'Save Progress Draft'} variant="outline" loading={savingDraft} onPress={() => void saveDraft()} />
-      </View>
-
-      <LocationPickerModal
-        visible={pickerOpen}
-        title="Pin Permanent Farm Location"
-        initialCoords={coords}
-        onClose={() => setPickerOpen(false)}
-        onSelect={(sel) => {
-          setCoords({ latitude: sel.latitude, longitude: sel.longitude });
-          setPickerOpen(false);
-        }}
-      />
-      <View style={{ height: 48 }} />
-    </ScrollView>
+        <LocationPickerModal
+          visible={pickerOpen}
+          title="Pin Permanent Farm Location"
+          initialCoords={coords}
+          onClose={() => setPickerOpen(false)}
+          onSelect={(sel) => {
+            setCoords({ latitude: sel.latitude, longitude: sel.longitude });
+            setPickerOpen(false);
+          }}
+        />
+        <View style={{ height: 48 }} />
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg, paddingTop: Spacing.xxl },
-  section: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  fieldLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.text, marginBottom: Spacing.xs },
+  section: { fontSize: FontSize.md, fontWeight: '800' },
+  fieldLabel: { fontSize: FontSize.sm, fontWeight: '600', marginBottom: Spacing.xs },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: Spacing.md },
   chip: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
   },
-  chipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  chipText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  chipTextActive: { color: '#fff' },
+  chipText: { fontSize: FontSize.xs, fontWeight: '700' },
   pinBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
     padding: Spacing.md,
     borderRadius: Radius.lg,
-    backgroundColor: Colors.primaryLight,
     borderWidth: 1,
-    borderColor: Colors.primary + '55',
     marginTop: Spacing.xs,
   },
-  pinText: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.primary, flex: 1 },
+  pinText: { fontSize: FontSize.sm, fontWeight: '700', flex: 1 },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -261,6 +282,6 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     marginVertical: Spacing.sm,
   },
-  switchLabel: { flex: 1, fontSize: FontSize.sm, color: Colors.textSecondary },
+  switchLabel: { flex: 1, fontSize: FontSize.sm },
   btnStack: { gap: Spacing.sm, marginTop: Spacing.lg },
 });

@@ -4,6 +4,7 @@ import { dispatchOrder } from './dispatch.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { NotificationService } from './notification.service.js';
+import { ConflictError } from '../utils/errors.js';
 import { getBackendUrl, getCleanEnv, getFrontendUrl } from '../config/env.js';
 
 const BACKEND_URL = getBackendUrl();
@@ -228,9 +229,70 @@ export async function initializeChapaPayment(
   ) => {
     await prisma.$transaction(async (tx) => {
       if (needsStockReReserve) {
+        const reclaimed = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            status: { in: ['CANCELLED'] },
+            paymentStatus: { not: 'COMPLETED' },
+          },
+          data: {
+            status: 'PENDING_PAYMENT',
+            paymentStatus: 'PENDING',
+            paymentMethod: 'CHAPA',
+            cancelledAt: null,
+            cancellationReason: null,
+            reservationExpiresAt: reservationExpiry,
+          },
+        });
+        // Also handle retry when status stayed PENDING_PAYMENT with paymentStatus FAILED
+        if (reclaimed.count === 0) {
+          const reclaimedFailed = await tx.order.updateMany({
+            where: {
+              id: order.id,
+              status: { in: ['DRAFT', 'PENDING_PAYMENT', 'APPROVED'] },
+              paymentStatus: 'FAILED',
+            },
+            data: {
+              status: 'PENDING_PAYMENT',
+              paymentStatus: 'PENDING',
+              paymentMethod: 'CHAPA',
+              cancelledAt: null,
+              cancellationReason: null,
+              reservationExpiresAt: reservationExpiry,
+            },
+          });
+          if (reclaimedFailed.count === 0) {
+            throw new ConflictError(
+              'Payment initialization already transitioned this order concurrently. Please refresh and retry.',
+              'PAYMENT_INIT_CONFLICT'
+            );
+          }
+        }
         for (const item of order.items) {
           const listingName = (item.listingSnapshot as any)?.name || 'Produce item';
           await inventoryService.reserveStock(tx, item.listingId, Number(item.quantity), listingName);
+        }
+      } else {
+        const updatedOrder = await tx.order.updateMany({
+          where: {
+            id: order.id,
+            paymentStatus: { not: 'COMPLETED' },
+            status: { notIn: ['CANCELLED', 'REFUNDED', 'DELIVERED'] },
+          },
+          data: {
+            paymentMethod: 'CHAPA',
+            paymentStatus: 'PENDING',
+            status: 'PENDING_PAYMENT',
+            cancelledAt: null,
+            cancellationReason: null,
+            reservationExpiresAt: reservationExpiry,
+          },
+        });
+        if (updatedOrder.count === 0) {
+          throw new ConflictError(
+            'Order state changed concurrently and cannot initialize Chapa payment.',
+            'PAYMENT_INIT_CONFLICT'
+          );
         }
       }
 
@@ -255,18 +317,6 @@ export async function initializeChapaPayment(
             ...(gatewayResponsePayload || { mode: checkoutStatus.toLowerCase() }),
             attempts: previousAttempts,
           },
-        },
-      });
-
-      await tx.order.update({
-        where: { id: order.id },
-        data: {
-          paymentMethod: 'CHAPA',
-          paymentStatus: 'PENDING',
-          status: 'PENDING_PAYMENT',
-          cancelledAt: null,
-          cancellationReason: null,
-          reservationExpiresAt: reservationExpiry,
         },
       });
     }, { maxWait: 15000, timeout: 30000 });
@@ -816,14 +866,20 @@ export async function finalizePaymentFailure(txRef: string, reason = 'Payment fa
     return { success: true, alreadyHandled: true, superseded: true };
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.payment.update({
-      where: { id: payment.id },
+  const handled = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.payment.updateMany({
+      where: {
+        id: payment.id,
+        status: { notIn: ['COMPLETED', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED'] },
+      },
       data: {
         status: 'FAILED',
         gatewayResponse: { reason, failedAt: new Date().toISOString() },
       },
     });
+    if (claimed.count === 0) {
+      return false;
+    }
 
     await tx.order.update({
       where: { id: payment.orderId },
@@ -839,7 +895,12 @@ export async function finalizePaymentFailure(txRef: string, reason = 'Payment fa
     for (const item of payment.order.items) {
       await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
     }
+    return true;
   }, { maxWait: 15000, timeout: 30000 });
+
+  if (!handled) {
+    return { success: true, alreadyHandled: true };
+  }
 
   NotificationService.notifyUserLogisticsEvent({
     userId: payment.order.buyerId,

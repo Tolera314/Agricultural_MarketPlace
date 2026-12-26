@@ -7,6 +7,7 @@ import { sanitizeInternalRedirect } from '../utils/navigation';
 import type { Role } from '../types';
 
 const PENDING_GOOGLE_AUTH_KEY = 'agrimarket_pending_google_oauth';
+const PENDING_GOOGLE_LINK_KEY = 'agrimarket_pending_google_link';
 const OAUTH_NONCE_TTL_MS = 10 * 60 * 1000;
 
 /**
@@ -106,12 +107,44 @@ export async function consumePendingGoogleAuthAsync(): Promise<PendingGoogleAuth
 
 export function stashPendingGoogleLink(link: PendingGoogleLink): void {
   pendingLink = link;
+  void SecureStore.setItemAsync(
+    PENDING_GOOGLE_LINK_KEY,
+    JSON.stringify({ ...link, expiresAt: Date.now() + OAUTH_NONCE_TTL_MS })
+  ).catch(() => {});
+}
+
+export async function stashPendingGoogleLinkAsync(link: PendingGoogleLink): Promise<void> {
+  pendingLink = link;
+  await SecureStore.setItemAsync(
+    PENDING_GOOGLE_LINK_KEY,
+    JSON.stringify({ ...link, expiresAt: Date.now() + OAUTH_NONCE_TTL_MS })
+  ).catch(() => {});
 }
 
 export function consumePendingGoogleLink(): PendingGoogleLink | null {
   const link = pendingLink;
   pendingLink = null;
+  void SecureStore.deleteItemAsync(PENDING_GOOGLE_LINK_KEY).catch(() => {});
   return link;
+}
+
+export async function consumePendingGoogleLinkAsync(): Promise<PendingGoogleLink | null> {
+  if (pendingLink) {
+    return consumePendingGoogleLink();
+  }
+  try {
+    const raw = await SecureStore.getItemAsync(PENDING_GOOGLE_LINK_KEY);
+    await SecureStore.deleteItemAsync(PENDING_GOOGLE_LINK_KEY).catch(() => {});
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingGoogleLink & { expiresAt?: number };
+    if (parsed.expiresAt && parsed.expiresAt < Date.now()) {
+      return null;
+    }
+    const { expiresAt: _expiresAt, ...link } = parsed;
+    return link;
+  } catch {
+    return null;
+  }
 }
 
 export function describeGoogleAuthError(error?: string, description?: string): string {

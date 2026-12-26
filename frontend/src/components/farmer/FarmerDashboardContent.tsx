@@ -785,7 +785,7 @@ export default function FarmerDashboardContent({
             <p className="text-base font-semibold capitalize text-gray-500 dark:text-gray-400">{activePage.replace('-', ' ')}</p>
             <button
               type="button"
-              onClick={() => onNavigate('overview')}
+              onClick={() => onNavigate('dashboard')}
               className="px-4 py-2 rounded-xl bg-[#075C3B] text-white text-xs font-bold hover:opacity-90 cursor-pointer"
             >
               Return to Farm Overview

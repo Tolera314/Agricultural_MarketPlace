@@ -1,20 +1,23 @@
 import React from 'react';
 import { FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { Button, EmptyState, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
 export default function CartScreen() {
   const router = useRouter();
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { isAuthenticated } = useAuth();
   const { items, subtotal, count, warnings, dismissWarnings, updateQty, removeItem } = useCart();
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="Cart" subtitle={count ? `${count} item(s) · ETB ${subtotal.toLocaleString()}` : 'Your shopping cart'} />
         {warnings.length > 0 ? (
@@ -24,12 +27,12 @@ export default function CartScreen() {
               marginBottom: Spacing.sm,
               padding: Spacing.sm,
               borderRadius: Radius.md,
-              backgroundColor: '#FEF3C7',
+              backgroundColor: theme.warningBg,
               borderWidth: 1,
-              borderColor: '#F59E0B',
+              borderColor: theme.warning,
             }}
           >
-            <Text style={{ fontSize: FontSize.xs, color: '#92400E', fontWeight: '600' }}>
+            <Text style={{ fontSize: FontSize.xs, color: theme.text, fontWeight: '600' }}>
               {warnings.join(' ')} (Tap to dismiss)
             </Text>
           </TouchableOpacity>
@@ -38,7 +41,7 @@ export default function CartScreen() {
       <FlatList
         data={items}
         keyExtractor={(i) => i.listingId}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: items.length > 0 ? Spacing.lg : insets.bottom + 90 }}
         ListEmptyComponent={
           <EmptyState
             icon="cart-outline"
@@ -48,28 +51,28 @@ export default function CartScreen() {
           />
         }
         renderItem={({ item }) => (
-          <View style={styles.row}>
+          <View style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.border }]}>
             {item.imageUrl ? (
               <Image source={{ uri: item.imageUrl }} style={styles.thumb} contentFit="cover" />
             ) : (
-              <View style={[styles.thumb, styles.thumbFallback]}>
-                <Ionicons name="leaf" size={18} color={Colors.textMuted} />
+              <View style={[styles.thumb, styles.thumbFallback, { backgroundColor: theme.surfaceAlt }]}>
+                <Ionicons name="leaf" size={18} color={theme.textMuted} />
               </View>
             )}
             <View style={{ flex: 1, marginLeft: Spacing.md }}>
-              <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-              {item.farmerName ? <Text style={styles.meta}>{item.farmerName}</Text> : null}
-              <Text style={styles.price}>ETB {item.unitPrice.toLocaleString()}<Text style={styles.unit}>/{item.unit || 'unit'}</Text></Text>
+              <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>{item.name}</Text>
+              {item.farmerName ? <Text style={[styles.meta, { color: theme.textSecondary }]}>{item.farmerName}</Text> : null}
+              <Text style={[styles.price, { color: theme.primary }]}>ETB {item.unitPrice.toLocaleString()}<Text style={[styles.unit, { color: theme.textMuted }]}>/{item.unit || 'unit'}</Text></Text>
               <View style={styles.qtyRow}>
-                <TouchableOpacity style={styles.qtyBtn} onPress={() => updateQty(item.listingId, item.quantity - 1)}>
-                  <Ionicons name="remove" size={16} color={Colors.primary} />
+                <TouchableOpacity style={[styles.qtyBtn, { backgroundColor: theme.primaryTint }]} onPress={() => updateQty(item.listingId, item.quantity - 1)}>
+                  <Ionicons name="remove" size={16} color={theme.primary} />
                 </TouchableOpacity>
-                <Text style={styles.qty}>{item.quantity}</Text>
-                <TouchableOpacity style={styles.qtyBtn} onPress={() => updateQty(item.listingId, item.quantity + 1)}>
-                  <Ionicons name="add" size={16} color={Colors.primary} />
+                <Text style={[styles.qty, { color: theme.text }]}>{item.quantity}</Text>
+                <TouchableOpacity style={[styles.qtyBtn, { backgroundColor: theme.primaryTint }]} onPress={() => updateQty(item.listingId, item.quantity + 1)}>
+                  <Ionicons name="add" size={16} color={theme.primary} />
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.removeBtn} onPress={() => removeItem(item.listingId)}>
-                  <Ionicons name="trash-outline" size={15} color={Colors.danger} />
+                  <Ionicons name="trash-outline" size={15} color={theme.danger} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -77,10 +80,10 @@ export default function CartScreen() {
         )}
       />
       {items.length > 0 && (
-        <View style={styles.footer}>
+        <View style={[styles.footer, { backgroundColor: theme.surface, borderTopColor: theme.border, marginBottom: Math.max(insets.bottom + 72, 82) }]}>
           <View>
-            <Text style={styles.subtotalLabel}>Subtotal</Text>
-            <Text style={styles.subtotal}>ETB {subtotal.toLocaleString()}</Text>
+            <Text style={[styles.subtotalLabel, { color: theme.textMuted }]}>Subtotal</Text>
+            <Text style={[styles.subtotal, { color: theme.primary }]}>ETB {subtotal.toLocaleString()}</Text>
           </View>
           <Button
             title={isAuthenticated ? 'Checkout' : 'Sign in to Checkout'}
@@ -93,7 +96,6 @@ export default function CartScreen() {
           />
         </View>
       )}
-      <View style={{ height: items.length > 0 ? 0 : 40 }} />
     </View>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -21,10 +21,11 @@ import { buyerApi } from '../../services/buyerApi';
 import { locationApi } from '../../services/locationApi';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
+import { useToast } from '../../contexts/ToastContext';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { useAutoLocationDiscovery } from '../../hooks/useAutoLocationDiscovery';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
-import { extractList, unwrapResponse } from '../../utils/format';
+import { extractList, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { optimizeCloudinaryUrl } from '../../utils/cloudinaryUrl';
 import { EmptyState, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard } from '../../components/cards';
@@ -146,17 +147,17 @@ function SignInModal({
 
 function GridProductCard({
   product,
+  isFavorite,
   onPress,
   onFavorite,
-  onAddToCart,
 }: {
   product: ProductListing;
+  isFavorite: boolean;
   onPress: () => void;
   onFavorite: () => void;
   onAddToCart: () => void;
 }) {
   const theme = useThemeColors();
-  const [liked, setLiked] = useState(false);
 
   const imgs = product.images;
   let imgUrl: string | null = null;
@@ -172,11 +173,6 @@ function GridProductCard({
   ) % CATEGORY_TINTS.length;
   const tint = CATEGORY_TINTS[tintIdx];
   const cardBg = theme.isDark ? tint.dark : tint.light;
-
-  const handleFavorite = () => {
-    setLiked((v) => !v);
-    onFavorite();
-  };
 
   return (
     <TouchableOpacity
@@ -202,11 +198,11 @@ function GridProductCard({
           <Text style={[styles.gridPrice, { color: theme.textSecondary }]}>
             ETB {typeof product.pricePerUnit === 'number' ? product.pricePerUnit.toLocaleString() : product.pricePerUnit}
           </Text>
-          <TouchableOpacity onPress={handleFavorite} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <TouchableOpacity onPress={onFavorite} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Ionicons
-              name={liked ? 'heart' : 'heart-outline'}
+              name={isFavorite ? 'heart' : 'heart-outline'}
               size={18}
-              color={liked ? '#E53E3E' : theme.textMuted}
+              color={isFavorite ? '#E53E3E' : theme.textMuted}
             />
           </TouchableOpacity>
         </View>
@@ -223,18 +219,30 @@ export default function BuyerBrowseScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { addItem } = useCart();
+  const toast = useToast();
   const autoGeo = useAutoLocationDiscovery();
-  const params = useLocalSearchParams<{ category?: string }>();
+  const params = useLocalSearchParams<{ category?: string; scrollTo?: string; intercity?: string }>();
 
   const [tab, setTab] = useState<Tab>('products');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [intercityOnly, setIntercityOnly] = useState<boolean>(params.intercity === '1');
+  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>({});
   const [sortBy, setSortBy] = useState<SortOption>('distance');
   const gps = autoGeo.gps;
   const [radiusKm, setRadiusKm] = useState<number>(10);
   const [showMap, setShowMap] = useState(false);
   const [selectedFarmer, setSelectedFarmer] = useState<FarmerSummary | null>(null);
   const [signInModalVisible, setSignInModalVisible] = useState(false);
+
+  useEffect(() => {
+    if (params.intercity === '1') {
+      setIntercityOnly(true);
+      setTab('products');
+    } else if (params.scrollTo === 'categories') {
+      setTab('products');
+    }
+  }, [params.intercity, params.scrollTo]);
 
   const category = selectedCategory ?? params.category ?? '';
   const debouncedQuery = useDebouncedValue(query, 350);
@@ -249,7 +257,7 @@ export default function BuyerBrowseScreen() {
         lng: gps?.longitude,
         radius: gps ? radiusKm : undefined,
       }),
-      gps
+      user && gps
         ? locationApi.nearbyFarmers({ latitude: gps.latitude, longitude: gps.longitude, radiusKm, limit: 30 }).catch(() => null)
         : Promise.resolve(null),
       buyerApi.farmers(gps?.latitude, gps?.longitude, radiusKm).catch(() => null),
@@ -264,7 +272,7 @@ export default function BuyerBrowseScreen() {
           locationName: f.farmLocation ?? undefined,
           isVerified: f.isVerified,
           rating: f.ratingAverage ?? undefined,
-          productCount: f.activeProductCount,
+          productCount: (f as { activeProductsCount?: number; activeProductCount?: number }).activeProductsCount ?? f.activeProductCount,
           distanceKm: f.straightLineDistanceKm,
           latitude: f.farmLatitude,
           longitude: f.farmLongitude,
@@ -276,11 +284,15 @@ export default function BuyerBrowseScreen() {
       farmers,
       categories: rawCats.map((item) => (typeof item === 'string' ? item : item.name)).filter(Boolean),
     };
-  }, [debouncedQuery, category, sortBy, gps, radiusKm]);
+  }, [debouncedQuery, category, sortBy, gps, radiusKm, user]);
 
   const { data, loading, refreshing, error, reload, refresh } = useAsyncResource(fetchMarketplace, 'Failed to load marketplace.');
 
-  const products = data?.products ?? [];
+  const allProducts = data?.products ?? [];
+  const products = useMemo(
+    () => (intercityOnly ? allProducts.filter((p) => Boolean(p.intercityEligible)) : allProducts),
+    [allProducts, intercityOnly]
+  );
   const farmers = data?.farmers ?? [];
   const categories = data?.categories ?? [];
 
@@ -302,10 +314,18 @@ export default function BuyerBrowseScreen() {
       })),
   ];
 
-  const handleGuestAction = () => {
+  const handleToggleFavorite = async (item: ProductListing) => {
     if (!user) {
       setSignInModalVisible(true);
       return;
+    }
+    const prev = favoriteOverrides[item.id] ?? Boolean(item.isFavorite);
+    setFavoriteOverrides((curr) => ({ ...curr, [item.id]: !prev }));
+    try {
+      await buyerApi.toggleFavorite(item.id);
+    } catch (err) {
+      setFavoriteOverrides((curr) => ({ ...curr, [item.id]: prev }));
+      toast.showToast(getErrorMessage(err, 'Could not update favorite product.'), 'error');
     }
   };
 
@@ -331,9 +351,13 @@ export default function BuyerBrowseScreen() {
           },
         ]}
       >
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Ionicons name="chevron-back" size={24} color={theme.text} />
-        </TouchableOpacity>
+        {router.canGoBack() ? (
+          <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
+          </TouchableOpacity>
+        ) : (
+          <View style={{ width: 24 }} />
+        )}
 
         <Text style={[styles.headerTitle, { color: theme.text }]}>Marketplace</Text>
 
@@ -409,12 +433,26 @@ export default function BuyerBrowseScreen() {
         </View>
 
         {/* Category chips */}
-        {tab === 'products' && categories.length > 0 && (
+        {tab === 'products' && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipScroll}
           >
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                intercityOnly
+                  ? { backgroundColor: theme.isDark ? 'rgba(16,185,129,0.22)' : Colors.primaryLight, borderColor: theme.primary }
+                  : { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+              onPress={() => setIntercityOnly((v) => !v)}
+            >
+              <Ionicons name="bus-outline" size={13} color={intercityOnly ? theme.primary : theme.textSecondary} />
+              <Text style={[styles.chipText, intercityOnly ? { color: theme.primary, fontWeight: '700' } : { color: theme.textSecondary }]}>
+                Intercity Bulk
+              </Text>
+            </TouchableOpacity>
             <TouchableOpacity
               style={[styles.chip, !category ? { backgroundColor: theme.isDark ? 'rgba(16,185,129,0.22)' : Colors.primaryLight, borderColor: theme.primary } : { backgroundColor: theme.surface, borderColor: theme.border }]}
               onPress={() => setSelectedCategory('')}
@@ -423,7 +461,7 @@ export default function BuyerBrowseScreen() {
                 All
               </Text>
             </TouchableOpacity>
-            {categories.slice(0, 12).map((c, idx) => {
+            {categories.slice(0, 12).map((c) => {
               const active = category === c;
               return (
                 <TouchableOpacity
@@ -528,11 +566,9 @@ export default function BuyerBrowseScreen() {
           renderItem={({ item }) => (
             <GridProductCard
               product={item}
+              isFavorite={favoriteOverrides[item.id] ?? Boolean(item.isFavorite)}
               onPress={() => router.push({ pathname: '/shared/product/[id]', params: { id: item.id } })}
-              onFavorite={() => {
-                if (!user) { setSignInModalVisible(true); return; }
-                buyerApi.toggleFavorite(item.id).then(() => reload()).catch(() => {});
-              }}
+              onFavorite={() => void handleToggleFavorite(item)}
               onAddToCart={() => handleAddToCart(item)}
             />
           )}
@@ -554,7 +590,12 @@ export default function BuyerBrowseScreen() {
                 onSave={async () => {
                   if (!user) { setSignInModalVisible(true); return; }
                   if (!farmerId) return;
-                  try { await buyerApi.toggleSavedFarmer(farmerId); reload(); } catch {}
+                  try {
+                    await buyerApi.toggleSavedFarmer(farmerId);
+                    reload();
+                  } catch (err) {
+                    toast.showToast(getErrorMessage(err, 'Could not update saved farmer.'), 'error');
+                  }
                 }}
               />
             );

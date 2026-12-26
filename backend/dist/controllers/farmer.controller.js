@@ -7,6 +7,7 @@ import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.s
 import { assertValidCoordinatePair } from '../services/geospatial.service.js';
 import { locationService, ACTIVE_DELIVERY_JOB_STATUSES } from '../services/location.service.js';
 import { RatingService } from '../services/rating.service.js';
+import { normalizeEthiopianPhone } from '../services/auth.service.js';
 const VALID_QUALITY_GRADES = new Set(Object.values(QualityGrade));
 const VALID_HANDLING_REQS = new Set(Object.values(CargoHandlingRequirement));
 function validateListingTextAndEnums(params) {
@@ -647,47 +648,48 @@ export async function updateProduct(req, res, next) {
         if (status !== undefined && !['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED'].includes(String(status))) {
             return res.status(400).json({ success: false, error: { field: 'status', message: 'Invalid listing status.' } });
         }
-        const updated = await prisma.productListing.update({
-            where: { id: listingId },
-            data: {
-                ...(validatedFields.cleanName !== undefined && { name: validatedFields.cleanName }),
-                ...(validatedFields.cleanDescription !== undefined && { description: validatedFields.cleanDescription }),
-                ...(nextCategoryId && { categoryId: nextCategoryId }),
-                ...(pricePerUnit !== undefined && { pricePerUnit: Number(pricePerUnit) }),
-                ...(stockQuantity !== undefined && { stockQuantity: Number(stockQuantity) }),
-                ...(validatedFields.cleanUnit !== undefined && { unit: validatedFields.cleanUnit }),
-                ...(status && { status }),
-                ...(validatedFields.cleanQualityGrade && { qualityGrade: validatedFields.cleanQualityGrade }),
-                ...(intercityEligible !== undefined && { intercityEligible: Boolean(intercityEligible) }),
-                ...(minBulkOrderQty !== undefined && { minBulkOrderQty: Number(minBulkOrderQty) }),
-                ...(validatedFields.cleanHandlingRequirement && { handlingRequirement: validatedFields.cleanHandlingRequirement }),
-                ...(cargoVolumePerUnitM3 !== undefined && { cargoVolumePerUnitM3: Number(cargoVolumePerUnitM3) }),
-                ...(validatedPickup && {
-                    pickupLatitude: validatedPickup.latitude,
-                    pickupLongitude: validatedPickup.longitude,
-                }),
-            },
-            include: { category: true, images: true },
-        });
-        if (cleanImageUrl) {
-            await prisma.listingImage.deleteMany({ where: { listingId, isPrimary: true } });
-            await prisma.listingImage.create({
+        const finalListing = await prisma.$transaction(async (tx) => {
+            const updated = await tx.productListing.update({
+                where: { id: listingId },
                 data: {
-                    listingId,
-                    url: cleanImageUrl,
-                    publicId: typeof imagePublicId === 'string' && imagePublicId ? imagePublicId : null,
-                    isPrimary: true,
-                    sortOrder: 0,
+                    ...(validatedFields.cleanName !== undefined && { name: validatedFields.cleanName }),
+                    ...(validatedFields.cleanDescription !== undefined && { description: validatedFields.cleanDescription }),
+                    ...(nextCategoryId && { categoryId: nextCategoryId }),
+                    ...(pricePerUnit !== undefined && { pricePerUnit: Number(pricePerUnit) }),
+                    ...(stockQuantity !== undefined && { stockQuantity: Number(stockQuantity) }),
+                    ...(validatedFields.cleanUnit !== undefined && { unit: validatedFields.cleanUnit }),
+                    ...(status && { status }),
+                    ...(validatedFields.cleanQualityGrade && { qualityGrade: validatedFields.cleanQualityGrade }),
+                    ...(intercityEligible !== undefined && { intercityEligible: Boolean(intercityEligible) }),
+                    ...(minBulkOrderQty !== undefined && { minBulkOrderQty: Number(minBulkOrderQty) }),
+                    ...(validatedFields.cleanHandlingRequirement && { handlingRequirement: validatedFields.cleanHandlingRequirement }),
+                    ...(cargoVolumePerUnitM3 !== undefined && { cargoVolumePerUnitM3: Number(cargoVolumePerUnitM3) }),
+                    ...(validatedPickup && {
+                        pickupLatitude: validatedPickup.latitude,
+                        pickupLongitude: validatedPickup.longitude,
+                    }),
                 },
+                include: { category: true, images: true },
             });
-        }
-        const finalListing = cleanImageUrl
-            ? await prisma.productListing.findUnique({ where: { id: listingId }, include: { category: true, images: true } })
-            : updated;
+            if (cleanImageUrl) {
+                await tx.listingImage.deleteMany({ where: { listingId, isPrimary: true } });
+                await tx.listingImage.create({
+                    data: {
+                        listingId,
+                        url: cleanImageUrl,
+                        publicId: typeof imagePublicId === 'string' && imagePublicId ? imagePublicId : null,
+                        isPrimary: true,
+                        sortOrder: 0,
+                    },
+                });
+                return tx.productListing.findUnique({ where: { id: listingId }, include: { category: true, images: true } });
+            }
+            return updated;
+        });
         return res.json({
             success: true,
             message: 'Product updated successfully.',
-            data: finalListing || updated,
+            data: finalListing,
         });
     }
     catch (error) {
@@ -718,15 +720,17 @@ export async function deleteProduct(req, res, next) {
             prisma.orderItem.count({ where: { listingId } }),
             prisma.review.count({ where: { listingId } }),
         ]);
-        await prisma.buyerCartItem.deleteMany({ where: { listingId } });
         if (orderItemCount > 0 || reviewCount > 0 || Number(existing.reservedQuantity || 0) > 0) {
-            await prisma.productListing.update({
-                where: { id: listingId },
-                data: {
-                    status: 'REMOVED',
-                    stockQuantity: 0,
-                },
-            });
+            await prisma.$transaction([
+                prisma.buyerCartItem.deleteMany({ where: { listingId } }),
+                prisma.productListing.update({
+                    where: { id: listingId },
+                    data: {
+                        status: 'REMOVED',
+                        stockQuantity: 0,
+                    },
+                }),
+            ]);
             return res.json({
                 success: true,
                 softDeleted: true,
@@ -734,16 +738,22 @@ export async function deleteProduct(req, res, next) {
             });
         }
         try {
-            await prisma.productListing.delete({
-                where: { id: listingId },
-            });
+            await prisma.$transaction([
+                prisma.buyerCartItem.deleteMany({ where: { listingId } }),
+                prisma.productListing.delete({
+                    where: { id: listingId },
+                }),
+            ]);
         }
         catch (delErr) {
             if (delErr?.code === 'P2003') {
-                await prisma.productListing.update({
-                    where: { id: listingId },
-                    data: { status: 'REMOVED', stockQuantity: 0 },
-                });
+                await prisma.$transaction([
+                    prisma.buyerCartItem.deleteMany({ where: { listingId } }),
+                    prisma.productListing.update({
+                        where: { id: listingId },
+                        data: { status: 'REMOVED', stockQuantity: 0 },
+                    }),
+                ]);
                 return res.json({
                     success: true,
                     softDeleted: true,
@@ -833,6 +843,7 @@ export async function getFarmerOrders(req, res, next) {
                 orderItemId: item.id,
                 orderNumber: `#AGRI-${item.order.id.slice(-6).toUpperCase()}`,
                 productName: item.listing.name,
+                productImage: item.listing.images?.[0]?.url || null,
                 quantity: Number(item.quantity),
                 unit: item.listing.unit,
                 pricePerUnit: Number(item.agreedUnitPrice),
@@ -1309,22 +1320,28 @@ export async function getFarmerDeliveries(req, res, next) {
         catch (err) {
             console.warn('[Prisma getFarmerDeliveries fallback]:', err?.message);
         }
-        const formatted = await Promise.all(jobs.map(async (j) => {
-            const farmerItem = j.order.items.find((i) => i.listing?.farmerId === farmerId) || j.order.items[0];
-            const isActive = ACTIVE_DELIVERY_JOB_STATUSES.includes(j.status);
-            let workerLocation = null;
-            if (isActive && j.assignedWorker) {
-                const wLoc = await locationService.getLatestUserLocation(j.assignedWorker, 'DELIVERY_WORKER').catch(() => null);
+        const activeWorkerIds = Array.from(new Set(jobs
+            .filter((j) => ACTIVE_DELIVERY_JOB_STATUSES.includes(j.status) && Boolean(j.assignedWorker))
+            .map((j) => String(j.assignedWorker))));
+        const workerLocationMap = new Map();
+        if (activeWorkerIds.length > 0) {
+            await Promise.all(activeWorkerIds.map(async (workerId) => {
+                const wLoc = await locationService.getLatestUserLocation(workerId, 'DELIVERY_WORKER').catch(() => null);
                 if (wLoc?.latestLocation) {
-                    workerLocation = {
+                    workerLocationMap.set(workerId, {
                         latitude: wLoc.latestLocation.latitude,
                         longitude: wLoc.latestLocation.longitude,
                         recordedAt: wLoc.latestLocation.capturedAt,
                         isStale: wLoc.isStale,
                         freshness: wLoc.freshness,
-                    };
+                    });
                 }
-            }
+            }));
+        }
+        const formatted = jobs.map((j) => {
+            const farmerItem = j.order.items.find((i) => i.listing?.farmerId === farmerId) || j.order.items[0];
+            const isActive = ACTIVE_DELIVERY_JOB_STATUSES.includes(j.status);
+            const workerLocation = isActive && j.assignedWorker ? (workerLocationMap.get(j.assignedWorker) ?? null) : null;
             return {
                 id: j.id,
                 orderId: j.orderId,
@@ -1349,7 +1366,7 @@ export async function getFarmerDeliveries(req, res, next) {
                 status: j.status,
                 eta: j.status === 'DELIVERED' ? 'Completed' : isActive ? 'Live tracking active' : 'Pending dispatch',
             };
-        }));
+        });
         return res.json({
             success: true,
             count: formatted.length,
@@ -1465,12 +1482,23 @@ export async function updateFarmerProfile(req, res, next) {
         if (!farmerProfile) {
             return res.status(404).json({ success: false, error: { message: 'Farmer profile not found.' } });
         }
+        let normalizedPhone;
+        if (typeof phone === 'string' && phone.trim().length > 0) {
+            const candidate = normalizeEthiopianPhone(phone.trim());
+            if (!/^\+251[97]\d{8}$/.test(candidate)) {
+                return res.status(400).json({
+                    success: false,
+                    error: { field: 'phone', message: 'Enter a valid Ethiopian phone number (+2519... or +2517...).' },
+                });
+            }
+            normalizedPhone = candidate;
+        }
         await prisma.$transaction([
             prisma.user.update({
                 where: { id: farmerId },
                 data: {
                     fullName: fullName?.trim() || undefined,
-                    phone: phone?.trim() || undefined,
+                    ...(normalizedPhone !== undefined ? { phone: normalizedPhone } : {}),
                 },
             }),
             prisma.farmerProfile.update({
@@ -1508,7 +1536,7 @@ export async function getFarmerSettings(req, res, next) {
         const farmerId = req.auth.sub;
         const [farmerProfile, user] = await Promise.all([
             prisma.farmerProfile.findFirst({ where: { userId: farmerId } }),
-            prisma.user.findUnique({ where: { id: farmerId }, select: { phone: true } }),
+            prisma.user.findUnique({ where: { id: farmerId }, select: { phone: true, isActive: true } }),
         ]);
         const docs = farmerProfile?.verificationDocuments || {};
         const notifPrefs = farmerProfile?.notificationPreferences || docs.settings || {};
@@ -1521,6 +1549,10 @@ export async function getFarmerSettings(req, res, next) {
             courierArrivalNotice: notifPrefs.courierArrivalNotice ?? true,
             marketIntelligenceUpdates: notifPrefs.marketIntelligenceUpdates ?? true,
             defaultPayout,
+            accountStatus: {
+                isActive: user?.isActive ?? true,
+                verificationStatus: farmerProfile?.verificationStatus || 'PENDING',
+            },
         };
         return res.json({
             success: true,
@@ -1668,10 +1700,25 @@ export async function submitFarmerSupportTicket(req, res, next) {
                 error: { message: 'Subject and message are required.' },
             });
         }
+        let verifiedOrderId = null;
+        if (orderId !== undefined && orderId !== null && String(orderId).trim() !== '') {
+            const targetOrderId = String(orderId).trim();
+            const ownsOrder = await prisma.orderItem.findFirst({
+                where: { orderId: targetOrderId, listing: { farmerId } },
+                select: { id: true },
+            });
+            if (!ownsOrder) {
+                return res.status(403).json({
+                    success: false,
+                    error: { field: 'orderId', message: 'You can only attach orders containing your farm listings.' },
+                });
+            }
+            verifiedOrderId = targetOrderId;
+        }
         const ticket = await prisma.supportTicket.create({
             data: {
                 buyerId: farmerId,
-                orderId: orderId ? String(orderId) : null,
+                orderId: verifiedOrderId,
                 subject: String(subject).trim(),
                 message: String(message).trim(),
                 category: String(category || 'FARMER_SUPPORT').trim(),

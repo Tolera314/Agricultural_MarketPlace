@@ -32,6 +32,7 @@ export default function SettingsPage(props: any) {
   const [marketAlerts, setMarketAlerts] = useState(true);
   const [payoutMethod, setPayoutMethod] = useState<'TELEBIRR' | 'CBE'>('TELEBIRR');
   const [payoutAccount, setPayoutAccount] = useState('');
+  const [accountStatus, setAccountStatus] = useState<{ isActive: boolean; verificationStatus: string } | null>(null);
 
   useEffect(() => {
     async function loadSettings() {
@@ -46,6 +47,9 @@ export default function SettingsPage(props: any) {
           const payout = s.defaultPayout;
           setPayoutMethod(payout?.method || 'TELEBIRR');
           setPayoutAccount(payout?.account || user?.phone || '');
+          if (s.accountStatus) {
+            setAccountStatus(s.accountStatus);
+          }
         }
       } catch (err) {
         console.error('Failed to load settings:', err);
@@ -279,8 +283,22 @@ export default function SettingsPage(props: any) {
             </div>
             <div>
               <label className="font-bold text-gray-500 mb-1 block">Account Status</label>
-              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800/40">
-                Active & Verified Producer
+              <div
+                className={`p-2.5 rounded-xl font-bold border ${
+                  accountStatus?.isActive === false || accountStatus?.verificationStatus === 'SUSPENDED' || accountStatus?.verificationStatus === 'REJECTED'
+                    ? 'bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/40'
+                    : accountStatus?.verificationStatus === 'VERIFIED'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/40'
+                    : 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/40'
+                }`}
+              >
+                {loading
+                  ? 'Checking status...'
+                  : accountStatus?.isActive === false
+                  ? 'Account Deactivated'
+                  : accountStatus?.verificationStatus === 'VERIFIED'
+                  ? 'Active & Verified Producer'
+                  : `Pending Verification (${accountStatus?.verificationStatus || (user as any)?.onboardingStatus || 'PENDING'})`}
               </div>
             </div>
           </div>

@@ -76,13 +76,16 @@ export class MessageService {
       throw new BusinessRuleError('You cannot initiate a conversation with yourself.', 'SELF_MESSAGING_DISALLOWED', 'target');
     }
 
-    // Verify buyer exists
+    // Verify buyer exists and has BUYER role
     const buyer = await prisma.user.findUnique({
       where: { id: buyerId },
       include: { userProfile: true },
     });
     if (!buyer) {
       throw new NotFoundError('User account', 'NOT_FOUND', 'auth');
+    }
+    if (buyer.role !== 'BUYER') {
+      throw new ForbiddenError('Only buyer accounts can initiate direct conversations with farmers.', 'BUYER_ROLE_REQUIRED');
     }
 
     const participantInclude = {

@@ -13,6 +13,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { useThemeColors } from '../../constants/theme';
 import { FontSize, Radius, Spacing } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
@@ -24,6 +26,8 @@ export default function RegisterScreen() {
   const insets = useSafeAreaInsets();
   const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { register } = useAuth();
+  const { language, setLanguage, orderedLanguages } = useLanguage();
+  const { mode, setThemeMode } = useTheme();
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -38,7 +42,16 @@ export default function RegisterScreen() {
     setError(null);
     if (fullName.trim().length < 2) return setError('Enter your full name.');
     if (!phone.trim()) return setError('Phone number is required.');
-    if (password.length < 8) return setError('Password must be at least 8 characters.');
+    if (
+      password.length < 8 ||
+      !/[A-Z]/.test(password) ||
+      !/\d/.test(password) ||
+      !/[^A-Za-z0-9]/.test(password)
+    ) {
+      return setError(
+        'Password must be at least 8 characters and include an uppercase letter, a number, and a special character.'
+      );
+    }
     if (!agreedToTerms) return setError('Please accept the Terms of Service and Privacy Policy.');
     setLoading(true);
     try {
@@ -66,6 +79,16 @@ export default function RegisterScreen() {
   const labelCol = theme.isDark ? '#C8E6D4' : '#1A2E22';
   const mutedCol = theme.isDark ? '#6B9B80' : '#6B8F76';
 
+  const cycleLanguage = () => {
+    const idx = orderedLanguages.findIndex((l) => l.code === language);
+    const next = orderedLanguages[(idx + 1) % orderedLanguages.length];
+    if (next) void setLanguage(next.code);
+  };
+
+  const toggleTheme = () => {
+    void setThemeMode(theme.isDark ? 'light' : 'dark');
+  };
+
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: bg }]}
@@ -84,14 +107,20 @@ export default function RegisterScreen() {
           </View>
           <View style={styles.topActions}>
             <TouchableOpacity
+              onPress={cycleLanguage}
+              accessibilityRole="button"
+              accessibilityLabel={`Switch language (${language.toUpperCase()})`}
               style={[styles.topBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
             >
               <Ionicons name="globe-outline" size={17} color={theme.text} />
             </TouchableOpacity>
             <TouchableOpacity
+              onPress={toggleTheme}
+              accessibilityRole="button"
+              accessibilityLabel="Toggle color theme"
               style={[styles.topBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
             >
-              <Ionicons name="moon-outline" size={17} color={theme.text} />
+              <Ionicons name={mode === 'dark' || theme.isDark ? 'sunny-outline' : 'moon-outline'} size={17} color={theme.text} />
             </TouchableOpacity>
           </View>
         </View>

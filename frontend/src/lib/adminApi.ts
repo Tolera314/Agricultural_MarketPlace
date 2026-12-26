@@ -266,6 +266,23 @@ export const adminApi = {
     fetchAdmin<{ deletedId: string; name: string }>(`/api/admin/categories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  refundOrder: (orderId: string, payload: { amount?: number; reason: string }) =>
+    fetchAdmin<any>(`/api/admin/orders/${encodeURIComponent(orderId)}/refund`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getSupportTickets: (params?: { status?: string; search?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdmin<any[]>(`/api/admin/support-tickets${q ? `?${q}` : ''}`);
+  },
+
+  updateSupportTicket: (id: string, payload: { status?: string; reply?: string }) =>
+    fetchAdmin<any>(`/api/admin/support-tickets/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export interface ManagedCategoryItem {

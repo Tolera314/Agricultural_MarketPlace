@@ -12,6 +12,12 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
 import {
+  BusinessRuleError,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from '../utils/errors.js';
+import {
   type SystemSettingsConfig,
   getPlatformSettings,
   invalidateSettingsCache,
@@ -40,7 +46,7 @@ export class SuperadminService {
     try {
       await prisma.auditLog.create({
         data: {
-          actorId: data.actorId || null,
+          actorId: sanitizeActorId(data.actorId),
           action: data.action,
           entityType: data.entityType,
           entityId: data.entityId,
@@ -350,13 +356,13 @@ export class SuperadminService {
     actorId?: string
   ) {
     if (!data.fullName || data.fullName.trim().length < 2) {
-      throw new Error('Full name must be at least 2 characters long.');
+      throw new ValidationError('Full name must be at least 2 characters long.', 'fullName');
     }
     if (!data.phone || data.phone.trim().length < 9) {
-      throw new Error('Valid Ethiopian phone number is required.');
+      throw new ValidationError('Valid Ethiopian phone number is required.', 'phone');
     }
     if (data.role !== 'ADMIN' && data.role !== 'SUPERADMIN') {
-      throw new Error('Permitted administrator roles are ADMIN and SUPERADMIN.');
+      throw new ValidationError('Permitted administrator roles are ADMIN and SUPERADMIN.', 'role');
     }
 
     // Normalize phone
@@ -374,7 +380,7 @@ export class SuperadminService {
       },
     });
     if (existing) {
-      throw new Error('A user with this phone or email already exists.');
+      throw new ConflictError('A user with this phone or email already exists.');
     }
 
     let rawPassword = data.password?.trim() || '';
@@ -386,8 +392,9 @@ export class SuperadminService {
         /[0-9]/.test(rawPassword) &&
         /[^A-Za-z0-9]/.test(rawPassword);
       if (!hasStrongPassword) {
-        throw new Error(
-          'Password must be at least 8 characters and include uppercase, lowercase, numeric, and special characters.'
+        throw new ValidationError(
+          'Password must be at least 8 characters and include uppercase, lowercase, numeric, and special characters.',
+          'password'
         );
       }
     } else {
@@ -431,7 +438,7 @@ export class SuperadminService {
 
   static async updateUserRole(userId: string, newRole: Role, reason: string, actorId: string) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new Error('User not found.');
+    if (!user) throw new NotFoundError('User');
 
     // Safeguard: Cannot demote the last active SUPERADMIN
     if (user.role === 'SUPERADMIN' && newRole !== 'SUPERADMIN') {
@@ -439,7 +446,12 @@ export class SuperadminService {
         where: { role: 'SUPERADMIN', isActive: true, id: { not: userId } },
       });
       if (activeSuperadminsCount === 0) {
-        throw new Error('Protection rule: Cannot demote the last active Superadmin.');
+        throw new BusinessRuleError(
+          'Protection rule: Cannot demote the last active Superadmin.',
+          'SOLE_SUPERADMIN_PROTECTED',
+          'role',
+          400
+        );
       }
     }
 
@@ -472,7 +484,7 @@ export class SuperadminService {
 
   static async updateUserStatus(userId: string, isActive: boolean, reason: string, actorId: string) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new Error('User not found.');
+    if (!user) throw new NotFoundError('User');
 
     // Safeguard: Cannot deactivate the last active SUPERADMIN
     if (user.role === 'SUPERADMIN' && !isActive) {
@@ -480,7 +492,12 @@ export class SuperadminService {
         where: { role: 'SUPERADMIN', isActive: true, id: { not: userId } },
       });
       if (activeSuperadminsCount === 0) {
-        throw new Error('Protection rule: Cannot deactivate the last active Superadmin.');
+        throw new BusinessRuleError(
+          'Protection rule: Cannot deactivate the last active Superadmin.',
+          'SOLE_SUPERADMIN_PROTECTED',
+          'isActive',
+          400
+        );
       }
     }
 
@@ -515,7 +532,7 @@ export class SuperadminService {
 
   static async revokeUserSessions(userId: string, reason: string, actorId: string) {
     const user = await prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new Error('User not found.');
+    if (!user) throw new NotFoundError('User');
 
     await Promise.all([
       prisma.user.update({
@@ -562,37 +579,37 @@ export class SuperadminService {
 
     // Limits & Policy bounds validation
     if (!Number.isFinite(updated.limits.localMaxOrderValue) || updated.limits.localMaxOrderValue < 0) {
-      throw new Error('Local max order value cannot be negative.');
+      throw new ValidationError('Local max order value cannot be negative.');
     }
     if (!Number.isFinite(updated.limits.intercityMaxOrderValue) || updated.limits.intercityMaxOrderValue < 0) {
-      throw new Error('Intercity max order value cannot be negative.');
+      throw new ValidationError('Intercity max order value cannot be negative.');
     }
     if (!Number.isFinite(updated.limits.adminApprovalThreshold) || updated.limits.adminApprovalThreshold < 0) {
-      throw new Error('Approval threshold cannot be negative.');
+      throw new ValidationError('Approval threshold cannot be negative.');
     }
     if (!Number.isFinite(updated.limits.dailyCodLimitPerWorker) || updated.limits.dailyCodLimitPerWorker < 0) {
-      throw new Error('Daily COD limit cannot be negative.');
+      throw new ValidationError('Daily COD limit cannot be negative.');
     }
     if (
       !Number.isFinite(updated.limits.maxListingsPerUnverifiedFarmer) ||
       updated.limits.maxListingsPerUnverifiedFarmer < 0 ||
       updated.limits.maxListingsPerUnverifiedFarmer > 1000
     ) {
-      throw new Error('Unverified farmer listing limit must be between 0 and 1,000.');
+      throw new ValidationError('Unverified farmer listing limit must be between 0 and 1,000.');
     }
     if (
       !Number.isFinite(updated.policies.autoCancelUnpaidOrdersMinutes) ||
       updated.policies.autoCancelUnpaidOrdersMinutes < 5 ||
       updated.policies.autoCancelUnpaidOrdersMinutes > 10080
     ) {
-      throw new Error('Unpaid order auto-cancel timeout must be between 5 and 10,080 minutes.');
+      throw new ValidationError('Unpaid order auto-cancel timeout must be between 5 and 10,080 minutes.');
     }
     if (
       !Number.isFinite(updated.policies.defaultServiceRadiusKm) ||
       updated.policies.defaultServiceRadiusKm < 1 ||
       updated.policies.defaultServiceRadiusKm > 500
     ) {
-      throw new Error('Default service radius must be between 1 and 500 km.');
+      throw new ValidationError('Default service radius must be between 1 and 500 km.');
     }
 
     const dbPayload = {
@@ -730,7 +747,7 @@ export class SuperadminService {
     },
     actorId: string
   ) {
-    if (!data.cityId || !data.name) throw new Error('City ID and market name are required.');
+    if (!data.cityId || !data.name) throw new ValidationError('City ID and market name are required.');
 
     const market = await prisma.market.create({
       data: {
@@ -762,7 +779,7 @@ export class SuperadminService {
     actorId: string
   ) {
     const market = await prisma.market.findUnique({ where: { id: marketId } });
-    if (!market) throw new Error('Market not found.');
+    if (!market) throw new NotFoundError('Market');
 
     const updateData: any = {};
     if (data.serviceRadiusKm !== undefined) updateData.serviceRadiusKm = Number(data.serviceRadiusKm);

@@ -95,8 +95,14 @@ export async function updateBuyerStatus(req: Request, res: Response, next: NextF
     if (!id) {
       return res.status(400).json({ success: false, error: { message: 'Buyer ID is required.' } });
     }
+    if (typeof isActive !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'isActive', message: 'isActive must be an explicit boolean (true or false).' },
+      });
+    }
 
-    const updated = await AdminService.updateBuyerStatus(id, Boolean(isActive), reason || 'Admin account update', adminId);
+    const updated = await AdminService.updateBuyerStatus(id, isActive, reason || 'Admin account update', adminId);
     return res.json({ success: true, data: updated, message: 'Buyer account status updated.' });
   } catch (err) {
     next(err);
@@ -315,7 +321,21 @@ export async function updatePricingRule(req: Request, res: Response, next: NextF
       return res.status(400).json({ success: false, error: { message: 'Pricing rule ID is required.' } });
     }
 
-    const updated = await AdminService.updatePricingRule(id, Number(value), Boolean(isActive), adminId);
+    const numericValue = Number(value);
+    if (value === undefined || value === null || !Number.isFinite(numericValue) || numericValue < 0) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'value', message: 'Pricing rule value must be a valid non-negative number.' },
+      });
+    }
+    if (typeof isActive !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'isActive', message: 'isActive must be an explicit boolean (true or false).' },
+      });
+    }
+
+    const updated = await AdminService.updatePricingRule(id, numericValue, isActive, adminId);
     return res.json({ success: true, data: updated, message: 'Pricing policy rule updated.' });
   } catch (err) {
     next(err);

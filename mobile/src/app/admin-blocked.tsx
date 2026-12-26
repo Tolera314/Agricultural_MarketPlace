@@ -2,19 +2,20 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function AdminBlocked() {
   const { logout } = useAuth();
+  const theme = useThemeColors();
   return (
-    <View style={styles.screen}>
-      <View style={styles.card}>
-        <View style={styles.iconWrap}>
-          <Ionicons name="desktop-outline" size={36} color={Colors.primary} />
+    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <View style={[styles.iconWrap, { backgroundColor: theme.primaryTint }]}>
+          <Ionicons name="desktop-outline" size={36} color={theme.primary} />
         </View>
-        <Text style={styles.title}>Admin access</Text>
-        <Text style={styles.body}>
+        <Text style={[styles.title, { color: theme.text }]}>Admin access</Text>
+        <Text style={[styles.body, { color: theme.textSecondary }]}>
           Admin and Superadmin accounts are managed on the AgriMarket web dashboard.
           This mobile app is for farmers, buyers, and delivery drivers.
         </Text>
@@ -25,15 +26,15 @@ export default function AdminBlocked() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
+  screen: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl },
   card: {
-    backgroundColor: Colors.surface, borderRadius: Radius.xxl, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.xxl, borderWidth: 1,
     padding: Spacing.xxxl, alignItems: 'center', maxWidth: 380, width: '100%',
   },
   iconWrap: {
-    width: 72, height: 72, borderRadius: Radius.full, backgroundColor: Colors.primaryLight,
+    width: 72, height: 72, borderRadius: Radius.full,
     alignItems: 'center', justifyContent: 'center', marginBottom: Spacing.lg,
   },
-  title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.text },
-  body: { fontSize: FontSize.sm, color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.sm, lineHeight: 20 },
+  title: { fontSize: FontSize.xxl, fontWeight: '800' },
+  body: { fontSize: FontSize.sm, textAlign: 'center', marginTop: Spacing.sm, lineHeight: 20 },
 });

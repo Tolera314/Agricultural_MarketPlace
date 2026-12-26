@@ -258,7 +258,7 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
                                 {rec.user?.fullName || (rec.user as any)?.name || t('location.admin.unknownUser')}
                               </div>
                               <div className="text-[11px] text-[#6B8B7B] dark:text-[#88B8A0] flex items-center gap-1.5 mt-0.5">
-                                <span className="px-1.5 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold">
                                   {rec.user.role}
                                 </span>
                                 {(rec.user as any)?.phone && (

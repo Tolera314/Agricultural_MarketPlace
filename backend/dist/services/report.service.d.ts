@@ -177,8 +177,8 @@ export declare class ReportService {
                 status: import("@prisma/client").$Enums.PostStatus;
                 farmerId: string;
                 textContent: string | null;
-                imageUrl: string | null;
                 moderationReason: string | null;
+                imageUrl: string | null;
                 contentType: import("@prisma/client").$Enums.PostContentType;
             } | null;
             reportedComment: {

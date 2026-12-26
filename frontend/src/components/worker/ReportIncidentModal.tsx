@@ -46,7 +46,7 @@ export function ReportIncidentModal({
     setError(null);
     try {
       const res = await workerApi.uploadProof(file);
-      const url = res?.data?.url || (res as any)?.url || '';
+      const url = res?.data?.secureUrl || res?.data?.url || (res as any)?.secureUrl || (res as any)?.url || '';
       if (url) setEvidenceUrl(url);
     } catch (err: any) {
       setError(err?.message || 'Failed to upload evidence photo.');

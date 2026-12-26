@@ -4,10 +4,12 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
+import { RouteGuard } from '@/components/auth/RouteGuard';
 import { WorkerOnboardingForm } from '@/components/onboarding/WorkerOnboardingForm';
 
 export default function WorkerOnboardingPage() {
   return (
+    <RouteGuard allowedRoles={['DELIVERY_WORKER']} allowPendingVerification>
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#07130D] text-[#1D2B22] dark:text-[#E6F4ED] flex flex-col font-sans transition-colors duration-200">
       {/* Top Header */}
       <header className="sticky top-0 z-40 w-full bg-white/95 dark:bg-[#0A1812]/95 backdrop-blur-md border-b border-[#E8EFEA] dark:border-[#1A3326]">
@@ -39,5 +41,6 @@ export default function WorkerOnboardingPage() {
         <WorkerOnboardingForm />
       </main>
     </div>
+    </RouteGuard>
   );
 }

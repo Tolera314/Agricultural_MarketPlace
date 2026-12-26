@@ -39,8 +39,8 @@ function JsonDiff({ label, value }: { label: string; value: any }) {
   if (value == null) return null;
   return (
     <div>
-      <p className="text-xs font-semibold text-gray-500 uppercase mb-1">{label}</p>
-      <pre className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-700 overflow-auto max-h-40 whitespace-pre-wrap break-all">
+      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase mb-1">{label}</p>
+      <pre className="bg-gray-50 dark:bg-[#071912] border border-gray-200 dark:border-[#1E3A2F] rounded-lg p-3 text-xs text-gray-700 dark:text-gray-300 overflow-auto max-h-40 whitespace-pre-wrap break-all">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>
@@ -51,22 +51,22 @@ function JsonDiff({ label, value }: { label: string; value: any }) {
 function DetailModal({ log, onClose }: { log: AuditLogItem; onClose: () => void }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-[#0E241C] border border-gray-100 dark:border-[#1E3A2F] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+        <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-[#1E3A2F]">
           <div>
-            <h2 className="text-lg font-bold text-gray-900">Audit Log Detail</h2>
-            <p className="text-sm text-gray-500 mt-0.5">ID: <span className="font-mono text-xs">{log.id}</span></p>
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white">Audit Log Detail</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">ID: <span className="font-mono text-xs">{log.id}</span></p>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500 transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors"
           >
             ✕
           </button>
@@ -77,30 +77,30 @@ function DetailModal({ log, onClose }: { log: AuditLogItem; onClose: () => void 
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Action</p>
-              <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold ${ACTION_COLORS[log.action] ?? 'bg-gray-100 text-gray-700'}`}>
+              <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold ${ACTION_COLORS[log.action] ?? 'bg-gray-100 text-gray-700 dark:bg-white/10 dark:text-gray-200'}`}>
                 {log.action}
               </span>
             </div>
             <div>
               <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Entity Type</p>
-              <p className="font-medium text-gray-800">{log.entityType}</p>
+              <p className="font-medium text-gray-800 dark:text-gray-200">{log.entityType}</p>
             </div>
             <div>
               <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Entity ID</p>
-              <p className="font-mono text-xs text-gray-700 break-all">{log.entityId}</p>
+              <p className="font-mono text-xs text-gray-700 dark:text-gray-300 break-all">{log.entityId}</p>
             </div>
             <div>
               <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Actor ID</p>
-              <p className="font-mono text-xs text-gray-700 break-all">{log.actorId ?? '—'}</p>
+              <p className="font-mono text-xs text-gray-700 dark:text-gray-300 break-all">{log.actorId ?? '—'}</p>
             </div>
             <div className="col-span-2">
               <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Timestamp</p>
-              <p className="text-gray-800">{formatTs(log.occurredAt)}</p>
+              <p className="text-gray-800 dark:text-gray-200">{formatTs(log.occurredAt)}</p>
             </div>
             {log.reason && (
               <div className="col-span-2">
                 <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Reason</p>
-                <p className="text-gray-700 bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm">
+                <p className="text-gray-700 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 rounded-lg p-3 text-sm">
                   {log.reason}
                 </p>
               </div>
@@ -177,21 +177,21 @@ export default function AuditLogsPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Audit Logs</h1>
-          <p className="text-gray-500 text-sm mt-1">
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Audit Logs</h1>
+          <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">
             Immutable record of all administrative actions across the platform
           </p>
         </div>
-        <div className="flex items-center gap-2 text-sm text-gray-500 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          <span className="text-amber-600">🔒</span>
-          <span className="text-amber-700 font-medium">Logs are read-only and tamper-resistant</span>
+        <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 rounded-lg px-3 py-2">
+          <span className="text-amber-600 dark:text-amber-400">🔒</span>
+          <span className="text-amber-700 dark:text-amber-300 font-medium">Logs are read-only and tamper-resistant</span>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-gray-200 p-4">
+      <div className="bg-white dark:bg-[#0E241C] rounded-xl border border-gray-200 dark:border-[#1E3A2F] p-4">
         <form onSubmit={handleSearch} className="flex flex-wrap gap-3">
           <div className="flex-1 min-w-[200px]">
             <input
@@ -199,13 +199,13 @@ export default function AuditLogsPage() {
               placeholder="Search by entity ID or reason…"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+              className="w-full px-3 py-2 border border-gray-200 dark:border-[#1E3A2F] bg-white dark:bg-[#071912] text-gray-900 dark:text-white rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
             />
           </div>
           <select
             value={actionFilter}
             onChange={e => { setActionFilter(e.target.value); handleFilterChange(); }}
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+            className="px-3 py-2 border border-gray-200 dark:border-[#1E3A2F] rounded-lg text-sm bg-white dark:bg-[#071912] text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
           >
             <option value="">All Actions</option>
             {ACTION_OPTIONS.filter(Boolean).map(a => (
@@ -215,7 +215,7 @@ export default function AuditLogsPage() {
           <select
             value={entityTypeFilter}
             onChange={e => { setEntityTypeFilter(e.target.value); handleFilterChange(); }}
-            className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+            className="px-3 py-2 border border-gray-200 dark:border-[#1E3A2F] rounded-lg text-sm bg-white dark:bg-[#071912] text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
           >
             <option value="">All Entity Types</option>
             {ENTITY_TYPE_OPTIONS.filter(Boolean).map(et => (
@@ -236,7 +236,7 @@ export default function AuditLogsPage() {
               setEntityTypeFilter('');
               setPage(1);
             }}
-            className="px-4 py-2 border border-gray-200 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"
+            className="px-4 py-2 border border-gray-200 dark:border-[#1E3A2F] text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-white/5 transition-colors"
           >
             Clear
           </button>
@@ -244,10 +244,10 @@ export default function AuditLogsPage() {
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+      <div className="bg-white dark:bg-[#0E241C] rounded-xl border border-gray-200 dark:border-[#1E3A2F] overflow-hidden">
         {/* Table Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-          <h2 className="font-semibold text-gray-800 text-sm">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-[#1E3A2F]">
+          <h2 className="font-semibold text-gray-800 dark:text-gray-200 text-sm">
             {loading ? 'Loading…' : `${pagination.total.toLocaleString()} records`}
           </h2>
           <span className="text-xs text-gray-400">Page {pagination.page} of {pagination.totalPages}</span>
@@ -255,7 +255,7 @@ export default function AuditLogsPage() {
 
         {/* Error */}
         {error && (
-          <div className="p-6 text-center text-red-600 text-sm">
+          <div className="p-6 text-center text-red-600 dark:text-red-400 text-sm">
             <span className="text-2xl block mb-2">⚠️</span>
             {error}
           </div>
@@ -265,7 +265,7 @@ export default function AuditLogsPage() {
         {loading && !error && (
           <div className="p-6 space-y-3">
             {[...Array(6)].map((_, i) => (
-              <div key={i} className="h-10 bg-gray-100 animate-pulse rounded-lg" />
+              <div key={i} className="h-10 bg-gray-100 dark:bg-white/5 animate-pulse rounded-lg" />
             ))}
           </div>
         )}
@@ -275,7 +275,7 @@ export default function AuditLogsPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gray-50 text-xs text-gray-500 font-semibold uppercase">
+                <tr className="bg-gray-50 dark:bg-[#071912] text-xs text-gray-500 dark:text-gray-400 font-semibold uppercase">
                   <th className="px-4 py-3 text-left">Timestamp</th>
                   <th className="px-4 py-3 text-left">Actor</th>
                   <th className="px-4 py-3 text-left">Action</th>
@@ -297,13 +297,13 @@ export default function AuditLogsPage() {
                   logs.map((log, idx) => (
                     <tr
                       key={log.id}
-                      className={`border-t border-gray-50 hover:bg-gray-50/50 transition-colors ${idx % 2 === 0 ? '' : 'bg-gray-50/30'}`}
+                      className={`border-t border-gray-50 dark:border-[#1E3A2F] hover:bg-gray-50/50 dark:hover:bg-white/5 transition-colors ${idx % 2 === 0 ? '' : 'bg-gray-50/30 dark:bg-white/[0.02]'}`}
                     >
-                      <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap font-mono">
+                      <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap font-mono">
                         {formatTs(log.occurredAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="text-xs font-mono text-gray-600 truncate max-w-[100px]">
+                        <div className="text-xs font-mono text-gray-600 dark:text-gray-300 truncate max-w-[100px]">
                           {log.actorId ?? <span className="text-gray-400 italic">system</span>}
                         </div>
                         {(log as any).actor?.role && (
@@ -315,19 +315,19 @@ export default function AuditLogsPage() {
                           {log.action}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-gray-700 font-medium text-xs">{log.entityType}</td>
+                      <td className="px-4 py-3 text-gray-700 dark:text-gray-200 font-medium text-xs">{log.entityType}</td>
                       <td className="px-4 py-3">
-                        <span className="font-mono text-[11px] text-gray-500 truncate block max-w-[120px]">
+                        <span className="font-mono text-[11px] text-gray-500 dark:text-gray-400 truncate block max-w-[120px]">
                           {log.entityId}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-gray-500 text-xs max-w-[150px]">
+                      <td className="px-4 py-3 text-gray-500 dark:text-gray-400 text-xs max-w-[150px]">
                         <span className="line-clamp-2">{log.reason ?? '—'}</span>
                       </td>
                       <td className="px-4 py-3">
                         <button
                           onClick={() => setSelectedLog(log)}
-                          className="text-[#059669] hover:text-[#047857] text-xs font-medium hover:underline whitespace-nowrap"
+                          className="text-[#059669] dark:text-[#34D399] hover:text-[#047857] text-xs font-medium hover:underline whitespace-nowrap"
                         >
                           View Details
                         </button>
@@ -342,23 +342,23 @@ export default function AuditLogsPage() {
 
         {/* Pagination */}
         {!loading && !error && pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between px-5 py-4 border-t border-gray-100">
-            <p className="text-xs text-gray-500">
+          <div className="flex items-center justify-between px-5 py-4 border-t border-gray-100 dark:border-[#1E3A2F]">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
               Showing {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
             </p>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setPage(p => Math.max(1, p - 1))}
                 disabled={page <= 1}
-                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="px-3 py-1.5 border border-gray-200 dark:border-[#1E3A2F] rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 ← Previous
               </button>
-              <span className="text-xs text-gray-500">{page} / {pagination.totalPages}</span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">{page} / {pagination.totalPages}</span>
               <button
                 onClick={() => setPage(p => Math.min(pagination.totalPages, p + 1))}
                 disabled={page >= pagination.totalPages}
-                className="px-3 py-1.5 border border-gray-200 rounded-lg text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                className="px-3 py-1.5 border border-gray-200 dark:border-[#1E3A2F] rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 Next →
               </button>

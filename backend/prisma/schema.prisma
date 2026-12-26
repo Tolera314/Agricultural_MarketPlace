@@ -516,6 +516,7 @@ model FarmerProfile {
 
   @@index([farmLatitude, farmLongitude])
   @@index([marketId])
+  @@index([verificationStatus])
   @@map("farmer_profiles")
 }
 
@@ -710,9 +711,11 @@ model ProductListing {
   cartItems       BuyerCartItem[]
 
   @@index([farmerId])
+  @@index([farmerProfileId])
   @@index([categoryId])
   @@index([status])
   @@index([status, categoryId])
+  @@index([status, createdAt(sort: Desc)])
   @@index([pickupLatitude, pickupLongitude])
   @@map("product_listings")
 }
@@ -851,8 +854,12 @@ model Order {
   reports             Report[]
 
   @@index([buyerId])
+  @@index([buyerId, createdAt(sort: Desc)])
   @@index([status])
+  @@index([status, reservationExpiresAt])
   @@index([tradeType])
+  @@index([tradeType, status])
+  @@index([intercityRouteId])
   @@index([createdAt])
   @@map("orders")
 }
@@ -946,6 +953,7 @@ model DeliveryJob {
 
   @@index([status])
   @@index([assignedWorker])
+  @@index([assignedWorker, status])
   @@index([pickupLatitude, pickupLongitude])
   @@map("delivery_jobs")
 }
@@ -1216,6 +1224,7 @@ model Notification {
   user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
+  @@index([userId, createdAt(sort: Desc)])
   @@map("notifications")
 }
 
@@ -1232,6 +1241,7 @@ model OTPVerification {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isUsed])
+  @@index([userId, purpose, isUsed, expiresAt])
   @@map("otp_verifications")
 }
 
@@ -1252,6 +1262,8 @@ model RefreshToken {
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([family])
+  @@index([isRevoked, expiresAt])
   @@index([tokenHash])
   @@map("refresh_tokens")
 }
@@ -1423,6 +1435,7 @@ model SupportTicket {
   order       Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
   @@index([buyerId])
+  @@index([status, createdAt(sort: Desc)])
   @@map("support_tickets")
 }
 
@@ -1616,6 +1629,7 @@ model Shipment {
 
   @@index([status])
   @@index([assignedWorkerId])
+  @@index([assignedWorkerId, status])
   @@map("shipments")
 }
 

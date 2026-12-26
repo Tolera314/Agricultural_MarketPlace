@@ -19,6 +19,7 @@ import {
 } from '../utils/errors.js';
 import { AdminService } from './admin.service.js';
 import { RatingService } from './rating.service.js';
+import { sanitizeActorId } from '../middleware/requireAuth.js';
 
 function getReportEscalationThreshold(): number {
   const raw = Number(process.env.REPORT_ESCALATION_THRESHOLD);
@@ -580,6 +581,8 @@ export class ReportService {
       );
     }
 
+    const safeAdminId = sanitizeActorId(adminId);
+
     const updatedReport = await prisma.$transaction(async (tx) => {
       // Execute targeted content moderation atomically
       if (action === 'HIDE_POST' && existing.reportedPostId) {
@@ -588,7 +591,7 @@ export class ReportService {
           data: {
             status: PostStatus.MODERATED,
             moderationReason: resolutionText || 'Hidden following moderation review',
-            moderatedById: adminId,
+            moderatedById: safeAdminId,
             moderatedAt: new Date(),
           },
         });
@@ -598,7 +601,7 @@ export class ReportService {
           data: {
             status: PostStatus.ACTIVE,
             moderationReason: null,
-            moderatedById: adminId,
+            moderatedById: safeAdminId,
             moderatedAt: new Date(),
           },
         });
@@ -608,7 +611,7 @@ export class ReportService {
           data: {
             status: CommentStatus.MODERATED,
             moderationReason: resolutionText || 'Hidden following moderation review',
-            moderatedById: adminId,
+            moderatedById: safeAdminId,
             moderatedAt: new Date(),
           },
           select: { postId: true },
@@ -626,7 +629,7 @@ export class ReportService {
           data: {
             status: CommentStatus.ACTIVE,
             moderationReason: null,
-            moderatedById: adminId,
+            moderatedById: safeAdminId,
             moderatedAt: new Date(),
           },
           select: { postId: true },
@@ -644,7 +647,7 @@ export class ReportService {
           data: {
             status: action === 'HIDE_REVIEW' ? ReviewStatus.MODERATED : ReviewStatus.PUBLISHED,
             moderationReason: action === 'HIDE_REVIEW' ? resolutionText || 'Moderated by administrator' : null,
-            moderatedById: adminId,
+            moderatedById: safeAdminId,
             moderatedAt: new Date(),
           },
         });
@@ -656,7 +659,7 @@ export class ReportService {
           status: nextStatus,
           moderationAction: action !== 'NONE' ? action : existing.moderationAction,
           ...(resolutionText !== null ? { resolution: resolutionText } : {}),
-          reviewedById: adminId,
+          reviewedById: safeAdminId,
           reviewedAt: new Date(),
           ...(nextStatus === ReportStatus.RESOLVED || nextStatus === ReportStatus.DISMISSED
             ? { resolvedAt: new Date() }
@@ -666,7 +669,7 @@ export class ReportService {
 
       await tx.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: safeAdminId,
           action: AuditAction.MODERATE,
           entityType: 'Report',
           entityId: reportId,

@@ -80,6 +80,7 @@ import { t } from '@/lib/i18n';
 import { BuyerBottomNav } from '@/components/layout/MobileBottomNav';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { DashboardScreenSkeleton } from '@/components/ui/Skeleton';
+import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 
 const BuyerChatView = dynamic(
   () => import('@/components/chat/BuyerChatView').then((mod) => mod.BuyerChatView),
@@ -323,8 +324,9 @@ function BuyerDashboardContent(props: any) {
   });
   const [isSubmittingVerification, setIsSubmittingVerification] = useState(false);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<{ id: string; orderNumber?: string } | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
   const [isCancellingOrder, setIsCancellingOrder] = useState(false);
+  const [deleteAddressConfirmId, setDeleteAddressConfirmId] = useState<string | null>(null);
+  const [isDeletingAddress, setIsDeletingAddress] = useState(false);
   const [copiedOtp, setCopiedOtp] = useState(false);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [addressForm, setAddressForm] = useState({
@@ -861,22 +863,19 @@ function BuyerDashboardContent(props: any) {
 
   // ─── Order Cancellation ─────────────────────────────────────
   const handleCancelOrder = (order: any) => {
-    setCancelReason('');
     setCancelOrderTarget({ id: order.id, orderNumber: order.orderNumber });
   };
 
-  const confirmCancelOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const confirmCancelOrder = async (reason: string) => {
     if (!cancelOrderTarget) return;
     setIsCancellingOrder(true);
     try {
       await buyerApi.cancelOrder(
         cancelOrderTarget.id,
-        cancelReason.trim() || 'Cancelled from buyer dashboard.'
+        reason.trim() || 'Cancelled from buyer dashboard.'
       );
       showNotification('Order cancelled successfully.');
       setCancelOrderTarget(null);
-      setCancelReason('');
       fetchAllData();
     } catch (err: any) {
       showNotification(err.message || 'Cannot cancel order.', 'error');
@@ -897,6 +896,7 @@ function BuyerDashboardContent(props: any) {
           isIntercity: true,
           orderId,
           orderNumber: orderMatch?.orderNumber || `#${orderId.slice(-6).toUpperCase()}`,
+          shipmentId: shipData.shipmentId,
           shipmentOrderId: shipData.shipmentOrderId,
           trackingNumber: shipData.trackingNumber,
           status: shipData.status,
@@ -1079,10 +1079,11 @@ function BuyerDashboardContent(props: any) {
   // ─── Incident Reporting on Active Shipment ──────────────────
   const handleSubmitIncident = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!trackingOrder?.shipmentOrderId || !incidentForm.description.trim()) return;
+    const targetShipmentId = trackingOrder?.shipmentId || trackingOrder?.shipmentOrderId;
+    if (!targetShipmentId || !incidentForm.description.trim()) return;
     setIsSubmittingIncident(true);
     try {
-      await logisticsApi.reportIncident(trackingOrder.shipmentOrderId, {
+      await logisticsApi.reportIncident(targetShipmentId, {
         type: incidentForm.incidentType,
         title: `Buyer Report: ${incidentForm.incidentType.replace(/_/g, ' ')}`,
         description: incidentForm.description.trim(),
@@ -1201,15 +1202,23 @@ function BuyerDashboardContent(props: any) {
     }
   };
 
-  const handleDeleteAddress = async (addressId: string) => {
-    if (!confirm('Delete this delivery address?')) return;
+  const handleDeleteAddress = (addressId: string) => {
+    setDeleteAddressConfirmId(addressId);
+  };
+
+  const confirmDeleteAddress = async () => {
+    if (!deleteAddressConfirmId) return;
+    setIsDeletingAddress(true);
     try {
-      await buyerApi.deleteAddress(addressId);
+      await buyerApi.deleteAddress(deleteAddressConfirmId);
+      setDeleteAddressConfirmId(null);
       showNotification('Address removed.');
       const addrRes = await buyerApi.getAddresses();
       if (addrRes?.data) setAddresses(addrRes.data);
     } catch (err: any) {
       showNotification(err.message || 'Cannot delete address.', 'error');
+    } finally {
+      setIsDeletingAddress(false);
     }
   };
 
@@ -1219,18 +1228,18 @@ function BuyerDashboardContent(props: any) {
       const res = await buyerApi.toggleSavedFarmer(farmerId);
       showNotification(res.data.isSaved ? 'Farmer saved.' : 'Farmer removed from saved.');
       fetchAllData();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      showNotification(err?.message || 'Unable to update saved farmers.', 'error');
     }
   };
 
   const handleToggleFavorite = async (listingId: string) => {
     try {
       const res = await buyerApi.toggleFavorite(listingId);
-      showNotification(res.data.isFavorite ? 'Saved to Favorites.' : 'Removed from Favorites.');
+      showNotification((res.data.isFavorited ?? res.data.isFavorite) ? 'Saved to Favorites.' : 'Removed from Favorites.');
       fetchAllData();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      showNotification(err?.message || 'Unable to update favorites.', 'error');
     }
   };
 
@@ -1839,7 +1848,7 @@ function BuyerDashboardContent(props: any) {
                         </div>
 
                         <div className="text-xs font-bold text-[#1E2923] dark:text-white">
-                          ETB {order.totalAmount?.toLocaleString() ?? 600}
+                          {order.totalAmount != null ? `ETB ${Number(order.totalAmount).toLocaleString()}` : '—'}
                         </div>
 
                         {/* Status Badge */}
@@ -2917,57 +2926,30 @@ function BuyerDashboardContent(props: any) {
         onClose={() => setReportTarget(null)}
       />
 
-      {cancelOrderTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
-              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                Cancel Order {cancelOrderTarget.orderNumber ? `#${cancelOrderTarget.orderNumber}` : ''}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setCancelOrderTarget(null)}
-                className="p-1 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={confirmCancelOrder} className="space-y-3 text-xs">
-              <p className="text-[#517663] dark:text-[#88B8A0]">
-                Reserved stock will be released immediately back to the farm. Only pre-transit orders can be cancelled.
-              </p>
-              <div>
-                <label className="block font-bold text-[#517663] dark:text-[#88B8A0] mb-1">
-                  Reason (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="e.g. Changed delivery schedule or ordered wrong quantity"
-                  className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#07130D]"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCancelOrderTarget(null)}
-                  className="px-4 py-2 border rounded-xl font-semibold cursor-pointer"
-                >
-                  Keep Order
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCancellingOrder}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl font-bold cursor-pointer"
-                >
-                  {isCancellingOrder ? 'Cancelling...' : 'Confirm Cancellation'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <ActionDialogModal
+        open={Boolean(cancelOrderTarget)}
+        mode="prompt"
+        danger
+        title={`Cancel Order ${cancelOrderTarget?.orderNumber ? `#${cancelOrderTarget.orderNumber}` : ''}`}
+        description="Reserved stock will be released immediately back to the farm. Only pre-transit orders can be cancelled."
+        defaultValue="Changed delivery schedule or ordered wrong quantity"
+        confirmLabel="Confirm Cancellation"
+        loading={isCancellingOrder}
+        onConfirm={confirmCancelOrder}
+        onClose={() => setCancelOrderTarget(null)}
+      />
+
+      <ActionDialogModal
+        open={Boolean(deleteAddressConfirmId)}
+        mode="confirm"
+        danger
+        title="Delete Delivery Address"
+        description="Are you sure you want to remove this saved delivery address?"
+        confirmLabel="Delete Address"
+        loading={isDeletingAddress}
+        onConfirm={confirmDeleteAddress}
+        onClose={() => setDeleteAddressConfirmId(null)}
+      />
 
       {/* Native-style Mobile Bottom Tab Bar */}
       <BuyerBottomNav
