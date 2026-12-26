@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Avatar, Button, Card, Divider, Row } from '../../components/ui';
@@ -9,12 +10,19 @@ import { FontSize, Spacing, useThemeColors } from '../../constants/theme';
 
 export default function BuyerProfileScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, logout } = useAuth();
 
   if (!user) {
     return (
-      <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 80 },
+        ]}
+      >
         <View style={styles.headerRow}>
           <Avatar name="Guest" size={64} />
           <View style={{ marginLeft: Spacing.lg, flex: 1 }}>
@@ -40,7 +48,13 @@ export default function BuyerProfileScreen() {
   }
 
   return (
-    <ScrollView style={[styles.screen, { backgroundColor: theme.background }]} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 80 },
+      ]}
+    >
       <View style={styles.headerRow}>
         <Avatar uri={user?.avatarUrl} name={user?.fullName} size={64} />
         <View style={{ marginLeft: Spacing.lg, flex: 1 }}>

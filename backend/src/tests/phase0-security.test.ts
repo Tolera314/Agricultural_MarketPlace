@@ -21,6 +21,13 @@ import { NotificationService } from '../services/notification.service.js';
 import { HybridRateLimiter } from '../middleware/rateLimiter.js';
 import cacheService from '../config/redis.js';
 
+function restoreEnv(snapshot: Record<string, string | undefined>) {
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 function createMockResponse() {
   const state: { statusCode: number; body: any } = { statusCode: 200, body: null };
   const res = {
@@ -58,9 +65,11 @@ test('SEC-001: verifyChapaWebhookSignature never falls back to hardcoded "dev" s
     assert.equal(verifyChapaWebhookSignature(payload, validSig), true);
     assert.equal(verifyChapaWebhookSignature(payload, forgedDevSig), false);
   } finally {
-    process.env.CHAPA_WEBHOOK_SECRET = prevWebhookSecret;
-    process.env.CHAPA_SECRET_KEY = prevSecretKey;
-    process.env.NODE_ENV = prevNodeEnv;
+    restoreEnv({
+      CHAPA_WEBHOOK_SECRET: prevWebhookSecret,
+      CHAPA_SECRET_KEY: prevSecretKey,
+      NODE_ENV: prevNodeEnv,
+    });
   }
 });
 
@@ -88,9 +97,11 @@ test('SEC-001 / MOCK-002: Keyless Chapa verification fails closed unless non-pro
     const prodResult = await verifyTransactionWithChapaApi('AGRI-CHAPA-123', 100, 'ETB');
     assert.equal(prodResult.isVerified, false);
   } finally {
-    process.env.CHAPA_SECRET_KEY = prevSecretKey;
-    process.env.PAYMENT_SANDBOX_MODE = prevSandbox;
-    process.env.NODE_ENV = prevNodeEnv;
+    restoreEnv({
+      CHAPA_SECRET_KEY: prevSecretKey,
+      PAYMENT_SANDBOX_MODE: prevSandbox,
+      NODE_ENV: prevNodeEnv,
+    });
   }
 });
 
@@ -126,8 +137,10 @@ test('SEC-006: Payment simulation rejects buyers via RBAC and requires PAYMENT_S
     assert.equal(simState.statusCode, 403);
     assert.equal(simState.body?.error?.code, 'SIMULATION_DISABLED');
   } finally {
-    process.env.PAYMENT_SIMULATION_ENABLED = prevSim;
-    process.env.NODE_ENV = prevNodeEnv;
+    restoreEnv({
+      PAYMENT_SIMULATION_ENABLED: prevSim,
+      NODE_ENV: prevNodeEnv,
+    });
   }
 });
 
@@ -153,9 +166,11 @@ test('SEC-002: Dev admin bypass has no hardcoded fallback and enforces >=32 char
     process.env.NODE_ENV = 'production';
     assert.equal(isDevBypassAuthorized(strongSecret), false);
   } finally {
-    process.env.ENABLE_DEV_ADMIN_BYPASS = prevBypass;
-    process.env.DEV_BYPASS_SECRET = prevSecret;
-    process.env.NODE_ENV = prevNodeEnv;
+    restoreEnv({
+      ENABLE_DEV_ADMIN_BYPASS: prevBypass,
+      DEV_BYPASS_SECRET: prevSecret,
+      NODE_ENV: prevNodeEnv,
+    });
   }
 });
 
@@ -199,11 +214,13 @@ test('MOCK-001: Unconfigured Brevo/Geez notifications fail closed in production 
     assert.equal(smsNoKey.mocked, false);
     assert.equal(smsNoKey.error, 'SMS_GATEWAY_NOT_CONFIGURED');
   } finally {
-    process.env.NODE_ENV = prevNodeEnv;
-    process.env.BREVO_API_KEY = prevBrevoKey;
-    process.env.BREVO_SENDER_EMAIL = prevSender;
-    process.env.GEEZ_SMS_TOKEN = prevGeez;
-    process.env.ETHIO_TELECOM_SMS_API_KEY = prevEthio;
+    restoreEnv({
+      NODE_ENV: prevNodeEnv,
+      BREVO_API_KEY: prevBrevoKey,
+      BREVO_SENDER_EMAIL: prevSender,
+      GEEZ_SMS_TOKEN: prevGeez,
+      ETHIO_TELECOM_SMS_API_KEY: prevEthio,
+    });
   }
 });
 
@@ -279,8 +296,10 @@ test('SEC-005: HybridRateLimiter enforces thresholds in memory and via distribut
     assert.ok(redisCommands.some((c) => c[0] === 'PEXPIRE' && c[1] === 'rl:test-dist:10.0.0.1'));
   } finally {
     globalThis.fetch = originalFetch;
-    process.env.UPSTASH_REDIS_REST_URL = prevUrl;
-    process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+    restoreEnv({
+      UPSTASH_REDIS_REST_URL: prevUrl,
+      UPSTASH_REDIS_REST_TOKEN: prevToken,
+    });
     cacheService.clearMemoryCacheForTests();
   }
 });

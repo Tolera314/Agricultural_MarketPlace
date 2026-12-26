@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, FlatList, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ExpoLinking from 'expo-linking';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
@@ -19,6 +20,7 @@ const CANCELLABLE_STATUSES = new Set(['PENDING', 'PENDING_PAYMENT', 'PENDING_APP
 
 export default function BuyerOrdersScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const router = useRouter();
   const { tx_ref: txRefParam } = useLocalSearchParams<{ tx_ref?: string }>();
@@ -70,7 +72,7 @@ export default function BuyerOrdersScreen() {
 
   if (!isAuthenticated) {
     return (
-      <View style={[styles.screen, { backgroundColor: theme.background }]}>
+      <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
         <View style={styles.headerPad}>
           <ScreenHeader title="My Orders" subtitle="Track purchases and deliveries" />
         </View>
@@ -166,7 +168,7 @@ export default function BuyerOrdersScreen() {
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="My Orders" subtitle="Track purchases and deliveries" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -200,7 +202,7 @@ export default function BuyerOrdersScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(o) => o.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 80 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
         ListEmptyComponent={<EmptyState icon="receipt-outline" title="No orders" subtitle="Place your first order from the Market tab." />}
         renderItem={({ item }) => {

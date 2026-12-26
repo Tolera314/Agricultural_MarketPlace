@@ -8,10 +8,11 @@ import { homeRouteForRole } from '../index';
 import { onboardingApi } from '../../services/onboardingApi';
 import { unwrapResponse } from '../../utils/format';
 import { Button, Card, ScreenHeader, StatusBadge } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { OnboardingStatusResponse } from '../../types';
 
 export default function VerificationStatusScreen() {
+  const theme = useThemeColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, refreshUser, logout } = useAuth();
@@ -65,8 +66,14 @@ export default function VerificationStatusScreen() {
 
   return (
     <ScrollView
-      style={styles.screen}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl) }]}
+      style={[styles.screen, { backgroundColor: theme.background }]}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(insets.top + Spacing.lg, Spacing.xxl),
+          paddingBottom: insets.bottom + Spacing.xxl,
+        },
+      ]}
     >
       <ScreenHeader
         title="Application Review"
@@ -75,18 +82,18 @@ export default function VerificationStatusScreen() {
       />
 
       <Card style={styles.card}>
-        <View style={[styles.badgeCircle, { backgroundColor: rejected ? Colors.dangerBg : '#FEF3C7' }]}>
+        <View style={[styles.badgeCircle, { backgroundColor: rejected ? theme.dangerBg : theme.warningBg }]}>
           <Ionicons
             name={rejected ? 'close-circle-outline' : 'time-outline'}
             size={36}
-            color={rejected ? Colors.danger : '#D97706'}
+            color={rejected ? theme.danger : theme.warning}
           />
         </View>
 
-        <Text style={styles.title}>
+        <Text style={[styles.title, { color: theme.text }]}>
           {rejected ? 'Application Needs Attention' : 'Verification Pending'}
         </Text>
-        <Text style={styles.desc}>
+        <Text style={[styles.desc, { color: theme.textSecondary }]}>
           {rejected
             ? statusData?.verificationNote ||
               'Your KYC submission was returned by an administrator. Update your details and resubmit.'
@@ -94,8 +101,8 @@ export default function VerificationStatusScreen() {
         </Text>
 
         {statusData?.verificationNote && !rejected ? (
-          <View style={styles.noteBox}>
-            <Text style={styles.noteText}>{statusData.verificationNote}</Text>
+          <View style={[styles.noteBox, { backgroundColor: theme.surfaceAlt }]}>
+            <Text style={[styles.noteText, { color: theme.textSecondary }]}>{statusData.verificationNote}</Text>
           </View>
         ) : null}
       </Card>
@@ -140,7 +147,7 @@ export default function VerificationStatusScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg, paddingTop: Spacing.xxl },
   card: { alignItems: 'center', paddingVertical: Spacing.xl },
   badgeCircle: {
@@ -151,21 +158,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: Spacing.md,
   },
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text, textAlign: 'center' },
+  title: { fontSize: FontSize.xl, fontWeight: '800', textAlign: 'center' },
   desc: {
     fontSize: FontSize.sm,
-    color: Colors.textSecondary,
     textAlign: 'center',
     lineHeight: 21,
     marginTop: Spacing.sm,
   },
   noteBox: {
     marginTop: Spacing.md,
-    backgroundColor: Colors.surfaceAlt,
     padding: Spacing.md,
     borderRadius: Radius.lg,
     width: '100%',
   },
-  noteText: { fontSize: FontSize.xs, color: Colors.textSecondary, textAlign: 'center' },
+  noteText: { fontSize: FontSize.xs, textAlign: 'center' },
   actions: { gap: Spacing.sm, marginTop: Spacing.lg },
 });

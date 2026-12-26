@@ -75,13 +75,15 @@ async function runSecurityHeaderTests() {
       Boolean(prodRes.headers.get('strict-transport-security')?.includes('max-age=31536000')),
       'Strict-Transport-Security emitted in production mode'
     );
-    process.env.NODE_ENV = prevNodeEnv;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
 
     // Public post fallback image route explicitly relaxes CORP to cross-origin
     inMemoryAssetStore.set('agrimarket/posts/security_header_probe', {
       buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
       mime: 'image/png',
       bytes: 4,
+      createdAt: new Date().toISOString(),
     });
     try {
       const publicMediaRes = await fetch(`http://127.0.0.1:${address.port}/api/posts/media/security_header_probe.png`);
@@ -102,7 +104,8 @@ async function runSecurityHeaderTests() {
       'Strict security headers present on 404 JSON responses'
     );
   } finally {
-    process.env.NODE_ENV = prevNodeEnv;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 

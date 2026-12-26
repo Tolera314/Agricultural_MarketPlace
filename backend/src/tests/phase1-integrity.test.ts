@@ -33,9 +33,12 @@ test('FUNC-004 / INTEG-003: extractOrderIdFromTxRef parses full UUIDs safely & w
     process.env.CHAPA_WEBHOOK_URL = 'https://api.agrimarket.et/api/payment/chapa/webhook';
     assert.equal(getChapaWebhookUrl(), 'https://api.agrimarket.et/api/payment/chapa/webhook');
   } finally {
-    process.env.NODE_ENV = prevNodeEnv;
-    process.env.CHAPA_WEBHOOK_URL = prevWebhookUrl;
-    process.env.BACKEND_URL = prevBackendUrl;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevWebhookUrl === undefined) delete process.env.CHAPA_WEBHOOK_URL;
+    else process.env.CHAPA_WEBHOOK_URL = prevWebhookUrl;
+    if (prevBackendUrl === undefined) delete process.env.BACKEND_URL;
+    else process.env.BACKEND_URL = prevBackendUrl;
   }
 });
 

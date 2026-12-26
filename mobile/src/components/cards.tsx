@@ -256,6 +256,8 @@ export function OrderCard({
   const theme = useThemeColors();
   const items = order.items || order.orderItems || [];
   const total = order.totalAmount ?? order.totalPrice ?? order.subtotal ?? 0;
+  const childCount =
+    order.isParentOrder && Array.isArray(order.childOrders) ? order.childOrders.length : 0;
   const itemSummary =
     items.length > 0
       ? items.map((i) => `${i.productName || i.name || 'Item'} ×${i.quantity ?? 1}`).join(', ')
@@ -274,6 +276,7 @@ export function OrderCard({
         <View style={{ flex: 1 }}>
           <Text style={[styles.orderId, { color: theme.text }]}>
             {order.orderNumber || `Order ${String(order.id).slice(0, 8)}`}
+            {childCount > 1 ? ` · ${childCount} Farms` : ''}
           </Text>
           <Text style={[styles.productMeta, { color: theme.textSecondary }]}>
             {subtitle || order.buyerName || order.farmerName || ''}

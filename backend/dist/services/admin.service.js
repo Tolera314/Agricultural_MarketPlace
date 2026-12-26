@@ -6,6 +6,8 @@ import { shipmentService } from './logistics/shipment.service.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../utils/errors.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
 import { getPlatformSettings } from './governance.service.js';
+import { FinancialLedgerService } from './financial-ledger.service.js';
+import { syncParentOrderStatus } from './order-hierarchy.service.js';
 function calculateDateRange(options) {
     const now = new Date();
     const period = options?.period || '7d';
@@ -135,7 +137,9 @@ export class AdminService {
     static async getDashboardOverview(filter) {
         try {
             const dateRange = calculateDateRange(filter);
-            const orderDateFilter = dateRange ? { createdAt: { gte: dateRange.gte, lte: dateRange.lte } } : {};
+            const orderDateFilter = dateRange
+                ? { isParentOrder: false, createdAt: { gte: dateRange.gte, lte: dateRange.lte } }
+                : { isParentOrder: false };
             // 1. Core Summary Metrics
             const [totalFarmers, verifiedFarmers, pendingFarmers, totalBuyers, totalOrders, completedOrderSums, pendingApprovalCount, lowStockCount,] = await Promise.all([
                 prisma.farmerProfile.count(),
@@ -173,7 +177,7 @@ export class AdminService {
             const windowStart = new Date(firstWindowDate.getFullYear(), firstWindowDate.getMonth(), firstWindowDate.getDate(), 0, 0, 0);
             const windowEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
             const weekOrders = await prisma.order.findMany({
-                where: { createdAt: { gte: windowStart, lte: windowEnd } },
+                where: { isParentOrder: false, createdAt: { gte: windowStart, lte: windowEnd } },
                 select: { createdAt: true, tradeType: true },
             });
             const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -783,6 +787,7 @@ export class AdminService {
                 include: {
                     buyer: { select: { id: true, fullName: true, phone: true } },
                     items: true,
+                    childOrders: { include: { items: true } },
                     deliveryJob: {
                         select: {
                             id: true,
@@ -797,17 +802,23 @@ export class AdminService {
         ]);
         return {
             items: orders.map((o) => {
-                const firstItem = o.items[0];
+                const effectiveItems = o.isParentOrder && o.childOrders.length > 0
+                    ? o.childOrders.flatMap((c) => c.items)
+                    : o.items;
+                const firstItem = effectiveItems[0];
                 const snapshot = firstItem?.listingSnapshot || {};
                 return {
                     id: o.id,
+                    isParentOrder: o.isParentOrder,
+                    parentOrderId: o.parentOrderId,
+                    childOrdersCount: o.childOrders.length,
                     buyerName: o.buyer.fullName,
                     buyerPhone: o.buyer.phone,
                     tradeType: o.tradeType,
                     status: o.status,
                     deliveryAddress: o.deliveryAddress,
-                    itemCount: o.items.length,
-                    itemSummary: snapshot.name ? `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'})` : `${o.items.length} Items`,
+                    itemCount: effectiveItems.length,
+                    itemSummary: snapshot.name ? `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'})` : `${effectiveItems.length} Items`,
                     totalAmount: Number(o.totalAmount),
                     productSubtotal: Number(o.productSubtotal),
                     deliveryFee: Number(o.deliveryFee),
@@ -858,6 +869,20 @@ export class AdminService {
             where: { id: orderId },
             include: {
                 payment: true,
+                parentOrder: {
+                    include: {
+                        payment: true,
+                    },
+                },
+                childOrders: {
+                    include: {
+                        items: {
+                            include: {
+                                listing: { select: { farmerId: true, name: true } },
+                            },
+                        },
+                    },
+                },
                 items: {
                     include: {
                         listing: { select: { farmerId: true, name: true } },
@@ -870,33 +895,44 @@ export class AdminService {
         if (!order) {
             throw new BusinessRuleError('Order not found.', 'ORDER_NOT_FOUND', 'orderId', 404);
         }
-        if (!order.payment) {
+        const effectivePayment = order.payment || order.parentOrder?.payment;
+        if (!effectivePayment) {
             throw new BusinessRuleError('Order has no recorded payment transaction to refund.', 'PAYMENT_NOT_FOUND', 'orderId', 400);
         }
-        if (order.payment.status === PaymentStatus.REFUNDED || order.status === OrderStatus.REFUNDED) {
+        if (effectivePayment.status === PaymentStatus.REFUNDED || order.status === OrderStatus.REFUNDED) {
             throw new BusinessRuleError('Order has already been fully refunded.', 'ALREADY_REFUNDED', 'orderId', 409);
         }
-        if (order.payment.status !== PaymentStatus.COMPLETED &&
-            order.payment.status !== PaymentStatus.PARTIALLY_REFUNDED) {
-            throw new BusinessRuleError(`Cannot issue refund while payment status is ${order.payment.status}.`, 'PAYMENT_NOT_REFUNDABLE', 'status', 409);
+        if (effectivePayment.status !== PaymentStatus.COMPLETED &&
+            effectivePayment.status !== PaymentStatus.PARTIALLY_REFUNDED) {
+            throw new BusinessRuleError(`Cannot issue refund while payment status is ${effectivePayment.status}.`, 'PAYMENT_NOT_REFUNDABLE', 'status', 409);
         }
-        const paidTotal = Number(order.payment.amount ?? order.totalAmount);
-        const alreadyRefunded = Number(order.payment.refundAmount ?? 0);
-        const remainingRefundable = Math.max(0, Number((paidTotal - alreadyRefunded).toFixed(4)));
-        if (remainingRefundable <= 0) {
+        const paidTotal = Number(effectivePayment.amount ?? order.totalAmount);
+        const alreadyRefunded = Number(effectivePayment.refundAmount ?? 0);
+        const paymentRemainingRefundable = Math.max(0, Number((paidTotal - alreadyRefunded).toFixed(4)));
+        const scopeRemainingRefundable = order.parentOrderId
+            ? Math.min(paymentRemainingRefundable, Number(order.totalAmount))
+            : paymentRemainingRefundable;
+        if (scopeRemainingRefundable <= 0) {
             throw new BusinessRuleError('No refundable balance remaining on this order.', 'ZERO_REFUNDABLE_BALANCE', 'amount', 409);
         }
-        const requestedAmount = params.amount !== undefined && params.amount !== null ? Number(params.amount) : remainingRefundable;
-        if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount > remainingRefundable + 0.001) {
-            throw new BusinessRuleError(`Refund amount must be between 0.01 and ${remainingRefundable.toFixed(2)} ETB.`, 'INVALID_REFUND_AMOUNT', 'amount', 400);
+        const requestedAmount = params.amount !== undefined && params.amount !== null ? Number(params.amount) : scopeRemainingRefundable;
+        if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount > scopeRemainingRefundable + 0.001) {
+            throw new BusinessRuleError(`Refund amount must be between 0.01 and ${scopeRemainingRefundable.toFixed(2)} ETB.`, 'INVALID_REFUND_AMOUNT', 'amount', 400);
         }
-        const clampedRefund = Math.min(requestedAmount, remainingRefundable);
+        const clampedRefund = Math.min(requestedAmount, scopeRemainingRefundable);
         const cumulativeRefund = Number((alreadyRefunded + clampedRefund).toFixed(4));
-        const isFullRefund = cumulativeRefund + 0.001 >= paidTotal;
-        const nextPaymentStatus = isFullRefund ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+        const isFullPaymentRefund = cumulativeRefund + 0.001 >= paidTotal;
+        const nextPaymentStatus = isFullPaymentRefund ? PaymentStatus.REFUNDED : PaymentStatus.PARTIALLY_REFUNDED;
+        const isFullTargetOrderRefund = isFullPaymentRefund || (order.parentOrderId !== null && clampedRefund + 0.001 >= Number(order.totalAmount));
+        const scopedItems = order.isParentOrder && order.childOrders.length > 0
+            ? order.childOrders.flatMap((c) => c.items)
+            : order.items;
+        const targetOrderIdsForLedger = order.isParentOrder && order.childOrders.length > 0
+            ? order.childOrders.map((c) => c.id)
+            : [order.id];
         const result = await prisma.$transaction(async (tx) => {
             const updatedPayment = await tx.payment.update({
-                where: { id: order.payment.id },
+                where: { id: effectivePayment.id },
                 data: {
                     status: nextPaymentStatus,
                     refundAmount: cumulativeRefund,
@@ -907,17 +943,57 @@ export class AdminService {
             const updatedOrder = await tx.order.update({
                 where: { id: orderId },
                 data: {
-                    paymentStatus: nextPaymentStatus,
-                    ...(isFullRefund ? { status: OrderStatus.REFUNDED } : {}),
+                    paymentStatus: isFullTargetOrderRefund ? PaymentStatus.REFUNDED : nextPaymentStatus,
+                    ...(isFullTargetOrderRefund ? { status: OrderStatus.REFUNDED } : {}),
                 },
             });
-            // If inter-city order was still pre-confirmation (`PENDING_APPROVAL`) with active stock reservation, release it on full refund
-            if (isFullRefund && order.status === OrderStatus.PENDING_APPROVAL) {
-                for (const item of order.items) {
+            if (order.isParentOrder && order.childOrders.length > 0) {
+                await tx.order.updateMany({
+                    where: { parentOrderId: orderId },
+                    data: {
+                        paymentStatus: nextPaymentStatus,
+                        ...(isFullPaymentRefund ? { status: OrderStatus.REFUNDED } : {}),
+                    },
+                });
+            }
+            // Record proportional farmer ledger refund debits idempotently (zero double-deduction)
+            const farmerShares = scopedItems
+                .filter((it) => Boolean(it.listing?.farmerId))
+                .map((it) => ({
+                farmerId: it.listing.farmerId,
+                subtotal: Number(it.subtotal || Number(it.agreedUnitPrice) * Number(it.quantity)),
+            }));
+            const priorScopeRefundChunks = order.parentOrderId
+                ? await tx.financialLedgerEntry.findMany({
+                    where: {
+                        orderId: order.id,
+                        paymentId: effectivePayment.id,
+                        entryType: { in: ['PARTIAL_REFUND_DEBIT', 'FULL_REFUND_DEBIT'] },
+                    },
+                    select: { metadata: true },
+                })
+                : [];
+            const priorScopeChunkSum = priorScopeRefundChunks.reduce((sum, row) => sum + Number(row.metadata?.refundChunkAmount || 0), 0);
+            await FinancialLedgerService.recordRefundDebitsInTx(tx, {
+                paymentId: effectivePayment.id,
+                paymentAmount: order.parentOrderId ? Number(order.totalAmount) : paidTotal,
+                cumulativeRefundAmount: order.parentOrderId
+                    ? Math.min(Number(order.totalAmount), priorScopeChunkSum + clampedRefund)
+                    : cumulativeRefund,
+                refundChunkAmount: clampedRefund,
+                isFullRefund: isFullTargetOrderRefund,
+                orderIdsForCreditedCheck: targetOrderIdsForLedger,
+                farmerShares,
+                targetOrderIdForEntry: order.id,
+                reason: cleanReason,
+            });
+            // If order was pre-confirmation (`PENDING_APPROVAL`) with active stock reservation, release it on full refund
+            if (isFullTargetOrderRefund && order.status === OrderStatus.PENDING_APPROVAL) {
+                for (const item of scopedItems) {
                     await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
                 }
                 await tx.adminApproval.updateMany({
-                    where: { orderId, status: ApprovalStatus.PENDING },
+                    where: { orderId: order.parentOrderId || orderId, status: ApprovalStatus.PENDING },
                     data: {
                         status: ApprovalStatus.REJECTED,
                         decisionAt: new Date(),
@@ -926,7 +1002,11 @@ export class AdminService {
                 });
             }
             for (const s of order.settlements) {
-                const nextSettlementStatus = isFullRefund ? 'REFUNDED' : s.status === 'ON_HOLD_DISPUTE' ? 'ELIGIBLE_FOR_PAYOUT' : s.status;
+                const nextSettlementStatus = isFullTargetOrderRefund
+                    ? 'REFUNDED'
+                    : s.status === 'ON_HOLD_DISPUTE'
+                        ? 'ELIGIBLE_FOR_PAYOUT'
+                        : s.status;
                 const nextAdjustment = Number(s.adjustmentAmount || 0) + clampedRefund;
                 const nextCarrierPayout = Math.max(0, Number(s.netCarrierPayout) - clampedRefund);
                 await tx.transportSettlement.update({
@@ -939,7 +1019,7 @@ export class AdminService {
                     },
                 });
             }
-            if (params.disputeId || (isFullRefund && order.disputes.length > 0)) {
+            if (params.disputeId || (isFullTargetOrderRefund && order.disputes.length > 0)) {
                 await tx.dispute.updateMany({
                     where: params.disputeId
                         ? { id: params.disputeId, orderId }
@@ -960,7 +1040,7 @@ export class AdminService {
                     entityId: orderId,
                     previousValue: {
                         orderStatus: order.status,
-                        paymentStatus: order.payment.status,
+                        paymentStatus: effectivePayment.status,
                         refundAmount: alreadyRefunded,
                     },
                     newValue: {
@@ -976,20 +1056,20 @@ export class AdminService {
         const shortId = orderId.slice(-6).toUpperCase();
         NotificationService.notifyUserLogisticsEvent({
             userId: order.buyerId,
-            title: isFullRefund ? `Refund Issued for Order #${shortId}` : `Partial Refund Issued for Order #${shortId}`,
+            title: isFullTargetOrderRefund ? `Refund Issued for Order #${shortId}` : `Partial Refund Issued for Order #${shortId}`,
             message: `A refund of ETB ${clampedRefund.toLocaleString()} has been recorded for order #${shortId}. Reason: ${cleanReason}`,
             type: 'ORDER_REFUNDED',
-            metadata: { orderId, refundAmount: clampedRefund, isFullRefund },
+            metadata: { orderId, refundAmount: clampedRefund, isFullRefund: isFullTargetOrderRefund },
             sendEmail: true,
         });
-        const farmerIds = Array.from(new Set(order.items.map((it) => it.listing?.farmerId).filter(Boolean)));
+        const farmerIds = Array.from(new Set(scopedItems.map((it) => it.listing?.farmerId).filter(Boolean)));
         for (const farmerId of farmerIds) {
             NotificationService.notifyUserLogisticsEvent({
                 userId: farmerId,
                 title: `Order #${shortId} Refund Adjustment`,
-                message: `An administrator recorded a ${isFullRefund ? 'full' : 'partial'} refund (ETB ${clampedRefund.toLocaleString()}) on order #${shortId}.`,
+                message: `An administrator recorded a ${isFullTargetOrderRefund ? 'full' : 'partial'} refund (ETB ${clampedRefund.toLocaleString()}) on order #${shortId}.`,
                 type: 'ORDER_REFUNDED',
-                metadata: { orderId, refundAmount: clampedRefund, isFullRefund },
+                metadata: { orderId, refundAmount: clampedRefund, isFullRefund: isFullTargetOrderRefund },
             });
         }
         return result;
@@ -1105,6 +1185,7 @@ export class AdminService {
                     },
                 });
             }
+            await syncParentOrderStatus(tx, orderId);
             return nextOrder;
         });
         await this.logAction({
@@ -1193,7 +1274,14 @@ export class AdminService {
     static async decideIntercityApproval(approvalId, decision, notes, adminId) {
         const approval = await prisma.adminApproval.findUnique({
             where: { id: approvalId },
-            include: { order: { include: { items: true } } },
+            include: {
+                order: {
+                    include: {
+                        items: true,
+                        childOrders: { include: { items: true } },
+                    },
+                },
+            },
         });
         if (!approval)
             throw new BusinessRuleError('Approval request not found.', 'NOT_FOUND', 'approvalId', 404);
@@ -1207,6 +1295,9 @@ export class AdminService {
             : isChapaUnpaid
                 ? OrderStatus.APPROVED
                 : OrderStatus.CONFIRMED;
+        const effectiveApprovalItems = approval.order.isParentOrder && approval.order.childOrders.length > 0
+            ? approval.order.childOrders.flatMap((c) => c.items)
+            : approval.order.items;
         const updatedApproval = await prisma.$transaction(async (tx) => {
             const app = await tx.adminApproval.update({
                 where: { id: approvalId },
@@ -1225,13 +1316,23 @@ export class AdminService {
                     ...(newOrderStatus === OrderStatus.CONFIRMED ? { confirmedAt: new Date(), reservationExpiresAt: null } : {}),
                 },
             });
+            if (approval.order.isParentOrder && approval.order.childOrders.length > 0) {
+                await tx.order.updateMany({
+                    where: { parentOrderId: approval.orderId, status: { not: OrderStatus.CANCELLED } },
+                    data: {
+                        status: newOrderStatus,
+                        ...(decision === 'REJECTED' ? { cancelledAt: new Date(), cancellationReason: notes || 'Rejected by admin review' } : {}),
+                        ...(newOrderStatus === OrderStatus.CONFIRMED ? { confirmedAt: new Date(), reservationExpiresAt: null } : {}),
+                    },
+                });
+            }
             if (decision === 'REJECTED') {
-                for (const item of approval.order.items) {
+                for (const item of effectiveApprovalItems) {
                     await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
                 }
             }
             else if (newOrderStatus === OrderStatus.CONFIRMED) {
-                for (const item of approval.order.items) {
+                for (const item of effectiveApprovalItems) {
                     await inventoryService.commitReservation(tx, item.listingId, Number(item.quantity));
                 }
             }
@@ -1249,11 +1350,16 @@ export class AdminService {
             return app;
         });
         if (newOrderStatus === OrderStatus.CONFIRMED) {
-            try {
-                await shipmentService.createShipmentFromOrder(approval.orderId);
-            }
-            catch (err) {
-                console.warn('[Shipment creation after admin approval]:', err?.message);
+            const dispatchTargets = approval.order.isParentOrder && approval.order.childOrders.length > 0
+                ? approval.order.childOrders.filter((c) => c.status !== OrderStatus.CANCELLED).map((c) => c.id)
+                : [approval.orderId];
+            for (const oid of dispatchTargets) {
+                try {
+                    await shipmentService.createShipmentFromOrder(oid);
+                }
+                catch (err) {
+                    console.warn('[Shipment creation after admin approval]:', err?.message);
+                }
             }
         }
         NotificationService.notifyUserLogisticsEvent({
@@ -1304,14 +1410,20 @@ export class AdminService {
         };
     }
     /**
-     * Transactions, Financial Ledger & Reconciliation
+     * Transactions, Financial Ledger, Farmer Withdrawals & COD Reconciliation
      */
     static async getTransactions(query = {}) {
         const page = Math.max(1, Number(query.page || 1));
         const limit = Math.min(100, Math.max(1, Number(query.limit || 50)));
         const skip = (page - 1) * limit;
-        const orderWhere = { paymentStatus: { in: ['COMPLETED', 'PENDING', 'REFUNDED'] } };
-        const [orders, totalTransactions, reconciliations] = await Promise.all([
+        const orderWhere = {
+            parentOrderId: null,
+            paymentStatus: { in: ['COMPLETED', 'PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED'] },
+        };
+        const withdrawalWhere = query.withdrawalStatus && query.withdrawalStatus !== 'ALL'
+            ? { status: query.withdrawalStatus }
+            : {};
+        const [orders, totalTransactions, reconciliations, withdrawals] = await Promise.all([
             prisma.order.findMany({
                 where: orderWhere,
                 orderBy: { createdAt: 'desc' },
@@ -1330,6 +1442,22 @@ export class AdminService {
                     worker: { select: { fullName: true, phone: true } },
                 },
             }),
+            prisma.farmerWithdrawal.findMany({
+                where: withdrawalWhere,
+                orderBy: [{ status: 'asc' }, { requestedAt: 'desc' }],
+                take: limit,
+                include: {
+                    farmer: {
+                        select: {
+                            id: true,
+                            fullName: true,
+                            phone: true,
+                            farmerProfile: { select: { farmName: true, verificationStatus: true } },
+                        },
+                    },
+                    reviewedBy: { select: { id: true, fullName: true } },
+                },
+            }),
         ]);
         return {
             transactions: orders.map((o) => ({
@@ -1338,6 +1466,7 @@ export class AdminService {
                 buyerName: o.buyer.fullName,
                 amount: Number(o.totalAmount),
                 amountFormatted: `ETB ${Number(o.totalAmount).toLocaleString()}`,
+                refundAmount: Number(o.payment?.refundAmount || 0),
                 commission: Number(o.platformCommission),
                 deliveryFee: Number(o.deliveryFee),
                 paymentMethod: o.paymentMethod,
@@ -1353,6 +1482,27 @@ export class AdminService {
                 submittedAt: r.submittedAt,
                 notes: r.notes,
             })),
+            withdrawals: withdrawals.map((w) => ({
+                id: w.id,
+                reference: w.reference,
+                farmerId: w.farmerId,
+                farmerName: w.farmer.fullName,
+                farmerPhone: w.farmer.phone,
+                farmName: w.farmer.farmerProfile?.farmName || null,
+                amount: Number(w.amount),
+                amountFormatted: `ETB ${Number(w.amount).toLocaleString()}`,
+                destination: w.destination,
+                payoutMethod: w.payoutMethod || w.destination,
+                accountNumber: w.accountNumber,
+                status: w.status,
+                externalTransferRef: w.externalTransferRef,
+                rejectionReason: w.rejectionReason,
+                notes: w.notes,
+                reviewedBy: w.reviewedBy?.fullName || null,
+                requestedAt: w.requestedAt,
+                reviewedAt: w.reviewedAt,
+                processedAt: w.processedAt,
+            })),
             meta: {
                 total: totalTransactions,
                 page,
@@ -1360,6 +1510,72 @@ export class AdminService {
                 totalPages: Math.max(1, Math.ceil(totalTransactions / limit)),
             },
         };
+    }
+    static async getFarmerWithdrawals(query = {}) {
+        const page = Math.max(1, Number(query.page || 1));
+        const limit = Math.min(100, Math.max(1, Number(query.limit || 50)));
+        const skip = (page - 1) * limit;
+        const where = query.status && query.status !== 'ALL' ? { status: query.status } : {};
+        const [rows, total] = await Promise.all([
+            prisma.farmerWithdrawal.findMany({
+                where,
+                orderBy: [{ requestedAt: 'desc' }],
+                take: limit,
+                skip,
+                include: {
+                    farmer: {
+                        select: {
+                            id: true,
+                            fullName: true,
+                            phone: true,
+                            farmerProfile: { select: { farmName: true } },
+                        },
+                    },
+                    reviewedBy: { select: { id: true, fullName: true } },
+                },
+            }),
+            prisma.farmerWithdrawal.count({ where }),
+        ]);
+        return {
+            withdrawals: rows.map((w) => ({
+                id: w.id,
+                reference: w.reference,
+                farmerId: w.farmerId,
+                farmerName: w.farmer.fullName,
+                farmerPhone: w.farmer.phone,
+                farmName: w.farmer.farmerProfile?.farmName || null,
+                amount: Number(w.amount),
+                amountFormatted: `ETB ${Number(w.amount).toLocaleString()}`,
+                destination: w.destination,
+                payoutMethod: w.payoutMethod || w.destination,
+                accountNumber: w.accountNumber,
+                status: w.status,
+                externalTransferRef: w.externalTransferRef,
+                rejectionReason: w.rejectionReason,
+                notes: w.notes,
+                reviewedBy: w.reviewedBy?.fullName || null,
+                requestedAt: w.requestedAt,
+                reviewedAt: w.reviewedAt,
+                processedAt: w.processedAt,
+            })),
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.max(1, Math.ceil(total / limit)),
+            },
+        };
+    }
+    static async decideFarmerWithdrawal(withdrawalId, decision, params) {
+        return FinancialLedgerService.decideFarmerWithdrawal({
+            withdrawalId,
+            decision,
+            adminId: params.adminId,
+            ...(params.externalTransferRef !== undefined
+                ? { externalTransferRef: params.externalTransferRef }
+                : {}),
+            ...(params.notes !== undefined ? { notes: params.notes } : {}),
+        });
     }
     static async decideCashReconciliation(reconciliationId, decision, notes, adminId) {
         const existing = await prisma.cashReconciliation.findUnique({
@@ -1414,7 +1630,9 @@ export class AdminService {
      */
     static async getReports(period) {
         const dateRange = calculateDateRange(period ? { period } : undefined);
-        const orderDateFilter = dateRange ? { createdAt: { gte: dateRange.gte, lte: dateRange.lte } } : {};
+        const orderDateFilter = dateRange
+            ? { isParentOrder: false, createdAt: { gte: dateRange.gte, lte: dateRange.lte } }
+            : { isParentOrder: false };
         const [orderAggregates, tradeGroups, paymentMethodGroups, farmers, buyers] = await Promise.all([
             prisma.order.aggregate({
                 where: orderDateFilter,

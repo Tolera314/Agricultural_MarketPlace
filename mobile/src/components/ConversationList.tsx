@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect } from 'react';
 import { AppState, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { messageApi } from '../services/messageApi';
 import { subscribeChatEvents } from '../services/socketClient';
@@ -21,6 +22,7 @@ export function ConversationListView({
   fallbackName?: string;
 }) {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const fetchConversations = useCallback(async (): Promise<Conversation[]> => {
     const res = await messageApi.conversations();
@@ -55,14 +57,14 @@ export function ConversationListView({
   if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="Messages" subtitle={subtitle} />
       </View>
       <FlatList
         data={items}
         keyExtractor={(c) => c.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 80 }}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
         }

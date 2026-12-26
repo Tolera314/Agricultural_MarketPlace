@@ -491,6 +491,9 @@ export declare const shipmentService: {
                 totalAmount: Prisma.Decimal;
                 status: import("@prisma/client").$Enums.OrderStatus;
                 buyerId: string;
+                farmerId: string | null;
+                parentOrderId: string | null;
+                isParentOrder: boolean;
                 tradeType: import("@prisma/client").$Enums.TradeType;
                 deliveryAddress: string;
                 deliveryLatitude: number;

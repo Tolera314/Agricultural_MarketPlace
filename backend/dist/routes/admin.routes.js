@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
-import { getDashboardOverview, getProducts, updateProductStatus, getFarmers, verifyFarmer, getBuyers, updateBuyerStatus, getWorkers, verifyWorker, getOrders, getOrderById, updateOrderStatus, handleRefundOrder, getIntercityRoutes, getIntercityApprovals, decideIntercityApproval, getMarketsAndCities, getTransactions, decideCashReconciliation, getReports, getSettings, updatePricingRule, getAuditLogs, getModerationReports, getModerationReportDetail, moderateReportAction, moderateReviewAction, getSupportTickets, updateSupportTicket, } from '../controllers/admin.controller.js';
+import { getDashboardOverview, getProducts, updateProductStatus, getFarmers, verifyFarmer, getBuyers, updateBuyerStatus, getWorkers, verifyWorker, getOrders, getOrderById, updateOrderStatus, handleRefundOrder, getIntercityRoutes, getIntercityApprovals, decideIntercityApproval, getMarketsAndCities, getTransactions, decideCashReconciliation, getFarmerWithdrawals, decideFarmerWithdrawal, getReports, getSettings, updatePricingRule, getAuditLogs, getModerationReports, getModerationReportDetail, moderateReportAction, moderateReviewAction, getSupportTickets, updateSupportTicket, } from '../controllers/admin.controller.js';
 import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, } from '../controllers/category.controller.js';
 const router = Router();
 // Protect ALL admin routes with Auth & Role check (ADMIN or SUPERADMIN)
@@ -35,9 +35,11 @@ router.get('/intercity/approvals', getIntercityApprovals);
 router.patch('/intercity/approvals/:id', decideIntercityApproval);
 // Geographic Markets & Cities
 router.get('/markets', getMarketsAndCities);
-// Financial Ledger & COD Reconciliation
+// Financial Ledger, Farmer Withdrawals & COD Reconciliation
 router.get('/transactions', getTransactions);
 router.patch('/transactions/reconciliations/:id', decideCashReconciliation);
+router.get('/withdrawals', getFarmerWithdrawals);
+router.patch('/withdrawals/:id', decideFarmerWithdrawal);
 // Operational & Financial Reports
 router.get('/reports', getReports);
 // Platform Configuration & Pricing Rules

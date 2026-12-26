@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../../contexts/ToastContext';
@@ -33,6 +34,7 @@ interface FarmerReviewsPayload {
 
 export default function FarmerReviewsScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { showToast } = useToast();
 
@@ -92,9 +94,20 @@ export default function FarmerReviewsScreen() {
   };
 
   return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 80,
+        },
+      ]}
+      keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />
       }
@@ -201,6 +214,7 @@ export default function FarmerReviewsScreen() {
 
       <View style={{ height: 100 }} />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

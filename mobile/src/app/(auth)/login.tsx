@@ -14,8 +14,9 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../contexts/AuthContext';
-import { useThemeColors } from '../../constants/theme';
-import { FontSize, Radius, Spacing } from '../../constants/theme';
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
 import { sanitizeInternalRedirect } from '../../utils/navigation';
 import { homeRouteForRole } from '../index';
@@ -23,6 +24,8 @@ import { GoogleAuthButton } from '../../components/auth/GoogleAuthButton';
 
 export default function LoginScreen() {
   const theme = useThemeColors();
+  const { setThemeMode } = useTheme();
+  const { language, setLanguage, orderedLanguages } = useLanguage();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { redirect } = useLocalSearchParams<{ redirect?: string }>();
@@ -56,20 +59,30 @@ export default function LoginScreen() {
     }
   };
 
-  const bg = theme.isDark ? '#0D1F17' : '#EBF5EE';
-  const cardBg = theme.isDark ? '#111F17' : '#FFFFFF';
-  const borderCol = theme.isDark ? '#1E3A28' : '#E2EDE6';
-  const inputBg = theme.isDark ? '#0A1A11' : '#FFFFFF';
-  const labelCol = theme.isDark ? '#C8E6D4' : '#1A2E22';
-  const mutedCol = theme.isDark ? '#6B9B80' : '#6B8F76';
+  const cycleLanguage = () => {
+    const idx = orderedLanguages.findIndex((l) => l.code === language);
+    const next = orderedLanguages[(idx + 1) % orderedLanguages.length];
+    if (next) void setLanguage(next.code);
+  };
+
+  const toggleTheme = () => {
+    void setThemeMode(theme.isDark ? 'light' : 'dark');
+  };
+
+  const bg = theme.background;
+  const cardBg = theme.surface;
+  const borderCol = theme.border;
+  const inputBg = theme.surfaceAlt;
+  const labelCol = theme.text;
+  const mutedCol = theme.textSecondary;
 
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 16 }]}
+        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -82,15 +95,17 @@ export default function LoginScreen() {
           <View style={styles.topActions}>
             <TouchableOpacity
               style={[styles.topBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
-              onPress={() => {/* language toggle */}}
+              onPress={cycleLanguage}
+              accessibilityLabel="Switch language"
             >
               <Ionicons name="globe-outline" size={17} color={theme.text} />
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.topBtn, { backgroundColor: cardBg, borderColor: borderCol }]}
-              onPress={() => {/* theme toggle */}}
+              onPress={toggleTheme}
+              accessibilityLabel="Toggle color theme"
             >
-              <Ionicons name="moon-outline" size={17} color={theme.text} />
+              <Ionicons name={theme.isDark ? 'sunny-outline' : 'moon-outline'} size={17} color={theme.text} />
             </TouchableOpacity>
           </View>
         </View>
@@ -165,7 +180,7 @@ export default function LoginScreen() {
                 ]}
               >
                 {rememberMe ? (
-                  <Ionicons name="checkmark" size={11} color="#fff" />
+                  <Ionicons name="checkmark" size={11} color={theme.primaryOnDarkText} />
                 ) : null}
               </View>
               <Text style={[styles.rememberText, { color: mutedCol }]}>Remember me</Text>
@@ -185,7 +200,7 @@ export default function LoginScreen() {
             disabled={loading}
             activeOpacity={0.88}
           >
-            <Text style={[styles.primaryBtnText, { color: theme.isDark ? '#032216' : '#fff' }]}>
+            <Text style={[styles.primaryBtnText, { color: theme.primaryOnDarkText }]}>
               {loading ? 'Signing in…' : 'Sign in →'}
             </Text>
           </TouchableOpacity>

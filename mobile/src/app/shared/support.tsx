@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { Input, ScreenHeader } from '../../components/ui';
 import { SupportAssistant } from '../../components/SupportAssistant';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { useAuth } from '../../contexts/AuthContext';
 import { buyerApi } from '../../services/buyerApi';
 import { farmerApi } from '../../services/farmerApi';
@@ -18,6 +19,8 @@ const CATEGORIES = [
 ] as const;
 
 export default function SupportScreen() {
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { orderId: initialOrderId } = useLocalSearchParams<{ orderId?: string }>();
   const [subject, setSubject] = useState(
@@ -49,7 +52,13 @@ export default function SupportScreen() {
   };
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView
+      style={[
+        styles.screen,
+        { backgroundColor: theme.background, paddingTop: insets.top, paddingBottom: insets.bottom },
+      ]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
       <View style={{ padding: Spacing.lg, paddingBottom: 0 }}>
         <ScreenHeader
           title="AI Assistant & Support"
@@ -70,9 +79,22 @@ export default function SupportScreen() {
                   <TouchableOpacity
                     key={c.id}
                     onPress={() => setCategory(c.id)}
-                    style={[styles.catPill, active && styles.catPillActive]}
+                    style={[
+                      styles.catPill,
+                      {
+                        borderColor: active ? theme.primary : theme.border,
+                        backgroundColor: active ? theme.primary : theme.surface,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.catText, active && styles.catTextActive]}>{c.label}</Text>
+                    <Text
+                      style={[
+                        styles.catText,
+                        { color: active ? theme.primaryOnDarkText : theme.textSecondary },
+                      ]}
+                    >
+                      {c.label}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -89,22 +111,18 @@ export default function SupportScreen() {
         ) : null}
       </View>
       <SupportAssistant role={role} busy={busy} onEscalate={user ? escalate : undefined} />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs, marginBottom: Spacing.sm },
   catPill: {
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
   },
-  catPillActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  catText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  catTextActive: { color: '#fff' },
+  catText: { fontSize: FontSize.xs, fontWeight: '700' },
 });

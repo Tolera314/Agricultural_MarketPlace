@@ -72,12 +72,12 @@ export default function RegisterScreen() {
     }
   };
 
-  const bg = theme.isDark ? '#0D1F17' : '#EBF5EE';
-  const cardBg = theme.isDark ? '#111F17' : '#FFFFFF';
-  const borderCol = theme.isDark ? '#1E3A28' : '#E2EDE6';
-  const inputBg = theme.isDark ? '#0A1A11' : '#FFFFFF';
-  const labelCol = theme.isDark ? '#C8E6D4' : '#1A2E22';
-  const mutedCol = theme.isDark ? '#6B9B80' : '#6B8F76';
+  const bg = theme.background;
+  const cardBg = theme.surface;
+  const borderCol = theme.border;
+  const inputBg = theme.surfaceAlt;
+  const labelCol = theme.text;
+  const mutedCol = theme.textSecondary;
 
   const cycleLanguage = () => {
     const idx = orderedLanguages.findIndex((l) => l.code === language);
@@ -92,10 +92,10 @@ export default function RegisterScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.flex, { backgroundColor: bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 16 }]}
+        contentContainerStyle={[styles.scroll, { paddingTop: insets.top + 16, paddingBottom: insets.bottom + 32 }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -229,7 +229,7 @@ export default function RegisterScreen() {
               ]}
             >
               {agreedToTerms ? (
-                <Ionicons name="checkmark" size={11} color="#fff" />
+                <Ionicons name="checkmark" size={11} color={theme.primaryOnDarkText} />
               ) : null}
             </View>
             <Text style={[styles.termsText, { color: mutedCol }]}>
@@ -261,7 +261,7 @@ export default function RegisterScreen() {
             disabled={loading}
             activeOpacity={0.88}
           >
-            <Text style={[styles.primaryBtnText, { color: theme.isDark ? '#032216' : '#fff' }]}>
+            <Text style={[styles.primaryBtnText, { color: theme.primaryOnDarkText }]}>
               {loading ? 'Creating account…' : 'Create account →'}
             </Text>
           </TouchableOpacity>

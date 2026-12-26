@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ExpoLinking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,7 +10,7 @@ import { buyerApi } from '../../services/buyerApi';
 import { createIdempotencyKey, extractList, formatAddress, getErrorMessage, unwrapResponse } from '../../utils/format';
 import { Button, Card, Divider, EmptyState, Input, ScreenHeader } from '../../components/ui';
 import { LocationPickerModal } from '../../components/map/LocationPickerModal';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { BuyerAddress, ChapaInitResponse, CheckoutCalculation, Order } from '../../types';
 
 const PAYMENT_METHODS: { id: 'CHAPA' | 'CASH_ON_DELIVERY'; label: string; hint: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -28,6 +29,8 @@ const PAYMENT_METHODS: { id: 'CHAPA' | 'CASH_ON_DELIVERY'; label: string; hint: 
 ];
 
 export default function CheckoutScreen() {
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const { items, clear } = useCart();
@@ -105,8 +108,15 @@ export default function CheckoutScreen() {
 
   if (!isAuthenticated) {
     return (
-      <View style={styles.screen}>
-        <ScreenHeader title="Checkout" />
+      <View
+        style={[
+          styles.screen,
+          { backgroundColor: theme.background, paddingTop: insets.top, paddingBottom: insets.bottom },
+        ]}
+      >
+        <View style={{ padding: Spacing.lg, paddingBottom: 0 }}>
+          <ScreenHeader title="Checkout" />
+        </View>
         <EmptyState
           icon="lock-closed-outline"
           title="Sign in to checkout"
@@ -191,8 +201,15 @@ export default function CheckoutScreen() {
 
   if (items.length === 0) {
     return (
-      <View style={styles.screen}>
-        <ScreenHeader title="Checkout" />
+      <View
+        style={[
+          styles.screen,
+          { backgroundColor: theme.background, paddingTop: insets.top, paddingBottom: insets.bottom },
+        ]}
+      >
+        <View style={{ padding: Spacing.lg, paddingBottom: 0 }}>
+          <ScreenHeader title="Checkout" />
+        </View>
         <EmptyState icon="cart-outline" title="Cart is empty" subtitle="Add products before checkout." />
       </View>
     );
@@ -211,135 +228,190 @@ export default function CheckoutScreen() {
     subtotal + (deliveryFee ?? 0) + (platformCommission ?? 0);
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <ScreenHeader title="Checkout" subtitle="Review and confirm your order" />
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 80 },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ScreenHeader title="Checkout" subtitle="Review and confirm your order" />
 
-      <Card>
-        <Text style={styles.sectionTitle}>Delivery Address</Text>
-        <Divider />
-        {addresses.length > 0 && (
-          <View style={styles.addrList}>
-            {addresses.slice(0, 4).map((a) => {
-              const active = !typedManual && selectedAddr?.id === a.id;
-              return (
-                <TouchableOpacity
-                  key={a.id}
-                  style={[styles.addrChip, active && styles.addrChipActive]}
-                  onPress={() => {
-                    setCalculating(true);
-                    setManualAddress('');
-                    setSelectedAddrId(a.id);
-                  }}
-                >
-                  <Ionicons name={active ? 'radio-button-on' : 'radio-button-off'} size={14} color={active ? Colors.primary : Colors.textMuted} />
-                  <Text style={[styles.addrChipText, active && { color: Colors.primary }]} numberOfLines={1}>
-                    {a.label || 'Address'} · {formatAddress(a, '').slice(0, 40)}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
-        <Input
-          label={selectedAddr ? 'Or type a different address' : 'Delivery address *'}
-          value={manualAddress}
-          onChangeText={setManualAddress}
-          placeholder="Street address, subcity, city…"
-          multiline
-        />
-        <TouchableOpacity style={styles.pinBtn} onPress={() => setPickerOpen(true)}>
-          <Ionicons name="location-outline" size={16} color={Colors.primary} />
-          <Text style={styles.pinText}>
-            {customCoords
-              ? `Pinned drop-off: ${customCoords.latitude.toFixed(4)}, ${customCoords.longitude.toFixed(4)}`
-              : 'Pin exact drop-off on map / GPS'}
-          </Text>
-        </TouchableOpacity>
-      </Card>
-
-      <Card style={{ marginVertical: Spacing.md }}>
-        <Text style={styles.sectionTitle}>Payment Method</Text>
-        <Divider />
-        {PAYMENT_METHODS.map((m) => (
-          <TouchableOpacity key={m.id} style={styles.payRow} onPress={() => setPaymentMethod(m.id)}>
-            <Ionicons name={m.icon} size={18} color={paymentMethod === m.id ? Colors.primary : Colors.textMuted} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.payLabel, paymentMethod === m.id && { color: Colors.primary, fontWeight: '800' }]}>
-                {m.label}
-              </Text>
-              <Text style={{ fontSize: FontSize.xs, color: Colors.textMuted }}>{m.hint}</Text>
+        <Card>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Delivery Address</Text>
+          <Divider />
+          {addresses.length > 0 && (
+            <View style={styles.addrList}>
+              {addresses.slice(0, 4).map((a) => {
+                const active = !typedManual && selectedAddr?.id === a.id;
+                return (
+                  <TouchableOpacity
+                    key={a.id}
+                    style={[
+                      styles.addrChip,
+                      { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                      active && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
+                    ]}
+                    onPress={() => {
+                      setCalculating(true);
+                      setManualAddress('');
+                      setSelectedAddrId(a.id);
+                    }}
+                  >
+                    <Ionicons
+                      name={active ? 'radio-button-on' : 'radio-button-off'}
+                      size={14}
+                      color={active ? theme.primary : theme.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.addrChipText,
+                        { color: active ? theme.primary : theme.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {a.label || 'Address'} · {formatAddress(a, '').slice(0, 40)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
-            <Ionicons name={paymentMethod === m.id ? 'checkmark-circle' : 'ellipse-outline'} size={18} color={paymentMethod === m.id ? Colors.primary : Colors.textMuted} />
+          )}
+          <Input
+            label={selectedAddr ? 'Or type a different address' : 'Delivery address *'}
+            value={manualAddress}
+            onChangeText={setManualAddress}
+            placeholder="Street address, subcity, city…"
+            multiline
+          />
+          <TouchableOpacity
+            style={[
+              styles.pinBtn,
+              { backgroundColor: theme.primaryTint, borderColor: theme.primary + '55' },
+            ]}
+            onPress={() => setPickerOpen(true)}
+          >
+            <Ionicons name="location-outline" size={16} color={theme.primary} />
+            <Text style={[styles.pinText, { color: theme.primary }]}>
+              {customCoords
+                ? `Pinned drop-off: ${customCoords.latitude.toFixed(4)}, ${customCoords.longitude.toFixed(4)}`
+                : 'Pin exact drop-off on map / GPS'}
+            </Text>
           </TouchableOpacity>
-        ))}
-      </Card>
+        </Card>
 
-      <Card>
-        <Text style={styles.sectionTitle}>Order Summary</Text>
-        <Divider />
-        {items.map((i) => (
-          <View key={i.listingId} style={styles.sumRow}>
-            <Text style={styles.sumName} numberOfLines={1}>{i.name} ×{i.quantity}</Text>
-            <Text style={styles.sumPrice}>ETB {(i.unitPrice * i.quantity).toLocaleString()}</Text>
+        <Card style={{ marginVertical: Spacing.md }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Payment Method</Text>
+          <Divider />
+          {PAYMENT_METHODS.map((m) => (
+            <TouchableOpacity key={m.id} style={styles.payRow} onPress={() => setPaymentMethod(m.id)}>
+              <Ionicons
+                name={m.icon}
+                size={18}
+                color={paymentMethod === m.id ? theme.primary : theme.textMuted}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    styles.payLabel,
+                    { color: theme.text },
+                    paymentMethod === m.id && { color: theme.primary, fontWeight: '800' },
+                  ]}
+                >
+                  {m.label}
+                </Text>
+                <Text style={{ fontSize: FontSize.xs, color: theme.textMuted }}>{m.hint}</Text>
+              </View>
+              <Ionicons
+                name={paymentMethod === m.id ? 'checkmark-circle' : 'ellipse-outline'}
+                size={18}
+                color={paymentMethod === m.id ? theme.primary : theme.textMuted}
+              />
+            </TouchableOpacity>
+          ))}
+        </Card>
+
+        <Card>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>Order Summary</Text>
+          <Divider />
+          {items.map((i) => (
+            <View key={i.listingId} style={styles.sumRow}>
+              <Text style={[styles.sumName, { color: theme.textSecondary }]} numberOfLines={1}>
+                {i.name} ×{i.quantity}
+              </Text>
+              <Text style={[styles.sumPrice, { color: theme.text }]}>
+                ETB {(i.unitPrice * i.quantity).toLocaleString()}
+              </Text>
+            </View>
+          ))}
+          <Divider />
+          <SumRow label="Subtotal" value={subtotal} />
+          <SumRow label="Delivery fee" value={deliveryFee ?? 'Calculated at dispatch'} />
+          <SumRow label="Platform fee" value={platformCommission ?? '—'} />
+          {calculating ? (
+            <Text style={[styles.calcNote, { color: theme.textMuted }]}>Calculating exact fees…</Text>
+          ) : null}
+          {calcError ? (
+            <Text style={[styles.calcNote, { color: theme.danger }]}>{calcError}</Text>
+          ) : null}
+          {isUnfulfillable ? (
+            <Text style={[styles.calcNote, { color: theme.danger, fontWeight: '700' }]}>
+              {calc?.unfulfillableReason || 'Order cannot be fulfilled for this route or quantity.'}
+            </Text>
+          ) : null}
+          <View style={[styles.totalRow, { borderTopColor: theme.border }]}>
+            <Text style={[styles.totalLabel, { color: theme.text }]}>Total</Text>
+            <Text style={[styles.totalValue, { color: theme.primary }]}>ETB {Number(total).toLocaleString()}</Text>
           </View>
-        ))}
-        <Divider />
-        <SumRow label="Subtotal" value={subtotal} />
-        <SumRow label="Delivery fee" value={deliveryFee ?? 'Calculated at dispatch'} />
-        <SumRow label="Platform fee" value={platformCommission ?? '—'} />
-        {calculating ? <Text style={styles.calcNote}>Calculating exact fees…</Text> : null}
-        {calcError ? <Text style={[styles.calcNote, { color: Colors.danger }]}>{calcError}</Text> : null}
-        {isUnfulfillable ? (
-          <Text style={[styles.calcNote, { color: Colors.danger, fontWeight: '700' }]}>
-            {calc?.unfulfillableReason || 'Order cannot be fulfilled for this route or quantity.'}
-          </Text>
-        ) : null}
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalValue}>ETB {Number(total).toLocaleString()}</Text>
-        </View>
-        <Input label="Delivery notes (optional)" value={notes} onChangeText={setNotes} placeholder="Gate code, landmark…" />
-      </Card>
+          <Input label="Delivery notes (optional)" value={notes} onChangeText={setNotes} placeholder="Gate code, landmark…" />
+        </Card>
 
-      <Button
-        title={
-          isUnfulfillable
-            ? 'Adjust Order to Continue'
-            : placing
-            ? 'Placing order…'
-            : `Confirm Order · ETB ${Number(total).toLocaleString()}`
-        }
-        onPress={confirm}
-        loading={placing}
-        disabled={isUnfulfillable || calculating}
-        style={{ marginBottom: Spacing.xl }}
-      />
-
-      <LocationPickerModal
-        visible={pickerOpen}
-        title="Pin Drop-off Destination"
-        initialCoords={
-          customCoords ??
-          (selectedAddr ? { latitude: selectedAddr.latitude, longitude: selectedAddr.longitude } : null)
-        }
-        onClose={() => setPickerOpen(false)}
-        onSelect={(sel) => {
-          setCustomCoords({ latitude: sel.latitude, longitude: sel.longitude });
-          if (sel.label && !manualAddress.trim()) {
-            setManualAddress(sel.label);
+        <Button
+          title={
+            isUnfulfillable
+              ? 'Adjust Order to Continue'
+              : placing
+              ? 'Placing order…'
+              : `Confirm Order · ETB ${Number(total).toLocaleString()}`
           }
-          setPickerOpen(false);
-        }}
-      />
-    </ScrollView>
+          onPress={confirm}
+          loading={placing}
+          disabled={isUnfulfillable || calculating}
+          style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}
+        />
+
+        <LocationPickerModal
+          visible={pickerOpen}
+          title="Pin Drop-off Destination"
+          initialCoords={
+            customCoords ??
+            (selectedAddr ? { latitude: selectedAddr.latitude, longitude: selectedAddr.longitude } : null)
+          }
+          onClose={() => setPickerOpen(false)}
+          onSelect={(sel) => {
+            setCustomCoords({ latitude: sel.latitude, longitude: sel.longitude });
+            if (sel.label && !manualAddress.trim()) {
+              setManualAddress(sel.label);
+            }
+            setPickerOpen(false);
+          }}
+        />
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 function SumRow({ label, value }: { label: string; value: number | string }) {
+  const theme = useThemeColors();
   return (
     <View style={styles.sumRow}>
-      <Text style={styles.sumLabel}>{label}</Text>
-      <Text style={styles.sumPrice}>
+      <Text style={[styles.sumLabel, { color: theme.textSecondary }]}>{label}</Text>
+      <Text style={[styles.sumPrice, { color: theme.text }]}>
         {typeof value === 'number' ? `ETB ${value.toLocaleString()}` : value}
       </Text>
     </View>
@@ -347,34 +419,33 @@ function SumRow({ label, value }: { label: string; value: number | string }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   content: { padding: Spacing.lg },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
+  sectionTitle: { fontSize: FontSize.md, fontWeight: '800' },
   addrList: { gap: Spacing.sm, marginBottom: Spacing.md },
   addrChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderWidth: 1, borderColor: Colors.border, borderRadius: Radius.full,
-    paddingHorizontal: Spacing.md, paddingVertical: 8, backgroundColor: Colors.surfaceAlt,
+    borderWidth: 1, borderRadius: Radius.full,
+    paddingHorizontal: Spacing.md, paddingVertical: 8,
   },
-  addrChipActive: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
-  addrChipText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textSecondary, flex: 1 },
+  addrChipText: { fontSize: FontSize.xs, fontWeight: '600', flex: 1 },
   pinBtn: {
     flexDirection: 'row', alignItems: 'center', gap: Spacing.xs,
     paddingHorizontal: Spacing.md, paddingVertical: 10, borderRadius: Radius.lg,
-    backgroundColor: Colors.primaryLight, borderWidth: 1, borderColor: Colors.primary + '55',
+    borderWidth: 1,
   },
-  pinText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary, flex: 1 },
+  pinText: { fontSize: FontSize.xs, fontWeight: '700', flex: 1 },
   payRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 10 },
-  payLabel: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.text },
+  payLabel: { flex: 1, fontSize: FontSize.sm, fontWeight: '600' },
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
-  sumName: { fontSize: FontSize.xs, color: Colors.textSecondary, flex: 1, marginRight: Spacing.sm },
-  sumLabel: { fontSize: FontSize.sm, color: Colors.textSecondary },
-  sumPrice: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.text },
+  sumName: { fontSize: FontSize.xs, flex: 1, marginRight: Spacing.sm },
+  sumLabel: { fontSize: FontSize.sm },
+  sumPrice: { fontSize: FontSize.sm, fontWeight: '700' },
   totalRow: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: 1, borderTopColor: Colors.border,
+    marginTop: Spacing.sm, paddingTop: Spacing.sm, borderTopWidth: 1,
   },
-  totalLabel: { fontSize: FontSize.md, fontWeight: '800', color: Colors.text },
-  totalValue: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.primary },
-  calcNote: { fontSize: FontSize.xs, color: Colors.textMuted, fontStyle: 'italic' },
+  totalLabel: { fontSize: FontSize.md, fontWeight: '800' },
+  totalValue: { fontSize: FontSize.xl, fontWeight: '800' },
+  calcNote: { fontSize: FontSize.xs, fontStyle: 'italic' },
 });

@@ -145,6 +145,7 @@ test('TEST-002 / TEST-005 / TEST-006: Isolated fixtures, payment negative paths 
     assert.equal(capturedBody.error.requestId, 'req-err-test-1');
     assert.equal(String(capturedBody.error.message).includes('Sensitive internal DB'), false);
   } finally {
-    process.env.NODE_ENV = origNodeEnv;
+    if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = origNodeEnv;
   }
 });

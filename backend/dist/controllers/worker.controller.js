@@ -7,6 +7,7 @@ import { getPlatformSettings } from '../services/governance.service.js';
 import { locationService } from '../services/location.service.js';
 import { RatingService } from '../services/rating.service.js';
 import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../socket.js';
+import { syncParentOrderStatus } from '../services/order-hierarchy.service.js';
 /** Compute straight-line route distance in km when valid coordinates exist */
 function computeJobDistanceKm(job) {
     if (Number.isFinite(job.pickupLatitude) &&
@@ -924,6 +925,7 @@ export async function updateDeliveryStatus(req, res, next) {
                         where: { id: job.orderId },
                         data: orderUpdateData,
                     });
+                    await syncParentOrderStatus(tx, job.orderId);
                     // For Cash on Delivery (COD), record collected amount and create CashReconciliation record
                     if (job.order.paymentMethod === 'CASH_ON_DELIVERY') {
                         const collectedAmount = job.order.totalAmount;

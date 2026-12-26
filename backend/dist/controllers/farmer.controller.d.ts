@@ -52,12 +52,12 @@ export declare function getFarmerOrderById(req: Request, res: Response, next: Ne
 export declare function updateFarmerOrderStatus(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 /**
  * GET /api/farmer/earnings
- * Calculates available balance, pending settlements, lifetime revenue and transactions.
+ * Calculates available balance, pending settlements, refund deductions, and ledger transactions.
  */
 export declare function getFarmerEarnings(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 /**
  * POST /api/farmer/withdraw
- * Submits an atomic, balance-verified farmer withdrawal request persisted in FarmerWithdrawal.
+ * Submits a manual-verification PENDING farmer withdrawal request backed by FinancialLedgerEntry.
  */
 export declare function requestFarmerWithdrawal(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 /**

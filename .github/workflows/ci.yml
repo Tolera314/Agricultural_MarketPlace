@@ -72,8 +72,8 @@ jobs:
       - name: Backend Typecheck
         run: npx tsc --noEmit
 
-      - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC, Phase 0-5)
-        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:phase2 && npm run test:phase3 && npm run test:phase4 && npm run test:phase5 && npm run test:notifications
+      - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC, Phase 0-6)
+        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:phase2 && npm run test:phase3 && npm run test:phase4 && npm run test:phase5 && npm run test:phase6 && npm run test:error && npm run test:notifications
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long

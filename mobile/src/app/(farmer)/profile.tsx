@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
@@ -15,6 +16,7 @@ import { FarmerDashboard, FarmerProfileInfo } from '../../types';
 
 export default function FarmerProfileScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, logout, refreshUser } = useAuth();
   const { showToast } = useToast();
@@ -80,10 +82,21 @@ export default function FarmerProfileScreen() {
   if (error && !data) return <ErrorView message={error} onRetry={reload} />;
 
   return (
-    <ScrollView
-      style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+            paddingBottom: insets.bottom + 80,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
       <View style={styles.headerRow}>
         <Avatar uri={user?.avatarUrl} name={user?.fullName} size={64} />
         <View style={{ marginLeft: Spacing.lg, flex: 1 }}>
@@ -261,6 +274,7 @@ export default function FarmerProfileScreen() {
       />
       <View style={{ height: 100 }} />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

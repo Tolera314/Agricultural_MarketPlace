@@ -168,6 +168,23 @@ export class RatingService {
                         listing: { select: { id: true, farmerId: true, name: true } },
                     },
                 },
+                childOrders: {
+                    include: {
+                        items: {
+                            include: {
+                                listing: { select: { id: true, farmerId: true, name: true } },
+                            },
+                        },
+                        deliveryJob: {
+                            select: { id: true, assignedWorker: true, status: true },
+                        },
+                        shipmentOrders: {
+                            include: {
+                                shipment: { select: { id: true, assignedWorkerId: true, status: true } },
+                            },
+                        },
+                    },
+                },
                 deliveryJob: {
                     select: { id: true, assignedWorker: true, status: true },
                 },
@@ -189,11 +206,17 @@ export class RatingService {
             const roleLabel = params.targetRole === RatingTargetRole.DELIVERY_WORKER ? 'delivery worker' : 'farmer';
             throw new BusinessRuleError(`You can rate this ${roleLabel} after your order is completed.`, 'ORDER_NOT_COMPLETED', 'orderId', 400);
         }
+        const effectiveItems = order.isParentOrder && order.childOrders.length > 0
+            ? order.childOrders.flatMap((c) => c.items.map((it) => ({ ...it, _parentChildStatus: c.status })))
+            : order.items.map((it) => ({ ...it, _parentChildStatus: order.status }));
         let resolvedListingId = null;
         if (params.targetRole === RatingTargetRole.FARMER) {
-            const matchingItems = order.items.filter((it) => it.listing.farmerId === params.targetUserId);
+            const matchingItems = effectiveItems.filter((it) => it.listing.farmerId === params.targetUserId);
             if (matchingItems.length === 0) {
                 throw new ForbiddenError('This farmer did not supply products in the specified order.', 'UNRELATED_FARMER');
+            }
+            if (!matchingItems.some((it) => it._parentChildStatus === 'DELIVERED' || it._parentChildStatus === 'PARTIALLY_DELIVERED')) {
+                throw new BusinessRuleError('You can rate this farmer after their delivery portion is completed.', 'ORDER_NOT_COMPLETED', 'orderId', 400);
             }
             if (params.listingId) {
                 const specificItem = matchingItems.find((it) => it.listingId === params.listingId);
@@ -207,13 +230,20 @@ export class RatingService {
             }
         }
         else {
-            const localDelivered = order.deliveryJob?.assignedWorker === params.targetUserId &&
-                order.deliveryJob.status === 'DELIVERED';
-            const intercityDelivered = order.shipmentOrders.some((so) => so.shipment.assignedWorkerId === params.targetUserId &&
+            const candidateJobs = order.isParentOrder && order.childOrders.length > 0
+                ? order.childOrders.map((c) => c.deliveryJob).filter(Boolean)
+                : order.deliveryJob
+                    ? [order.deliveryJob]
+                    : [];
+            const candidateShipments = order.isParentOrder && order.childOrders.length > 0
+                ? order.childOrders.flatMap((c) => c.shipmentOrders)
+                : order.shipmentOrders;
+            const localDelivered = candidateJobs.some((j) => j?.assignedWorker === params.targetUserId && j?.status === 'DELIVERED');
+            const intercityDelivered = candidateShipments.some((so) => so.shipment.assignedWorkerId === params.targetUserId &&
                 so.shipment.status === 'DELIVERED');
             if (!localDelivered && !intercityDelivered) {
-                const assignedButIncomplete = order.deliveryJob?.assignedWorker === params.targetUserId ||
-                    order.shipmentOrders.some((so) => so.shipment.assignedWorkerId === params.targetUserId);
+                const assignedButIncomplete = candidateJobs.some((j) => j?.assignedWorker === params.targetUserId) ||
+                    candidateShipments.some((so) => so.shipment.assignedWorkerId === params.targetUserId);
                 if (assignedButIncomplete) {
                     throw new BusinessRuleError('You can rate this delivery worker after your delivery is completed.', 'DELIVERY_NOT_COMPLETED', 'orderId', 400);
                 }
@@ -363,6 +393,54 @@ export class RatingService {
                         },
                     },
                 },
+                childOrders: {
+                    include: {
+                        items: {
+                            include: {
+                                listing: {
+                                    include: {
+                                        farmer: {
+                                            select: {
+                                                id: true,
+                                                fullName: true,
+                                                userProfile: { select: { avatarUrl: true } },
+                                                farmerProfile: { select: { farmName: true } },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                        deliveryJob: {
+                            include: {
+                                worker: {
+                                    select: {
+                                        id: true,
+                                        fullName: true,
+                                        userProfile: { select: { avatarUrl: true } },
+                                        deliveryProfile: { select: { vehicleType: true } },
+                                    },
+                                },
+                            },
+                        },
+                        shipmentOrders: {
+                            include: {
+                                shipment: {
+                                    include: {
+                                        worker: {
+                                            select: {
+                                                id: true,
+                                                fullName: true,
+                                                userProfile: { select: { avatarUrl: true } },
+                                                deliveryProfile: { select: { vehicleType: true } },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
                 deliveryJob: {
                     include: {
                         worker: {
@@ -418,9 +496,15 @@ export class RatingService {
                 existingByTarget.set(`${r.targetUserId}:${r.targetRole || 'FARMER'}`, r);
             }
         }
+        const scopedItems = order.isParentOrder && order.childOrders.length > 0
+            ? order.childOrders.flatMap((c) => c.items.map((it) => ({
+                ...it,
+                _childCompleted: c.status === 'DELIVERED' || c.status === 'PARTIALLY_DELIVERED',
+            })))
+            : order.items.map((it) => ({ ...it, _childCompleted: orderCompleted }));
         // Distinct farmers participating in this order
         const farmerMap = new Map();
-        for (const item of order.items) {
+        for (const item of scopedItems) {
             const f = item.listing.farmer;
             if (!farmerMap.has(f.id)) {
                 const existing = existingByTarget.get(`${f.id}:FARMER`) ?? null;
@@ -430,17 +514,23 @@ export class RatingService {
                     farmName: f.farmerProfile?.farmName || f.fullName,
                     avatarUrl: f.userProfile?.avatarUrl ?? null,
                     primaryListingId: item.listingId,
-                    canRate: orderCompleted && !existing,
+                    canRate: item._childCompleted && !existing,
                     existingRating: existing,
                 });
             }
         }
+        const effectiveJob = order.deliveryJob ||
+            (order.isParentOrder ? order.childOrders.find((c) => c.deliveryJob?.worker)?.deliveryJob : null);
+        const effectiveShipmentOrder = order.shipmentOrders.find((so) => so.shipment.worker) ||
+            (order.isParentOrder
+                ? order.childOrders.flatMap((c) => c.shipmentOrders).find((so) => so.shipment.worker)
+                : undefined);
         // Assigned delivery worker (local DeliveryJob or Intercity Shipment)
         let deliveryWorker = null;
-        if (order.deliveryJob?.worker) {
-            const w = order.deliveryJob.worker;
+        if (effectiveJob?.worker) {
+            const w = effectiveJob.worker;
             const existing = existingByTarget.get(`${w.id}:DELIVERY_WORKER`) ?? null;
-            const delivered = orderCompleted && order.deliveryJob.status === 'DELIVERED';
+            const delivered = effectiveJob.status === 'DELIVERED';
             deliveryWorker = {
                 userId: w.id,
                 fullName: w.fullName,
@@ -451,22 +541,19 @@ export class RatingService {
                 existingRating: existing,
             };
         }
-        else {
-            const shippedWithWorker = order.shipmentOrders.find((so) => so.shipment.worker);
-            if (shippedWithWorker?.shipment.worker) {
-                const w = shippedWithWorker.shipment.worker;
-                const existing = existingByTarget.get(`${w.id}:DELIVERY_WORKER`) ?? null;
-                const delivered = orderCompleted && shippedWithWorker.shipment.status === 'DELIVERED';
-                deliveryWorker = {
-                    userId: w.id,
-                    fullName: w.fullName,
-                    vehicleType: w.deliveryProfile?.vehicleType || null,
-                    avatarUrl: w.userProfile?.avatarUrl ?? null,
-                    deliveryCompleted: delivered,
-                    canRate: delivered && !existing,
-                    existingRating: existing,
-                };
-            }
+        else if (effectiveShipmentOrder?.shipment.worker) {
+            const w = effectiveShipmentOrder.shipment.worker;
+            const existing = existingByTarget.get(`${w.id}:DELIVERY_WORKER`) ?? null;
+            const delivered = effectiveShipmentOrder.shipment.status === 'DELIVERED';
+            deliveryWorker = {
+                userId: w.id,
+                fullName: w.fullName,
+                vehicleType: w.deliveryProfile?.vehicleType || null,
+                avatarUrl: w.userProfile?.avatarUrl ?? null,
+                deliveryCompleted: delivered,
+                canRate: delivered && !existing,
+                existingRating: existing,
+            };
         }
         return {
             orderId: order.id,

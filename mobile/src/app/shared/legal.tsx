@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { buyerApi } from '../../services/buyerApi';
 import { unwrapResponse } from '../../utils/format';
@@ -99,6 +100,7 @@ export default function LegalAndAboutScreen() {
   const { tab } = useLocalSearchParams<{ tab?: string }>();
   const router = useRouter();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
 
   const [activeTab, setActiveTab] = useState<LegalTab>(() => resolveInitialTab(tab));
   const [overview, setOverview] = useState<PublicOverviewPayload | null>(null);
@@ -129,7 +131,13 @@ export default function LegalAndAboutScreen() {
   return (
     <ScrollView
       style={[styles.root, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 40,
+        },
+      ]}
     >
       <Row style={{ justifyContent: 'space-between', marginBottom: Spacing.md }}>
         <TouchableOpacity

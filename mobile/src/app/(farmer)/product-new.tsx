@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { farmerApi } from '../../services/farmerApi';
@@ -12,6 +13,7 @@ import { FarmerDashboard } from '../../types';
 
 export default function NewProductScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
 
   const fetchDash = useCallback(async () => {
@@ -24,11 +26,14 @@ export default function NewProductScreen() {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: theme.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
         style={[styles.screen, { backgroundColor: theme.background }]}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 48 },
+        ]}
         keyboardShouldPersistTaps="handled"
       >
         <ScreenHeader

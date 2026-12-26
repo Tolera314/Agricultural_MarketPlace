@@ -8,16 +8,19 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button, Input } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { ApiClientError } from '../../services/api';
 import { sanitizeInternalRedirect } from '../../utils/navigation';
 import { homeRouteForRole } from '../index';
 
 export default function VerifyOtpScreen() {
   const router = useRouter();
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { identifier, redirect } = useLocalSearchParams<{ identifier?: string; redirect?: string }>();
   const { verifyOTP, resendOTP, adoptSession } = useAuth();
   const [code, setCode] = useState('');
@@ -70,27 +73,36 @@ export default function VerifyOtpScreen() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView
+      style={[styles.flex, { backgroundColor: theme.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { paddingTop: Math.max(Spacing.xl, insets.top + Spacing.lg), paddingBottom: insets.bottom + Spacing.xl },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.header}>
-          <Ionicons name="shield-checkmark-outline" size={40} color={Colors.primary} />
-          <Text style={styles.title}>Verify your phone</Text>
-          <Text style={styles.subtitle}>
+          <Ionicons name="shield-checkmark-outline" size={40} color={theme.primary} />
+          <Text style={[styles.title, { color: theme.text }]}>Verify your phone</Text>
+          <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
             Enter the 6-digit code sent to {id || 'your phone'}
           </Text>
         </View>
 
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
           {error ? (
-            <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={16} color={Colors.danger} />
-              <Text style={styles.errorText}>{error}</Text>
+            <View style={[styles.errorBox, { backgroundColor: theme.dangerBg }]}>
+              <Ionicons name="alert-circle" size={16} color={theme.danger} />
+              <Text style={[styles.errorText, { color: theme.danger }]}>{error}</Text>
             </View>
           ) : null}
           {info ? (
-            <View style={styles.infoBox}>
-              <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-              <Text style={styles.infoText}>{info}</Text>
+            <View style={[styles.infoBox, { backgroundColor: theme.successBg }]}>
+              <Ionicons name="checkmark-circle" size={16} color={theme.success} />
+              <Text style={[styles.infoText, { color: theme.success }]}>{info}</Text>
             </View>
           ) : null}
 
@@ -120,26 +132,24 @@ export default function VerifyOtpScreen() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: Colors.background },
+  flex: { flex: 1 },
   container: { flexGrow: 1, justifyContent: 'center', padding: Spacing.xl },
   header: { alignItems: 'center', marginBottom: Spacing.xl },
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.text, marginTop: Spacing.sm },
-  subtitle: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: 4, textAlign: 'center' },
+  title: { fontSize: FontSize.xl, fontWeight: '800', marginTop: Spacing.sm },
+  subtitle: { fontSize: FontSize.sm, marginTop: 4, textAlign: 'center' },
   card: {
-    backgroundColor: Colors.surface,
     borderRadius: Radius.xxl,
     borderWidth: 1,
-    borderColor: Colors.border,
     padding: Spacing.xxl,
   },
   errorBox: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: Colors.dangerBg, borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.md,
+    borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.md,
   },
-  errorText: { flex: 1, fontSize: FontSize.sm, color: Colors.danger, fontWeight: '600' },
+  errorText: { flex: 1, fontSize: FontSize.sm, fontWeight: '600' },
   infoBox: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: Colors.successBg, borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.md,
+    borderRadius: Radius.md, padding: Spacing.md, marginBottom: Spacing.md,
   },
-  infoText: { flex: 1, fontSize: FontSize.sm, color: Colors.success, fontWeight: '600' },
+  infoText: { flex: 1, fontSize: FontSize.sm, fontWeight: '600' },
 });

@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -30,6 +31,7 @@ const NEXT: Record<string, { status: string; label: string }[]> = {
 
 export default function DeliveryDetailScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { showToast } = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -157,7 +159,10 @@ export default function DeliveryDetailScreen() {
   return (
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm), paddingBottom: insets.bottom + 40 },
+      ]}
     >
       <ScreenHeader
         title={job.product || job.orderNumber || `Delivery ${String(job.id).slice(0, 8)}`}

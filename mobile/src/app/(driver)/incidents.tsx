@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useToast } from '../../contexts/ToastContext';
@@ -29,6 +30,7 @@ const GUIDELINES: readonly { title: string; body: string }[] = [
 
 export default function DriverIncidentsScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { showToast } = useToast();
 
@@ -101,10 +103,21 @@ export default function DriverIncidentsScreen() {
   };
 
   return (
-    <ScrollView
-      style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
+      <ScrollView
+        style={[styles.screen, { backgroundColor: theme.background }]}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+            paddingBottom: insets.bottom + 80,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
       <ScreenHeader
         title="Support & Incidents"
         subtitle="24/7 dispatch hotline, delivery exceptions & ticket desk"
@@ -235,6 +248,7 @@ export default function DriverIncidentsScreen() {
 
       <View style={{ height: 100 }} />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

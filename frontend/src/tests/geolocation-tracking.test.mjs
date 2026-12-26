@@ -73,7 +73,8 @@ test('Map configuration & geodetic circle overlay', () => {
   const originalStyle = process.env.NEXT_PUBLIC_MAP_STYLE_URL;
   process.env.NEXT_PUBLIC_MAP_STYLE_URL = 'https://tiles.example.et/style.json';
   assert.equal(resolveMapStyle(), 'https://tiles.example.et/style.json');
-  process.env.NEXT_PUBLIC_MAP_STYLE_URL = originalStyle;
+  if (originalStyle === undefined) delete process.env.NEXT_PUBLIC_MAP_STYLE_URL;
+  else process.env.NEXT_PUBLIC_MAP_STYLE_URL = originalStyle;
 
   const offlineSpec = createOfflineCanvasStyle(true);
   assert.equal(offlineSpec.version, 8);

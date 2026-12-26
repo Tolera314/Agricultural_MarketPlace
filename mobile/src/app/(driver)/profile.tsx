@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
@@ -29,6 +30,7 @@ const THEME_OPTIONS: readonly { value: ThemeMode; label: string }[] = [
 
 export default function DriverProfileScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { mode, setThemeMode } = useTheme();
   const { showToast } = useToast();
   const router = useRouter();
@@ -143,9 +145,20 @@ export default function DriverProfileScreen() {
   );
 
   return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 80,
+        },
+      ]}
+      keyboardShouldPersistTaps="handled"
     >
       <View style={styles.headerRow}>
         <Avatar uri={user?.avatarUrl} name={user?.fullName} size={64} />
@@ -382,6 +395,7 @@ export default function DriverProfileScreen() {
       />
       <View style={{ height: 100 }} />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

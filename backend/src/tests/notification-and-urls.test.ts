@@ -16,17 +16,26 @@ import {
 } from '../services/notification.service.js';
 import { getChapaWebhookUrl } from '../services/payment.service.js';
 
+function restoreEnv(snapshot: Record<string, string | undefined>) {
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
 test('Env helpers strip inline # comments, quotes, whitespace, and resolve hosted URLs', () => {
   assert.equal(
     getCleanEnv('https://agricultural-market-place.vercel.app #http://localhost:3000  '),
     'https://agricultural-market-place.vercel.app'
   );
   assert.equal(getCleanEnv('"AgriMarket Ethiopia"'), 'AgriMarket Ethiopia');
+  assert.equal(getCleanEnv('undefined', 'fallback-val'), 'fallback-val');
   assert.equal(isLoopbackUrl('http://localhost:3000'), true);
   assert.equal(isLoopbackUrl('https://agricultural-market-place.vercel.app'), false);
 
   const prevFrontend = process.env.FRONTEND_URL;
   const prevBackend = process.env.BACKEND_URL;
+  const prevWebhook = process.env.CHAPA_WEBHOOK_URL;
   const prevAllowed = process.env.ALLOWED_ORIGINS;
   const prevNodeEnv = process.env.NODE_ENV;
   try {
@@ -40,21 +49,28 @@ test('Env helpers strip inline # comments, quotes, whitespace, and resolve hoste
 
     process.env.NODE_ENV = 'production';
     delete process.env.BACKEND_URL;
+    delete process.env.CHAPA_WEBHOOK_URL;
     assert.equal(getBackendUrl(), DEFAULT_HOSTED_BACKEND_URL);
+
+    const hostedWebhook = getChapaWebhookUrl();
+    assert.ok(hostedWebhook.startsWith('https://'), `Expected hosted webhook URL, got ${hostedWebhook}`);
+    assert.equal(hostedWebhook, `${DEFAULT_HOSTED_BACKEND_URL}/api/payment/chapa/webhook`);
+    assert.doesNotMatch(hostedWebhook, /localhost|127\.0\.0\.1|#/);
+
+    process.env.CHAPA_WEBHOOK_URL = 'https://hooks.agrimarket.et/chapa #trailing-comment';
+    assert.equal(getChapaWebhookUrl(), 'https://hooks.agrimarket.et/chapa');
 
     process.env.FRONTEND_URL = 'https://custom-agrimarket.vercel.app/';
     assert.equal(getFrontendUrl({ preferHosted: true }), 'https://custom-agrimarket.vercel.app');
   } finally {
-    process.env.FRONTEND_URL = prevFrontend;
-    process.env.BACKEND_URL = prevBackend;
-    process.env.ALLOWED_ORIGINS = prevAllowed;
-    process.env.NODE_ENV = prevNodeEnv;
+    restoreEnv({
+      FRONTEND_URL: prevFrontend,
+      BACKEND_URL: prevBackend,
+      CHAPA_WEBHOOK_URL: prevWebhook,
+      ALLOWED_ORIGINS: prevAllowed,
+      NODE_ENV: prevNodeEnv,
+    });
   }
-
-  const webhook = getChapaWebhookUrl();
-  assert.ok(webhook.startsWith('https://'), `Expected hosted webhook URL, got ${webhook}`);
-  assert.doesNotMatch(webhook, /localhost|127\.0\.0\.1/);
-  assert.doesNotMatch(webhook, /#/);
 });
 
 test('Phone normalization, HTML escaping, and role-aware redirect path resolution work cleanly', () => {
@@ -182,9 +198,11 @@ test('Brevo emails and Geez SMS embed hosted FRONTEND_URL links (never localhost
     assert.doesNotMatch(geezCalls[1]!.body.msg, /localhost|127\.0\.0\.1/);
   } finally {
     globalThis.fetch = originalFetch;
-    process.env.FRONTEND_URL = prevFrontend;
-    process.env.BREVO_API_KEY = prevBrevoKey;
-    process.env.GEEZ_SMS_TOKEN = prevGeezToken;
-    process.env.BREVO_SENDER_EMAIL = prevSender;
+    restoreEnv({
+      FRONTEND_URL: prevFrontend,
+      BREVO_API_KEY: prevBrevoKey,
+      GEEZ_SMS_TOKEN: prevGeezToken,
+      BREVO_SENDER_EMAIL: prevSender,
+    });
   }
 });

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../contexts/AuthContext';
@@ -36,6 +37,7 @@ export function validateAvatarAsset(asset: { fileSize?: number | null; mimeType?
 export default function AccountSettingsScreen() {
   const router = useRouter();
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { mode: themeMode, setThemeMode } = useTheme();
   const { user, refreshUser, updateUserState, adoptSession, logout } = useAuth();
   const { language: preferredLanguage, t } = useLanguage();
@@ -195,9 +197,19 @@ export default function AccountSettingsScreen() {
   };
 
   return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
     <ScrollView
       style={[styles.screen, { backgroundColor: theme.background }]}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        {
+          paddingTop: Math.max(Spacing.lg, insets.top + Spacing.sm),
+          paddingBottom: insets.bottom + 48,
+        },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       <ScreenHeader title="Account Settings" subtitle="Photo, contact identity, and security" />
@@ -329,6 +341,7 @@ export default function AccountSettingsScreen() {
       />
       <View style={{ height: 48 }} />
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

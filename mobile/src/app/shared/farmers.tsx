@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { buyerApi } from '../../services/buyerApi';
@@ -10,13 +11,14 @@ import { extractList, unwrapResponse } from '../../utils/format';
 import { ScreenHeader, ErrorView, LoadingView } from '../../components/ui';
 import { FarmerCard } from '../../components/cards';
 import { LocationMap, MapMarkerItem } from '../../components/map/LocationMap';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { FarmerSummary, NearbyFarmersGeoResponse } from '../../types';
 
 const RADII = [5, 10, 20] as const;
 
 export default function AllFarmersScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [gps, setGps] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -101,38 +103,54 @@ export default function AllFarmersScreen() {
   ];
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader
           title="All Farmers"
           subtitle={`${filtered.length} verified farmers`}
           right={
-            <TouchableOpacity style={styles.mapToggle} onPress={() => (gps ? setShowMap((v) => !v) : detectGps())}>
-              <Ionicons name={showMap ? 'list-outline' : 'map-outline'} size={16} color={Colors.primary} />
-              <Text style={styles.mapToggleText}>{gps ? (showMap ? 'List' : 'Map') : 'Near Me'}</Text>
+            <TouchableOpacity
+              style={[styles.mapToggle, { backgroundColor: theme.primaryTint }]}
+              onPress={() => (gps ? setShowMap((v) => !v) : detectGps())}
+            >
+              <Ionicons name={showMap ? 'list-outline' : 'map-outline'} size={16} color={theme.primary} />
+              <Text style={[styles.mapToggleText, { color: theme.primary }]}>
+                {gps ? (showMap ? 'List' : 'Map') : 'Near Me'}
+              </Text>
             </TouchableOpacity>
           }
         />
         {gps && (
           <View style={styles.radiusRow}>
-            <Text style={styles.radiusLabel}>Radius:</Text>
+            <Text style={[styles.radiusLabel, { color: theme.textSecondary }]}>Radius:</Text>
             {RADII.map((r) => (
               <TouchableOpacity
                 key={r}
-                style={[styles.radiusChip, radiusKm === r && { backgroundColor: theme.primary, borderColor: theme.primary }]}
+                style={[
+                  styles.radiusChip,
+                  { borderColor: theme.border, backgroundColor: theme.surface },
+                  radiusKm === r && { backgroundColor: theme.primary, borderColor: theme.primary },
+                ]}
                 onPress={() => setRadiusKm(r)}
               >
-                <Text style={[styles.radiusText, radiusKm === r && { color: theme.primaryOnDarkText }]}>{r} km</Text>
+                <Text
+                  style={[
+                    styles.radiusText,
+                    { color: radiusKm === r ? theme.primaryOnDarkText : theme.textSecondary },
+                  ]}
+                >
+                  {r} km
+                </Text>
               </TouchableOpacity>
             ))}
           </View>
         )}
-        <View style={styles.searchWrap}>
-          <Ionicons name="search" size={16} color={Colors.textMuted} />
+        <View style={[styles.searchWrap, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Ionicons name="search" size={16} color={theme.textMuted} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: theme.text }]}
             placeholder="Search farmers, farms, locations…"
-            placeholderTextColor={Colors.textMuted}
+            placeholderTextColor={theme.textMuted}
             value={query}
             onChangeText={setQuery}
           />
@@ -176,8 +194,8 @@ export default function AllFarmersScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(f) => f.id || f.userId || f.farmName || 'farmer'}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, gap: Spacing.md }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 40, gap: Spacing.md }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
         renderItem={({ item }) => {
           const farmerId = item.id || item.userId || '';
           return (
@@ -202,29 +220,26 @@ export default function AllFarmersScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
   searchWrap: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: Colors.surface,
-    borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    borderRadius: Radius.xl, borderWidth: 1,
     paddingHorizontal: Spacing.lg, paddingVertical: 4, marginBottom: Spacing.md,
   },
-  searchInput: { flex: 1, fontSize: FontSize.md, color: Colors.text, paddingVertical: 10 },
+  searchInput: { flex: 1, fontSize: FontSize.md, paddingVertical: 10 },
   mapToggle: {
     flexDirection: 'row', alignItems: 'center', gap: 4,
     paddingHorizontal: Spacing.md, paddingVertical: 6, borderRadius: Radius.full,
-    backgroundColor: Colors.primaryLight,
   },
-  mapToggleText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.primary },
+  mapToggleText: { fontSize: FontSize.xs, fontWeight: '700' },
   radiusRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs, marginBottom: Spacing.sm },
-  radiusLabel: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
+  radiusLabel: { fontSize: FontSize.xs, fontWeight: '700' },
   radiusChip: {
     paddingHorizontal: Spacing.sm, paddingVertical: 4, borderRadius: Radius.full,
-    borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
+    borderWidth: 1,
   },
-  radiusChipActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  radiusText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textSecondary },
-  radiusTextActive: { color: '#fff' },
+  radiusText: { fontSize: FontSize.xs, fontWeight: '700' },
   previewCard: {
     flexDirection: 'row',
     alignItems: 'center',

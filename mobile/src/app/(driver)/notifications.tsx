@@ -1,15 +1,17 @@
 import React, { useCallback } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { workerApi } from '../../services/workerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { Notification } from '../../types';
 
 export default function DriverNotificationsScreen() {
   const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
 
   const fetchNotifications = useCallback(async (): Promise<Notification[]> => {
     const res = await workerApi.notifications();
@@ -40,7 +42,7 @@ export default function DriverNotificationsScreen() {
   const unread = items.filter((n) => !n.isRead && !n.readAt).length;
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.background }]}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader
           title="Notifications"
@@ -50,12 +52,12 @@ export default function DriverNotificationsScreen() {
       <FlatList
         data={items}
         keyExtractor={(n) => n.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: insets.bottom + 80 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={refresh}
-            tintColor={Colors.primary}
+            tintColor={theme.primary}
           />
         }
         ListEmptyComponent={

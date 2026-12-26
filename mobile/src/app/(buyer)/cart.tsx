@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { Button, EmptyState, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
+import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
 export default function CartScreen() {
   const router = useRouter();
@@ -101,32 +101,31 @@ export default function CartScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
+  screen: { flex: 1 },
   headerPad: { padding: Spacing.lg, paddingBottom: 0 },
   row: {
     flexDirection: 'row', alignItems: 'center',
-    backgroundColor: Colors.surface, borderRadius: Radius.xl, borderWidth: 1, borderColor: Colors.border,
+    borderRadius: Radius.xl, borderWidth: 1,
     padding: Spacing.md, marginBottom: Spacing.sm,
   },
   thumb: { width: 56, height: 56, borderRadius: Radius.md },
-  thumbFallback: { backgroundColor: Colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
-  name: { fontSize: FontSize.md, fontWeight: '700', color: Colors.text },
-  meta: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: 1 },
-  price: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.primary, marginTop: 4 },
-  unit: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textMuted },
+  thumbFallback: { alignItems: 'center', justifyContent: 'center' },
+  name: { fontSize: FontSize.md, fontWeight: '700' },
+  meta: { fontSize: FontSize.xs, marginTop: 1 },
+  price: { fontSize: FontSize.sm, fontWeight: '800', marginTop: 4 },
+  unit: { fontSize: FontSize.xs, fontWeight: '600' },
   qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 },
   qtyBtn: {
-    width: 28, height: 28, borderRadius: Radius.full, backgroundColor: Colors.primaryLight,
+    width: 28, height: 28, borderRadius: Radius.full,
     alignItems: 'center', justifyContent: 'center',
   },
-  qty: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.text, minWidth: 18, textAlign: 'center' },
+  qty: { fontSize: FontSize.sm, fontWeight: '800', minWidth: 18, textAlign: 'center' },
   removeBtn: { marginLeft: 'auto', padding: 4 },
   footer: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    padding: Spacing.lg, backgroundColor: Colors.surface,
-    borderTopWidth: 1, borderTopColor: Colors.border,
+    padding: Spacing.lg, borderTopWidth: 1,
   },
-  subtotalLabel: { fontSize: FontSize.xs, color: Colors.textMuted },
-  subtotal: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.primary },
+  subtotalLabel: { fontSize: FontSize.xs },
+  subtotal: { fontSize: FontSize.xl, fontWeight: '800' },
   checkoutBtn: { paddingHorizontal: Spacing.xl },
 });
