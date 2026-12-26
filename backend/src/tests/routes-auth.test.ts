@@ -292,8 +292,10 @@ async function runRouteProtectionTests() {
       });
       assert(prodBypassRes.status === 401, 'Strictly ignores dev bypass header in production (401)');
     } finally {
-      process.env.NODE_ENV = originalEnv;
-      process.env.ENABLE_DEV_ADMIN_BYPASS = originalBypass;
+      if (originalEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalEnv;
+      if (originalBypass === undefined) delete process.env.ENABLE_DEV_ADMIN_BYPASS;
+      else process.env.ENABLE_DEV_ADMIN_BYPASS = originalBypass;
     }
 
     // =========================================================================

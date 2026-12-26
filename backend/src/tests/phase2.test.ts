@@ -57,7 +57,8 @@ test('Step 2.1: In-memory media fallback disabled in production & filenames stri
     assert.equal(PostService.getFallbackMediaAsset('../secret.png'), null);
     assert.equal(PostService.getFallbackMediaAsset('safe-image.jpg'), null);
   } finally {
-    process.env.NODE_ENV = origNodeEnv;
+    if (origNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = origNodeEnv;
   }
 
   const onboardingSrc = fs.readFileSync(

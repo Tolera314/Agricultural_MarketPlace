@@ -32,7 +32,10 @@ export function getCleanEnv(val?: string | null, fallback = ''): string {
   ) {
     cleaned = cleaned.slice(1, -1).trim();
   }
-  return cleaned || fallback;
+  if (!cleaned || cleaned === 'undefined' || cleaned === 'null') {
+    return fallback;
+  }
+  return cleaned;
 }
 
 export function isLoopbackUrl(rawUrl: string): boolean {

@@ -28,7 +28,10 @@ export function getCleanEnv(val, fallback = '') {
         (cleaned.startsWith("'") && cleaned.endsWith("'"))) {
         cleaned = cleaned.slice(1, -1).trim();
     }
-    return cleaned || fallback;
+    if (!cleaned || cleaned === 'undefined' || cleaned === 'null') {
+        return fallback;
+    }
+    return cleaned;
 }
 export function isLoopbackUrl(rawUrl) {
     try {

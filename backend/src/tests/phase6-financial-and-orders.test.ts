@@ -291,7 +291,8 @@ test('Security: requireAuth rejects nonexistent DB user even when NODE_ENV is de
     assert.equal(body?.error?.code, 'ACCOUNT_NOT_FOUND');
   } finally {
     (prisma.user as any).findUnique = origFindUnique;
-    process.env.NODE_ENV = prevEnv;
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

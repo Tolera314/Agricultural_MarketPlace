@@ -48,8 +48,10 @@ test('INTEG-001 / FE-SEC-001: resolveApiBaseUrl honors NEXT_PUBLIC_API_URL and a
     assert.match(hostedResolved, /^https:\/\//);
     assert.doesNotMatch(hostedResolved, /localhost|127\.0\.0\.1/);
   } finally {
-    process.env.NEXT_PUBLIC_API_URL = prevUrl;
-    process.env.NODE_ENV = prevNodeEnv;
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
+    else process.env.NEXT_PUBLIC_API_URL = prevUrl;
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
   }
 });
 
