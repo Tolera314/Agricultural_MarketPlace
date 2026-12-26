@@ -162,10 +162,20 @@ export const farmerApi = {
     return apiFetch('/api/farmer/earnings');
   },
 
-  requestWithdrawal(amount: number, destination: string): Promise<any> {
+  requestWithdrawal(
+    amount: number,
+    destination: string,
+    options?: { payoutMethod?: string; accountNumber?: string | null; notes?: string }
+  ): Promise<any> {
     return apiFetch('/api/farmer/withdraw', {
       method: 'POST',
-      body: JSON.stringify({ amount, destination }),
+      body: JSON.stringify({
+        amount,
+        destination,
+        ...(options?.payoutMethod ? { payoutMethod: options.payoutMethod } : {}),
+        ...(options?.accountNumber ? { accountNumber: options.accountNumber } : {}),
+        ...(options?.notes ? { notes: options.notes } : {}),
+      }),
     });
   },
 

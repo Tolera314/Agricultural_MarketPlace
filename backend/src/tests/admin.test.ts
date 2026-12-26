@@ -26,6 +26,7 @@ async function runTests() {
     }
   }
 
+  let tempBuyerId: string | null = null;
   try {
     // 1. Fetch Superadmin user
     const adminUser = await prisma.user.findUnique({
@@ -34,20 +35,32 @@ async function runTests() {
     assert(!!adminUser, 'SuperAdmin Selamawit Assefa exists in DB');
     assert(adminUser?.role === 'SUPERADMIN', 'SuperAdmin role is SUPERADMIN');
 
-    // 2. Generate valid admin token
+    // 2. Generate valid admin token & real DB buyer user for RBAC check
     const adminToken = jwt.sign(
-      { sub: adminUser!.id, role: adminUser!.role },
+      { sub: adminUser!.id, role: adminUser!.role, tokenVersion: adminUser!.tokenVersion },
       JWT_SECRET,
       { expiresIn: '1h' }
     );
+
+    const tempBuyer = await prisma.user.create({
+      data: {
+        fullName: 'Admin Test RBAC Buyer',
+        phone: `+251991${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `admin.rbac.buyer.${Date.now()}@agrimarket.local`,
+        role: 'BUYER',
+        isActive: true,
+        isVerified: true,
+      },
+    });
+    tempBuyerId = tempBuyer.id;
 
     // 3. Test Unauthorized request (no token) -> 401
     const unauthRes = await fetch(`${baseUrl}/api/admin/dashboard`);
     assert(unauthRes.status === 401, 'Request without token returns 401 Unauthorized');
 
-    // 4. Test Forbidden request (buyer role) -> 403
+    // 4. Test Forbidden request (real DB buyer role) -> 403
     const buyerToken = jwt.sign(
-      { sub: 'random-buyer-id', role: 'BUYER' },
+      { sub: tempBuyer.id, role: 'BUYER', tokenVersion: tempBuyer.tokenVersion },
       JWT_SECRET,
       { expiresIn: '1h' }
     );
@@ -215,6 +228,9 @@ async function runTests() {
     console.error('Test execution error:', err);
     failed++;
   } finally {
+    if (tempBuyerId) {
+      await prisma.user.delete({ where: { id: tempBuyerId } }).catch(() => {});
+    }
     server.close();
     await prisma.$disconnect();
     if (failed > 0) process.exit(1);

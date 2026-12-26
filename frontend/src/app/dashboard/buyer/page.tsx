@@ -891,7 +891,9 @@ function BuyerDashboardContent(props: any) {
       const shipRes = await logisticsApi.getBuyerShipment(orderId).catch(() => null);
       const shipData = shipRes?.shipmentCreated !== undefined || shipRes?.shipmentOrderId ? shipRes : shipRes?.data;
       if (shipData && (shipData.shipmentCreated !== false || shipData.shipmentOrderId)) {
-        const orderMatch = orders.find((o) => o.id === orderId);
+        const orderMatch =
+          orders.find((o) => o.id === orderId) ||
+          orders.flatMap((o) => o.childOrders || []).find((c: any) => c.id === orderId);
         setTrackingOrder({
           isIntercity: true,
           orderId,

@@ -527,6 +527,7 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
       res.setHeader('Content-Length', memoryAsset.bytes);
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
       return res.end(memoryAsset.buffer);
     }
 
@@ -556,6 +557,7 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
         res.setHeader('Content-Length', buffer.length);
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
         res.setHeader('Content-Disposition', `inline; filename="${filename.replace(/"/g, '')}"`);
         return res.end(buffer);
       } catch (proxyErr) {

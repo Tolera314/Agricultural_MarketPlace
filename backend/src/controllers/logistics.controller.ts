@@ -17,6 +17,7 @@ import { consolidationService } from '../services/logistics/consolidation.servic
 import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
 import { NotificationService } from '../services/notification.service.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
+import { syncParentOrderStatus } from '../services/order-hierarchy.service.js';
 
 function isAdminRole(role?: string) {
   return role === 'ADMIN' || role === 'SUPERADMIN';
@@ -836,6 +837,7 @@ export const logisticsController = {
             status: orderItem.order.status === 'CONFIRMED' ? 'READY_FOR_PICKUP' : orderItem.order.status,
           },
         });
+        await syncParentOrderStatus(tx, orderId);
 
         await tx.shipmentPickup.updateMany({
           where: { orderId, farmerId },

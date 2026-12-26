@@ -319,9 +319,23 @@ async function runDeliveryTests() {
       },
     });
 
+    const buyer = await prisma.user.upsert({
+      where: { phone: '+251911999003' },
+      update: { role: 'BUYER', isVerified: true, isActive: true },
+      create: {
+        fullName: 'Test Buyer',
+        phone: '+251911999003',
+        email: 'test.buyer@agrimarket.et',
+        passwordHash: '$2a$12$e8YjT3O/tZ8lM5B1T5x8g.8m9PzW6f9g3VqM5v1K.9q',
+        role: 'BUYER',
+        isVerified: true,
+        isActive: true,
+      },
+    });
+
     const worker1Token = makeToken(worker1.id, 'DELIVERY_WORKER');
     const worker2Token = makeToken(worker2.id, 'DELIVERY_WORKER');
-    const buyerToken = makeToken('some-buyer-id', 'BUYER');
+    const buyerToken = makeToken(buyer.id, 'BUYER');
 
     // Reset accumulated prior test jobs & COD reconciliations for deterministic runs under SuperAdmin COD limits
     await prisma.cashReconciliation.updateMany({

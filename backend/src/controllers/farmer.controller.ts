@@ -9,6 +9,8 @@ import { assertValidCoordinatePair } from '../services/geospatial.service.js';
 import { locationService, ACTIVE_DELIVERY_JOB_STATUSES } from '../services/location.service.js';
 import { RatingService } from '../services/rating.service.js';
 import { normalizeEthiopianPhone } from '../services/auth.service.js';
+import { FinancialLedgerService } from '../services/financial-ledger.service.js';
+import { syncParentOrderStatus } from '../services/order-hierarchy.service.js';
 
 const VALID_QUALITY_GRADES = new Set<string>(Object.values(QualityGrade));
 const VALID_HANDLING_REQS = new Set<string>(Object.values(CargoHandlingRequirement));
@@ -910,7 +912,7 @@ export async function getFarmerOrders(req: Request, res: Response, next: NextFun
     const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '25'), 10) || 25));
     const skip = (page - 1) * limit;
-    const where = { listing: { farmerId } };
+    const where = { listing: { farmerId }, order: { isParentOrder: false } };
 
     const [orderItems, total] = await Promise.all([
       prisma.orderItem.findMany({
@@ -1018,6 +1020,7 @@ export async function getFarmerOrderById(req: Request, res: Response, next: Next
       where: {
         orderId,
         listing: { farmerId },
+        order: { isParentOrder: false },
       },
       include: {
         listing: {
@@ -1125,6 +1128,7 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
       where: {
         orderId,
         listing: { farmerId },
+        order: { isParentOrder: false },
       },
       include: {
         order: true,
@@ -1166,9 +1170,13 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
       });
     }
 
-    const updated = await prisma.order.update({
-      where: { id: orderId },
-      data: { status: status as any },
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextOrder = await tx.order.update({
+        where: { id: orderId },
+        data: { status: status as any },
+      });
+      await syncParentOrderStatus(tx, orderId);
+      return nextOrder;
     });
 
     NotificationService.notifyUserLogisticsEvent({
@@ -1192,45 +1200,23 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
 
 /**
  * GET /api/farmer/earnings
- * Calculates available balance, pending settlements, lifetime revenue and transactions.
+ * Calculates available balance, pending settlements, refund deductions, and ledger transactions.
  */
 export async function getFarmerEarnings(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
     const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10) || 50));
 
-    const [
-      farmerProfile,
-      deliveredAggregate,
-      pendingAggregate,
-      withdrawnAggregate,
-      recentOrderItems,
-      dbWithdrawals,
-    ] = await Promise.all([
+    const [farmerProfile, recentOrderItems, summary] = await Promise.all([
       prisma.farmerProfile.findFirst({
         where: { userId: farmerId },
         include: { user: true },
       }),
-      prisma.orderItem.aggregate({
-        where: {
-          listing: { farmerId },
-          order: { status: 'DELIVERED' },
-        },
-        _sum: { subtotal: true },
-      }),
-      prisma.orderItem.aggregate({
-        where: {
-          listing: { farmerId },
-          order: { status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT'] } },
-        },
-        _sum: { subtotal: true },
-      }),
-      prisma.farmerWithdrawal.aggregate({
-        where: { farmerId, status: { not: 'REJECTED' } },
-        _sum: { amount: true },
-      }),
       prisma.orderItem.findMany({
-        where: { listing: { farmerId } },
+        where: {
+          listing: { farmerId },
+          order: { isParentOrder: false },
+        },
         include: {
           order: {
             include: { deliveryJob: true },
@@ -1240,11 +1226,10 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
         orderBy: { createdAt: 'desc' },
         take: limit,
       }),
-      prisma.farmerWithdrawal.findMany({
-        where: { farmerId },
-        orderBy: { requestedAt: 'desc' },
-        take: limit,
-      }),
+      prisma.$transaction(
+        (tx) => FinancialLedgerService.getFarmerFinancialSummary(tx, farmerId, limit),
+        { maxWait: 10000, timeout: 15000 }
+      ),
     ]);
 
     if (!farmerProfile) {
@@ -1256,29 +1241,38 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
 
     const docs = (farmerProfile.verificationDocuments as any) || {};
     const useLegacyJsonWithdrawals = process.env.ENABLE_LEGACY_WITHDRAWAL_JSON === 'true';
-    const dbRefs = new Set(dbWithdrawals.map((w) => w.reference));
-    const legacyWithdrawals: any[] = useLegacyJsonWithdrawals && Array.isArray(docs.withdrawals)
-      ? docs.withdrawals.filter((lw: any) => !lw.reference || !dbRefs.has(lw.reference))
-      : [];
-    const withdrawals: any[] = [
-      ...dbWithdrawals.map((w) => ({
+    const dbRefs = new Set(summary.withdrawals.map((w) => w.reference));
+    const legacyWithdrawals: any[] =
+      useLegacyJsonWithdrawals && Array.isArray(docs.withdrawals)
+        ? docs.withdrawals.filter((lw: any) => !lw.reference || !dbRefs.has(lw.reference))
+        : [];
+
+    const legacyNonRejectedSum = legacyWithdrawals
+      .filter((w) => w.rawStatus !== 'REJECTED')
+      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
+
+    const withdrawals = [
+      ...summary.withdrawals.map((w) => ({
         id: w.id,
         reference: w.reference,
         amount: Number(w.amount),
         destination: w.destination,
-        status: w.status === 'COMPLETED' ? 'Transferred' : w.status,
+        payoutMethod: w.payoutMethod || w.destination,
+        accountNumber: w.accountNumber,
+        status:
+          w.status === 'COMPLETED'
+            ? 'Completed'
+            : w.status === 'REJECTED' || w.status === 'FAILED'
+            ? 'Rejected'
+            : 'Pending Admin Approval',
         rawStatus: w.status,
+        externalTransferRef: w.externalTransferRef || null,
+        rejectionReason: w.rejectionReason || null,
         date: w.requestedAt.toISOString(),
+        processedAt: w.processedAt ? w.processedAt.toISOString() : null,
       })),
       ...legacyWithdrawals,
     ];
-
-    const completedRevenue = Number(deliveredAggregate._sum?.subtotal || 0);
-    const pendingRevenue = Number(pendingAggregate._sum?.subtotal || 0);
-    const legacyWithdrawnSum = legacyWithdrawals
-      .filter((w) => w.rawStatus !== 'REJECTED')
-      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
-    const totalWithdrawn = Number(withdrawnAggregate._sum?.amount || 0) + legacyWithdrawnSum;
 
     const transactions: any[] = [];
 
@@ -1296,17 +1290,43 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
           hour: '2-digit',
           minute: '2-digit',
         }),
+        sortTime: new Date(item.createdAt).getTime(),
         amount: `+ ETB ${amount.toLocaleString()}`,
         rawAmount: amount,
-        status: isDelivered ? 'Completed' : (item.order?.deliveryJob?.status || 'Pending Clearance'),
+        status: isDelivered ? 'Completed' : item.order?.deliveryJob?.status || 'Pending Clearance',
       });
     }
 
+    for (const entry of summary.recentEntries) {
+      if (entry.entryType === 'PARTIAL_REFUND_DEBIT' || entry.entryType === 'FULL_REFUND_DEBIT') {
+        const amt = Number(entry.amount);
+        transactions.push({
+          id: `tx-ref-${entry.id}`,
+          type: entry.entryType === 'FULL_REFUND_DEBIT' ? 'Full Refund Adjustment' : 'Partial Refund Adjustment',
+          orderId: entry.orderId
+            ? `Order #${entry.orderId.slice(-6).toUpperCase()}`
+            : 'Order Refund',
+          date: new Date(entry.createdAt).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          sortTime: new Date(entry.createdAt).getTime(),
+          amount: `- ETB ${amt.toLocaleString()}`,
+          rawAmount: -amt,
+          status: 'Deducted',
+        });
+      }
+    }
+
     for (const w of withdrawals) {
-      transactions.unshift({
-        id: w.id || `tx-wd-${Date.now()}`,
+      transactions.push({
+        id: w.id || `tx-wd-${w.reference}`,
         type: `Payout (${w.destination || 'Telebirr'})`,
-        orderId: `Settlement Ref #${w.reference || 'ETH'}`,
+        orderId: w.externalTransferRef
+          ? `Ref #${w.reference} (Transfer: ${w.externalTransferRef})`
+          : `Request #${w.reference || 'ETH'}`,
         date: w.date
           ? new Date(w.date).toLocaleDateString('en-US', {
               month: 'short',
@@ -1315,22 +1335,36 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
               minute: '2-digit',
             })
           : 'Recent',
+        sortTime: w.date ? new Date(w.date).getTime() : 0,
         amount: `- ETB ${Number(w.amount).toLocaleString()}`,
         rawAmount: -Number(w.amount),
-        status: w.status || 'Transferred',
+        status: w.status || 'Pending Admin Approval',
+        rawStatus: w.rawStatus,
+        externalTransferRef: w.externalTransferRef || null,
+        rejectionReason: w.rejectionReason || null,
       });
     }
 
-    const availableBalance = Math.max(0, Number((completedRevenue - totalWithdrawn).toFixed(2)));
+    transactions.sort((a, b) => (b.sortTime || 0) - (a.sortTime || 0));
+
+    const availableBalance = Math.max(
+      0,
+      Number((summary.availableBalance - legacyNonRejectedSum).toFixed(2))
+    );
 
     return res.json({
       success: true,
       data: {
         availableBalance,
-        pendingSettlement: Number(pendingRevenue.toFixed(2)),
-        lifetimeRevenue: Number(completedRevenue.toFixed(2)),
-        totalWithdrawn: Number(totalWithdrawn.toFixed(2)),
-        transactions: transactions.slice(0, limit),
+        pendingSettlement: summary.pendingSettlement,
+        lifetimeRevenue: summary.lifetimeRevenue,
+        netRevenue: summary.netRevenue,
+        refundDeductions: summary.refundDeductions,
+        completedWithdrawals: summary.completedWithdrawals,
+        pendingWithdrawals: summary.pendingWithdrawals,
+        totalWithdrawn: Number((summary.totalWithdrawn + legacyNonRejectedSum).toFixed(2)),
+        withdrawals: withdrawals.slice(0, limit),
+        transactions: transactions.slice(0, limit).map(({ sortTime: _st, ...rest }) => rest),
         payoutDestination: (farmerProfile as any)?.defaultPayoutConfig || docs.settings?.defaultPayout || {
           type: 'TELEBIRR',
           account: farmerProfile.user?.phone || null,
@@ -1344,111 +1378,33 @@ export async function getFarmerEarnings(req: Request, res: Response, next: NextF
 
 /**
  * POST /api/farmer/withdraw
- * Submits an atomic, balance-verified farmer withdrawal request persisted in FarmerWithdrawal.
+ * Submits a manual-verification PENDING farmer withdrawal request backed by FinancialLedgerEntry.
  */
 export async function requestFarmerWithdrawal(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
-    const { amount, destination, accountNumber } = req.body;
+    const { amount, destination, payoutMethod, accountNumber, notes } = req.body;
 
-    const withdrawAmount = Number(amount);
-    if (!Number.isFinite(withdrawAmount) || withdrawAmount <= 0) {
-      return res.status(400).json({
-        success: false,
-        error: { field: 'amount', message: 'A valid positive withdrawal amount is required.' },
-      });
-    }
-
-    const result = await prisma.$transaction(
-      async (tx) => {
-        const farmerProfile = await tx.farmerProfile.findFirst({ where: { userId: farmerId } });
-        if (!farmerProfile) {
-          throw Object.assign(new Error('Farmer profile not found.'), { status: 404 });
-        }
-        if (farmerProfile.verificationStatus !== 'VERIFIED') {
-          throw Object.assign(
-            new Error('Your farm account must be verified before requesting payouts.'),
-            { status: 403 }
-          );
-        }
-
-        const [deliveredItems, existingWithdrawals] = await Promise.all([
-          tx.orderItem.findMany({
-            where: { listing: { farmerId }, order: { status: 'DELIVERED' } },
-            select: { subtotal: true, agreedUnitPrice: true, quantity: true },
-          }),
-          tx.farmerWithdrawal.findMany({
-            where: { farmerId, status: { not: 'REJECTED' } },
-            select: { reference: true, amount: true },
-          }),
-        ]);
-
-        const docs = (farmerProfile.verificationDocuments as any) || {};
-        const useLegacyJsonWithdrawals = process.env.ENABLE_LEGACY_WITHDRAWAL_JSON === 'true';
-        const dbRefs = new Set(existingWithdrawals.map((w) => w.reference));
-        const legacyWithdrawals: any[] = useLegacyJsonWithdrawals && Array.isArray(docs.withdrawals)
-          ? docs.withdrawals.filter((lw: any) => !lw.reference || !dbRefs.has(lw.reference))
-          : [];
-
-        const completedRevenue = deliveredItems.reduce(
-          (sum, it) => sum + Number(it.subtotal || Number(it.agreedUnitPrice) * Number(it.quantity)),
-          0
-        );
-        const totalWithdrawn =
-          existingWithdrawals.reduce((sum, w) => sum + Number(w.amount), 0) +
-          legacyWithdrawals.reduce((sum, w) => sum + Number(w.amount || 0), 0);
-
-        const availableBalance = Math.max(0, Number((completedRevenue - totalWithdrawn).toFixed(2)));
-        if (withdrawAmount > availableBalance + 0.001) {
-          throw Object.assign(
-            new Error(
-              `Insufficient settled balance for withdrawal. Requested ETB ${withdrawAmount.toLocaleString()}, available ETB ${availableBalance.toLocaleString()}.`
-            ),
-            { status: 400, code: 'INSUFFICIENT_BALANCE' }
-          );
-        }
-
-        const reference = `WD-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
-        const created = await tx.farmerWithdrawal.create({
-          data: {
-            farmerId,
-            reference,
-            amount: withdrawAmount,
-            destination: String(destination || 'Telebirr').trim(),
-            accountNumber: accountNumber ? String(accountNumber).trim() : null,
-            status: 'COMPLETED',
-            processedAt: new Date(),
-          },
-        });
-
-        return {
-          id: created.id,
-          reference: created.reference,
-          amount: Number(created.amount),
-          destination: created.destination,
-          status: 'Transferred',
-          date: created.requestedAt.toISOString(),
-          remainingBalance: Number((availableBalance - withdrawAmount).toFixed(2)),
-        };
-      },
-      { isolationLevel: 'Serializable', maxWait: 10000, timeout: 15000 }
-    );
-
-    NotificationService.notifyUserLogisticsEvent({
-      userId: farmerId,
-      title: 'Withdrawal Processed',
-      message: `ETB ${withdrawAmount.toLocaleString()} payout (${result.reference}) to ${result.destination} has been initiated.`,
-      type: 'FARMER_WITHDRAWAL',
-      metadata: { withdrawalId: result.id, reference: result.reference, amount: withdrawAmount },
-      sendSms: true,
+    const result = await FinancialLedgerService.createPendingWithdrawal(farmerId, {
+      amount: Number(amount),
+      destination: String(destination || 'Telebirr'),
+      ...(payoutMethod ? { payoutMethod: String(payoutMethod) } : {}),
+      ...(accountNumber !== undefined ? { accountNumber: accountNumber ? String(accountNumber) : null } : {}),
+      ...(notes !== undefined ? { notes: notes ? String(notes) : null } : {}),
     });
 
-    return res.json({
+    return res.status(201).json({
       success: true,
-      message: `ETB ${withdrawAmount.toLocaleString()} successfully transferred to ${result.destination}.`,
+      message: `Withdrawal request (${result.reference}) submitted for admin verification. Funds will be transferred once approved.`,
       data: result,
     });
   } catch (error: any) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({
+        success: false,
+        error: { code: error.code || 'WITHDRAWAL_ERROR', message: error.message },
+      });
+    }
     if (error?.status) {
       return res.status(error.status).json({
         success: false,

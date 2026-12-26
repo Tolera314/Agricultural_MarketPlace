@@ -137,7 +137,7 @@ export const orderTools: RegisteredTool[] = [
           totalAmountEtb: ord.totalAmount,
           deliveryAddress: ord.deliveryAddress,
           createdAt: ord.createdAt,
-          items: (ord.items || []).map((it) => ({
+          items: (ord.items || []).map((it: any) => ({
             name: it.productName,
             quantity: Number(it.quantity),
             unit: it.unit,

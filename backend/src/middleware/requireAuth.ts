@@ -115,7 +115,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     });
   }
 
-  // Enforce session revocation & active status when backed by a DB user row
+  // Enforce strict DB account existence, active status, and session revocation across all environments
   if (payload?.sub) {
     try {
       const dbUser = await prisma.user.findUnique({
@@ -123,7 +123,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         select: { isActive: true, tokenVersion: true, role: true },
       });
 
-      if (!dbUser && process.env.NODE_ENV === 'production') {
+      if (!dbUser) {
         return res.status(401).json({
           success: false,
           error: {
@@ -134,37 +134,35 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         });
       }
 
-      if (dbUser) {
-        if (!dbUser.isActive) {
-          return res.status(401).json({
-            success: false,
-            error: {
-              code: 'ACCOUNT_DEACTIVATED',
-              message: 'Your account has been deactivated. Please contact support.',
-              status: 401,
-            },
-          });
-        }
-        if (
-          typeof payload.tokenVersion === 'number'
-            ? dbUser.tokenVersion !== payload.tokenVersion
-            : dbUser.tokenVersion > 1
-        ) {
-          return res.status(401).json({
-            success: false,
-            error: {
-              code: 'TOKEN_REVOKED',
-              message: 'Your session has been revoked. Please sign in again.',
-              status: 401,
-            },
-          });
-        }
-        payload = {
-          sub: payload.sub,
-          role: dbUser.role,
-          tokenVersion: dbUser.tokenVersion,
-        };
+      if (!dbUser.isActive) {
+        return res.status(401).json({
+          success: false,
+          error: {
+            code: 'ACCOUNT_DEACTIVATED',
+            message: 'Your account has been deactivated. Please contact support.',
+            status: 401,
+          },
+        });
       }
+      if (
+        typeof payload.tokenVersion === 'number'
+          ? dbUser.tokenVersion !== payload.tokenVersion
+          : dbUser.tokenVersion > 1
+      ) {
+        return res.status(401).json({
+          success: false,
+          error: {
+            code: 'TOKEN_REVOKED',
+            message: 'Your session has been revoked. Please sign in again.',
+            status: 401,
+          },
+        });
+      }
+      payload = {
+        sub: payload.sub,
+        role: dbUser.role,
+        tokenVersion: dbUser.tokenVersion,
+      };
     } catch (dbErr) {
       return next(dbErr);
     }

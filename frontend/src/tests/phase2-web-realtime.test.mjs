@@ -50,6 +50,6 @@ test('FE-MOCK-005: Farmer earnings modal binds saved payoutDestination and hones
     'utf8'
   );
   assert.match(earningsSrc, /payoutDestination/);
-  assert.match(earningsSrc, /Withdrawal Request Recorded/);
+  assert.match(earningsSrc, /Withdrawal Request Submitted \(Pending Admin Verification\)/);
   assert.equal(earningsSrc.includes('Withdrawal Initiated!'), false);
 });

@@ -21,9 +21,13 @@ import { adminApi } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { restoreSession } from '@/lib/auth';
+import {
+  updateUserProfile,
+  uploadUserAvatar,
+  changeUserPassword,
+  validatePasswordStrength,
+} from '@/lib/auth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
-import { validatePasswordStrength } from '@/lib/auth';
 
 const ROLE_LABELS: Record<string, string> = {
   ADMIN: 'Administrator',
@@ -34,8 +38,8 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export default function AdminSettingsPage() {
-  const { user, logoutAll } = useAuth();
-  const { language, setLanguage, t, options } = useLanguage();
+  const { user, logoutAll, setUser } = useAuth();
+  const { language, setLanguage, t, orderedLanguages, isSavingLanguage } = useLanguage();
 
   const [data, setData] = useState<{ pricingRules: any[]; platform: any }>({
     pricingRules: [],
@@ -66,7 +70,7 @@ export default function AdminSettingsPage() {
         phone: user.phone || '',
         email: user.email || '',
       });
-      setAvatarUrl((user as any).avatarUrl || null);
+      setAvatarUrl(user.avatarUrl || null);
     }
   }, [user]);
 
@@ -130,20 +134,24 @@ export default function AdminSettingsPage() {
     }
     setProfileSaving(true);
     try {
-      const res = await adminApi.updateProfile({
+      const res = await updateUserProfile({
         fullName: profileForm.fullName.trim(),
-        phone: profileForm.phone.trim() || null,
-        email: profileForm.email.trim() || null,
+        phone: profileForm.phone.trim(),
+        email: profileForm.email.trim(),
       });
-      const updated = (res as any)?.user;
+      if (!res.success) {
+        setErrorMessage(res.error || 'Failed to update profile.');
+        return;
+      }
+      const updated = res.data;
       if (updated) {
+        setUser(updated);
         setProfileForm({
           fullName: updated.fullName || profileForm.fullName,
           phone: updated.phone || '',
           email: updated.email || '',
         });
       }
-      await restoreSession().catch(() => {});
       setActionMessage('Administrator profile updated successfully.');
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
@@ -158,11 +166,16 @@ export default function AdminSettingsPage() {
     if (!file) return;
     setUploadingAvatar(true);
     setErrorMessage(null);
+    setActionMessage(null);
     try {
-      const res = await adminApi.uploadAvatar(file);
-      const url = (res as any)?.avatarUrl;
+      const res = await uploadUserAvatar(file);
+      if (!res.success) {
+        setErrorMessage(res.error || 'Failed to upload profile photo.');
+        return;
+      }
+      const url = res.data?.avatarUrl;
       if (url) setAvatarUrl(url);
-      await restoreSession().catch(() => {});
+      if (res.data) setUser(res.data);
       setActionMessage('Profile photo updated successfully.');
       setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
@@ -192,16 +205,26 @@ export default function AdminSettingsPage() {
     }
     setPwSaving(true);
     try {
-      await adminApi.changePassword(pwForm.currentPassword, pwForm.newPassword);
+      const res = await changeUserPassword(pwForm.currentPassword, pwForm.newPassword);
+      if (!res.success) {
+        setErrorMessage(res.error || 'Failed to change password.');
+        return;
+      }
       setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      setActionMessage('Password updated. For your security, please sign in again.');
-      setTimeout(() => {
-        setActionMessage(null);
-        window.location.href = '/login';
-      }, 1800);
+      setActionMessage(res.message || 'Password updated successfully.');
+      setTimeout(() => setActionMessage(null), 3000);
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to change password.');
+    } finally {
       setPwSaving(false);
+    }
+  };
+
+  const handleLanguageChange = async (nextLang: string) => {
+    setErrorMessage(null);
+    const res = await setLanguage(nextLang);
+    if (!res.success) {
+      setErrorMessage(res.error || t('settings.saveError', 'Could not save preferences. Please try again.'));
     }
   };
 
@@ -419,13 +442,17 @@ export default function AdminSettingsPage() {
         </p>
         <div className="max-w-xs">
           <select
+            aria-label={t('admin.settings.languageTitle', 'Dashboard Language Preference')}
             value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            className="w-full px-3.5 py-2.5 text-xs font-semibold bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none cursor-pointer"
+            disabled={isSavingLanguage}
+            onChange={(e) => {
+              void handleLanguageChange(e.target.value);
+            }}
+            className="w-full px-3.5 py-2.5 text-xs font-semibold bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none cursor-pointer disabled:opacity-60"
           >
-            {options.map((opt) => (
+            {orderedLanguages.map((opt) => (
               <option key={opt.code} value={opt.code}>
-                {opt.flag} {opt.nativeLabel} ({opt.label})
+                {opt.nativeLabel} ({opt.label})
               </option>
             ))}
           </select>

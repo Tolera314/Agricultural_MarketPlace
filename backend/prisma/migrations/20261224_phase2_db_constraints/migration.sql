@@ -33,8 +33,17 @@ DO $$ BEGIN CREATE TYPE "TransportSettlementStatus" AS ENUM ('PENDING_DELIVERY',
 DO $$ BEGIN CREATE TYPE "DeliveryConfirmationResolutionStatus" AS ENUM ('NONE', 'PENDING_REVIEW', 'RESOLVED_RELEASED', 'RESOLVED_REFUND'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Normalize any legacy free-text values safely before casting columns to enums
-UPDATE "support_tickets" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
-UPDATE "support_tickets" SET "status" = 'OPEN' WHERE "status" NOT IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED');
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'support_tickets' AND column_name = 'status'
+      AND data_type IN ('text', 'character varying', 'character')
+  ) THEN
+    UPDATE "support_tickets" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
+    UPDATE "support_tickets" SET "status" = 'OPEN' WHERE "status" NOT IN ('OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED');
+  END IF;
+END $$;
 DO $$
 BEGIN
   IF EXISTS (
@@ -47,8 +56,17 @@ BEGIN
   END IF;
 END $$;
 
-UPDATE "farmer_withdrawals" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
-UPDATE "farmer_withdrawals" SET "status" = 'COMPLETED' WHERE "status" NOT IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'REJECTED');
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'farmer_withdrawals' AND column_name = 'status'
+      AND data_type IN ('text', 'character varying', 'character')
+  ) THEN
+    UPDATE "farmer_withdrawals" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
+    UPDATE "farmer_withdrawals" SET "status" = 'COMPLETED' WHERE "status" NOT IN ('PENDING', 'PROCESSING', 'COMPLETED', 'FAILED', 'REJECTED');
+  END IF;
+END $$;
 DO $$
 BEGIN
   IF EXISTS (
@@ -61,8 +79,17 @@ BEGIN
   END IF;
 END $$;
 
-UPDATE "shipment_pickups" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
-UPDATE "shipment_pickups" SET "status" = 'PENDING' WHERE "status" NOT IN ('PENDING', 'EN_ROUTE', 'ARRIVED', 'LOADED', 'CANCELLED');
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'shipment_pickups' AND column_name = 'status'
+      AND data_type IN ('text', 'character varying', 'character')
+  ) THEN
+    UPDATE "shipment_pickups" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
+    UPDATE "shipment_pickups" SET "status" = 'PENDING' WHERE "status" NOT IN ('PENDING', 'EN_ROUTE', 'ARRIVED', 'LOADED', 'CANCELLED');
+  END IF;
+END $$;
 DO $$
 BEGIN
   IF EXISTS (
@@ -75,8 +102,17 @@ BEGIN
   END IF;
 END $$;
 
-UPDATE "shipment_incidents" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
-UPDATE "shipment_incidents" SET "status" = 'OPEN' WHERE "status" NOT IN ('OPEN', 'INVESTIGATING', 'RESOLVED', 'CLOSED');
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'shipment_incidents' AND column_name = 'status'
+      AND data_type IN ('text', 'character varying', 'character')
+  ) THEN
+    UPDATE "shipment_incidents" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
+    UPDATE "shipment_incidents" SET "status" = 'OPEN' WHERE "status" NOT IN ('OPEN', 'INVESTIGATING', 'RESOLVED', 'CLOSED');
+  END IF;
+END $$;
 DO $$
 BEGIN
   IF EXISTS (
@@ -89,8 +125,17 @@ BEGIN
   END IF;
 END $$;
 
-UPDATE "transport_settlements" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
-UPDATE "transport_settlements" SET "status" = 'PENDING_DELIVERY' WHERE "status" NOT IN ('PENDING_DELIVERY', 'ELIGIBLE_FOR_PAYOUT', 'ON_HOLD_DISPUTE', 'SETTLED', 'REFUNDED', 'CANCELLED');
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'transport_settlements' AND column_name = 'status'
+      AND data_type IN ('text', 'character varying', 'character')
+  ) THEN
+    UPDATE "transport_settlements" SET "status" = UPPER(TRIM("status")) WHERE "status" IS NOT NULL;
+    UPDATE "transport_settlements" SET "status" = 'PENDING_DELIVERY' WHERE "status" NOT IN ('PENDING_DELIVERY', 'ELIGIBLE_FOR_PAYOUT', 'ON_HOLD_DISPUTE', 'SETTLED', 'REFUNDED', 'CANCELLED');
+  END IF;
+END $$;
 DO $$
 BEGIN
   IF EXISTS (
@@ -103,8 +148,17 @@ BEGIN
   END IF;
 END $$;
 
-UPDATE "delivery_confirmations" SET "resolutionStatus" = UPPER(TRIM("resolutionStatus")) WHERE "resolutionStatus" IS NOT NULL;
-UPDATE "delivery_confirmations" SET "resolutionStatus" = 'NONE' WHERE "resolutionStatus" NOT IN ('NONE', 'PENDING_REVIEW', 'RESOLVED_RELEASED', 'RESOLVED_REFUND');
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_name = 'delivery_confirmations' AND column_name = 'resolutionStatus'
+      AND data_type IN ('text', 'character varying', 'character')
+  ) THEN
+    UPDATE "delivery_confirmations" SET "resolutionStatus" = UPPER(TRIM("resolutionStatus")) WHERE "resolutionStatus" IS NOT NULL;
+    UPDATE "delivery_confirmations" SET "resolutionStatus" = 'NONE' WHERE "resolutionStatus" NOT IN ('NONE', 'PENDING_REVIEW', 'RESOLVED_RELEASED', 'RESOLVED_REFUND');
+  END IF;
+END $$;
 DO $$
 BEGIN
   IF EXISTS (
