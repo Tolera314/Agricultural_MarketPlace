@@ -1,7 +1,7 @@
-import { Prisma } from '@prisma/client';
-export declare const ALLOWED_REPORT_TARGET_TYPES: readonly ["FARMER", "DELIVERY_WORKER", "POST", "COMMENT"];
+import { Prisma } from "@prisma/client";
+export declare const ALLOWED_REPORT_TARGET_TYPES: readonly ["FARMER", "BUYER", "DELIVERY_WORKER", "LISTING", "POST", "COMMENT"];
 export declare const ALLOWED_REPORT_REASONS: readonly ["FRAUD_OR_SUSPICIOUS", "MISLEADING_INFO", "UNPROFESSIONAL_BEHAVIOR", "HARASSMENT_OR_ABUSE", "FAKE_PRODUCE", "DELIVERY_MISCONDUCT", "INAPPROPRIATE_CONTENT", "OTHER"];
-export type ModerationActionType = 'NONE' | 'DISMISS' | 'HIDE_POST' | 'RESTORE_POST' | 'HIDE_COMMENT' | 'RESTORE_COMMENT' | 'HIDE_REVIEW' | 'RESTORE_REVIEW' | 'SUSPEND_FARMER' | 'SUSPEND_WORKER' | 'DEACTIVATE_BUYER';
+export type ModerationActionType = "NONE" | "DISMISS" | "HIDE_LISTING" | "RESTORE_LISTING" | "HIDE_POST" | "RESTORE_POST" | "HIDE_COMMENT" | "RESTORE_COMMENT" | "HIDE_REVIEW" | "RESTORE_REVIEW" | "SUSPEND_FARMER" | "SUSPEND_WORKER" | "DEACTIVATE_BUYER";
 export declare class ReportService {
     /**
      * Submit a private customer/user report targeting a farmer, delivery worker, post, or comment.
@@ -11,6 +11,7 @@ export declare class ReportService {
         targetType: unknown;
         targetId?: string;
         reportedUserId?: string | null;
+        reportedListingId?: string | null;
         reportedPostId?: string | null;
         reportedCommentId?: string | null;
         relatedOrderId?: string | null;
@@ -24,6 +25,8 @@ export declare class ReportService {
         reason: string;
         status: import("@prisma/client").$Enums.ReportStatus;
         createdAt: Date;
+        reportedListingId: string | null;
+        reportedUserId: string | null;
     }>;
     /** Lets a reporter view status of only their own submitted reports */
     static listMyReports(reporterId: string): Promise<{
@@ -72,11 +75,23 @@ export declare class ReportService {
                     verificationStatus: import("@prisma/client").$Enums.VerificationStatus;
                 } | null;
             } | null;
+            assignedTo: {
+                id: string;
+                fullName: string;
+                role: import("@prisma/client").$Enums.Role;
+            } | null;
             relatedOrder: {
                 id: string;
                 createdAt: Date;
                 totalAmount: Prisma.Decimal;
                 status: import("@prisma/client").$Enums.OrderStatus;
+            } | null;
+            reportedListing: {
+                id: string;
+                name: string;
+                status: import("@prisma/client").$Enums.ListingStatus;
+                pricePerUnit: Prisma.Decimal;
+                unit: string;
             } | null;
             reportedPost: {
                 id: string;
@@ -106,11 +121,14 @@ export declare class ReportService {
             reasonCategory: import("@prisma/client").$Enums.ReportReason;
             resolution: string | null;
             moderationAction: string | null;
+            investigationNotes: string | null;
             resolvedAt: Date | null;
             reportedUserId: string | null;
             relatedOrderId: string | null;
+            reportedListingId: string | null;
             reportedPostId: string | null;
             reportedCommentId: string | null;
+            assignedToId: string | null;
             reviewedById: string | null;
         })[];
         total: number;
@@ -154,6 +172,11 @@ export declare class ReportService {
                     verificationStatus: import("@prisma/client").$Enums.VerificationStatus;
                 } | null;
             } | null;
+            assignedTo: {
+                id: string;
+                fullName: string;
+                role: import("@prisma/client").$Enums.Role;
+            } | null;
             relatedOrder: {
                 id: string;
                 createdAt: Date;
@@ -170,6 +193,17 @@ export declare class ReportService {
                 status: import("@prisma/client").$Enums.OrderStatus;
                 tradeType: import("@prisma/client").$Enums.TradeType;
                 deliveryAddress: string;
+            } | null;
+            reportedListing: {
+                id: string;
+                name: string;
+                status: import("@prisma/client").$Enums.ListingStatus;
+                pricePerUnit: Prisma.Decimal;
+                unit: string;
+                farmer: {
+                    id: string;
+                    fullName: string;
+                };
             } | null;
             reportedPost: {
                 id: string;
@@ -203,11 +237,14 @@ export declare class ReportService {
             reasonCategory: import("@prisma/client").$Enums.ReportReason;
             resolution: string | null;
             moderationAction: string | null;
+            investigationNotes: string | null;
             resolvedAt: Date | null;
             reportedUserId: string | null;
             relatedOrderId: string | null;
+            reportedListingId: string | null;
             reportedPostId: string | null;
             reportedCommentId: string | null;
+            assignedToId: string | null;
             reviewedById: string | null;
         };
         auditHistory: ({
@@ -235,6 +272,8 @@ export declare class ReportService {
         status?: string;
         action?: ModerationActionType;
         resolution?: string | null;
+        investigationNotes?: string | null;
+        assignedToId?: string | null;
         reviewId?: string | null;
     }): Promise<{
         id: string;
@@ -249,15 +288,18 @@ export declare class ReportService {
         reasonCategory: import("@prisma/client").$Enums.ReportReason;
         resolution: string | null;
         moderationAction: string | null;
+        investigationNotes: string | null;
         resolvedAt: Date | null;
         reportedUserId: string | null;
         relatedOrderId: string | null;
+        reportedListingId: string | null;
         reportedPostId: string | null;
         reportedCommentId: string | null;
+        assignedToId: string | null;
         reviewedById: string | null;
     }>;
     /** Direct admin review visibility moderation (for published review cleanup) */
-    static moderateReview(adminId: string, reviewId: string, status: 'PUBLISHED' | 'HIDDEN' | 'MODERATED', reason?: string | null): Promise<{
+    static moderateReview(adminId: string, reviewId: string, status: "PUBLISHED" | "HIDDEN" | "MODERATED", reason?: string | null): Promise<{
         id: string;
         createdAt: Date;
         updatedAt: Date;
