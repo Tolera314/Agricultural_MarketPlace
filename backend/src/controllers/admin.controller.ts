@@ -260,11 +260,69 @@ export async function getTransactions(req: Request, res: Response, next: NextFun
   try {
     const page = req.query.page ? Number(req.query.page) : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const withdrawalStatus =
+      typeof req.query.withdrawalStatus === 'string' ? req.query.withdrawalStatus : undefined;
     const data = await AdminService.getTransactions({
       ...(page && Number.isFinite(page) ? { page } : {}),
       ...(limit && Number.isFinite(limit) ? { limit } : {}),
+      ...(withdrawalStatus ? { withdrawalStatus } : {}),
     });
     return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getFarmerWithdrawals(req: Request, res: Response, next: NextFunction) {
+  try {
+    const page = req.query.page ? Number(req.query.page) : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const data = await AdminService.getFarmerWithdrawals({
+      ...(page && Number.isFinite(page) ? { page } : {}),
+      ...(limit && Number.isFinite(limit) ? { limit } : {}),
+      ...(status ? { status } : {}),
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function decideFarmerWithdrawal(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = paramId(req);
+    const { decision, externalTransferRef, notes, reason } = req.body || {};
+    const normalizedDecision =
+      decision === 'APPROVE' || decision === 'APPROVED'
+        ? 'APPROVE'
+        : decision === 'REJECT' || decision === 'REJECTED'
+        ? 'REJECT'
+        : null;
+
+    if (!normalizedDecision) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'decision', message: 'decision must be APPROVE or REJECT.' },
+      });
+    }
+
+    const adminId = req.auth!.sub;
+    const effectiveNotes = typeof notes === 'string' ? notes : typeof reason === 'string' ? reason : '';
+    const data = await AdminService.decideFarmerWithdrawal(id, normalizedDecision, {
+      ...(typeof externalTransferRef === 'string' ? { externalTransferRef } : {}),
+      ...(effectiveNotes ? { notes: effectiveNotes } : {}),
+      adminId,
+    });
+
+    return res.json({
+      success: true,
+      message:
+        normalizedDecision === 'APPROVE'
+          ? `Withdrawal ${data.reference} approved and recorded as COMPLETED.`
+          : `Withdrawal ${data.reference} rejected and funds released to farmer balance.`,
+      data,
+    });
   } catch (err) {
     next(err);
   }

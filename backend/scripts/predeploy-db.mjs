@@ -30,6 +30,7 @@ export const ORDERED_IDEMPOTENT_MIGRATIONS = [
   'prisma/migrations/20261224_phase2_db_constraints/migration.sql',
   'prisma/migrations/20261225_about_content/migration.sql',
   'prisma/migrations/20261226_phase5_indexes_and_constraints/migration.sql',
+  'prisma/migrations/20261226_phase6_ledger_withdrawals_child_orders/migration.sql',
 ];
 
 function runPrisma(args, input) {
@@ -59,7 +60,7 @@ export function main() {
   runPrisma(['db', 'execute', '--stdin'], 'CREATE EXTENSION IF NOT EXISTS postgis;\n');
 
   console.log('2/3 Synchronizing Prisma schema (safe additive mode — fails closed on data loss)...');
-  runPrisma(['db', 'push', '--skip-generate']);
+  runPrisma(['db', 'push']);
 
   console.log('3/3 Applying ordered idempotent PostgreSQL & PostGIS migrations...');
   for (const relPath of ORDERED_IDEMPOTENT_MIGRATIONS) {

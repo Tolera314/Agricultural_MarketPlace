@@ -73,6 +73,8 @@ async function runBuyerTests() {
 
   const tag = `${Date.now()}_${Math.floor(Math.random() * 10000)}`;
   let testBuyerId = '';
+  let testWorkerId = '';
+  let testAdminId = '';
   let farmer1Id = '';
   let farmer2Id = '';
   let farmer3Id = '';
@@ -251,9 +253,33 @@ async function runBuyerTests() {
     process.env.PAYMENT_SIMULATION_ENABLED = process.env.PAYMENT_SIMULATION_ENABLED || 'true';
     process.env.CHAPA_WEBHOOK_SECRET = process.env.CHAPA_WEBHOOK_SECRET || 'test_chapa_webhook_secret_phase0';
 
-    buyer1Token = jwt.sign({ sub: testBuyerId, role: 'BUYER' }, JWT_SECRET, { expiresIn: '1h' });
-    workerToken = jwt.sign({ sub: `test-worker-${tag}`, role: 'DELIVERY_WORKER' }, JWT_SECRET, { expiresIn: '1h' });
-    adminToken = jwt.sign({ sub: `test-admin-${tag}`, role: 'ADMIN' }, JWT_SECRET, { expiresIn: '1h' });
+    const testWorker = await prisma.user.create({
+      data: {
+        fullName: `Worker Test ${tag}`,
+        phone: `+25198${tag.slice(-7)}`,
+        email: `worker_test_${tag}@agrimarket.local`,
+        role: 'DELIVERY_WORKER',
+        isActive: true,
+        isVerified: true,
+      },
+    });
+    testWorkerId = testWorker.id;
+
+    const testAdmin = await prisma.user.create({
+      data: {
+        fullName: `Admin Test ${tag}`,
+        phone: `+25197${tag.slice(-7)}`,
+        email: `admin_test_${tag}@agrimarket.local`,
+        role: 'ADMIN',
+        isActive: true,
+        isVerified: true,
+      },
+    });
+    testAdminId = testAdmin.id;
+
+    buyer1Token = jwt.sign({ sub: testBuyerId, role: 'BUYER', tokenVersion: 1 }, JWT_SECRET, { expiresIn: '1h' });
+    workerToken = jwt.sign({ sub: testWorkerId, role: 'DELIVERY_WORKER', tokenVersion: 1 }, JWT_SECRET, { expiresIn: '1h' });
+    adminToken = jwt.sign({ sub: testAdminId, role: 'ADMIN', tokenVersion: 1 }, JWT_SECRET, { expiresIn: '1h' });
   } catch (setupErr) {
     console.error('Failed to seed buyer test fixtures:', setupErr);
     process.exit(1);
@@ -850,7 +876,7 @@ async function runBuyerTests() {
       if (profileIds.length > 0) {
         await prisma.farmerProfile.deleteMany({ where: { id: { in: profileIds } } }).catch(() => {});
       }
-      const userIds = [testBuyerId, farmer1Id, farmer2Id, farmer3Id].filter(Boolean);
+      const userIds = [testBuyerId, testWorkerId, testAdminId, farmer1Id, farmer2Id, farmer3Id].filter(Boolean);
       if (userIds.length > 0) {
         await prisma.user.deleteMany({ where: { id: { in: userIds } } }).catch(() => {});
       }

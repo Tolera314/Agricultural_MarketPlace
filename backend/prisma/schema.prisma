@@ -302,6 +302,21 @@ enum FarmerWithdrawalStatus {
   REJECTED
 }
 
+/// Ledger entry categories for farmer earnings, refunds, and manual withdrawals.
+enum LedgerEntryType {
+  ORDER_SALE_CREDIT
+  PARTIAL_REFUND_DEBIT
+  FULL_REFUND_DEBIT
+  WITHDRAWAL_RESERVE
+  WITHDRAWAL_RELEASE
+}
+
+/// Accounting direction for immutable financial ledger rows.
+enum LedgerDirection {
+  CREDIT
+  DEBIT
+}
+
 /// Pickup stop lifecycle inside an inter-city freight shipment.
 enum ShipmentPickupStatus {
   PENDING
@@ -442,7 +457,10 @@ model User {
   productFavorites  ProductFavorite[]     @relation("BuyerFavorites")
   cartItems         BuyerCartItem[]       @relation("BuyerCartItems")
   supportTickets    SupportTicket[]       @relation("BuyerTickets")
-  farmerWithdrawals FarmerWithdrawal[]    @relation("FarmerWithdrawals")
+  farmerWithdrawals     FarmerWithdrawal[]     @relation("FarmerWithdrawals")
+  reviewedWithdrawals   FarmerWithdrawal[]     @relation("ReviewedWithdrawals")
+  farmerChildOrders     Order[]                @relation("FarmerChildOrders")
+  financialLedgerEntries FinancialLedgerEntry[] @relation("FarmerLedgerEntries")
   buyerConversations   Conversation[]    @relation("BuyerConversations")
   farmerConversations  Conversation[]    @relation("FarmerConversations")
   sentMessages         ChatMessage[]     @relation("UserSentMessages")
@@ -808,6 +826,9 @@ model PricingRule {
 model Order {
   id                  String         @id @default(uuid())
   buyerId             String
+  parentOrderId       String?
+  farmerId            String?
+  isParentOrder       Boolean        @default(false)
   tradeType           TradeType      @default(LOCAL)
   status              OrderStatus    @default(DRAFT)
   deliveryAddress     String
@@ -840,6 +861,9 @@ model Order {
   updatedAt             DateTime        @updatedAt
 
   buyer               User            @relation("BuyerOrders", fields: [buyerId], references: [id])
+  parentOrder         Order?          @relation("OrderHierarchy", fields: [parentOrderId], references: [id], onDelete: Cascade)
+  childOrders         Order[]         @relation("OrderHierarchy")
+  farmer              User?           @relation("FarmerChildOrders", fields: [farmerId], references: [id], onDelete: SetNull)
   intercityRoute      IntercityRoute? @relation(fields: [intercityRouteId], references: [id])
   items               OrderItem[]
   payment             Payment?
@@ -852,9 +876,13 @@ model Order {
   settlements         TransportSettlement[]
   reviews             Review[]
   reports             Report[]
+  ledgerEntries       FinancialLedgerEntry[]
 
   @@index([buyerId])
   @@index([buyerId, createdAt(sort: Desc)])
+  @@index([parentOrderId])
+  @@index([farmerId, createdAt(sort: Desc)])
+  @@index([isParentOrder, status])
   @@index([status])
   @@index([status, reservationExpiresAt])
   @@index([tradeType])
@@ -906,6 +934,7 @@ model Payment {
   updatedAt        DateTime      @updatedAt
 
   order            Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ledgerEntries    FinancialLedgerEntry[]
 
   @@map("payments")
 }
@@ -1822,23 +1851,59 @@ model PlatformSettings {
   @@map("platform_settings")
 }
 
-/// Persistent withdrawal & payout ledger for farmers (replaces JSON array storage).
+/// Persistent withdrawal & payout ledger for farmers (V1 manual admin verification workflow).
 model FarmerWithdrawal {
-  id            String    @id @default(uuid())
-  farmerId      String
-  reference     String    @unique
-  amount        Decimal   @db.Decimal(14, 4)
-  destination   String
-  accountNumber String?
-  status        FarmerWithdrawalStatus @default(COMPLETED)
-  notes         String?
-  requestedAt   DateTime  @default(now())
-  processedAt   DateTime?
+  id                  String                 @id @default(uuid())
+  farmerId            String
+  reference           String                 @unique
+  amount              Decimal                @db.Decimal(14, 4)
+  destination         String
+  payoutMethod        String?
+  accountNumber       String?
+  status              FarmerWithdrawalStatus @default(PENDING)
+  notes               String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  externalTransferRef String?
+  rejectionReason     String?
+  requestedAt         DateTime               @default(now())
+  processedAt         DateTime?
 
-  farmer        User      @relation("FarmerWithdrawals", fields: [farmerId], references: [id], onDelete: Cascade)
+  farmer              User                   @relation("FarmerWithdrawals", fields: [farmerId], references: [id], onDelete: Cascade)
+  reviewedBy          User?                  @relation("ReviewedWithdrawals", fields: [reviewedById], references: [id], onDelete: SetNull)
+  ledgerEntries       FinancialLedgerEntry[]
 
   @@index([farmerId, status])
+  @@index([status, requestedAt(sort: Desc)])
   @@map("farmer_withdrawals")
+}
+
+/// Append-only farmer financial ledger tracking sales credits, proportional refund debits,
+/// and manual withdrawal reserves/releases with DB-enforced idempotency keys.
+model FinancialLedgerEntry {
+  id             String          @id @default(uuid())
+  farmerId       String
+  orderId        String?
+  paymentId      String?
+  withdrawalId   String?
+  entryType      LedgerEntryType
+  direction      LedgerDirection
+  amount         Decimal         @db.Decimal(14, 4)
+  idempotencyKey String          @unique
+  description    String?
+  metadata       Json?
+  createdAt      DateTime        @default(now())
+
+  farmer         User              @relation("FarmerLedgerEntries", fields: [farmerId], references: [id], onDelete: Cascade)
+  order          Order?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  payment        Payment?          @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  withdrawal     FarmerWithdrawal? @relation(fields: [withdrawalId], references: [id], onDelete: SetNull)
+
+  @@index([farmerId, createdAt(sort: Desc)])
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([withdrawalId])
+  @@map("financial_ledger_entries")
 }
 
 // ============================================================

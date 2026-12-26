@@ -1,6 +1,7 @@
 import app from '../app.js';
 import jwt from 'jsonwebtoken';
 import http from 'http';
+import prisma from '../config/prisma.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 
@@ -49,21 +50,42 @@ function makeRequest(
   });
 }
 
-// Generate test tokens
-const workerToken = jwt.sign(
-  { sub: 'test-worker-uuid-1234', role: 'DELIVERY_WORKER' },
-  JWT_SECRET,
-  { expiresIn: '1h' }
-);
-
-const adminToken = jwt.sign(
-  { sub: 'test-admin-uuid-5678', role: 'ADMIN' },
-  JWT_SECRET,
-  { expiresIn: '1h' }
-);
-
 async function runTests() {
   console.log('🧪 Starting Consent-Based Geolocation API Test Suite...\n');
+
+  const suffix = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const workerUser = await prisma.user.create({
+    data: {
+      fullName: 'Location Test Worker',
+      phone: `+251961${Math.floor(100000 + Math.random() * 900000)}`,
+      email: `loc.worker.${suffix}@agrimarket.local`,
+      role: 'DELIVERY_WORKER',
+      isActive: true,
+      isVerified: true,
+    },
+  });
+  const adminUser = await prisma.user.create({
+    data: {
+      fullName: 'Location Test Admin',
+      phone: `+251962${Math.floor(100000 + Math.random() * 900000)}`,
+      email: `loc.admin.${suffix}@agrimarket.local`,
+      role: 'ADMIN',
+      isActive: true,
+      isVerified: true,
+    },
+  });
+
+  const workerToken = jwt.sign(
+    { sub: workerUser.id, role: 'DELIVERY_WORKER', tokenVersion: workerUser.tokenVersion },
+    JWT_SECRET,
+    { expiresIn: '1h' }
+  );
+
+  const adminToken = jwt.sign(
+    { sub: adminUser.id, role: 'ADMIN', tokenVersion: adminUser.tokenVersion },
+    JWT_SECRET,
+    { expiresIn: '1h' }
+  );
 
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -229,7 +251,11 @@ async function runTests() {
     }
 
   } finally {
+    await prisma.userLocation.deleteMany({ where: { userId: { in: [workerUser.id, adminUser.id] } } }).catch(() => {});
+    await prisma.userLocationRecord.deleteMany({ where: { userId: { in: [workerUser.id, adminUser.id] } } }).catch(() => {});
+    await prisma.user.deleteMany({ where: { id: { in: [workerUser.id, adminUser.id] } } }).catch(() => {});
     server.close();
+    await prisma.$disconnect();
   }
 
   console.log(`\n📋 Test Results: ${passed} passed, ${failed} failed.\n`);

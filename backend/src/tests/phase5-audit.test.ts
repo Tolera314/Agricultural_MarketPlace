@@ -86,7 +86,8 @@ test('Payment, logistics, dispatch & admin state transitions enforce atomic conc
   const superadminSrc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'superadmin.service.ts'), 'utf8');
   const farmerCtrl = fs.readFileSync(path.join(BACKEND_SRC, 'controllers', 'farmer.controller.ts'), 'utf8');
 
-  assert.match(authMwSrc, /NODE_ENV === 'production'[\s\S]*ACCOUNT_NOT_FOUND/);
+  assert.match(authMwSrc, /if\s*\(\s*!dbUser\s*\)\s*\{[\s\S]*ACCOUNT_NOT_FOUND/);
+  assert.doesNotMatch(authMwSrc, /!dbUser\s*&&\s*process\.env\.NODE_ENV === 'production'/);
   assert.match(paymentSrc, /ConflictError/);
   assert.match(paymentSrc, /tx\.payment\.updateMany/);
   assert.match(logisticsRoutes, /'\/shipments\/deliver'[\s\S]*?requireRole\('BUYER'\)/);

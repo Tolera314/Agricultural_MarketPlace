@@ -15,6 +15,8 @@ import { calculateTransportQuotation, verifyQuotationToken } from './logistics/p
 import { inventoryService } from './logistics/inventory.service.js';
 import { getActiveLogisticsPolicy, resolveCityByCoordinatesOrName } from './logistics/policy.service.js';
 import { calculateOrderPricingBreakdown, getPlatformSettings } from './governance.service.js';
+import { allocateChildOrderShares } from './financial-ledger.service.js';
+import { syncParentOrderStatus } from './order-hierarchy.service.js';
 import { NotificationService } from './notification.service.js';
 import { geospatialService } from './geospatial.service.js';
 import { haversineMeters, locationService } from './location.service.js';
@@ -1011,7 +1013,18 @@ export async function createBuyerOrder(
   if (data.idempotencyKey) {
     const existing = await prisma.order.findUnique({
       where: { idempotencyKey: data.idempotencyKey },
-      include: { items: true, deliveryJob: true, quotationSnapshot: true, adminApproval: true },
+      include: {
+        items: true,
+        deliveryJob: true,
+        quotationSnapshot: true,
+        adminApproval: true,
+        childOrders: {
+          include: {
+            items: true,
+            deliveryJob: true,
+          },
+        },
+      },
     });
     if (existing) {
       if (existing.buyerId !== ctx.userId) {
@@ -1132,6 +1145,38 @@ export async function createBuyerOrder(
 
   const policy = await getActiveLogisticsPolicy();
 
+  // Group verified cart items by distinct farmer to determine standalone vs multi-farmer parent-child checkout
+  const itemsByFarmerMap = new Map<string, { farmerId: string; subtotal: number; items: typeof calc.items }>();
+  for (const item of calc.items) {
+    const existing = itemsByFarmerMap.get(item.farmerId);
+    if (existing) {
+      existing.subtotal = Number((existing.subtotal + Number(item.subtotal)).toFixed(2));
+      existing.items.push(item);
+    } else {
+      itemsByFarmerMap.set(item.farmerId, {
+        farmerId: item.farmerId,
+        subtotal: Number(item.subtotal),
+        items: [item],
+      });
+    }
+  }
+  const farmerGroups = Array.from(itemsByFarmerMap.values());
+  const isMultiFarmerCheckout = farmerGroups.length > 1;
+  const singleFarmerId = farmerGroups.length === 1 ? farmerGroups[0]!.farmerId : null;
+  const childShares = isMultiFarmerCheckout
+    ? allocateChildOrderShares({
+        totalProductSubtotal: calc.productSubtotal,
+        deliveryFee: calc.deliveryFee,
+        transportFee: calc.transportFee || 0,
+        loadingFee: calc.loadingFee || 0,
+        platformCommission: calc.platformCommission,
+        logisticsCommission: calc.logisticsCommission || 0,
+        taxAmount: calc.taxAmount,
+        discountAmount: calc.discountAmount || 0,
+        farmerSubtotals: farmerGroups.map((g) => ({ farmerId: g.farmerId, subtotal: g.subtotal })),
+      })
+    : [];
+
   // Attempt transactional PostgreSQL persistence
   const createdOrderId = await prisma.$transaction(async (tx) => {
     const isCod = canonicalPaymentMethod === 'CASH_ON_DELIVERY';
@@ -1161,160 +1206,341 @@ export async function createBuyerOrder(
       }
     }
 
-      const deliveryOtp = crypto.randomInt(100000, 999999).toString();
-      const deliveryOtpExpiresAt = new Date(
-        Date.now() + (isIntercity ? 7 * 24 : 24) * 60 * 60 * 1000
-      );
+    const otpValidityMs = (isIntercity ? 7 * 24 : 24) * 60 * 60 * 1000;
+    const parentDeliveryOtp = isMultiFarmerCheckout
+      ? null
+      : crypto.randomInt(100000, 999999).toString();
+    const deliveryOtpExpiresAt = new Date(Date.now() + otpValidityMs);
 
-      // 2. Create Order + Immutable Snapshots
-      const newDbOrder = await tx.order.create({
-        data: {
-          buyerId: ctx.userId,
-          tradeType: isIntercity ? 'INTERCITY' : 'LOCAL',
-          fulfillmentType: isIntercity ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
-          status: initialOrderStatus as any,
-          intercityRouteId: calc.intercityRouteId || null,
-          deliveryAddress: data.deliveryAddress,
-          deliveryLatitude: data.deliveryLatitude,
-          deliveryLongitude: data.deliveryLongitude,
-          productSubtotal: calc.productSubtotal,
-          deliveryFee: calc.deliveryFee,
-          transportFee: calc.transportFee || 0,
-          loadingFee: calc.loadingFee || 0,
-          logisticsCommission: calc.logisticsCommission || 0,
-          platformCommission: calc.platformCommission,
-          taxAmount: calc.taxAmount,
-          discountAmount: calc.discountAmount || 0,
-          totalAmount: calc.totalAmount,
-          paymentMethod: canonicalPaymentMethod as any,
-          paymentStatus: initialPaymentStatus as any,
-          idempotencyKey: data.idempotencyKey || null,
-          buyerNotes: data.buyerNotes || null,
-          confirmedAt: initialConfirmedAt,
-          reservationExpiresAt,
-          deliveryOtp,
-          deliveryOtpExpiresAt,
-          deliveryOtpAttempts: 0,
-          items: {
-            create: calc.items.map((i) => ({
-              listingId: i.listingId,
-              listingSnapshot: i,
-              quantity: i.quantity,
-              agreedUnitPrice: i.pricePerUnit,
-              subtotal: i.subtotal,
-            })),
+    // 2. Create Standalone Order OR Multi-Farmer Parent Coordinator + Per-Farmer Child Orders
+    const newDbOrder = await tx.order.create({
+      data: {
+        buyerId: ctx.userId,
+        farmerId: singleFarmerId,
+        isParentOrder: isMultiFarmerCheckout,
+        tradeType: isIntercity ? 'INTERCITY' : 'LOCAL',
+        fulfillmentType: isIntercity ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
+        status: initialOrderStatus as any,
+        intercityRouteId: calc.intercityRouteId || null,
+        deliveryAddress: data.deliveryAddress,
+        deliveryLatitude: data.deliveryLatitude,
+        deliveryLongitude: data.deliveryLongitude,
+        productSubtotal: calc.productSubtotal,
+        deliveryFee: calc.deliveryFee,
+        transportFee: calc.transportFee || 0,
+        loadingFee: calc.loadingFee || 0,
+        logisticsCommission: calc.logisticsCommission || 0,
+        platformCommission: calc.platformCommission,
+        taxAmount: calc.taxAmount,
+        discountAmount: calc.discountAmount || 0,
+        totalAmount: calc.totalAmount,
+        paymentMethod: canonicalPaymentMethod as any,
+        paymentStatus: initialPaymentStatus as any,
+        idempotencyKey: data.idempotencyKey || null,
+        buyerNotes: data.buyerNotes || null,
+        confirmedAt: initialConfirmedAt,
+        reservationExpiresAt,
+        deliveryOtp: parentDeliveryOtp,
+        deliveryOtpExpiresAt: parentDeliveryOtp ? deliveryOtpExpiresAt : null,
+        deliveryOtpAttempts: 0,
+        ...(!isMultiFarmerCheckout
+          ? {
+              items: {
+                create: calc.items.map((i) => ({
+                  listingId: i.listingId,
+                  listingSnapshot: i,
+                  quantity: i.quantity,
+                  agreedUnitPrice: i.pricePerUnit,
+                  subtotal: i.subtotal,
+                })),
+              },
+            }
+          : {}),
+        payment: {
+          create: {
+            amount: calc.totalAmount,
+            status: initialPaymentStatus as any,
+            paymentMethod: canonicalPaymentMethod as any,
+            idempotencyKey: data.idempotencyKey || null,
+            paidAt: initialPaidAt,
           },
-          payment: {
-            create: {
-              amount: calc.totalAmount,
-              status: initialPaymentStatus as any,
-              paymentMethod: canonicalPaymentMethod as any,
-              idempotencyKey: data.idempotencyKey || null,
-              paidAt: initialPaidAt,
-            },
-          },
-          ...(needsApproval
-            ? {
-                adminApproval: {
-                  create: {
-                    status: 'PENDING',
-                  },
+        },
+        ...(needsApproval
+          ? {
+              adminApproval: {
+                create: {
+                  status: 'PENDING',
                 },
-              }
-            : {}),
-          ...(calc.transportBreakdown
-            ? {
-                quotationSnapshot: {
-                  create: {
-                    rateVersionId: calc.transportBreakdown.rateVersionId || null,
-                    originCity: calc.transportBreakdown.originCity,
-                    destinationCity: calc.transportBreakdown.destinationCity,
-                    originLat: calc.transportBreakdown.originLat ?? null,
-                    originLng: calc.transportBreakdown.originLng ?? null,
-                    destinationLat: calc.transportBreakdown.destinationLat ?? null,
-                    destinationLng: calc.transportBreakdown.destinationLng ?? null,
-                    distanceKm: calc.transportBreakdown.distanceKm,
-                    cargoWeightKg: calc.transportBreakdown.cargoWeightKg || 0,
-                    cargoVolumeM3: calc.transportBreakdown.cargoVolumeM3 || 0,
-                    handlingRequirement: (calc.transportBreakdown.handlingRequirement || 'STANDARD_DRY') as any,
-                    vehicleCategory: calc.transportBreakdown.vehicleCategory,
-                    productSubtotal: calc.productSubtotal,
-                    baseFee: calc.transportBreakdown.basePickupFee,
-                    distanceCharge: calc.transportBreakdown.distanceCharge,
-                    weightCharge: calc.transportBreakdown.weightCharge,
-                    volumeCharge: calc.transportBreakdown.volumeCharge,
-                    multiStopSurcharge: calc.transportBreakdown.multiStopSurcharge,
-                    handlingSurcharge: calc.transportBreakdown.handlingSurcharge,
-                    commissionAmount: calc.transportBreakdown.platformLogisticsCommission || 0,
-                    totalTransportCost: calc.transportBreakdown.totalPayableTransportCost,
-                    finalPayableAmount: calc.totalAmount,
-                    breakdown: calc.transportBreakdown as any,
-                    pricingPolicyVersion: calc.transportBreakdown.pricingPolicyVersion,
-                    expiresAt: new Date(calc.transportBreakdown.expiresAt),
-                  },
+              },
+            }
+          : {}),
+        ...(calc.transportBreakdown
+          ? {
+              quotationSnapshot: {
+                create: {
+                  rateVersionId: calc.transportBreakdown.rateVersionId || null,
+                  originCity: calc.transportBreakdown.originCity,
+                  destinationCity: calc.transportBreakdown.destinationCity,
+                  originLat: calc.transportBreakdown.originLat ?? null,
+                  originLng: calc.transportBreakdown.originLng ?? null,
+                  destinationLat: calc.transportBreakdown.destinationLat ?? null,
+                  destinationLng: calc.transportBreakdown.destinationLng ?? null,
+                  distanceKm: calc.transportBreakdown.distanceKm,
+                  cargoWeightKg: calc.transportBreakdown.cargoWeightKg || 0,
+                  cargoVolumeM3: calc.transportBreakdown.cargoVolumeM3 || 0,
+                  handlingRequirement: (calc.transportBreakdown.handlingRequirement || 'STANDARD_DRY') as any,
+                  vehicleCategory: calc.transportBreakdown.vehicleCategory,
+                  productSubtotal: calc.productSubtotal,
+                  baseFee: calc.transportBreakdown.basePickupFee,
+                  distanceCharge: calc.transportBreakdown.distanceCharge,
+                  weightCharge: calc.transportBreakdown.weightCharge,
+                  volumeCharge: calc.transportBreakdown.volumeCharge,
+                  multiStopSurcharge: calc.transportBreakdown.multiStopSurcharge,
+                  handlingSurcharge: calc.transportBreakdown.handlingSurcharge,
+                  commissionAmount: calc.transportBreakdown.platformLogisticsCommission || 0,
+                  totalTransportCost: calc.transportBreakdown.totalPayableTransportCost,
+                  finalPayableAmount: calc.totalAmount,
+                  breakdown: calc.transportBreakdown as any,
+                  pricingPolicyVersion: calc.transportBreakdown.pricingPolicyVersion,
+                  expiresAt: new Date(calc.transportBreakdown.expiresAt),
                 },
-              }
-            : {}),
-        },
-        select: {
-          id: true,
-        },
-      });
-
-      await tx.buyerCartItem.deleteMany({
-        where: {
-          buyerId: ctx.userId,
-          listingId: { in: calc.items.map((i) => i.listingId) },
-        },
-      });
-
-      return newDbOrder.id;
-    }, { maxWait: 15000, timeout: 45000 });
-
-    const createdOrder = await prisma.order.findUniqueOrThrow({
-      where: { id: createdOrderId },
-      include: {
-        items: true,
-        payment: true,
-        quotationSnapshot: true,
-        adminApproval: true,
+              },
+            }
+          : {}),
+      },
+      select: {
+        id: true,
       },
     });
 
-    // 3. Trigger Shipment or Local Courier Dispatch if immediately CONFIRMED
-    if (createdOrder.status === 'CONFIRMED') {
-      if (createdOrder.tradeType === 'INTERCITY' || createdOrder.fulfillmentType === 'INTERCITY_BULK') {
+    if (isMultiFarmerCheckout) {
+      for (const share of childShares) {
+        const group = itemsByFarmerMap.get(share.farmerId)!;
+        const childOtp = crypto.randomInt(100000, 999999).toString();
+        await tx.order.create({
+          data: {
+            buyerId: ctx.userId,
+            parentOrderId: newDbOrder.id,
+            farmerId: share.farmerId,
+            isParentOrder: false,
+            tradeType: isIntercity ? 'INTERCITY' : 'LOCAL',
+            fulfillmentType: isIntercity ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
+            status: initialOrderStatus as any,
+            intercityRouteId: calc.intercityRouteId || null,
+            deliveryAddress: data.deliveryAddress,
+            deliveryLatitude: data.deliveryLatitude,
+            deliveryLongitude: data.deliveryLongitude,
+            productSubtotal: share.productSubtotal,
+            deliveryFee: share.deliveryFee,
+            transportFee: share.transportFee,
+            loadingFee: share.loadingFee,
+            logisticsCommission: share.logisticsCommission,
+            platformCommission: share.platformCommission,
+            taxAmount: share.taxAmount,
+            discountAmount: share.discountAmount,
+            totalAmount: share.totalAmount,
+            paymentMethod: canonicalPaymentMethod as any,
+            paymentStatus: initialPaymentStatus as any,
+            buyerNotes: data.buyerNotes || null,
+            confirmedAt: initialConfirmedAt,
+            reservationExpiresAt,
+            deliveryOtp: childOtp,
+            deliveryOtpExpiresAt,
+            deliveryOtpAttempts: 0,
+            items: {
+              create: group.items.map((i) => ({
+                listingId: i.listingId,
+                listingSnapshot: i,
+                quantity: i.quantity,
+                agreedUnitPrice: i.pricePerUnit,
+                subtotal: i.subtotal,
+              })),
+            },
+          },
+          select: { id: true },
+        });
+      }
+    }
+
+    await tx.buyerCartItem.deleteMany({
+      where: {
+        buyerId: ctx.userId,
+        listingId: { in: calc.items.map((i) => i.listingId) },
+      },
+    });
+
+    return newDbOrder.id;
+  }, { maxWait: 15000, timeout: 45000 });
+
+  const createdOrder = await prisma.order.findUniqueOrThrow({
+    where: { id: createdOrderId },
+    include: {
+      items: true,
+      payment: true,
+      quotationSnapshot: true,
+      adminApproval: true,
+      childOrders: {
+        orderBy: { createdAt: 'asc' },
+        include: {
+          items: true,
+          farmer: {
+            select: {
+              id: true,
+              fullName: true,
+              farmerProfile: { select: { farmName: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  // 3. Trigger Shipment or Local Courier Dispatch independently per fulfillment order if immediately CONFIRMED
+  if (createdOrder.status === 'CONFIRMED') {
+    const fulfillmentOrders =
+      createdOrder.isParentOrder && createdOrder.childOrders.length > 0
+        ? createdOrder.childOrders
+        : [createdOrder];
+
+    for (const targetOrder of fulfillmentOrders) {
+      if (targetOrder.tradeType === 'INTERCITY' || targetOrder.fulfillmentType === 'INTERCITY_BULK') {
         try {
-          await shipmentService.createShipmentFromOrder(createdOrder.id);
+          await shipmentService.createShipmentFromOrder(targetOrder.id);
         } catch (err: any) {
           console.warn('[Intercity shipment creation non-blocking error]:', err?.message);
         }
       } else {
-        dispatchOrder(createdOrder.id).catch((err) => {
+        dispatchOrder(targetOrder.id).catch((err) => {
           console.warn('[Dispatch broadcast non-blocking error]:', err?.message);
         });
       }
     }
-    if (createdOrder.status === 'PENDING_APPROVAL') {
-      NotificationService.notifyUserLogisticsEvent({
-        userId: ctx.userId,
-        title: 'Inter-City Order Submitted for Admin Review',
-        message: `Your inter-city order #${createdOrder.id.slice(-6).toUpperCase()} has been submitted for route/volume verification. Inventory is temporarily reserved.`,
-        type: 'ORDER_PENDING_APPROVAL',
-        metadata: { orderId: createdOrder.id },
-      });
-    }
+  }
+  if (createdOrder.status === 'PENDING_APPROVAL') {
+    NotificationService.notifyUserLogisticsEvent({
+      userId: ctx.userId,
+      title: 'Inter-City Order Submitted for Admin Review',
+      message: `Your inter-city order #${createdOrder.id.slice(-6).toUpperCase()} has been submitted for route/volume verification. Inventory is temporarily reserved.`,
+      type: 'ORDER_PENDING_APPROVAL',
+      metadata: { orderId: createdOrder.id },
+    });
+  }
 
   return { order: createdOrder, duplicatePrevented: false };
 }
 
-/** 5b. Get Buyer Orders (PostgreSQL only) */
+function formatBuyerDeliveryJob(deliveryJob: any) {
+  if (!deliveryJob) return null;
+  return {
+    id: deliveryJob.id,
+    status: deliveryJob.status,
+    workerId: deliveryJob.assignedWorker || null,
+    assignedWorkerName: deliveryJob.worker?.fullName || null,
+    workerPhone: deliveryJob.worker?.phone || null,
+    vehicleType: deliveryJob.worker?.deliveryProfile?.vehicleType || null,
+    pickupAddress: deliveryJob.pickupAddress,
+    dropoffAddress: deliveryJob.dropoffAddress,
+    estimatedDeliveryTime:
+      deliveryJob.status === 'DELIVERED'
+        ? 'Delivered'
+        : deliveryJob.worker?.fullName
+        ? `Assigned to ${deliveryJob.worker.fullName}`
+        : 'Broadcasting to nearby verified couriers',
+  };
+}
+
+function formatBuyerOrderItem(it: any, extras?: { childOrderId?: string; childOrderStatus?: string }) {
+  return {
+    id: it.id,
+    listingId: it.listingId,
+    productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
+    unit: (it.listingSnapshot as any)?.unit || 'kg',
+    agreedUnitPrice: Number(it.agreedUnitPrice),
+    quantity: it.quantity,
+    subtotal: Number(it.subtotal),
+    imageUrl: (it.listingSnapshot as any)?.imageUrl || null,
+    farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
+    ...(extras?.childOrderId ? { childOrderId: extras.childOrderId } : {}),
+    ...(extras?.childOrderStatus ? { childOrderStatus: extras.childOrderStatus } : {}),
+  };
+}
+
+function formatBuyerOrderRecord(o: any) {
+  const formattedChildren = Array.isArray(o.childOrders)
+    ? o.childOrders.map((c: any) => ({
+        id: c.id,
+        parentOrderId: c.parentOrderId,
+        farmerId: c.farmerId || null,
+        farmerName:
+          c.farmer?.farmerProfile?.farmName ||
+          c.farmer?.fullName ||
+          (c.items?.[0]?.listingSnapshot as any)?.farmerName ||
+          'Local Farmer',
+        orderNumber: `#AGRI-${c.id.slice(-6).toUpperCase()}`,
+        status: c.status,
+        paymentStatus: c.paymentStatus,
+        productSubtotal: Number(c.productSubtotal),
+        deliveryFee: Number(c.deliveryFee),
+        platformCommission: Number(c.platformCommission),
+        taxAmount: Number(c.taxAmount),
+        discountAmount: Number(c.discountAmount),
+        totalAmount: Number(c.totalAmount),
+        deliveryOtp: c.deliveryOtp,
+        deliveryOtpExpiresAt: c.deliveryOtpExpiresAt,
+        createdAt: c.createdAt,
+        updatedAt: c.updatedAt,
+        items: (c.items || []).map((it: any) =>
+          formatBuyerOrderItem(it, { childOrderId: c.id, childOrderStatus: c.status })
+        ),
+        deliveryJob: formatBuyerDeliveryJob(c.deliveryJob),
+      }))
+    : [];
+
+  const flattenedItems =
+    o.isParentOrder && formattedChildren.length > 0
+      ? formattedChildren.flatMap((c: any) => c.items)
+      : (o.items || []).map((it: any) => formatBuyerOrderItem(it));
+
+  return {
+    id: o.id,
+    buyerId: o.buyerId,
+    parentOrderId: o.parentOrderId || null,
+    isParentOrder: Boolean(o.isParentOrder),
+    farmerId: o.farmerId || null,
+    orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
+    status: o.status,
+    deliveryAddress: o.deliveryAddress,
+    deliveryLatitude: o.deliveryLatitude,
+    deliveryLongitude: o.deliveryLongitude,
+    productSubtotal: Number(o.productSubtotal),
+    deliveryFee: Number(o.deliveryFee),
+    platformCommission: Number(o.platformCommission),
+    taxAmount: Number(o.taxAmount),
+    discountAmount: Number(o.discountAmount),
+    totalAmount: Number(o.totalAmount),
+    paymentMethod: o.paymentMethod,
+    paymentStatus: o.paymentStatus,
+    fulfillmentType: o.fulfillmentType,
+    transportFee: Number(o.transportFee || 0),
+    loadingFee: Number(o.loadingFee || 0),
+    deliveryOtp: o.deliveryOtp,
+    deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+    items: flattenedItems,
+    childOrders: formattedChildren,
+    deliveryJob: formatBuyerDeliveryJob(o.deliveryJob),
+  };
+}
+
+/** 5b. Get Buyer Orders (PostgreSQL only, returns top-level orders with nested per-farmer childOrders) */
 export async function getBuyerOrders(
   ctx: BuyerContext,
   options: { status?: string | undefined; page?: number; limit?: number } = {}
 ) {
   const where: any = {
     buyerId: ctx.userId,
+    parentOrderId: null,
   };
   if (options.status && options.status !== 'ALL') {
     where.status = options.status.toUpperCase();
@@ -1341,68 +1567,40 @@ export async function getBuyerOrders(
           },
         },
       },
+      childOrders: {
+        orderBy: { createdAt: 'asc' },
+        include: {
+          items: true,
+          farmer: {
+            select: {
+              id: true,
+              fullName: true,
+              farmerProfile: { select: { farmName: true } },
+            },
+          },
+          deliveryJob: {
+            include: {
+              worker: {
+                select: {
+                  fullName: true,
+                  phone: true,
+                  deliveryProfile: { select: { vehicleType: true } },
+                },
+              },
+            },
+          },
+        },
+      },
     },
     orderBy: { createdAt: 'desc' },
     take: limit || 50,
     skip: limit ? (page - 1) * limit : 0,
   });
 
-  return orders.map((o) => ({
-    id: o.id,
-    buyerId: o.buyerId,
-    orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
-    status: o.status,
-    deliveryAddress: o.deliveryAddress,
-    deliveryLatitude: o.deliveryLatitude,
-    deliveryLongitude: o.deliveryLongitude,
-    productSubtotal: Number(o.productSubtotal),
-    deliveryFee: Number(o.deliveryFee),
-    platformCommission: Number(o.platformCommission),
-    taxAmount: Number(o.taxAmount),
-    discountAmount: Number(o.discountAmount),
-    totalAmount: Number(o.totalAmount),
-    paymentMethod: o.paymentMethod,
-    paymentStatus: o.paymentStatus,
-    fulfillmentType: o.fulfillmentType,
-    transportFee: Number(o.transportFee || 0),
-    loadingFee: Number(o.loadingFee || 0),
-    deliveryOtp: o.deliveryOtp,
-    deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
-    createdAt: o.createdAt,
-    updatedAt: o.updatedAt,
-    items: o.items.map((it: any) => ({
-      id: it.id,
-      listingId: it.listingId,
-      productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
-      unit: (it.listingSnapshot as any)?.unit || 'kg',
-      agreedUnitPrice: Number(it.agreedUnitPrice),
-      quantity: it.quantity,
-      subtotal: Number(it.subtotal),
-      imageUrl: (it.listingSnapshot as any)?.imageUrl || null,
-      farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
-    })),
-    deliveryJob: o.deliveryJob
-      ? {
-          id: o.deliveryJob.id,
-          status: o.deliveryJob.status,
-          workerId: o.deliveryJob.assignedWorker || null,
-          assignedWorkerName: o.deliveryJob.worker?.fullName || null,
-          workerPhone: o.deliveryJob.worker?.phone || null,
-          vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
-          pickupAddress: o.deliveryJob.pickupAddress,
-          dropoffAddress: o.deliveryJob.dropoffAddress,
-          estimatedDeliveryTime:
-            o.deliveryJob.status === 'DELIVERED'
-              ? 'Delivered'
-              : o.deliveryJob.worker?.fullName
-              ? `Assigned to ${o.deliveryJob.worker.fullName}`
-              : 'Broadcasting to nearby verified couriers',
-        }
-      : null,
-  }));
+  return orders.map(formatBuyerOrderRecord);
 }
 
-/** 5c. Get Buyer Single Order Details (PostgreSQL only) */
+/** 5c. Get Buyer Single Order Details (supports standalone, parent, or child order ID) */
 export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
   const o = await prisma.order.findFirst({
     where: {
@@ -1422,67 +1620,39 @@ export async function getBuyerOrderDetails(orderId: string, ctx: BuyerContext) {
           },
         },
       },
+      childOrders: {
+        orderBy: { createdAt: 'asc' },
+        include: {
+          items: true,
+          farmer: {
+            select: {
+              id: true,
+              fullName: true,
+              farmerProfile: { select: { farmName: true } },
+            },
+          },
+          deliveryJob: {
+            include: {
+              worker: {
+                select: {
+                  fullName: true,
+                  phone: true,
+                  deliveryProfile: { select: { vehicleType: true } },
+                },
+              },
+            },
+          },
+        },
+      },
     },
   });
 
   if (!o) return null;
 
-  return {
-    id: o.id,
-    buyerId: o.buyerId,
-    orderNumber: `#AGRI-${o.id.slice(-6).toUpperCase()}`,
-    status: o.status,
-    deliveryAddress: o.deliveryAddress,
-    deliveryLatitude: o.deliveryLatitude,
-    deliveryLongitude: o.deliveryLongitude,
-    productSubtotal: Number(o.productSubtotal),
-    deliveryFee: Number(o.deliveryFee),
-    platformCommission: Number(o.platformCommission),
-    taxAmount: Number(o.taxAmount),
-    discountAmount: Number(o.discountAmount),
-    totalAmount: Number(o.totalAmount),
-    paymentMethod: o.paymentMethod,
-    paymentStatus: o.paymentStatus,
-    fulfillmentType: o.fulfillmentType,
-    transportFee: Number(o.transportFee || 0),
-    loadingFee: Number(o.loadingFee || 0),
-    deliveryOtp: o.deliveryOtp,
-    deliveryOtpExpiresAt: o.deliveryOtpExpiresAt,
-    createdAt: o.createdAt,
-    updatedAt: o.updatedAt,
-    items: o.items.map((it: any) => ({
-      id: it.id,
-      listingId: it.listingId,
-      productName: (it.listingSnapshot as any)?.name || 'Farm Produce',
-      unit: (it.listingSnapshot as any)?.unit || 'kg',
-      agreedUnitPrice: Number(it.agreedUnitPrice),
-      quantity: it.quantity,
-      subtotal: Number(it.subtotal),
-      imageUrl: (it.listingSnapshot as any)?.imageUrl || null,
-      farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
-    })),
-    deliveryJob: o.deliveryJob
-      ? {
-          id: o.deliveryJob.id,
-          status: o.deliveryJob.status,
-          workerId: o.deliveryJob.assignedWorker || null,
-          assignedWorkerName: o.deliveryJob.worker?.fullName || null,
-          workerPhone: o.deliveryJob.worker?.phone || null,
-          vehicleType: o.deliveryJob.worker?.deliveryProfile?.vehicleType || null,
-          pickupAddress: o.deliveryJob.pickupAddress,
-          dropoffAddress: o.deliveryJob.dropoffAddress,
-          estimatedDeliveryTime:
-            o.deliveryJob.status === 'DELIVERED'
-              ? 'Delivered'
-              : o.deliveryJob.worker?.fullName
-              ? `Assigned to ${o.deliveryJob.worker.fullName}`
-              : 'Broadcasting to nearby verified couriers',
-        }
-      : null,
-  };
+  return formatBuyerOrderRecord(o);
 }
 
-/** 6. Cancel Order (Permitted only before transit; releases reserved or committed stock accurately) */
+/** 6. Cancel Order (supports standalone, individual child order, or multi-farmer parent order) */
 export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reason?: string) {
   const order = await prisma.order.findFirst({
     where: {
@@ -1492,6 +1662,12 @@ export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reaso
     include: {
       items: true,
       shipmentOrders: { include: { shipment: true } },
+      childOrders: {
+        include: {
+          items: true,
+          shipmentOrders: { include: { shipment: true } },
+        },
+      },
     },
   });
 
@@ -1499,83 +1675,138 @@ export async function cancelBuyerOrder(ctx: BuyerContext, orderId: string, reaso
     throw new NotFoundError('order', 'ORDER_NOT_FOUND');
   }
 
-  if (['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'].includes(order.status)) {
+  const targetOrdersToCancel =
+    order.isParentOrder && order.childOrders.length > 0
+      ? order.childOrders.filter((c) => !['CANCELLED', 'REFUNDED'].includes(c.status))
+      : [order];
+
+  if (targetOrdersToCancel.length === 0) {
     throw new BusinessRuleError(
-      `Cannot cancel order in "${order.status}" status. Once transit has begun, please raise a support ticket or dispute.`,
+      `Order is already in "${order.status}" status.`,
       'ORDER_CANCELLATION_FORBIDDEN',
       undefined,
       400
     );
   }
 
-  const activeShipment = order.shipmentOrders.find((so) =>
-    ['PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'].includes(so.shipment.status)
-  );
-  if (activeShipment) {
-    throw new BusinessRuleError(
-      `Cannot cancel order while shipment #${activeShipment.shipment.trackingNumber} is in status ${activeShipment.shipment.status}.`,
-      'ORDER_CANCELLATION_FORBIDDEN',
-      undefined,
-      400
-    );
-  }
-
-  const wasReservedOnly = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PENDING_PAYMENT'].includes(order.status);
-
-  await prisma.$transaction(async (tx) => {
-    const claimed = await tx.order.updateMany({
-      where: {
-        id: order.id,
-        status: {
-          notIn: ['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'],
-        },
-      },
-      data: {
-        status: 'CANCELLED',
-        cancelledAt: new Date(),
-        cancellationReason: reason || 'Cancelled by buyer',
-      },
-    });
-    if (claimed.count === 0) {
-      throw new ConflictError(
-        'Order has already been cancelled or moved into fulfillment concurrently.',
-        'ORDER_CANCELLATION_CONFLICT'
+  for (const target of targetOrdersToCancel) {
+    if (['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'].includes(target.status)) {
+      throw new BusinessRuleError(
+        `Cannot cancel order #${target.id.slice(-6).toUpperCase()} in "${target.status}" status. Once transit has begun, please raise a support ticket or dispute.`,
+        'ORDER_CANCELLATION_FORBIDDEN',
+        undefined,
+        400
       );
     }
 
-    for (const item of order.items) {
-      if (wasReservedOnly) {
-        await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
-      } else {
-        await tx.productListing.update({
-          where: { id: item.listingId },
-          data: {
-            stockQuantity: { increment: item.quantity },
-            status: 'ACTIVE',
+    const activeShipment = target.shipmentOrders.find((so) =>
+      ['PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'].includes(so.shipment.status)
+    );
+    if (activeShipment) {
+      throw new BusinessRuleError(
+        `Cannot cancel order while shipment #${activeShipment.shipment.trackingNumber} is in status ${activeShipment.shipment.status}.`,
+        'ORDER_CANCELLATION_FORBIDDEN',
+        undefined,
+        400
+      );
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const cancelTarget = async (target: typeof order | (typeof order.childOrders)[number]) => {
+      const wasReservedOnly = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'PENDING_PAYMENT'].includes(target.status);
+      const claimed = await tx.order.updateMany({
+        where: {
+          id: target.id,
+          status: {
+            notIn: ['IN_TRANSIT', 'DELIVERED', 'PARTIALLY_DELIVERED', 'DISPUTED', 'CANCELLED', 'REFUNDED'],
           },
-        });
+        },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancellationReason: reason || 'Cancelled by buyer',
+        },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictError(
+          'Order has already been cancelled or moved into fulfillment concurrently.',
+          'ORDER_CANCELLATION_CONFLICT'
+        );
       }
+
+      for (const item of target.items) {
+        if (wasReservedOnly) {
+          await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
+        } else {
+          await tx.productListing.update({
+            where: { id: item.listingId },
+            data: {
+              stockQuantity: { increment: item.quantity },
+              status: 'ACTIVE',
+            },
+          });
+        }
+      }
+
+      const localJob = await tx.deliveryJob.findUnique({ where: { orderId: target.id } });
+      if (localJob && !['DELIVERED', 'CANCELLED', 'FAILED'].includes(localJob.status)) {
+        await tx.deliveryJob.update({
+          where: { id: localJob.id },
+          data: { status: 'CANCELLED', failedAt: new Date() },
+        });
+        await tx.deliveryOffer.updateMany({
+          where: { jobId: localJob.id, status: 'PENDING' },
+          data: { status: 'WITHDRAWN' },
+        });
+        if (localJob.assignedWorker) {
+          await tx.deliveryWorkerProfile.updateMany({
+            where: { userId: localJob.assignedWorker, activeJobCount: { gt: 0 } },
+            data: { activeJobCount: { decrement: 1 } },
+          });
+        }
+      }
+
+      for (const so of target.shipmentOrders) {
+        if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
+          await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
+          await tx.shipment.update({
+            where: { id: so.shipmentId },
+            data: { status: 'CANCELLED', assignedWorkerId: null },
+          });
+        }
+      }
+
+      await tx.transportSettlement.updateMany({
+        where: { orderId: target.id },
+        data: { status: 'CANCELLED', notes: reason || 'Cancelled by buyer' },
+      });
+    };
+
+    if (order.isParentOrder && order.childOrders.length > 0) {
+      for (const child of targetOrdersToCancel) {
+        await cancelTarget(child);
+      }
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: new Date(),
+          cancellationReason: reason || 'Cancelled by buyer',
+        },
+      });
+    } else {
+      await cancelTarget(order);
     }
 
     await tx.adminApproval.updateMany({
-      where: { orderId: order.id, status: 'PENDING' },
+      where: { orderId: order.parentOrderId || order.id, status: 'PENDING' },
       data: { status: 'CANCELLED', decisionNotes: reason || 'Order cancelled by buyer' },
     });
 
-    for (const so of order.shipmentOrders) {
-      if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
-        await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
-        await tx.shipment.update({
-          where: { id: so.shipmentId },
-          data: { status: 'CANCELLED', assignedWorkerId: null },
-        });
-      }
+    if (order.parentOrderId) {
+      await syncParentOrderStatus(tx, order.parentOrderId);
     }
-
-    await tx.transportSettlement.updateMany({
-      where: { orderId: order.id },
-      data: { status: 'CANCELLED', notes: reason || 'Cancelled by buyer' },
-    });
   }, { maxWait: 15000, timeout: 30000 });
 
   return {

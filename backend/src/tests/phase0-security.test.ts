@@ -289,7 +289,9 @@ test('DEVOPS-001/002/008: Predeploy migrations exist, Render binds PORT safely, 
   const predeployPath = path.resolve('scripts/predeploy-db.mjs');
   const predeploySrc = fs.readFileSync(predeployPath, 'utf8');
   assert.match(predeploySrc, /20261224_add_phase0_security_columns/);
-  assert.match(predeploySrc, /runPrisma\(\['db', 'push', '--skip-generate'\]\)/);
+  assert.match(predeploySrc, /runPrisma\(\['db', 'push'\]\)/);
+  assert.doesNotMatch(predeploySrc, /runPrisma\([^)]*--accept-data-loss/);
+  assert.doesNotMatch(predeploySrc, /--skip-generate/);
 
   const ciYmlSrc = fs.readFileSync(path.resolve('../.github/workflows/ci.yml'), 'utf8');
   assert.doesNotMatch(ciYmlSrc, /--accept-data-loss/);

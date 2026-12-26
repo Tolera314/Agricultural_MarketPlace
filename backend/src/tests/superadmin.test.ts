@@ -26,6 +26,9 @@ async function runSuperadminTests() {
     }
   }
 
+  let tempAdminId: string | null = null;
+  let tempBuyerId: string | null = null;
+
   try {
     // 1. Fetch SuperAdmin user
     const superadminUser = await prisma.user.findUnique({
@@ -34,21 +37,46 @@ async function runSuperadminTests() {
     assert(!!superadminUser, 'SuperAdmin user exists in database');
     assert(superadminUser?.role === 'SUPERADMIN', 'SuperAdmin has role=SUPERADMIN');
 
+    const suffix = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const ordinaryAdmin = await prisma.user.create({
+      data: {
+        fullName: 'Superadmin Test Ordinary Admin',
+        phone: `+251992${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `superadmin.test.admin.${suffix}@agrimarket.local`,
+        role: 'ADMIN',
+        isActive: true,
+        isVerified: true,
+      },
+    });
+    tempAdminId = ordinaryAdmin.id;
+
+    const ordinaryBuyer = await prisma.user.create({
+      data: {
+        fullName: 'Superadmin Test Buyer',
+        phone: `+251993${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `superadmin.test.buyer.${suffix}@agrimarket.local`,
+        role: 'BUYER',
+        isActive: true,
+        isVerified: true,
+      },
+    });
+    tempBuyerId = ordinaryBuyer.id;
+
     // 2. Tokens
     const superadminToken = jwt.sign(
-      { sub: superadminUser!.id, role: 'SUPERADMIN' },
+      { sub: superadminUser!.id, role: 'SUPERADMIN', tokenVersion: superadminUser!.tokenVersion },
       JWT_SECRET,
       { expiresIn: '1h' }
     );
 
     const adminToken = jwt.sign(
-      { sub: 'test-ordinary-admin-id', role: 'ADMIN' },
+      { sub: ordinaryAdmin.id, role: 'ADMIN', tokenVersion: ordinaryAdmin.tokenVersion },
       JWT_SECRET,
       { expiresIn: '1h' }
     );
 
     const buyerToken = jwt.sign(
-      { sub: 'test-buyer-id', role: 'BUYER' },
+      { sub: ordinaryBuyer.id, role: 'BUYER', tokenVersion: ordinaryBuyer.tokenVersion },
       JWT_SECRET,
       { expiresIn: '1h' }
     );
@@ -225,6 +253,10 @@ async function runSuperadminTests() {
     console.error('Test execution error:', err);
     failed++;
   } finally {
+    const deleteIds = [tempAdminId, tempBuyerId].filter(Boolean) as string[];
+    if (deleteIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: deleteIds } } }).catch(() => {});
+    }
     server.close();
     await prisma.$disconnect();
     if (failed > 0) process.exit(1);

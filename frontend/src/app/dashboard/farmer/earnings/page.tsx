@@ -33,6 +33,10 @@ export default function FarmerEarningsPage(props: any) {
     availableBalance: number;
     pendingSettlement: number;
     lifetimeRevenue: number;
+    netRevenue: number;
+    refundDeductions: number;
+    pendingWithdrawals: number;
+    completedWithdrawals: number;
     transactions: any[];
     payoutDestination: {
       type?: string;
@@ -43,6 +47,10 @@ export default function FarmerEarningsPage(props: any) {
     availableBalance: 0,
     pendingSettlement: 0,
     lifetimeRevenue: 0,
+    netRevenue: 0,
+    refundDeductions: 0,
+    pendingWithdrawals: 0,
+    completedWithdrawals: 0,
     transactions: [],
     payoutDestination: null,
   });
@@ -57,6 +65,10 @@ export default function FarmerEarningsPage(props: any) {
           availableBalance: res.data.availableBalance ?? 0,
           pendingSettlement: res.data.pendingSettlement ?? 0,
           lifetimeRevenue: res.data.lifetimeRevenue ?? 0,
+          netRevenue: res.data.netRevenue ?? res.data.lifetimeRevenue ?? 0,
+          refundDeductions: res.data.refundDeductions ?? 0,
+          pendingWithdrawals: res.data.pendingWithdrawals ?? 0,
+          completedWithdrawals: res.data.completedWithdrawals ?? 0,
           transactions: Array.isArray(res.data.transactions) ? res.data.transactions : [],
           payoutDestination: res.data.payoutDestination || null,
         });
@@ -86,7 +98,11 @@ export default function FarmerEarningsPage(props: any) {
 
     setIsSubmitting(true);
     try {
-      await farmerApi.requestWithdrawal(amt, destination);
+      const isTelebirr = destination.toLowerCase().includes('telebirr');
+      await farmerApi.requestWithdrawal(amt, destination, {
+        payoutMethod: isTelebirr ? 'TELEBIRR' : 'CBE',
+        accountNumber: earningsData.payoutDestination?.account || user?.phone || null,
+      });
       setWithdrawSuccess(true);
       await loadEarnings();
     } catch (err: any) {
@@ -180,8 +196,10 @@ export default function FarmerEarningsPage(props: any) {
               ETB {Number(earningsData.availableBalance).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-              Ready for instant withdrawal
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              {earningsData.pendingWithdrawals > 0
+                ? `ETB ${Number(earningsData.pendingWithdrawals).toLocaleString()} reserved pending admin verification`
+                : 'Ready to request payout'}
             </p>
           </div>
           <div className="bg-white dark:bg-[#0D2118] p-5 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs">
@@ -190,18 +208,20 @@ export default function FarmerEarningsPage(props: any) {
               ETB {Number(earningsData.pendingSettlement).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-amber-500" />
+              <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               Clearing upon delivery proof
             </p>
           </div>
           <div className="bg-white dark:bg-[#0D2118] p-5 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs">
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Lifetime Revenue</span>
+            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Net Earned Revenue</span>
             <div className="text-2xl font-black text-[#173F35] dark:text-white mt-1">
-              ETB {Number(earningsData.lifetimeRevenue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              ETB {Number(earningsData.netRevenue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
-              Direct sales without broker deductions
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              {earningsData.refundDeductions > 0
+                ? `Gross ETB ${Number(earningsData.lifetimeRevenue).toLocaleString()} minus ETB ${Number(earningsData.refundDeductions).toLocaleString()} refund adjustments`
+                : 'Verified farm sales ledger'}
             </p>
           </div>
         </div>
@@ -239,7 +259,17 @@ export default function FarmerEarningsPage(props: any) {
                     <div className={`font-black ${isDebit ? 'text-gray-700 dark:text-gray-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
                       {displayAmount}
                     </div>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        tx.status === 'Completed'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : tx.status === 'Rejected' || tx.status === 'Deducted'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          : tx.status === 'Pending Admin Approval'
+                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-300'
+                      }`}
+                    >
                       {tx.status}
                     </span>
                   </div>
@@ -255,20 +285,22 @@ export default function FarmerEarningsPage(props: any) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="w-full max-w-md bg-white dark:bg-[#0D2118] rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-white/10">
             <h3 className="font-extrabold text-base text-gray-800 dark:text-white mb-2">
-              Withdraw to Telebirr or Bank
+              Request Payout Withdrawal
             </h3>
             <p className="text-xs text-gray-500 mb-4">
-              Transfer your verified farm revenues directly into your bank or mobile wallet.
+              Submit a payout request to your verified Telebirr or bank account. Funds are reserved immediately and transferred after admin verification.
             </p>
 
             {withdrawSuccess ? (
               <div className="py-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-6 h-6" />
+                <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center mx-auto">
+                  <Clock className="w-6 h-6" />
                 </div>
-                <h4 className="font-bold text-sm text-gray-800 dark:text-white">Withdrawal Request Recorded</h4>
+                <h4 className="font-bold text-sm text-gray-800 dark:text-white">
+                  Withdrawal Request Submitted (Pending Admin Verification)
+                </h4>
                 <p className="text-xs text-gray-500">
-                  ETB {parseFloat(withdrawAmount || '0').toLocaleString()} payout request to {destination} has been logged.
+                  ETB {parseFloat(withdrawAmount || '0').toLocaleString()} payout request to {destination} is awaiting admin transfer approval.
                 </p>
                 <button
                   onClick={() => setWithdrawModal(false)}
@@ -350,7 +382,7 @@ export default function FarmerEarningsPage(props: any) {
                     className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 flex items-center gap-1.5 cursor-pointer"
                   >
                     {isSubmitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
-                    <span>Confirm Transfer</span>
+                    <span>Submit Withdrawal Request</span>
                   </button>
                 </div>
               </div>

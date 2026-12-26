@@ -20,6 +20,8 @@ import {
   getMarketsAndCities,
   getTransactions,
   decideCashReconciliation,
+  getFarmerWithdrawals,
+  decideFarmerWithdrawal,
   getReports,
   getSettings,
   updatePricingRule,
@@ -82,9 +84,11 @@ router.patch('/intercity/approvals/:id', decideIntercityApproval);
 // Geographic Markets & Cities
 router.get('/markets', getMarketsAndCities);
 
-// Financial Ledger & COD Reconciliation
+// Financial Ledger, Farmer Withdrawals & COD Reconciliation
 router.get('/transactions', getTransactions);
 router.patch('/transactions/reconciliations/:id', decideCashReconciliation);
+router.get('/withdrawals', getFarmerWithdrawals);
+router.patch('/withdrawals/:id', decideFarmerWithdrawal);
 
 // Operational & Financial Reports
 router.get('/reports', getReports);

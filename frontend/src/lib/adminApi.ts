@@ -157,12 +157,32 @@ export const adminApi = {
   // Markets & Cities
   getMarketsAndCities: () => fetchAdmin<{ cities: any[]; markets: any[] }>('/api/admin/markets'),
 
-  // Financial Ledger & Reconciliation
-  getTransactions: () => fetchAdmin<{ transactions: any[]; reconciliations: any[] }>('/api/admin/transactions'),
+  // Financial Ledger, Farmer Withdrawals & COD Reconciliation
+  getTransactions: (params?: { withdrawalStatus?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdmin<{ transactions: any[]; reconciliations: any[]; withdrawals?: any[] }>(
+      `/api/admin/transactions${q ? `?${q}` : ''}`
+    );
+  },
   decideReconciliation: (id: string, decision: 'APPROVED' | 'REJECTED', notes?: string) =>
     fetchAdmin<any>(`/api/admin/transactions/reconciliations/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ decision, notes }),
+    }),
+  getWithdrawals: (params?: { status?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdmin<{ withdrawals: any[]; meta: any }>(
+      `/api/admin/withdrawals${q ? `?${q}` : ''}`
+    );
+  },
+  decideWithdrawal: (
+    id: string,
+    decision: 'APPROVE' | 'REJECT',
+    payload: { externalTransferRef?: string; notes?: string }
+  ) =>
+    fetchAdmin<any>(`/api/admin/withdrawals/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ decision, ...payload }),
     }),
 
   // Reports

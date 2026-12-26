@@ -95,12 +95,66 @@ async function runRouteProtectionTests() {
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 
-  // Create test actors
-  const buyerId = `test-buyer-${Date.now()}`;
-  const farmerId = `test-farmer-${Date.now()}`;
-  const workerId = `test-worker-${Date.now()}`;
-  const adminId = `test-admin-${Date.now()}`;
-  const superadminId = `test-superadmin-${Date.now()}`;
+  // Create real DB test actors (requireAuth fails closed for nonexistent users)
+  const suffix = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const [buyerUser, farmerUser, workerUser, adminUser, superadminUser] = await Promise.all([
+    prisma.user.create({
+      data: {
+        fullName: 'Route Test Buyer',
+        phone: `+251941${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `routes.buyer.${suffix}@agrimarket.local`,
+        role: 'BUYER',
+        isActive: true,
+        isVerified: true,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        fullName: 'Route Test Farmer',
+        phone: `+251942${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `routes.farmer.${suffix}@agrimarket.local`,
+        role: 'FARMER',
+        isActive: true,
+        isVerified: true,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        fullName: 'Route Test Worker',
+        phone: `+251943${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `routes.worker.${suffix}@agrimarket.local`,
+        role: 'DELIVERY_WORKER',
+        isActive: true,
+        isVerified: true,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        fullName: 'Route Test Admin',
+        phone: `+251944${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `routes.admin.${suffix}@agrimarket.local`,
+        role: 'ADMIN',
+        isActive: true,
+        isVerified: true,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        fullName: 'Route Test SuperAdmin',
+        phone: `+251945${Math.floor(100000 + Math.random() * 900000)}`,
+        email: `routes.super.${suffix}@agrimarket.local`,
+        role: 'SUPERADMIN',
+        isActive: true,
+        isVerified: true,
+      },
+    }),
+  ]);
+
+  const buyerId = buyerUser.id;
+  const farmerId = farmerUser.id;
+  const workerId = workerUser.id;
+  const adminId = adminUser.id;
+  const superadminId = superadminUser.id;
 
   const buyerToken = makeToken(buyerId, 'BUYER');
   const farmerToken = makeToken(farmerId, 'FARMER');
@@ -464,6 +518,9 @@ async function runRouteProtectionTests() {
     console.log(`\n📋 Route Protection & RBAC Results: ${passed} passed, ${failed} failed.\n`);
     if (failed > 0) process.exit(1);
   } finally {
+    await prisma.user.deleteMany({
+      where: { id: { in: [buyerId, farmerId, workerId, adminId, superadminId] } },
+    }).catch(() => {});
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await prisma.$disconnect();
   }
