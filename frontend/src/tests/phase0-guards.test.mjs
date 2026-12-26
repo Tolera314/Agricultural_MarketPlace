@@ -38,9 +38,9 @@ test('OAUTH-001: next.config drops hardcoded Google Client ID fallback and mobil
   const nextCfg = await fs.readFile(path.resolve('next.config.ts'), 'utf8');
   assert.doesNotMatch(nextCfg, /223577954617-t6a485t3ej0cgjjkiks5s4oggigoku80/);
 
-  const mobileEnv = await fs.readFile(path.resolve('../mobile/.env'), 'utf8');
-  assert.match(mobileEnv, /EXPO_PUBLIC_GOOGLE_REDIRECT_URI=https:\/\//);
-
-  const easJson = await fs.readFile(path.resolve('../mobile/eas.json'), 'utf8');
-  assert.match(easJson, /EXPO_PUBLIC_GOOGLE_REDIRECT_URI/);
+  const easConfig = JSON.parse(await fs.readFile(path.resolve('../mobile/eas.json'), 'utf8'));
+  for (const profile of ['development', 'preview', 'production']) {
+    const redirectUri = easConfig.build[profile].env.EXPO_PUBLIC_GOOGLE_REDIRECT_URI;
+    assert.match(redirectUri, /^https:\/\/.+\/api\/auth\/google\/mobile-callback$/);
+  }
 });
