@@ -391,6 +391,26 @@ export const shipmentService = {
     }
 
     const updatedId = await prisma.$transaction(async (tx) => {
+      // Re-check inside transaction to eliminate concurrent shipment claim races
+      if (!isAdminOverride) {
+        const concurrentActive = await tx.shipment.findFirst({
+          where: {
+            assignedWorkerId: workerUserId,
+            status: { in: ['SCHEDULED', 'PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING'] },
+            id: { not: shipmentId },
+          },
+          select: { trackingNumber: true },
+        });
+        if (concurrentActive) {
+          throw new BusinessRuleError(
+            `You already have an active inter-city shipment (${concurrentActive.trackingNumber}) in progress.`,
+            'WORKER_BUSY_INTERCITY',
+            'workerId',
+            409
+          );
+        }
+      }
+
       // Atomic claim check to prevent double-booking race conditions (AWAITING_APPROVAL blocked until approved)
       const claimRes = await tx.shipment.updateMany({
         where: {

@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Button, Input } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { authApi } from '../../services/authApi';
 import { getErrorMessage } from '../../utils/format';
 
 export default function ForgotPasswordScreen() {
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const [step, setStep] = useState<'request' | 'verify' | 'reset'>('request');
   const [identifier, setIdentifier] = useState('');
   const [code, setCode] = useState('');
@@ -67,8 +70,14 @@ export default function ForgotPasswordScreen() {
       setStep('verify');
       return;
     }
-    if (newPassword.length < 8) {
-      setError('Password must be at least 8 characters.');
+    if (
+      newPassword.length < 8 ||
+      !/[A-Z]/.test(newPassword) ||
+      !/[a-z]/.test(newPassword) ||
+      !/\d/.test(newPassword) ||
+      !/[^A-Za-z0-9]/.test(newPassword)
+    ) {
+      setError('Password must be 8+ chars with uppercase, lowercase, number, and symbol.');
       return;
     }
     if (newPassword !== confirm) {
@@ -95,22 +104,26 @@ export default function ForgotPasswordScreen() {
 
   if (done) {
     return (
-      <View style={styles.screen}>
-        <View style={styles.card}>
-          <Text style={styles.title}>Password updated</Text>
-          <Text style={styles.sub}>Redirecting you to sign in…</Text>
+      <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Text style={[styles.title, { color: theme.text }]}>Password updated</Text>
+          <Text style={[styles.sub, { color: theme.textSecondary }]}>Redirecting you to sign in…</Text>
         </View>
       </View>
     );
   }
 
   return (
-    <View style={styles.screen}>
-      <View style={styles.card}>
-        <Text style={styles.title}>
+    <KeyboardAvoidingView
+      style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top, paddingBottom: insets.bottom }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView contentContainerStyle={styles.scrollCenter} keyboardShouldPersistTaps="handled">
+      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <Text style={[styles.title, { color: theme.text }]}>
           {step === 'request' ? 'Reset Password' : step === 'verify' ? 'Verify Reset Code' : 'Choose New Password'}
         </Text>
-        <Text style={styles.sub}>
+        <Text style={[styles.sub, { color: theme.textSecondary }]}>
           {step === 'request'
             ? "Enter your phone number or email and we'll send you a reset code."
             : step === 'verify'
@@ -128,33 +141,35 @@ export default function ForgotPasswordScreen() {
               keyboardType="email-address"
               placeholder="you@example.com or +251…"
             />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
             <Button title="Send Reset Code" onPress={request} loading={busy} />
             <Button title="Back to Sign In" variant="ghost" onPress={() => router.back()} style={{ marginTop: Spacing.sm }} />
           </>
         ) : step === 'verify' ? (
           <>
             <Input label="Reset Code" value={code} onChangeText={setCode} keyboardType="number-pad" placeholder="6-digit code" />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
             <Button title="Verify Code" onPress={verifyCode} loading={busy} />
             <Button title="Resend code" variant="ghost" onPress={request} loading={busy} style={{ marginTop: Spacing.sm }} />
           </>
         ) : (
           <>
-            <Input label="New Password" value={newPassword} onChangeText={setNewPassword} secureTextEntry placeholder="At least 8 characters" />
+            <Input label="New Password" value={newPassword} onChangeText={setNewPassword} secureTextEntry placeholder="8+ chars, upper, lower, digit, symbol" />
             <Input label="Confirm Password" value={confirm} onChangeText={setConfirm} secureTextEntry placeholder="Repeat new password" />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={[styles.error, { color: theme.danger }]}>{error}</Text> : null}
             <Button title="Reset Password" onPress={reset} loading={busy} />
             <Button title="Back" variant="ghost" onPress={() => setStep('verify')} style={{ marginTop: Spacing.sm }} />
           </>
         )}
       </View>
-    </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background, justifyContent: 'center', padding: Spacing.lg },
+  screen: { flex: 1, backgroundColor: Colors.background, padding: Spacing.lg },
+  scrollCenter: { flexGrow: 1, justifyContent: 'center' },
   card: { backgroundColor: Colors.surface, borderRadius: Radius.xxl, borderWidth: 1, borderColor: Colors.border, padding: Spacing.xxl },
   title: { fontSize: FontSize.xxl, fontWeight: '800', color: Colors.text },
   sub: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: Spacing.sm, marginBottom: Spacing.lg, lineHeight: 20 },

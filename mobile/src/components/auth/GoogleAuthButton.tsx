@@ -18,7 +18,7 @@ import { ApiClientError } from '../../services/api';
 import {
   GOOGLE_CLIENT_ID,
   buildGoogleAuthUrl,
-  consumePendingGoogleLink,
+  consumePendingGoogleLinkAsync,
   isGoogleRedirectConfigured,
   resolvePostGoogleRoute,
 } from '../../services/googleRedirect';
@@ -157,26 +157,32 @@ function NativeGoogleButton({ mode = 'signin', onLinked }: GoogleAuthButtonProps
   // (explicit "Link Google Account" mode, or a 409 REQUIRES_LINK_VERIFICATION).
   useFocusEffect(
     useCallback(() => {
-      const stashed = consumePendingGoogleLink();
-      if (!stashed) return;
-      const key = `${stashed.credential}|${stashed.email || ''}`;
-      if (handledLinkRef.current === key) return;
-      handledLinkRef.current = key;
-      if (!stashed.credential) {
-        Alert.alert(
-          'Link Google Account',
-          'Please sign in with your password first, then link your Google account from Account Settings.'
-        );
-        return;
-      }
-      setPendingLink({
-        credential: stashed.credential,
-        redirectUri: stashed.redirectUri,
-        email: stashed.email || 'your account email',
-        message: stashed.message || 'Enter your AgriMarket password to verify ownership and link this Google account.',
-      });
-      resetLinkPassword('');
-      resetLinkError(null);
+      let cancelled = false;
+      (async () => {
+        const stashed = await consumePendingGoogleLinkAsync();
+        if (!stashed || cancelled) return;
+        const key = `${stashed.credential}|${stashed.email || ''}`;
+        if (handledLinkRef.current === key) return;
+        handledLinkRef.current = key;
+        if (!stashed.credential) {
+          Alert.alert(
+            'Link Google Account',
+            'Please sign in with your password first, then link your Google account from Account Settings.'
+          );
+          return;
+        }
+        setPendingLink({
+          credential: stashed.credential,
+          redirectUri: stashed.redirectUri,
+          email: stashed.email || 'your account email',
+          message: stashed.message || 'Enter your AgriMarket password to verify ownership and link this Google account.',
+        });
+        resetLinkPassword('');
+        resetLinkError(null);
+      })();
+      return () => {
+        cancelled = true;
+      };
     }, [resetLinkPassword, resetLinkError])
   );
 

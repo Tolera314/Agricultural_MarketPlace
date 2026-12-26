@@ -206,10 +206,19 @@ export class GeospatialService {
         WHERE u."isActive" = true
           AND u.role = 'FARMER'
           ${verifiedClause}
-          AND ST_DWithin(
-            COALESCE(fp."farmLocation", safe_geog_point(fp."farmLatitude", fp."farmLongitude")),
-            ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
-            ${radiusMeters}
+          AND (
+            (fp."farmLocation" IS NOT NULL AND ST_DWithin(
+              fp."farmLocation",
+              ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+              ${radiusMeters}
+            ))
+            OR (
+              fp."farmLocation" IS NULL AND ST_DWithin(
+                safe_geog_point(fp."farmLatitude", fp."farmLongitude"),
+                ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+                ${radiusMeters}
+              )
+            )
           )
         GROUP BY u.id, fp.id, m.id
         ORDER BY "distanceMeters" ASC
@@ -393,10 +402,26 @@ export class GeospatialService {
           ${activeJobsClause}
           ${capacityClause}
           ${excludeClause}
-          AND ST_DWithin(
-            COALESCE(ul.location, dwp."lastLocation", safe_geog_point(COALESCE(ul.latitude, dwp."lastLatitude"), COALESCE(ul.longitude, dwp."lastLongitude"))),
-            ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
-            ${radiusMeters}
+          AND (
+            (ul.location IS NOT NULL AND ST_DWithin(
+              ul.location,
+              ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+              ${radiusMeters}
+            ))
+            OR (
+              ul.location IS NULL AND dwp."lastLocation" IS NOT NULL AND ST_DWithin(
+                dwp."lastLocation",
+                ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+                ${radiusMeters}
+              )
+            )
+            OR (
+              ul.location IS NULL AND dwp."lastLocation" IS NULL AND ST_DWithin(
+                safe_geog_point(COALESCE(ul.latitude, dwp."lastLatitude"), COALESCE(ul.longitude, dwp."lastLongitude")),
+                ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+                ${radiusMeters}
+              )
+            )
           )
         ORDER BY "distanceMeters" ASC
         LIMIT ${limit}
@@ -584,10 +609,19 @@ export class GeospatialService {
         AND ul."consentGranted" = true
         ${roleClause}
         ${staleClause}
-        AND ST_DWithin(
-          COALESCE(ul.location, safe_geog_point(ul.latitude, ul.longitude)),
-          ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
-          ${radiusMeters}
+        AND (
+          (ul.location IS NOT NULL AND ST_DWithin(
+            ul.location,
+            ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+            ${radiusMeters}
+          ))
+          OR (
+            ul.location IS NULL AND ST_DWithin(
+              safe_geog_point(ul.latitude, ul.longitude),
+              ST_SetSRID(ST_MakePoint(${center.longitude}, ${center.latitude}), 4326)::geography,
+              ${radiusMeters}
+            )
+          )
         )
       ORDER BY "distanceMeters" ASC
       LIMIT ${limit}

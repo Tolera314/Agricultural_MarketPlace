@@ -164,6 +164,7 @@ function VerifyOtpContent() {
       const res = await fetch(`${apiUrl}/api/auth/resend-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ identifier: identifier.trim() }),
       });
 

@@ -72,8 +72,8 @@ jobs:
       - name: Backend Typecheck
         run: npx tsc --noEmit
 
-      - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC, Phase 0-4)
-        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:phase2 && npm run test:phase3 && npm run test:phase4 && npm run test:notifications
+      - name: Run Backend Test Suite (Boundary, Auth, Delivery, Location, RBAC, Phase 0-5)
+        run: npm test && npm run test:phase0 && npm run test:phase1 && npm run test:phase2 && npm run test:phase3 && npm run test:phase4 && npm run test:phase5 && npm run test:notifications
         env:
           NODE_ENV: test
           JWT_SECRET: test-jwt-secret-key-minimum-32-characters-long
@@ -212,20 +212,24 @@ jobs:
     needs: [backend-ci, frontend-ci, mobile-ci, security-audit]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+      PRODUCTION_API_URL: ${{ secrets.PRODUCTION_API_URL }}
     steps:
       - name: Trigger Render Backend Deploy Hook (when configured)
-        if: secrets.RENDER_DEPLOY_HOOK_URL != ''
-        run: curl -fsSL -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+        if: env.RENDER_DEPLOY_HOOK_URL != ''
+        run: curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL"
 
       - name: Trigger Vercel Frontend Deploy Hook (when configured)
-        if: secrets.VERCEL_DEPLOY_HOOK_URL != ''
-        run: curl -fsSL -X POST "${{ secrets.VERCEL_DEPLOY_HOOK_URL }}"
+        if: env.VERCEL_DEPLOY_HOOK_URL != ''
+        run: curl -fsSL -X POST "$VERCEL_DEPLOY_HOOK_URL"
 
       - name: Verify Production Readiness Probe (when PRODUCTION_API_URL is set)
-        if: secrets.PRODUCTION_API_URL != ''
+        if: env.PRODUCTION_API_URL != ''
         run: |
           for attempt in 1 2 3 4 5; do
-            if curl -fsS "${{ secrets.PRODUCTION_API_URL }}/health/ready"; then
+            if curl -fsS "${PRODUCTION_API_URL%/}/health/ready"; then
               echo "Production API ready."
               exit 0
             fi

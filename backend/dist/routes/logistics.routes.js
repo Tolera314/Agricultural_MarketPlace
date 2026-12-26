@@ -26,8 +26,8 @@ router.post('/shipments/:id/pickups/:pickupId/confirm', requireAuth, requireRole
 router.get('/farmer/orders', requireAuth, requireRole('FARMER', 'ADMIN', 'SUPERADMIN'), logisticsController.getFarmerOrders);
 router.patch('/farmer/orders/:orderId/confirm-availability', requireAuth, requireRole('FARMER', 'ADMIN', 'SUPERADMIN'), logisticsController.farmerConfirmAvailability);
 // ─── Buyer Delivery Verification, OTP Refresh & Tracking ────────────────────
-router.post('/shipments/deliver', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), logisticsController.verifyDelivery);
-router.post('/shipments/:id/deliver', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), logisticsController.verifyDelivery);
+router.post('/shipments/deliver', requireAuth, requireRole('BUYER'), logisticsController.verifyDelivery);
+router.post('/shipments/:id/deliver', requireAuth, requireRole('BUYER'), logisticsController.verifyDelivery);
 router.post('/buyer/orders/:orderId/regenerate-otp', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), logisticsController.regenerateDeliveryOtp);
 router.get('/buyer/shipment/:orderId', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), logisticsController.getBuyerShipment);
 // ─── Administrative Logistics Governance ────────────────────────────────────

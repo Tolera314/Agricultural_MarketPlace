@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { buyerApi } from '../../services/buyerApi';
@@ -8,11 +9,13 @@ import { workerApi } from '../../services/workerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { Notification } from '../../types';
 
 export default function NotificationsScreen() {
   const { user } = useAuth();
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const role = user?.role;
 
   const fetchNotifications = useCallback(async (): Promise<Notification[]> => {
@@ -51,29 +54,33 @@ export default function NotificationsScreen() {
   const unread = items.filter((n) => !n.isRead && !n.readAt).length;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader title="Notifications" subtitle={unread ? `${unread} unread` : "You're all caught up"} />
       </View>
       <FlatList
         data={items}
         keyExtractor={(n) => n.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0, paddingBottom: Math.max(insets.bottom + 24, 32) }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
         ListEmptyComponent={<EmptyState icon="notifications-off-outline" title="No notifications" subtitle="Order updates, offers and messages will appear here." />}
         renderItem={({ item }) => {
           const read = Boolean(item.isRead || item.readAt);
           return (
-            <TouchableOpacity activeOpacity={0.8} onPress={() => markRead(item)} style={[styles.row, read && styles.rowRead]}>
-              <View style={[styles.iconWrap, read && { backgroundColor: Colors.surfaceAlt }]}>
-                <Ionicons name={read ? 'notifications-outline' : 'notifications'} size={18} color={read ? Colors.textMuted : Colors.primary} />
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => markRead(item)}
+              style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.border }, read && styles.rowRead]}
+            >
+              <View style={[styles.iconWrap, { backgroundColor: read ? theme.surfaceAlt : theme.primaryTint }]}>
+                <Ionicons name={read ? 'notifications-outline' : 'notifications'} size={18} color={read ? theme.textMuted : theme.primary} />
               </View>
               <View style={{ flex: 1, marginLeft: Spacing.md }}>
-                <Text style={[styles.title, read && styles.titleRead]}>{item.title || item.type || 'Notification'}</Text>
-                <Text style={styles.body} numberOfLines={3}>{item.message || item.body || ''}</Text>
-                {item.createdAt ? <Text style={styles.time}>{new Date(item.createdAt).toLocaleString()}</Text> : null}
+                <Text style={[styles.title, { color: theme.text }, read && styles.titleRead]}>{item.title || item.type || 'Notification'}</Text>
+                <Text style={[styles.body, { color: theme.textSecondary }]} numberOfLines={3}>{item.message || item.body || ''}</Text>
+                {item.createdAt ? <Text style={[styles.time, { color: theme.textMuted }]}>{new Date(item.createdAt).toLocaleString()}</Text> : null}
               </View>
-              {!read ? <View style={styles.dot} /> : null}
+              {!read ? <View style={[styles.dot, { backgroundColor: theme.primary }]} /> : null}
             </TouchableOpacity>
           );
         }}

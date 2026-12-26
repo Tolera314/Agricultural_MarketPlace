@@ -202,36 +202,34 @@ export async function dispatchOrder(orderId, options = {}) {
         candidates.sort((a, b) => a.distanceKm - b.distanceKm);
     }
     // 8. Broadcast offers (create DeliveryOffer & Notification records)
-    let offersCreatedCount = 0;
-    for (const cand of candidates) {
-        // Upsert offer
-        await prisma.deliveryOffer.upsert({
-            where: {
-                jobId_workerId: {
-                    jobId: job.id,
-                    workerId: cand.workerId,
-                },
-            },
-            update: {
-                status: 'PENDING',
-                offeredAt: new Date(),
-                expiresAt: expiryDate,
-            },
-            create: {
+    const offerNow = new Date();
+    await Promise.all(candidates.map((cand) => prisma.deliveryOffer.upsert({
+        where: {
+            jobId_workerId: {
                 jobId: job.id,
                 workerId: cand.workerId,
-                status: 'PENDING',
-                offeredAt: new Date(),
-                expiresAt: expiryDate,
             },
-        });
-        // Create In-App Notification
-        await prisma.notification.create({
-            data: {
+        },
+        update: {
+            status: 'PENDING',
+            offeredAt: offerNow,
+            expiresAt: expiryDate,
+        },
+        create: {
+            jobId: job.id,
+            workerId: cand.workerId,
+            status: 'PENDING',
+            offeredAt: offerNow,
+            expiresAt: expiryDate,
+        },
+    })));
+    if (candidates.length > 0) {
+        await prisma.notification.createMany({
+            data: candidates.map((cand) => ({
                 userId: cand.workerId,
                 channel: 'IN_APP',
                 status: 'SENT',
-                sentAt: new Date(),
+                sentAt: offerNow,
                 type: 'DELIVERY_OFFER',
                 title: 'New Delivery Offer Available',
                 message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
@@ -243,16 +241,15 @@ export async function dispatchOrder(orderId, options = {}) {
                     expiresAt: expiryDate.toISOString(),
                     actionPath: '/dashboard/worker?tab=deliveries',
                 },
-            },
+            })),
         });
-        offersCreatedCount++;
     }
     return {
         jobId: job.id,
         orderId: order.id,
         tradeType: order.tradeType,
         eligibleWorkerCount: candidates.length,
-        offersCreatedCount,
+        offersCreatedCount: candidates.length,
         candidates,
     };
 }
@@ -482,6 +479,55 @@ export async function acceptCorridorBatch(workerId, jobIds) {
     }
     // Atomic concurrency-safe batch assignment inside transaction
     return await prisma.$transaction(async (tx) => {
+        const candidateJobs = await tx.deliveryJob.findMany({
+            where: {
+                id: { in: realJobIds },
+                assignedWorker: null,
+                status: { in: ['BROADCASTING', 'UNASSIGNED'] },
+            },
+            include: {
+                order: { select: { paymentMethod: true, totalAmount: true } },
+            },
+        });
+        if (candidateJobs.length !== realJobIds.length) {
+            throw Object.assign(new Error('One or more delivery jobs in this batch are no longer available.'), { status: 409 });
+        }
+        const incomingCodAmount = candidateJobs.reduce((sum, j) => sum + (j.order?.paymentMethod === 'CASH_ON_DELIVERY' ? Number(j.order.totalAmount || 0) : 0), 0);
+        const incomingCargoWeightKg = candidateJobs.reduce((sum, j) => sum + Number(j.requiredCapacityKg || 0), 0);
+        if (profile?.vehicleCapacityKg && profile.vehicleCapacityKg > 0 && incomingCargoWeightKg > 0) {
+            const activeWeightAgg = await tx.deliveryJob.aggregate({
+                where: {
+                    assignedWorker: workerId,
+                    status: { in: ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'] },
+                },
+                _sum: { requiredCapacityKg: true },
+            });
+            const currentCargoKg = Number(activeWeightAgg._sum?.requiredCapacityKg || 0);
+            if (currentCargoKg + incomingCargoWeightKg > profile.vehicleCapacityKg) {
+                throw Object.assign(new Error(`Accepting this batch (${incomingCargoWeightKg.toFixed(1)} kg) exceeds your vehicle payload capacity (${profile.vehicleCapacityKg} kg).`), { status: 409 });
+            }
+        }
+        if (incomingCodAmount > 0 && settings.limits.dailyCodLimitPerWorker > 0) {
+            const [pendingReconAgg, activeCodJobs] = await Promise.all([
+                tx.cashReconciliation.aggregate({
+                    where: { workerId, status: { in: ['PENDING', 'SUBMITTED'] } },
+                    _sum: { amount: true },
+                }),
+                tx.deliveryJob.findMany({
+                    where: {
+                        assignedWorker: workerId,
+                        status: { in: ['ASSIGNED', 'HEADING_TO_PICKUP', 'PICKED_UP', 'EN_ROUTE'] },
+                        order: { paymentMethod: 'CASH_ON_DELIVERY' },
+                    },
+                    include: { order: { select: { totalAmount: true } } },
+                }),
+            ]);
+            const unreconciledCod = Number(pendingReconAgg._sum?.amount || 0);
+            const activeCod = activeCodJobs.reduce((sum, j) => sum + Number(j.order?.totalAmount || 0), 0);
+            if (unreconciledCod + activeCod + incomingCodAmount > settings.limits.dailyCodLimitPerWorker) {
+                throw Object.assign(new Error(`Accepting this corridor batch COD total (ETB ${incomingCodAmount.toLocaleString()}) exceeds your daily COD limit (ETB ${settings.limits.dailyCodLimitPerWorker.toLocaleString()}). Reconcile existing cash first.`), { status: 403, code: 'DAILY_COD_LIMIT_EXCEEDED' });
+            }
+        }
         const claimedSlot = await tx.deliveryWorkerProfile.updateMany({
             where: {
                 userId: workerId,
@@ -514,16 +560,14 @@ export async function acceptCorridorBatch(workerId, jobIds) {
             where: { jobId: { in: realJobIds }, status: 'PENDING' },
             data: { status: 'WITHDRAWN' },
         });
-        // Create event logs
-        for (const jId of realJobIds) {
-            await tx.deliveryEvent.create({
-                data: {
-                    jobId: jId,
-                    status: 'ASSIGNED',
-                    notes: 'Worker accepted job via Corridor Multi-Stop Batch.',
-                },
-            });
-        }
+        // Create event logs in one batch
+        await tx.deliveryEvent.createMany({
+            data: realJobIds.map((jId) => ({
+                jobId: jId,
+                status: 'ASSIGNED',
+                notes: 'Worker accepted job via Corridor Multi-Stop Batch.',
+            })),
+        });
         return {
             success: true,
             message: `Corridor Batch of ${realJobIds.length} orders assigned successfully.`,

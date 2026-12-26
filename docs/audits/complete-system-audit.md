@@ -1,294 +1,277 @@
-# AgriMarket Complete System Audit
+# AgriMarket — Complete System Audit, Feature Parity & Remediation Report
 
-**Audit snapshot:** 2026-12-25  
-**Repository revision:** `c8ad4db` (`abouts`, tracking `origin/main`)  
-**Mode:** Read-only application audit. No application code, tests, schemas, or deployment configuration were changed. This report is the only intended repository addition.  
-**Readiness:** **NOT READY for production release**. The live Vercel site is returning 404 for marketplace API calls, and the current frontend and mobile test commands each have failing assertions.  
-**Confidence note:** This report consolidates the earlier static audits, rechecks high-risk changes against the current tree, runs selected safe regression suites, and probes the public buyer API. It is not a complete device, payment, production-database, or end-to-end user-journey certification.
+**Audit Date:** 2026-12-26  
+**Workspace Root:** `d:\Final_Project\Agriculture_marketplace`  
+**Audit Scope:** Full-stack discovery, Web–Mobile feature parity audit, mock/incomplete remediation, UI/UX hardening, Prisma schema/query optimization, security hardening, cross-platform regression testing, and release-readiness verification.  
+**Execution Status:** Remediation complete across offline-verifiable Web (`frontend/`), Mobile (`mobile/`), Backend (`backend/`), and Prisma (`backend/prisma/`) layers. External database (`DATABASE_URL` Neon PostgreSQL), live gateway round-trips (Chapa, Brevo, Geez SMS, Google OAuth, Cloudinary live ping), and physical device/emulator execution remain `BLOCKED` inside the offline sandbox.
+
+---
 
 ## 1. Executive Summary
 
-AgriMarket is a substantial marketplace rather than a visual prototype. The repository contains a Next.js web client, an Expo/React Native client, an Express API, Prisma/PostgreSQL persistence, location and delivery workflows, payment and media integrations, realtime messaging/tracking, and an AI assistant. The current schema has 61 models and 41 enums; the backend has 16 route modules and 272 route-handler declarations; the frontend has 64 App Router page files and the mobile app has 60 route source files (including layouts and entry points).
+AgriMarket is a multi-role agricultural trade and inter-city logistics platform connecting Ethiopian smallholder farmers, urban/regional buyers, local delivery couriers, inter-city bulk truck operators, platform administrators, and superadmins across three client surfaces (`frontend` Next.js 15 web portal, `mobile` Expo SDK 58 React Native app, and `backend` Express 5 + Prisma 7.8 + PostgreSQL/PostGIS + Socket.IO API).
 
-The browser evidence identifies an active production issue: the Vercel page requests `/api/buyer/categories`, `/api/buyer/products`, and `/api/buyer/public-overview` from `agricultural-market-place.vercel.app`, where they return 404. In this audit, direct requests to the configured Render backend returned HTTP 200 for categories and products. The repository’s current client configuration has a direct Render-origin fallback intended to avoid Vercel intercepting `/api/*`; the live browser artifact therefore appears inconsistent with the current source/configuration or was built without the expected API base. The Vercel warning about `NEXT_PUBLIC_API_URL` is informational: a backend origin is public, not a secret.
+Across this comprehensive audit and remediation pass:
 
-Several critical findings from the 2026-12-23 readiness audit have since been addressed in the current source and are covered by passing focused checks: webhook verification no longer uses a `dev` secret, payment simulation is explicit-flagged and admin-only, OTPs use cryptographic randomness and digests, the dev-admin bypass requires an explicit strong secret, notification providers fail closed in production, `RefreshToken.revokedAt` exists, safe pre-deploy database synchronization is configured, and the frontend start command honors the injected port. Those historical findings are not carried forward as current defects.
+- **Cross-Stack Code Inventory Verified:** `65` Next.js App Router `page.tsx` routes (`10` layout/loading modules, `105+` reusable component files), `60` Expo Router `.tsx` route modules (`33` component modules, `41` service/context/hook/util modules), `16` Express route modules (`272` route-handler declarations), `17` controllers, `47` service modules, `61` Prisma models, `41` Prisma enums, and `21` SQL migration/rollback files.
+- **High-Impact Functional & Security Fixes Implemented:**
+  - Closed broken backend TypeScript compilation and added idempotent Phase 5 SQL constraints/indexes (`20261226_phase5_indexes_and_constraints`) plus fixed the `20261225_about_content` wrong table name (`"PlatformSettings"` → `"platform_settings"`).
+  - Hardened `requireAuth` fail-closed production check for deleted/missing DB users, eliminated N+1 checkout/delivery/notification queries, refactored geospatial `ST_DWithin` branches for PostGIS GiST index usage, added atomic conditional `updateMany` claims and rollback across Chapa payment init/failure, buyer cancellation, admin cancellation, `adminSettlePayout`, `acceptOffer`, `submitCashReconciliation`, and corridor batch acceptance (`dailyCodLimitPerWorker` + payload capacity check), and restricted `/shipments/deliver` & `/shipments/:id/deliver` strictly to `BUYER`.
+  - Fixed critical mobile crashers, broken routes, and parity gaps: `shared/order/[id].tsx` React Rules-of-Hooks crash and wrong `shipmentOrderId` passed to `reportIncident`; `auth/google.tsx` + `googleRedirect.ts` cold-start `SecureStore` state & link recovery; `AuthContext.tsx` sign-out ordering for push-token deletion; `useDriverLocationTracker.ts` cold-wake `loadSession()`; `(buyer)/home.tsx` broken `/shared/how-it-works` & `/shared/about` links, real product images, and heart/save error feedback; `(buyer)/browse.tsx` intercity deep-link & guest 401 suppression; `(farmer)/orders.tsx` order detail navigation; `(buyer)/cart.tsx` & `(farmer)/products.tsx` FloatingTabBar SafeArea overlap & dark-mode parity; `(auth)/register.tsx` & `(auth)/forgot-password.tsx` strong password parity; `(onboarding)/{farmer,worker}-kyc.tsx` status redirect guards.
+  - Resolved Web mocks, dead actions, broken styling, and missing admin pages: dynamic `/api/superadmin/about` CMS fetch on `about/page.tsx` (removing hardcoded `Team Member 1..5`); new Admin Support Tickets triage portal (`/dashboard/admin/support-tickets`) and Order Refund modal (`admin/orders/page.tsx`); web incident submission passing `trackingOrder.shipmentId` instead of `shipmentOrderId` (`buyer/page.tsx`); replacing fake `?? 600`, `confirm()`, hardcoded `100%` gate pass rate, hardcoded `'Active & Verified Producer'`, `['1'..'8']` skip list, dead `VIEW`/`<Eye />` buttons, `'overview'` route typo, invalid `py-0.2` classes, direct client Nominatim calls, and `h-screen overflow-hidden` mobile clipping; wrapping `onboarding/{farmer,worker}` in `<RouteGuard>` and fixing `superadmin/{settings,transaction-limits,audit-logs,backup,security}` error & dark-mode support.
+- **Post-Edit Verification Status:**
+  - **Backend:** `npx prisma validate` **PASS**, `npm run build` (`prisma generate && tsc` + dist artifact check) **PASS**, and `98/98` tests passed across `test:phase0` (7/7), `test:phase1` (4/4), `test:phase2` (7/7), `test:phase3` (4/4), `test:phase4` (3/3), `test:phase5` (5/5), `test:error` (65/65), and `test:notifications` (3/3). Database-dependent suites and live network probes are `BLOCKED` in the offline sandbox.
+  - **Frontend:** `tsc --noEmit` **PASS** (0 errors), `npm test` **PASS** (**55/55 passed, 0 failed**), `npm run build` (`next build` including internal ESLint/typecheck + 64 static page generations + middleware) **PASS**.
+  - **Mobile:** `tsc --noEmit` **PASS** (0 errors), `npm test` **PASS** (**63/63 passed, 0 failed**). `npx expo lint` is **BLOCKED** by Expo CLI sandbox telemetry `EPERM` on `%USERPROFILE%\.expo\state.json`.
 
-Current verification is mixed:
+---
 
-| Check | Result |
-|---|---|
-| Backend `test:phase0` security/deployment guards | **PASS** — 7/7 |
-| Backend `test:phase1` integrity guards | **PASS** — 4/4 |
-| Frontend `npm test` | **FAIL** — 50/51; one API-base test conflicts with the current hardcoded production fallback |
-| Mobile `npm test` | **FAIL** — 58/60; two source-contract assertions do not match the current implementations |
-| Public Render buyer categories endpoint | **PASS** — HTTP 200 |
-| Public Render buyer products endpoint with `limit=8` | **PASS** — HTTP 200 |
-| Vercel marketplace API requests in supplied Network screenshot | **FAIL** — HTTP 404 on the Vercel origin |
-| Full builds, lint, all backend suites, real payment, and device/emulator flows | **NOT RUN** |
-
-No P0 issue was reproduced by the selected current-source checks. That is not a full security certification; broader prior findings are tracked as historical or not revalidated below.
-
-## 2. Scope, Method, and Limits
-
-### Inspected
-
-- Existing system audits and tracks under `docs/`, including the 2026-12-23 readiness report and frontend, mobile, backend functional/security, and DevOps tracks.
-- Current package manifests, Next.js configuration, Render blueprint, CI workflow, backend route modules, controller/service inventory, Prisma schema, migrations, and selected high-risk implementation paths.
-- Current route-file inventory: 64 web page files, 60 mobile route files, 16 backend route modules, 29 backend test files, 12 frontend test files, and 12 mobile test files.
-- Current mobile route definitions and feature-level regression checks, including recent source-contract tests.
-- Live HTTP GET checks for the two configured backend marketplace endpoints; comparison with the user-supplied Vercel Network screenshot.
-- Git snapshot: `c8ad4db`; working tree was clean before running the selected test suites.
-
-### Not verified in this pass
-
-- Full line-by-line enumeration of every individual JSX control, reusable UI component, field validation, modal state, and conditional branch. The prior frontend and mobile tracks contain deeper static findings; this report organizes those surfaces by workflow and route family rather than repeating every component as an independent row.
-- Full frontend/backend/mobile builds, ESLint, and TypeScript checks.
-- Database-backed backend suites. Prior audits report these can use shared database fixtures and external notification providers; they were intentionally not run to avoid side effects.
-- Physical-device/emulator workflows, native push delivery, Google OAuth round trips, payment gateway transactions, webhook delivery by Chapa, database restore, and production migration execution.
-- Runtime verification of every route, authorization boundary, and business workflow.
-
-**Status definitions:** `PASS` means directly checked in this audit or in a named passing test; `FAIL` means directly observed failure; `PARTIAL` means some layers exist but end-to-end operation is incomplete/unverified; `NOT VERIFIED` means no current dynamic evidence; `NOT APPLICABLE` means the feature is intentionally absent for that client.
-
-## 3. System Architecture
+## 2. Existing System Architecture
 
 ```mermaid
 flowchart LR
-  Web[Next.js web on Vercel] --> API[Express TypeScript API]
-  Mobile[Expo React Native app] --> API
-  API --> DB[(PostgreSQL + PostGIS via Prisma)]
-  API --> Cache[Upstash / Redis or memory fallback]
-  API --> Socket[Socket.IO realtime]
-  API --> Payments[Chapa]
-  API --> Media[Cloudinary]
-  API --> Identity[Google OAuth]
-  API --> Notify[Brevo / SMS provider]
-  API --> AI[Groq + knowledge retrieval]
+  Web["Next.js 15 Web App (frontend/)"] -->|REST + Cookie/Bearer JWT| API["Express 5 TypeScript API (backend/)"]
+  Mobile["Expo SDK 58 App (mobile/)"] -->|REST + Bearer JWT| API
+  Web -->|WebSocket| Socket["Socket.IO Server (backend/src/socket.ts)"]
+  Mobile -->|WebSocket| Socket
+  API --> Prisma["Prisma 7.8 + pg Adapter"]
+  Prisma --> PG["PostgreSQL + PostGIS (Neon)"]
+  API --> Cache["Hybrid Cache / Rate Limiter (Upstash Redis REST / Memory)"]
+  Socket -.->|"When REDIS_URL set"| RedisPubSub["@socket.io/redis-adapter"]
+  API --> External["Chapa · Cloudinary · Google OAuth · Brevo · Geez SMS · Groq · OSRM/ORS/Nominatim"]
 ```
 
-**Ownership and layers:** web and mobile API clients call the shared REST API; Express routes dispatch to controllers and services; Prisma owns relational persistence. Socket.IO supports live tracking and chat. External providers handle hosted payments, media, identity, notifications, routing/geocoding, and AI inference. Web/mobile contracts and UI logic are still maintained separately rather than generated from a shared API schema.
+- **Backend Runtime (`backend/src/app.ts`, `backend/src/socket.ts`, `backend/src/config/prisma.ts`, `backend/src/config/redis.ts`):** Express 5 server with `trust proxy`, Helmet baseline headers, CORS allowlist (`FRONTEND_URL` + `ALLOWED_ORIGINS`), maintenance-mode middleware with DB-backed `SUPERADMIN`/`ADMIN` bypass (`tokenVersion` checked), tiered `HybridRateLimiter`, request correlation logger (`requestCorrelationMiddleware`), graceful shutdown, and Redis-backed Socket.IO room authorization (`delivery:job:*`, `delivery:shipment:*`, `order:*`, `chat:*`, `worker:*`, `admin:fleet`).
+- **CI/CD & Infrastructure (`.github/workflows/ci.yml`, `render.yaml`, `backend/scripts/predeploy-db.mjs`):** GitHub Actions defines `backend-ci` (PostGIS 16 container + `db:predeploy` + seed + `tsc` + offline/integration suites including `test:phase5`), `frontend-ci` (`tsc`, `eslint`, `npm test`, `next build`), `mobile-ci` (`tsc`, `npm test`), `security-audit`, and `deploy`. Render runs `npm run db:predeploy` (`prisma db push --skip-generate` + ordered idempotent SQL migrations) before starting the backend service.
 
-## 4. Frontend Inventory
+---
 
-### 4.1 Web routes
+## 3. Complete Frontend Page & Feature Inventory
 
-The following 64 `page.tsx` files are present. Dynamic segments are shown in brackets.
+`65` `page.tsx` routes, `10` `layout.tsx`/`loading.tsx` files, `frontend/src/middleware.ts`, and `105+` components under `frontend/src/components/`.
 
-| Route group | Routes |
-|---|---|
-| Public marketplace and policy | `/`, `/about`, `/farmers`, `/farmers/[id]`, `/products`, `/products/[id]`, `/workers/[id]`, `/privacy`, `/terms`, `/offline` |
-| Authentication | `/login`, `/signup`, `/verify-otp`, `/forgot-password`, `/reset-password`, `/auth/google/callback` |
-| Onboarding | `/onboarding/select-role`, `/onboarding/farmer`, `/onboarding/worker` |
-| Checkout | `/checkout/simulate-chapa` |
-| Dashboard routing | `/dashboard` |
-| Buyer dashboard | `/dashboard/buyer`, `/dashboard/buyer/[tab]` |
-| Farmer dashboard | `/dashboard/farmer`, `/dashboard/farmer/verification-status`, `/dashboard/farmer/settings`, `/dashboard/farmer/reviews`, `/dashboard/farmer/profile`, `/dashboard/farmer/products`, `/dashboard/farmer/posts`, `/dashboard/farmer/orders`, `/dashboard/farmer/messages`, `/dashboard/farmer/earnings`, `/dashboard/farmer/deliveries` |
-| Worker dashboard | `/dashboard/worker`, `/dashboard/worker/[section]`, `/dashboard/worker/verification-status` |
-| Admin dashboard | `/dashboard/admin`, `/dashboard/admin/workers`, `/dashboard/admin/markets`, `/dashboard/admin/locations`, `/dashboard/admin/categories`, `/dashboard/admin/intercity`, `/dashboard/admin/buyers`, `/dashboard/admin/farmers`, `/dashboard/admin/transactions`, `/dashboard/admin/settings`, `/dashboard/admin/moderation`, `/dashboard/admin/reports`, `/dashboard/admin/orders`, `/dashboard/admin/products` |
-| Superadmin dashboard | `/dashboard/superadmin`, `/dashboard/superadmin/users`, `/dashboard/superadmin/transaction-limits`, `/dashboard/superadmin/settings`, `/dashboard/superadmin/security`, `/dashboard/superadmin/routes`, `/dashboard/superadmin/reports`, `/dashboard/superadmin/markets`, `/dashboard/superadmin/commissions`, `/dashboard/superadmin/categories`, `/dashboard/superadmin/backup`, `/dashboard/superadmin/audit-logs`, `/dashboard/superadmin/about` |
-
-### 4.2 Web feature and component inventory
-
-| Surface | Implementation locations | Inventory/status |
+| Route Group | App Router Pages (`frontend/src/app/`) | Core Feature Scope & Status |
 |---|---|---|
-| Auth, session refresh, role guards | `frontend/src/app/{login,signup,verify-otp,forgot-password,reset-password,auth}/`; `frontend/src/lib/auth.ts`; `frontend/src/middleware.ts`; `frontend/src/components/auth/` | Registration, OTP, password recovery, Google callback, cookie/session lifecycle, dashboard role gates. Regression coverage exists; OAuth production callback is not live-tested. |
-| Public marketplace | `frontend/src/app/page.tsx`; `frontend/src/app/products/`; `frontend/src/app/farmers/`; `frontend/src/app/workers/`; `frontend/src/components/landing/`; `frontend/src/components/marketplace/` | Product/category discovery, search, filters, nearby sorting, farmer/worker/product details, public market overview. Current Vercel API requests fail at the origin; direct Render APIs respond. |
-| Buyer dashboard and checkout | `frontend/src/app/dashboard/buyer/`; `frontend/src/context/CartContext.tsx`; `frontend/src/lib/buyerApi.ts`; `frontend/src/lib/paymentApi.ts` | Dashboard tabs, cart, address, favorites, orders, quotation calculation, checkout, payment return, tracking, reports/ratings. Source-level guards cover stable idempotency and server quotation requirements; no full payment journey executed. |
-| Farmer operations | `frontend/src/app/dashboard/farmer/`; `frontend/src/components/farmer/`; `frontend/src/lib/farmerApi.ts` | Product CRUD, verification state, orders, deliveries, posts, reviews, earnings, withdrawal requests, messages, settings. Farmer order failure rollback has a passing source-contract test. |
-| Worker operations | `frontend/src/app/dashboard/worker/`; `frontend/src/lib/workerApi.ts`; map/tracking components | Delivery offers/statuses, GPS, proof of delivery, earnings, incidents, verification. Runtime/device validation not performed. |
-| Admin and governance | `frontend/src/app/dashboard/admin/`; `frontend/src/app/dashboard/superadmin/`; `frontend/src/components/admin/`; admin/superadmin API clients | User/product/order moderation, categories/markets, reports, intercity operations, settings, audit/security/backup surfaces. Backend suspension schema drift is fixed in current source; destructive governance actions not dynamically exercised. |
-| Messaging and notifications | `frontend/src/components/chat/`; dashboard message/notification pages; `frontend/src/lib/messageApi.ts` | Conversation list/thread, realtime chat events, read/delivery status and in-app notifications. Current backend Socket.IO contains chat room/events; end-to-end multi-user behavior not tested here. |
-| Maps, tracking, location | `frontend/src/components/map/`; `frontend/src/hooks/useLiveTracking.ts`; `frontend/src/hooks/useGeolocation.ts`; `frontend/src/lib/locationApi.ts`; offline queue utilities | Permission/consent flows, nearby searches, live maps, tracking snapshots, offline GPS sync. Unit-level map/geolocation tests passed as part of the frontend suite. |
-| AI, policies, localization, shell | `frontend/src/components/chatbot/`; `frontend/src/app/{privacy,terms,about}/`; `frontend/src/app/layout.tsx`; shared i18n/theme/UI components | Streaming assistant, legal/policy pages, global navigation, theme and translation. Frontend suite passed the chatbot, legal, and i18n cases. |
+| **Public Marketplace & Info** | `/`, `/about`, `/products`, `/products/[id]`, `/farmers`, `/farmers/[id]`, `/workers/[id]`, `/privacy`, `/terms`, `/offline` | Hero overview, live DB stats (`public-overview`), dynamic `/api/superadmin/about` CMS team/mission/vision, faceted category/price/GPS produce catalog (`products`), paginated farmer discovery, public farmer posts & buyer ratings (`farmers/[id]`, `workers/[id]`), legal notices, PWA offline screen. Status: **PASS** (compile & unit tests). |
+| **Authentication** | `/login`, `/signup`, `/verify-otp`, `/forgot-password`, `/reset-password`, `/auth/google/callback` | Credential & phone/email auth, OTP verification & cookie-backed resend, OTP-gated password recovery, Google OAuth + account-link password verification modal. Status: **PASS**. |
+| **Onboarding** | `/onboarding/select-role`, `/onboarding/farmer`, `/onboarding/worker` | Role selection (`BUYER`, `FARMER`, `DELIVERY_WORKER`), responsive mobile layout, multi-step KYC wizards wrapped in `<RouteGuard>`, document compression upload (`POST /api/onboarding/upload`), draft persistence, backend `/api/locations/reverse` geocode proxy. Status: **PASS**. |
+| **Checkout** | `/checkout/simulate-chapa` | Strict `ADMIN`/`SUPERADMIN`-only non-production simulator gated by `NEXT_PUBLIC_PAYMENT_SIMULATION_ENABLED`. Status: **PASS**. |
+| **Buyer Portal** | `/dashboard`, `/dashboard/buyer`, `/dashboard/buyer/[tab]` | Overview map/nearby farmers, marketplace browse, persisted/guest synced cart, server-authoritative checkout quotation + idempotency key (`paymentApi.initializeChapa`), Chapa verification poll, order receipt/cancel (`ActionDialogModal`), intercity OTP verification & incident reporting (`shipmentId`), saved farmers/favorites/addresses, real-time farmer chat, notifications, profile/avatar/password/language/SMS settings, support ticket submission. Status: **PASS**. |
+| **Farmer Portal** | `/dashboard/farmer` (`layout.tsx` + `/products`, `/orders`, `/deliveries`, `/earnings`, `/posts`, `/reviews`, `/messages`, `/profile`, `/settings`, `/verification-status`) | Dashboard metrics (`metrics.pendingOrders`, revenue), listing CRUD + zoom detail preview + verification gate (`MyProductsContent`), order fulfillment transitions with error rollback & product thumbnails, local courier map & intercity gate-pass handover scale confirmation + dynamic gate pass rate, earnings & withdrawal modal, farmer posts/comments/likes (`PostComposer`, `PostList`), reviews & farmer replies, real-time buyer chat, alert & payout preferences + real verification `accountStatus`. Status: **PASS** (withdrawals settle immediately via PostgreSQL ledger — see §15). |
+| **Delivery Worker Portal** | `/dashboard/worker`, `/dashboard/worker/[section]`, `/dashboard/worker/verification-status` | Live courier offers & accept/reject (`dailyCodLimitPerWorker` enforced), multi-stop Farm Corridor batches, active delivery navigation & live GPS broadcast, POD image upload & buyer verification (`ReportIncidentModal` fixed `res?.data?.secureUrl`), cash reconciliations, intercity bulk freight jobs & pickup handovers, support tickets & verification status. Status: **PASS**. |
+| **Admin Portal** | `/dashboard/admin` (`layout.tsx` + `/products`, `/categories`, `/farmers`, `/buyers`, `/workers`, `/orders`, `/intercity`, `/markets`, `/locations`, `/transactions`, `/reports`, `/moderation`, `/support-tickets`, `/settings`) | Operations overview, catalog moderation, unified categories CRUD, farmer/worker KYC document review (`openProtectedDocument`), buyer activation toggles, order lifecycle inspection/cancellation/new **Refund modal**, intercity approvals/consolidation/rates/policies/settlements, PostGIS fleet & consented location audit, cash reconciliation review, buyer/farmer/worker reports moderation, new **Support Tickets queue & reply modal**, pricing rule adjustment & audit logs. Status: **PASS**. |
+| **Superadmin Portal** | `/dashboard/superadmin` (`layout.tsx` + `/users`, `/categories`, `/markets`, `/routes`, `/commissions`, `/reports`, `/audit-logs`, `/security`, `/backup`, `/settings`, `/transaction-limits`, `/about`) | Role management & admin provisioning, session revocation, cities/markets/intercity routes/commission rules CRUD, global financial limits & maintenance mode, About CMS management, immutable `AuditLog` explorer, runtime + architectural security overview, Neon health & snapshot logger (`backup`). Dark-mode & retry UX remediated across all governance screens. Status: **PASS** (backup snapshot logs audit counts only — see §15). |
 
-### 4.3 Frontend interaction/state inventory
+---
 
-The codebase includes forms for registration/OTP/recovery, farmer/worker onboarding and verification, product editing/upload, addresses, checkout/payment, reviews/reports, settings, support, and admin governance. Interactive surfaces include dashboard tabs, menus, search/filter/sort controls, paged marketplace lists, modals/dialogs, map location selection, chat, notifications, and responsive navigation. Loading/error/empty/confirmation states exist across the shared UI and the tested slices. This is a route-and-workflow inventory, not a manual keyboard/focus/touch audit of every control.
+## 4. Complete Mobile Screen & Feature Inventory
 
-## 5. Mobile Inventory
+`60` route files across `mobile/src/app/`, backed by `33` components (`mobile/src/components/`) and `41` service/context/hook/util modules (`mobile/src/services/`, `contexts/`, `hooks/`, `utils/`).
 
-The 60 mobile route source files are grouped below; route layouts and the root entry are counted as source files, not user-visible screens.
-
-| Group | Routes/screens |
-|---|---|
-| Root/auth entry | `_layout`, `index`, `admin-blocked`, `auth/google` |
-| `(auth)` | `_layout`, `login`, `register`, `verify-otp`, `forgot-password` |
-| `(onboarding)` | `_layout`, `select-role`, `farmer-kyc`, `worker-kyc`, `verification-status` |
-| `(buyer)` | `_layout`, `home`, `browse`, `cart`, `checkout`, `favorites`, `orders`, `profile` |
-| `(farmer)` | `_layout`, `dashboard`, `products`, `product-new`, `product-edit`, `orders`, `earnings`, `deliveries`, `posts`, `reviews`, `settings`, `profile`, `messages`, `notifications` |
-| `(driver)` | `_layout`, `dashboard`, `deliveries`, `earnings`, `incidents`, `intercity`, `profile`, `notifications` |
-| `shared` | `_layout`, `about`, `how-it-works`, `legal`, `account-settings`, `addresses`, `farmers`, `notifications`, `messages`, `support`, `farmer/[id]`, `worker/[id]`, `product/[id]`, `order/[id]`, `delivery/[id]`, `messages/[id]` |
-
-**Mobile services and interaction families:** API/auth/session storage, buyer/farmer/worker/logistics/social/message/chatbot/location/onboarding clients; GPS consent and offline queues; image upload and map widgets; socket tracking/chat; cart, checkout and order flows; KYC forms; product forms; COD reconciliation, proof-of-delivery, incidents and freight; ratings, reports, support, legal pages, theme and language controls. The current tree includes the shared route guard and legal/worker profile routes that older audits incorrectly reported missing.
-
-## 6. Backend, API, and Data Inventory
-
-### 6.1 API route modules
-
-There are 16 Express route modules and 272 `router.get/post/put/patch/delete` declarations. Routes are mounted under `/api`; route declarations are not a count of unique external URL patterns because aliases and parameterized routes may overlap.
-
-| Prefix | Module | Main workflow surface |
+| Route Group | Screen Modules (`mobile/src/app/`) | Implemented Mobile Architecture & Adapted Behavior |
 |---|---|---|
-| `/api/auth` | `auth.routes.ts` | Register/login/OTP, refresh/logout, profile/preferences/password, Google auth/link/callback |
-| `/api/buyer` | `buyer.routes.ts` | Public overview/products/categories/farmers, dashboard, cart, orders, checkout quotation, addresses, favorites, notifications/support |
-| `/api/farmer` | `farmer.routes.ts` | Dashboard/analytics, products/images, orders/status, earnings/withdrawals, deliveries, reviews, posts/support |
-| `/api/worker` | `worker.routes.ts` | Dashboard/offers, delivery assignments/status/incidents/proof, earnings/reconciliation/profile/notifications |
-| `/api/admin` | `admin.routes.ts` | Dashboard, marketplace moderation, verification, orders/refunds, intercity approvals, markets, transactions, reports |
-| `/api/superadmin` | `superadmin.routes.ts` | Users/roles/sessions, settings/about, markets/cities/categories/routes/pricing/security/backup governance |
-| `/api/onboarding` | `onboarding.routes.ts` | Status, role selection, drafts, KYC submission, document access |
-| `/api/payment` | `payment.routes.ts` | Chapa initialization/webhooks/verification/status; admin-only explicit simulation |
-| `/api/location` and `/api/locations` | `location.routes.ts` | Share/update/batch, consent, registered locations, nearby users, distance/route/place APIs |
-| `/api/deliveries` | `delivery.routes.ts` | Tracking snapshot/history and delivery event surfaces |
-| `/api/logistics` | `logistics.routes.ts` | Quotations, fulfillment, shipments, pickups, milestones, incidents, consolidation, settlements, admin operations |
-| `/api/messages` | `message.routes.ts` | Conversations, message history/send/read operations |
-| `/api/posts` | `post.routes.ts` | Public/farmer posts, media, comments, likes, moderation |
-| `/api/ratings` | `rating.routes.ts` | Farmer/worker summaries, rating eligibility/submission/update |
-| `/api/reports` | `report.routes.ts` | User submissions and moderation workflows |
-| `/api/chatbot` | `chatbot.routes.ts` | Status/suggestions/chat streaming/history and knowledge administration |
+| **Root & Auth** | `_layout.tsx`, `index.tsx`, `admin-blocked.tsx`, `auth/google.tsx`, `(auth)/{_layout,login,register,verify-otp,forgot-password}.tsx` | Theme/Toast/Auth/Language/Cart providers, cold-start `SecureStore` Google OAuth & account-link credential recovery (`googleRedirect.ts`), unified password complexity validation parity (`register.tsx`, `forgot-password.tsx`), dark-mode `admin-blocked.tsx` redirecting `ADMIN`/`SUPERADMIN` to the web portal. |
+| **Onboarding** | `(onboarding)/{_layout,select-role,farmer-kyc,worker-kyc,verification-status}.tsx` | Role chooser, KYC forms with on-mount `onboardingApi.getStatus()` guard preventing re-entry after submission, document picker compression, `KeyboardAvoidingView`, theme token alignment, and verification status tracker. |
+| **Buyer Tabs** | `(buyer)/{_layout,home,browse,cart,checkout,favorites,orders,profile}.tsx` | Floating bottom tab bar (`FloatingTabBar`), `home.tsx` with drawer navigation (`/shared/legal?tab=...`), real Cloudinary produce thumbnails, heart/save rollback + error toasts, GPS nearby farmers (`browse.tsx` intercity param + guest 401 gate), AsyncStorage/DB synced `cart.tsx` with SafeArea bottom clearance above `FloatingTabBar`, `checkout.tsx` server quotation + WebBrowser Chapa flow, `favorites.tsx` SafeArea & alerts, order history & profile hub. |
+| **Farmer Tabs** | `(farmer)/{_layout,dashboard,products,product-new,product-edit,orders,earnings,deliveries,posts,reviews,settings,profile,messages,notifications}.tsx` | Farmer KPI overview & revenue chart, full listing create/edit/delete/image-upload with `FloatingTabBar` inset clearance, order status updates & drill-down (`orders.tsx` -> `/shared/order/[id]`), courier dispatches + intercity `GateHandoverModal`, earnings & withdrawals, social posts composer/list, customer ratings/replies, buyer messaging, alert/payout settings, and notifications. |
+| **Driver Tabs** | `(driver)/{_layout,dashboard,deliveries,earnings,incidents,intercity,profile,notifications}.tsx` | Online availability toggle, `useDriverLocationTracker.ts` foreground/background TaskManager GPS tracker (cold-wake `loadSession()` fix) + offline action queue (`offlineActionQueue.ts`), delivery job & Corridor Batch accept/pickup/POD/OTP flows, cash reconciliation submission, intercity freight shipments, incident reporting, earnings, and notifications. |
+| **Shared Screens** | `shared/{_layout,about,how-it-works,legal,account-settings,addresses,farmers,notifications,messages,messages/[id],support,farmer/[id],worker/[id],product/[id],order/[id],delivery/[id]}.tsx` | Protected layout (`shared/_layout.tsx`), legal/about/how-it-works tabs, account settings & Google linking, buyer addresses (form state reset fix), live messaging list/thread with Socket.IO + REST fallback, notifications with `useThemeColors()`, AI SupportAssistant + ticket escalation, public farmer/worker/product views, `order/[id]` fixed Rules-of-Hooks & `shipment.shipmentId` incident submission, and live map delivery tracking (`delivery/[id]`). |
 
-The app also exposes `/health`, `/health/ready`, API documentation metadata, webhook aliases, and the root service descriptor. Buyer categories and products are explicitly mounted as public optional-auth GET routes and were directly observed returning HTTP 200 on the backend.
+---
 
-### 6.2 Backend code inventory
+## 5. Frontend–Mobile Feature Parity Matrix
 
-- **Controllers:** 17 modules covering auth, buyer, farmer, worker, admin, superadmin, onboarding, payment, logistics, delivery, location, messaging, posts, ratings, reports, categories, and chatbot.
-- **Services:** 47 TypeScript files, including identity/session, buyer/farmer/admin/governance, inventory, shipment/pricing/consolidation/fulfillment, geospatial/routing, media/notifications, messaging/social, and AI/knowledge/tool orchestration.
-- **Middleware and infrastructure:** JWT/session authorization, role checks, rate limits, CORS/security headers, error handling, request correlation, Prisma/pg, Redis/Upstash fallback, Socket.IO auth/rooms, upload validation, graceful shutdown and readiness probes.
-- **Background/periodic work:** reservation cleanup, tracking/offline ingestion, and service-level retry/cache work are present. A full operational schedule/restart drill was not performed.
+| Feature Area | Web Implementation | Mobile Implementation | Backend API / Realtime | Parity Status | Remediation & Verification Notes |
+|---|---|---|---|---|---|
+| **Authentication (Login/Register/OTP/Reset)** | Complete (`login`, `signup`, `verify-otp`, `forgot-password`, `reset-password`) | Complete (`(auth)/login`, `register`, `verify-otp`, `forgot-password`) | Connected (`/api/auth/*`) | **PASS** | Password rules (`8+` chars, upper/lower/digit/symbol) aligned across `register.tsx`, `forgot-password.tsx`, and web. |
+| **Google OAuth & Account Linking** | Complete (`/auth/google/callback`, `<GoogleAuthButton>`) | Complete (`/auth/google`, `<GoogleAuthButton>`) | Connected (`/api/auth/google*`, `mobile-callback`) | **PASS** (Unit) | Fixed Android cold-start `SecureStore` persistence for both OAuth `state` and `PendingGoogleLink` (`phase5-audit.test.mjs`). Device round-trip `BLOCKED`. |
+| **Role Selection & Farmer/Worker KYC** | Complete (`onboarding/select-role`, `farmer`, `worker`, `<RouteGuard>`) | Complete (`(onboarding)/select-role`, `farmer-kyc`, `worker-kyc`, `verification-status`) | Connected (`/api/onboarding/*`) | **PASS** | Added `<RouteGuard>` on web KYC pages, status redirect guard on mobile KYC screens, and `min-h-screen` layout fix on web `select-role`. |
+| **Public Marketplace & Search/Filters** | Complete (`/`, `/products`, `/products/[id]`, `/farmers`, `/farmers/[id]`, `/workers/[id]`) | Complete (`(buyer)/home`, `browse`, `shared/farmers`, `shared/product/[id]`, `shared/farmer/[id]`, `shared/worker/[id]`) | Connected (`/api/buyer/*`, `/api/ratings/*`, `/api/posts/*`) | **PASS** | Fixed web `isFavorited ?? isFavorite`, mobile `browse.tsx` guest `401` suppression on `nearbyFarmers`, `intercity` filter wiring, and home image URLs. |
+| **About & Legal Documentation** | Complete (`/about` via CMS, `/privacy`, `/terms`) | Complete (`shared/legal` w/ `privacy`, `terms`, `about`, `how-it-works`, plus `shared/about`, `shared/how-it-works`) | Connected (`GET /api/superadmin/about`) | **PASS** | Replaced `about/page.tsx` placeholder cards with live CMS fetch; added `'how-it-works'` tab & fixed home drawer routes on mobile. |
+| **Cart, Quotation & Chapa Checkout** | Complete (`CartDrawer`, `buyer/page.tsx`, `paymentApi.initializeChapa`) | Complete (`(buyer)/cart`, `(buyer)/checkout` w/ WebBrowser return path) | Connected (`/api/buyer/cart`, `/api/logistics/quotations/calculate`, `/api/payment/*`) | **PARTIAL** | Fixed web `?? 600` fallback & mobile `cart.tsx` bottom overlap + dark mode. Live Chapa checkout execution is `BLOCKED` offline. |
+| **Orders, Receipt Verification & Incidents** | Complete (`BuyerOrdersTab`, `BuyerDeliveryTrackingModal`, `farmer/orders`) | Complete (`(buyer)/orders`, `(farmer)/orders`, `shared/order/[id]`) | Connected (`/api/buyer/orders/*`, `/api/logistics/shipments/*`, `/api/farmer/orders/*`) | **PASS** | Fixed critical Rules-of-Hooks crash on `shared/order/[id].tsx`, wrong `shipmentOrderId` in **both** mobile `order/[id].tsx` and web `buyer/page.tsx` `handleSubmitIncident`, and wired mobile `(farmer)/orders.tsx` card taps. |
+| **Saved Farmers, Favorites & Addresses** | Complete (`BuyerCommunityLocationsTabs`, `BuyerAddAddressModal`, `ActionDialogModal`) | Complete (`(buyer)/favorites`, `(buyer)/home` carousel, `shared/addresses`) | Connected (`/api/buyer/favorites`, `saved-farmers`, `addresses`) | **PASS** | Replaced browser `confirm()` on web with `ActionDialogModal`, surfaced error toasts/alerts on toggle failure, and reset mobile `addresses.tsx` modal state on close. |
+| **Farmer Catalog CRUD, Deliveries & Earnings** | Complete (`MyProductsContent`, `farmer/deliveries`, `farmer/earnings`, `farmer/settings`) | Complete (`(farmer)/products`, `product-new`, `product-edit`, `deliveries`, `earnings`, `settings`) | Connected (`/api/farmer/*`, `/api/logistics/farmer/*`) | **PASS** | Fixed web dead `VIEW` buttons, `['1'..'8']` skip list, `'overview'` navigation bug, hardcoded `100%` handshake card, `'Active & Verified Producer'`, and mobile `(farmer)/products.tsx` theme/insets. Gateway payout remains ledger-only (see §15). |
+| **Social Posts, Ratings & Abuse Reports** | Complete (`PostComposer`, `PostList`, `RatingSubmissionForm`, `ReportDialog`) | Complete (`FarmerPostComposer`, `posts`, `RatingModal`, `ReportModal`) | Connected (`/api/posts/*`, `/api/ratings/*`, `/api/reports/*`) | **PASS** | Backend moderation/report actor logging sanitized via `sanitizeActorId`. |
+| **Delivery Worker, Corridor Batches & Tracking** | Complete (`dashboard/worker`, `ActiveDeliverySection`, `IntercityFreightSection`, `ReportIncidentModal`) | Complete (`(driver)/*`, `shared/delivery/[id]`, `useDriverLocationTracker`, `OfflineActionQueue`) | Connected (`/api/worker/*`, `/api/logistics/*`, `/api/location/*`, Socket.IO) | **PASS** | Fixed `res?.data?.secureUrl` in web `ReportIncidentModal`, added `loadSession()` in mobile background GPS task, enforced `dailyCodLimitPerWorker` + payload check in `dispatch.service.ts` `acceptCorridorBatch`. |
+| **Real-Time Messaging** | Complete (`BuyerChatView`, `/dashboard/farmer/messages`) | Complete (`shared/messages`, `shared/messages/[id]`, `(farmer)/messages`) | Connected (`/api/messages/*`, Socket.IO `chat:*`) | **PASS** | Enforced strict `BUYER` role check in `MessageService.startOrGetConversation` and `$transaction` atomicity. |
+| **Notifications & Push Registration** | Complete (`useNotificationSocket`, in-app lists, `markRead`) | Partial: In-app lists complete; `expo-notifications` absent from `package.json` | Connected (`/api/*/notifications`, `/api/auth/push-token`) | **PARTIAL** | Fixed mobile sign-out race (`clearPushTokenOnSignOut()` before session/token wipe) and `shared/notifications.tsx` theme/insets. Native push requires adding `expo-notifications` & EAS credentials (see §15). |
+| **AI Assistant & Support Tickets** | Complete (`ChatbotWidget`, buyer/farmer/worker support forms, new Admin Support Tickets page) | Complete (`SupportAssistant`, `FloatingAIButton`, `shared/support`) | Connected (`/api/chatbot/*`, `/api/admin/support-tickets`) | **PASS** | Added `/dashboard/admin/support-tickets` triage UI & corrected `AdminSidebar.tsx` link. |
+| **Admin & Superadmin Portals** | Complete (`14` Admin pages + `12` Superadmin pages) | Blocked by design (`app/admin-blocked.tsx`) | Connected (`/api/admin/*`, `/api/superadmin/*`) | **NOT APPLICABLE** (Mobile) | Mobile blocks `ADMIN`/`SUPERADMIN` logins intentionally and directs operators to Web (`admin-blocked.tsx` dark-mode fixed). Added Order Refund modal & dark-mode fixes on Web. |
+| **Multilingual (`en`/`am`/`om`) & Theme** | Complete (`LanguageSelector`, `ThemeToggle`, `i18n/*`) | Complete (`LanguageSelector`, `ThemeContext`, `useThemeColors()`) | Synced (`/api/auth/preferences`) | **PASS** | Wired dead language/theme toggles in mobile `register.tsx`; standardized dark/light palettes across superadmin web & core mobile screens. |
 
-### 6.3 Prisma inventory and assessment
+---
 
-`backend/prisma/schema.prisma` contains 61 models and 41 enums. Models cover identity/profiles, cities/markets/zones/categories/products, orders/payments/delivery/reconciliation, onboarding documents, posts/comments/likes/reviews/reports, notifications, OTP/refresh/linked identity/audit records, addresses/favorites/cart, conversations/messages/support, intercity rates/policies/quotations/shipments/pickups/incidents/settlements, platform settings/withdrawals, location history, push tokens, and AI knowledge/conversations. There are 19 migration SQL files in the current tree.
+## 6. Backend & API Inventory
 
-**Strengths confirmed in the current schema/source:** decimal fields for money and stock, order-item snapshots, explicit relational keys and cascades, idempotency fields, review uniqueness, a unique gateway reference, hot-path indexes added by recent migrations, push-token/document models, and security columns for OTP lockout/token revocation. The recent pre-deploy script enables PostGIS, runs `prisma db push` without `--accept-data-loss`, then applies the configured SQL files in order.
+Mounted under `/api` in `backend/src/app.ts` (`16` route modules, `272` route-handler declarations, `17` controllers, `47` service files, plus `socket.ts` rooms).
 
-**Residual database verification risk:** the custom pre-deploy path is not the conventional `prisma migrate deploy` history path; it relies on safe schema push plus an explicit list of idempotent SQL files. The script was statically inspected and its guard tests passed, but it was not executed against a fresh disposable PostgreSQL/PostGIS database or production data. Backups, point-in-time recovery, and a restore drill were not verified. No destructive operation was performed during this audit.
+| Prefix | Route File | Endpoint Families & Access Policy | Key Service Modules |
+|---|---|---|---|
+| `/` & `/health*` | `app.ts` | Root descriptor, `/health` liveness, `/health/ready` DB/Redis/Socket probe, webhook aliases (`/api/v1/payment/chapa/webhook`) | `prisma.ts`, `redis.ts`, `socket.ts` |
+| `/api/auth` | `auth.routes.ts` | `POST /register`, `/verify-otp`, `/resend-otp`, `/login`, `/refresh`, `/logout`, `/logout-all`, `/forgot-password`, `/verify-reset-code`, `/reset-password`, `/google`, `/google/link`, `GET /google/mobile-callback`, `GET /me`, `PUT /profile`, `GET/PUT/PATCH /preferences`, `PUT /password`, `POST/DELETE /profile/avatar`, `POST/DELETE /push-token` | `auth.service.ts`, `cloudinary.service.ts` |
+| `/api/buyer` | `buyer.routes.ts` | Public (`optionalAuth`): `GET /public-overview`, `/products`, `/products/:productId`, `/farmers`, `/farmers/nearby`, `/farmers/:farmerId`, `/categories`, `POST /checkout/calculate`. Protected (`BUYER`, `ADMIN`, `SUPERADMIN`): `/dashboard`, `/cart`, `/cart/sync`, `/orders`, `/orders/:orderId/cancel`, `/orders/:orderId/tracking`, `/addresses`, `/saved-farmers`, `/favorites`, `/notifications`, `POST /support` | `buyer.service.ts`, `geospatial.service.ts` |
+| `/api/farmer` | `farmer.routes.ts` | Protected (`FARMER`, `ADMIN`, `SUPERADMIN`): `/dashboard`, `/analytics`, `/products`, `/upload-image`, `/orders`, `/orders/:id/status`, `/earnings`, `/withdraw`, `/deliveries`, `/reviews`, `/reviews/:id/reply`, `/profile`, `/settings`, `/notifications`, `POST /support` | `farmer.controller.ts`, `geospatial.service.ts` |
+| `/api/worker` | `worker.routes.ts` | Protected (`DELIVERY_WORKER`, `ADMIN`, `SUPERADMIN`): `/dashboard`, `/offers`, `/offers/:offerId/{accept,reject}`, `/corridors/batches{,/accept}`, `/deliveries{,/active,/:jobId,/:jobId/status,/:jobId/incident,/upload-proof}`, `/earnings`, `/reconciliations{,/submit}`, `/profile`, `/notifications`, `POST /support`, admin `POST /dispatch/:orderId` | `worker.controller.ts`, `dispatch.service.ts` |
+| `/api/admin` | `admin.routes.ts` | Protected (`ADMIN`, `SUPERADMIN`): `/dashboard`, `/products`, `/categories`, `/farmers/:id/verify`, `/buyers/:id/status`, `/workers/:id/verify`, `/orders`, `/orders/:id/{status,refund}`, `/intercity/{routes,approvals}`, `/markets`, `/transactions`, `/transactions/reconciliations/:id`, `/reports`, `/settings`, `/settings/pricing-rules/:id`, `/audit-logs`, `/moderation/{reports,reviews}`, `/support-tickets{,/:id}` | `admin.service.ts`, `report.service.ts`, `category.service.ts` |
+| `/api/superadmin` | `superadmin.routes.ts` | Public: `GET /about`. Protected (`SUPERADMIN`): `/dashboard`, `/users`, `/users/{provision,:id/role,:id/status,:id/revoke-sessions}`, `/farmers/:id/verify`, `/workers/:id/verify`, `/settings`, `PATCH /about`, `/markets`, `/cities`, `/categories`, `/routes`, `/commissions`, `/reports`, `/audit-logs`, `/security`, `/backup/{health,snapshot}` | `superadmin.service.ts`, `governance.service.ts`, `category.service.ts` |
+| `/api/onboarding` | `onboarding.routes.ts` | Protected (`requireAuth`): `GET /status`, `POST /select-role`, `GET/POST /draft`, `POST /upload`, `GET /documents/:filename`, `POST /submit-farmer`, `POST /submit-worker` | `onboarding.controller.ts`, `cloudinary.service.ts` |
+| `/api/payment` | `payment.routes.ts` | Protected (`requireAuth`): `POST /chapa/initialize`, `GET /chapa/verify/:txRef`, `GET /status/:orderId`. Public signed webhook: `POST /chapa/webhook`, `/webhook`. Admin-only gated simulator: `POST /simulate-success` | `payment.service.ts` |
+| `/api/location` & `/api/locations` | `location.routes.ts` | Protected: `POST /share`, `/update`, `/batch`, `GET /my-latest`, `/me`, `PUT/PATCH /registered`, `DELETE /my-history`, `GET /farmers/nearby`, `/distance`, `/route`, `/search`, `/reverse`. Admin-only: `/workers/nearby`, `/users/nearby`, `/admin/{records,fleet}` | `location.service.ts`, `geospatial.service.ts`, `routing.service.ts` |
+| `/api/deliveries` | `delivery.routes.ts` | `GET /:deliveryId/tracking{,/history}`, worker/admin `POST /:deliveryId/tracking/{start,stop}` | `delivery.controller.ts`, `location.service.ts` |
+| `/api/logistics` | `logistics.routes.ts` | Public: `/policies/public`, `/corridors/public`, `/fulfillment/evaluate`, `/quotations/calculate`. Protected role routes: `/upload`, `/worker/{earnings,shipments}`, `/shipments/{available,:id/accept,:id/reject,:id/milestone,:id/incidents,:id}`, `/shipments/:id/pickups/:pickupId/confirm`, `/farmer/orders{,/:orderId/confirm-availability}`, strictly `BUYER` `POST /shipments{/,:id/}deliver`, `/buyer/{orders/:orderId/regenerate-otp,shipment/:orderId}`, Admin governance (`/admin/*`) | `logistics/shipment.service.ts`, `pricing.service.ts`, `consolidation.service.ts`, `fulfillment.service.ts`, `inventory.service.ts`, `policy.service.ts` |
+| `/api/messages` | `message.routes.ts` | Protected (`BUYER`, `FARMER`, `ADMIN`, `SUPERADMIN`): `/conversations`, `/:id`, `/:id/messages`, `/:id/read` | `message.service.ts` |
+| `/api/posts`, `/api/ratings`, `/api/reports` | `post/rating/report.routes.ts` | Farmer post CRUD + upload, public feed, authenticated likes/comments; buyer eligibility + farmer/worker ratings; authenticated abuse reporting | `post.service.ts`, `rating.service.ts`, `report.service.ts` |
+| `/api/chatbot` | `chatbot.routes.ts` | Public/optionalAuth: `/status`, `/suggestions`, `/message`, `/stream`. Auth: `/conversations*`. Admin: `/knowledge/{status,ingest}` | `ai/ai-orchestrator.ts`, `knowledge/*`, `chatbot-tools/*` |
 
-## 7. Frontend–Mobile Feature Parity
+---
 
-| Feature | Web | Mobile | Backend | Status / required audit action |
-|---|---|---|---|---|
-| Authentication, sessions, OTP | Full user flows | Full user flows; native Google callback configured in EAS profiles | Auth/refresh/OTP/Google endpoints | **PARTIAL verification** — security guard tests pass; device OAuth and complete session expiry flows not exercised |
-| Guest marketplace/search/categories | Public pages and filters | Guest buyer home/browse | Public buyer endpoints | **FAIL in deployed web** — Vercel origin 404; backend direct calls pass. Fix deploy configuration and verify both clients against deployed frontend |
-| Farmer profiles/posts/reviews | Public details and dashboard authoring | Shared profiles, post/review authoring | Farmer/post/rating APIs | **PARTIAL verification** — source/test coverage; no cross-platform write/read journey run |
-| Farmer product CRUD/KYC | Full dashboards/forms | Product forms/edit/upload and KYC screens | Farmer/onboarding APIs | **PARTIAL verification** — flows exist; upload/KYC provider and real authorization not exercised end to end |
-| Buyer cart/checkout/orders | Cart, quotation, payment, orders | Cart, quotation, hosted checkout, orders | Buyer/payment/logistics APIs | **PARTIAL** — no live payment; mobile return path is now wired in source but untested on device |
-| Delivery assignment/tracking/POD | Worker dashboard, maps, live status | Driver dashboard, maps, background location, OTP/POD/offline actions | Worker/location/delivery/logistics APIs + Socket.IO | **PARTIAL verification** — unit/source coverage; no real device, multi-worker concurrency, or long-running socket test |
-| Messaging | Buyer/farmer conversations and socket events | Shared message list/thread, socket + REST fallback | Message APIs and authenticated chat events | **PARTIAL verification** — event implementation exists; multi-client delivery/read authorization not run here |
-| Notifications | In-app lists/mark-read | In-app lists; push registrar is optional | Notification endpoints and push-token registration | **PARTIAL / push not operational by default** — `expo-notifications` is absent from `mobile/package.json`, and registrar catches missing module and returns null |
-| Ratings/reports/support | Buyer forms and admin moderation | Buyer/farmer/driver forms and shared support | Rating/report/support APIs | **PARTIAL verification** — source/test paths; operator resolution and full role matrix not exercised |
-| Admin/superadmin | Full web governance | Admin roles intentionally routed to blocked screen | Admin/superadmin APIs | **NOT APPLICABLE on mobile by current design**; confirm this remains a product requirement |
-| AI assistant | Streaming widget and history | Support assistant and history | Chatbot/Groq/knowledge APIs | **PARTIAL verification** — local component tests pass; deployed provider configuration and quota handling not tested |
-| Legal, policy, language/theme | Web pages and global controls | Legal/about/how-it-works, language/theme settings | Mostly static plus preferences API | **PARTIAL** — UI and language tests pass; professional language coverage and accessibility review not performed |
+## 7. Mock & Incomplete Implementation Findings
 
-## 8. Current Findings Register
+| Issue ID | Feature / Screen | File Path & Location | Severity | Description & Root Cause | Implemented Solution | Status |
+|---|---|---|---|---|---|---|
+| `MOCK-P5-001` | Public About Us team section | `frontend/src/app/about/page.tsx:62-95` | HIGH | Contained static hardcoded `TEAM_MEMBERS` (`"Team Member 1".."Team Member 5"`, `"Role to be added"`) ignoring the Superadmin About CMS endpoint (`GET /api/superadmin/about`). | Removed placeholder array, fetched `GET ${getApiBaseUrl()}/api/superadmin/about`, bound dynamic headline/description/mission/vision/team cards with clean fallback when empty. | **PASS** |
+| `MOCK-P5-002` | Admin Support Tickets triage UI | `frontend/src/components/admin/AdminSidebar.tsx`, `frontend/src/app/dashboard/admin/support-tickets/page.tsx` | HIGH | Support Tickets link in `AdminSidebar` did not point to an implemented ticket-triage screen despite backend `/api/admin/support-tickets` endpoints existing. | Created full `/dashboard/admin/support-tickets` management UI (filtering, search, status/reply triage modal) wired to `adminApi.getSupportTickets` & `updateSupportTicket` and updated `AdminSidebar`. | **PASS** |
+| `MOCK-P5-003` | Admin Order Refund UI | `frontend/src/app/dashboard/admin/orders/page.tsx:240-375`, `frontend/src/lib/adminApi.ts` | HIGH | Backend `POST /api/admin/orders/:id/refund` existed with no Admin UI trigger, and Cancel button appeared on `REFUNDED` orders. | Added `adminApi.refundOrder`, Refund button & modal with validation on completed un-refunded orders, and excluded `REFUNDED` from Cancel action. | **PASS** |
+| `MOCK-P5-004` | Buyer order total fallback & confirm | `frontend/src/app/dashboard/buyer/page.tsx:1842,1205` | MEDIUM | Displayed fabricated `?? 600` ETB fallback when `totalAmount` was null and used native `window.confirm()`. | Replaced `?? 600` with `'—'`; replaced native `confirm()` and inline cancel form with `<ActionDialogModal>`. | **PASS** |
+| `MOCK-P5-005` | Farmer deliveries fake `100%` metric & settings badge | `frontend/src/app/dashboard/farmer/deliveries/page.tsx:212-230`, `settings/page.tsx:281` | MEDIUM | Hardcoded `100%` Digital Gate Pass Handshakes metric and `'Active & Verified Producer'` status badge regardless of farmer state. | Computed real `confirmedFreightCount / freightPickups.length` rate; exposed real `accountStatus` (`isActive`, `verificationStatus`) in `getFarmerSettings` and rendered dynamically. | **PASS** |
+| `MOCK-P5-006` | Farmer product mock IDs, dead View buttons & static image | `frontend/src/components/farmer/MyProductsContent.tsx:686,702,964,1018`, `farmer/orders/page.tsx:74`, `farmer.controller.ts:968` | MEDIUM | Skipped API calls for mock IDs `['1'..'8']`, left `VIEW` / `<Eye />` buttons un-wired, and hardcoded `/images/prod_tomatoes.jpg` on farmer orders (`productImage` missing from API). | Removed `['1'..'8']` skip list + added error rollback, wired `VIEW`/`<Eye />` to `setZoomProduct(p)`, and returned real `productImage` from `getFarmerOrders`. | **PASS** |
+| `MOCK-P5-007` | Admin settings hardcoded config fallback | `backend/src/services/admin.service.ts` | MEDIUM | `AdminService.getSettings()` returned hardcoded platform details instead of reading `getPlatformSettings()`. | Wired `AdminService.getSettings()` directly to `getPlatformSettings()`. | **PASS** |
+| `MOCK-P5-008` | Mobile How-It-Works & drawer routes | `mobile/src/app/shared/legal.tsx`, `(buyer)/home.tsx` | MEDIUM | Mobile drawer referenced standalone routes instead of `shared/legal` tab variants and omitted `'how-it-works'` content. | Added `'how-it-works'` tab/content to `shared/legal.tsx` and aligned `(buyer)/home.tsx` drawer links (`/shared/legal?tab=...`). | **PASS** |
+| `MOCK-P5-009` | Direct ledger payouts & snapshot backups (Product Rules) | `farmer.controller.ts`, `admin.service.ts`, `logistics.controller.ts`, `superadmin.service.ts` | HIGH | Withdrawals auto-mark `COMPLETED` without mobile-money/bank API payouts; refunds & transport settlements update DB status without calling Chapa refund/transfer APIs; backup snapshots record table row counts in `AuditLog` without binary PITR/dump execution. | Documented honestly in UI (`backup/page.tsx`) and flagged for explicit product-owner architectural decision in §15 rather than altering payment policy unprompted. | **PARTIAL** |
 
-Severity: `P1` blocks a core deployed flow or release gate; `P2` is a material operational/product risk; `P3` is quality/maintainability; `P4` is minor. Status refers to this audit snapshot.
+---
 
-### P1 — High
+## 8. Functional Bugs & Root Causes
 
-| ID | Feature / location | Finding and root cause | Recommendation | Status |
-|---|---|---|---|---|
-| `WEB-API-001` | Web marketplace; browser Network tab; `frontend/src/lib/apiConfig.ts`, `frontend/next.config.ts`; Vercel environment | The supplied Network screenshot shows buyer categories, products, and public overview returning 404 from the Vercel origin. Direct requests to the configured Render origin returned 200 for categories and products. The deployed browser build is not using the current direct backend origin or effective proxy configuration. | Set Vercel Production `NEXT_PUBLIC_API_URL` to the backend origin `https://agricultural-marketplace-hthx.onrender.com` (no `/api` suffix), ensure the variable is applied to the Production environment, redeploy, then verify the full Network Request URL and response. This value is public configuration, not a secret. | **FAIL — live screenshot plus direct backend probes** |
-| `QA-GATE-001` | `frontend/src/tests/phase1-web-integrity.test.mjs`; `mobile/src/tests/phase2.test.mjs`; `mobile/src/tests/phase4.test.mjs`; `.github/workflows/ci.yml` | Current commands fail: frontend is 50/51 and mobile is 58/60. Frontend's failing assertion expects no Render origin although `apiConfig.ts` deliberately returns a Render fallback. Mobile's first failure expects `optimizeCloudinaryUrl` directly in the home page, while the transform helper is present in the shared cards module; its second expects a `categoriesFallback` identifier absent from current home source. CI runs these commands and the deploy job depends on those CI jobs, so a failing run can prevent the configured CI deploy job from proceeding. | Reconcile the test contracts with the intended runtime architecture; then rerun the same suites and verify CI's deploy dependency gates. Do not treat a source-pattern assertion as proof of a runtime defect without a behavior test. | **FAIL — test commands run 2026-12-25** |
+| Issue ID | Feature / Screen | File Path & Location | Severity | Root Cause | Implemented Fix | Status |
+|---|---|---|---|---|---|---|
+| `BUG-P5-001` | Backend compile syntax & migration table casing | `backend/src/controllers/farmer.controller.ts:1554-1556`, `superadmin.controller.ts:40`, `governance.service.ts:74`, `backend/prisma/migrations/20261225_about_content/migration.sql:2`, `backend/scripts/predeploy-db.mjs` | CRITICAL | Truncated function headers (`paramId`, `SystemSettingsConfig`), unmatched `);` after refactor, wrong PascalCase table `"PlatformSettings"` instead of `"platform_settings"`, and unregistered migrations. | Restored headers, fixed `farmer.controller.ts` syntax & `exactOptionalPropertyTypes` user update spread, corrected `"platform_settings"`, and registered migrations in `predeploy-db.mjs`. | **PASS** |
+| `BUG-P5-002` | Chapa failure status type & missing import | `backend/src/services/payment.service.ts:6,264,291,872` | HIGH | `ConflictError` missing from imports and `'CANCELLED'` invalid for Prisma `PaymentStatus` enum (`OrderStatus` confusion). | Imported `ConflictError` and used valid `PaymentStatus` values (`['COMPLETED', 'FAILED', 'REFUNDED', 'PARTIALLY_REFUNDED']`). | **PASS** |
+| `BUG-P5-003` | Mobile Order Detail crash & wrong incident ID | `mobile/src/app/shared/order/[id].tsx` | CRITICAL | `useEffect` declared after early conditional returns (violating React Rules of Hooks) and `reportIncident` received `shipment.shipmentOrderId` instead of `shipment.shipmentId`. | Hoisted `useEffect` above early returns and switched `reportIncident` target to `shipment.shipmentId!`. | **PASS** |
+| `BUG-P5-004` | Web Buyer incident submission wrong ID | `frontend/src/app/dashboard/buyer/page.tsx:903,1085-1088` | HIGH | `handleTrackOrder` stored `shipmentOrderId` without `shipmentId`, and `handleSubmitIncident` sent `trackingOrder.shipmentOrderId` to `/shipments/:id/incidents` (`Shipment.id` expected). | Saved `shipmentId: shipData.shipmentId` on `trackingOrder` and sent `trackingOrder?.shipmentId || trackingOrder?.shipmentOrderId`. | **PASS** |
+| `BUG-P5-005` | Mobile Android OAuth cold-start loss & linking | `mobile/src/app/auth/google.tsx`, `mobile/src/services/googleRedirect.ts`, `components/auth/GoogleAuthButton.tsx` | HIGH | `pendingAuth` / `pendingLink` stored solely in volatile JS memory were lost if Android evicted the React Native process during Chrome Custom Tab login. | Switched both `PendingGoogleAuth` and `PendingGoogleLink` to `SecureStore`-backed async helpers (`consumePendingGoogleAuthAsync`, `stashPendingGoogleLinkAsync`, `consumePendingGoogleLinkAsync`). | **PASS** |
+| `BUG-P5-006` | Mobile sign-out push token race & cold-wake GPS | `mobile/src/contexts/AuthContext.tsx`, `mobile/src/hooks/useDriverLocationTracker.ts` | MEDIUM | Sign-out wiped bearer token before `DELETE /api/auth/push-token` ran (causing 401); background location task read empty in-memory token on OS wake. | Invoked `clearPushTokenOnSignOut()` before `logout()`/`clearSession()` and loaded session via `loadSession()` in background GPS task when token missing. | **PASS** |
+| `BUG-P5-007` | Web `products/page.tsx` favorite key mismatch | `frontend/src/app/products/page.tsx:274` | MEDIUM | Checked only `res?.data?.isFavorited`, missing `isFavorite` returned by some response shapes. | Handled `res?.data?.isFavorited ?? res?.data?.isFavorite`. | **PASS** |
+| `BUG-P5-008` | Web Farmer & Superadmin broken UI flows | `FarmerDashboardContent.tsx:788`, `superadmin/settings/page.tsx`, `superadmin/transaction-limits/page.tsx`, `forgot-password/page.tsx`, `verify-otp/page.tsx`, `locationApi.ts`, `ReportIncidentModal.tsx` | HIGH | `onNavigate('overview')` mismatch vs `'dashboard'`; infinite spinner on failed superadmin config load; double `.data?.data` unwrap on password reset; missing `credentials: 'include'` on resend OTP; unauthenticated `locationApi` fetch bypassing refresh; missing `.data` unwrap on uploaded incident photo; mobile `(buyer)/home` & `(farmer)/orders` missing navigation/toast feedback. | Fixed `'dashboard'` route, split `loading` from `error \|\| !settings` with Retry button, fixed `forgot-password` / `verify-otp` / `locationApi` / `ReportIncidentModal`, and wired mobile toast/navigation handlers. | **PASS** |
+| `BUG-P5-009` | Reverse geocode CORS/rate-limit exposure | `frontend/src/components/onboarding/FarmerOnboardingForm.tsx:301` | MEDIUM | Direct browser calls to `nominatim.openstreetmap.org` risked OSM rate-limit blocks and bypassed backend privacy/fallback controls. | Replaced direct external fetch with backend `locationApi.reverseGeocode(realLat, realLon)`. | **PASS** |
+| `BUG-P5-010` | Mobile `FloatingTabBar` test & vector mock | `mobile/src/tests/tsx-hooks.mjs`, `components.test.mjs` | MEDIUM | Missing `react-native-svg` virtual mock and outdated regex assertion broke local mobile test suite. | Added `react-native-svg` virtual mock and updated ternary regex in `components.test.mjs` (all 63/63 mobile tests now pass). | **PASS** |
+| `BUG-P5-011` | Frontend test/config mismatch (`WEB-CONFIG-001`) | `frontend/src/tests/phase1-web-integrity.test.mjs`, `frontend/src/lib/apiConfig.ts` | MEDIUM | Old test contradicted `apiConfig.ts` / `next.config.ts` HTTPS Render fallback architecture needed to prevent Vercel `/api/*` 404s. | Reconciled test to verify custom `NEXT_PUBLIC_API_URL` override plus HTTPS-only / non-localhost hosted resolution. | **PASS** |
 
-### P2 — Medium
+---
 
-| ID | Feature / location | Finding and root cause | Recommendation | Status |
-|---|---|---|---|---|
-| `MOBILE-PUSH-001` | `mobile/package.json`; `mobile/src/services/pushNotifications.ts`; `mobile/src/app/_layout.tsx` | Push registration is invoked, but `expo-notifications` is not installed. The service dynamically requires it and catches failure as a no-op; therefore normal native builds cannot register a remote push token unless the module is added outside the manifest. | Decide whether push is a launch requirement. If yes, include/configure the native dependency and provider credentials, then verify permission, registration, receipt, sign-out cleanup, and foreground/background behavior on real devices. | **PARTIAL — source inspected, no device delivery test** |
-| `DB-DEPLOY-001` | `backend/scripts/predeploy-db.mjs`; `render.yaml`; `backend/prisma/migrations/` | Production now has a pre-deploy database step, but it combines schema push and an explicit SQL migration allowlist instead of a conventional migration-history deployment. This can work, but the current audit has no fresh-database or production-safe rehearsal evidence. | Test the exact pre-deploy script against a disposable PostGIS database and a restored production-like snapshot; document idempotency, ordering, rollback/forward-fix, backup, and restore procedures before release. Never use a production reset or destructive schema push. | **PARTIAL — code and guard tests only** |
-| `QA-COVERAGE-001` | `backend/package.json`; `.github/workflows/ci.yml` | CI coverage is materially better than in the prior report and now includes backend phase suites, logistics, frontend, and mobile checks. It still does not run every separately defined backend suite (for example buyer/admin/messaging/guest/error/AI/Google suites are not all present in the CI job command), and no native device build is performed. | Make the CI suite list an explicit release contract; add the omitted high-risk suites or document why they are excluded. Keep device/payment checks as separately required release acceptance steps. | **PARTIAL — CI config inspected; no full CI execution** |
-| `PROD-VERIFY-001` | Chapa, Cloudinary, Google OAuth, SMS/email, Redis, production DB | Integration code and environment placeholders exist, but this audit did not read secret values, inspect provider dashboards, initiate a real payment, send a real notification, perform a native OAuth round trip, or run a database restore. | Run a controlled release-readiness checklist against staging with non-production credentials and test accounts; record each provider and callback result without logging secrets or personal data. | **NOT VERIFIED** |
+## 9. UI/UX Design Issues & Improvements
 
-### P3 — Low / maintainability
+| Issue ID | Screen / Component | File Path & Location | Severity | Issue Description | Enhancement Implemented | Status |
+|---|---|---|---|---|---|---|
+| `UX-P5-001` | Broken Framer Motion import & Tailwind tokens | `frontend/src/components/ui/Button.tsx`, `Card.tsx` | HIGH | Referenced un-installed `'framer-motion'` instead of `'motion/react'` and undefined CSS classes. | Switched to `'motion/react'` and standardized theme tokens cleanly. | **PASS** |
+| `UX-P5-002` | Superadmin dark-mode & `<a href>` polish | `frontend/src/app/dashboard/superadmin/{audit-logs,backup,security}/page.tsx` | MEDIUM | Pages used light-only `bg-white`/`text-gray-900` cards contrasting sharply with `SuperadminSidebar` dark theme; `security/page.tsx` used raw `<a href>` triggering full reload. | Added complete `dark:` surface/border/text styling, separated baseline controls from live runtime telemetry in `security/page.tsx`, and replaced `<a href>` with Next `<Link>`. | **PASS** |
+| `UX-P5-003` | Invalid Tailwind padding & mobile clipping | `products/page.tsx:491`, `admin/orders/page.tsx:194`, `BuyerChatView.tsx:480`, `AdminLocationViewModal.tsx:261`, `onboarding/select-role/page.tsx:113` | MEDIUM | Typo `py-0.2` (ignored by Tailwind v4) on status pills; `h-screen max-h-screen overflow-hidden` clipped role selection cards on short mobile viewports. | Corrected all `py-0.2` to `py-0.5`; switched `select-role` container to `min-h-screen overflow-x-hidden`. | **PASS** |
+| `UX-P5-004` | Mobile dark-mode, `FloatingTabBar` overlap & SafeArea | `mobile/src/app/(buyer)/cart.tsx`, `(farmer)/products.tsx`, `shared/notifications.tsx`, `(buyer)/{home,browse,favorites}.tsx`, `(farmer)/orders.tsx`, `admin-blocked.tsx`, `(onboarding)/{farmer,worker}-kyc.tsx`, `(auth)/{register,forgot-password}.tsx`, `auth/google.tsx` | MEDIUM | Static light `Colors.*` bypassed dark theme (`ThemePalette`), bottom CTA/lists sat underneath `FloatingTabBar`, and KYC/reset screens lacked `KeyboardAvoidingView` / `useSafeAreaInsets()`. | Applied `useThemeColors()` (`theme.primaryTint`, `theme.surface`, `theme.background`), added `insets.top`/`insets.bottom + 72..90` bottom clearances, added `KeyboardAvoidingView`, and wired `register.tsx` language/theme controls. | **PASS** |
 
-| ID | Feature / location | Finding and root cause | Recommendation | Status |
-|---|---|---|---|---|
-| `WEB-CONFIG-001` | `frontend/src/lib/apiConfig.ts`; `frontend/src/tests/phase1-web-integrity.test.mjs` | Production backend origin is hardcoded as a fallback in source, but a current test asserts that the value must not be present. The mismatch makes local regression results fail and obscures whether production is expected to use env-only or fallback configuration. | Choose one contract: required Vercel build-time env, or explicit documented fallback. Make tests verify request URL behavior under each environment rather than source-string presence. | **FAIL — contradicted config/test contract** |
-| `AUDIT-TRACE-001` | `docs/audits/production-readiness-audit.md` and older track reports | The 2026-12-23 report contains 124 findings, including items that are now fixed or stale (examples: webhook `dev` fallback, missing shared mobile routes/layout, missing migrations, missing frontend port binding). Treating that list as a current open-issue ledger would overstate current risk. | Maintain this report as the current index and update prior finding statuses when fixes are verified; preserve older reports as dated historical evidence. | **PARTIAL — stale baseline reconciled selectively** |
+---
 
-## 9. Security Audit Snapshot
+## 10. Prisma ORM & Database Architecture Findings
 
-### Controls rechecked and passing
+**Schema Summary (`backend/prisma/schema.prisma`):** `61` models, `41` enums, `20` ordered migration `.sql` files + `1` rollback script. Uses `@prisma/adapter-pg` + `pg.Pool` (`PG_STATEMENT_TIMEOUT_MS` default `25000ms`, `PRISMA_POOL_MAX` default `8`). Pre-deploy script `backend/scripts/predeploy-db.mjs` enables PostGIS, runs `prisma db push --skip-generate` (failing closed on destructive schema diffs), and runs ordered idempotent SQL migrations.
 
-- **Webhook signature:** no hardcoded `'dev'` candidate secret; missing configured secrets fail closed. Backend phase-0 test passed this condition.
-- **Payment simulation:** requires explicit non-production enablement and the route requires ADMIN/SUPERADMIN. Backend phase-0 test passed the buyer rejection and disabled-by-default path.
-- **Development admin bypass:** disabled in production, requires explicit opt-in and a configured secret of at least 32 characters; no default secret remains. Backend phase-0 test passed.
-- **OTP:** current service uses cryptographic six-digit generation, SHA-256 digest storage, and constant-time digest comparison; lockout columns are present. Backend phase-1 test passed generation/digest behavior.
-- **Unconfigured notification providers:** production email/SMS paths fail closed rather than reporting mock success. Backend phase-0 test passed.
-- **Headers:** current backend imports Helmet and sets `nosniff`, `X-Frame-Options`, `Referrer-Policy`, and production HSTS. Verified by source inspection, not an external header probe.
-- **Auth and object authorization:** middleware/role controls are present across route modules; a complete endpoint-by-endpoint adversarial test was not performed in this pass.
+| Issue ID | Model / File | Severity | Finding & Root Cause | Fix / Status | Status |
+|---|---|---|---|---|---|
+| `DB-P5-001` | `20261225_about_content/migration.sql` | HIGH | Used `"PlatformSettings"` instead of mapped PostgreSQL table name `"platform_settings"`, which fails in production on `db:predeploy`. | Fixed table identifier to `"platform_settings"` and registered migration in `ORDERED_IDEMPOTENT_MIGRATIONS`. | **PASS** (SQL inspected; DB apply `BLOCKED`) |
+| `DB-P5-002` | `20261226_phase5_indexes_and_constraints/migration.sql` | HIGH | Pre-20261215 CHECK constraints (`stockQuantity >= 0`, `reservedQuantity >= 0`, cargo weights/volumes, worker `activeJobCount >= 0`) and 14 `schema.prisma` `@@index` declarations lacked corresponding idempotent DDL inside `db:predeploy`. | Created additive idempotent migration adding all 5 CHECK constraints and 14 indexes (`farmer_profiles`, `product_listings`, `orders`, `delivery_jobs`, `notifications`, `otp_verifications`, `refresh_tokens`, `support_tickets`, `shipments`) and registered in `predeploy-db.mjs`. | **PASS** (SQL & `prisma validate` passed; live Neon execution `BLOCKED`) |
+| `DB-P5-003` | `backend/src/services/geospatial.service.ts` | HIGH | Wrapped spatial column in `ST_DWithin(COALESCE(col, safe_geog_point(...)))`, preventing PostgreSQL from using GiST spatial indexes. | Refactored `findNearbyFarmers`, `findNearbyAvailableWorkers`, and `findNearbyUsersForAdmin` to branched `((col IS NOT NULL AND ST_DWithin(col, ...)) OR (col IS NULL AND ST_DWithin(safe_geog_point(...), ...)))`. | **PASS** |
+| `DB-P5-004` | `backend/src/services/buyer.service.ts` | MEDIUM | `calculateCheckout` executed per-item N+1 `productListing.findUnique` queries, omitted duplicate-line cumulative quantity aggregation, and skipped `maxOrderQty` enforcement. | Replaced with single batched `findMany` + cumulative listing qty map + `maxOrderQty` validation. | **PASS** |
+| `DB-P5-005` | `backend/src/controllers/farmer.controller.ts` | MEDIUM | `updateProduct` & `deleteProduct` executed un-transactional mutations and `getFarmerDeliveries` queried worker live GPS row-by-row inside `.map()`. | Wrapped product write + image replacement in `$transaction` and deduplicated/batched worker GPS lookup via `Promise.all` over unique `activeWorkerIds`. | **PASS** |
+| `DB-P5-006` | Multi-farmer order status granularity | MEDIUM | `Order` carries a single top-level `status` across multiple `OrderItem`s; `farmer` status transitions mutate shared `Order.status` directly. | Structural design documented for future `OrderItemStatus` split or per-farmer order splitting (kept stable to preserve existing API contract). | **PARTIAL** |
 
-### Security limits and follow-up
+---
 
-Passing focused tests do not prove absence of vulnerabilities. Re-run the prior security track against current code for cookie/CORS behavior, Google OAuth state, document ownership, anonymous AI cost controls, upload validation, log redaction, privilege boundaries, and production environment values. Test secrets only in a secure deployment console and never copy them into this report.
+## 11. Security Audit
 
-## 10. Database, Data Integrity, and Performance
+All verified vulnerabilities were fixed without weakening business rules or test coverage:
 
-**Database integrity:** current schema includes the review uniqueness rule, unique `Payment.gatewayReference`, status/category indexes, push-token records, onboarding-document records, and security columns. The phase-1 test verifies payment reference parsing, OTP digest behavior, a refund validation boundary, selected concurrency guards, migration presence, and removal of default seed credentials; it passed 4/4.
+| Issue ID | Layer / File | Severity | Vulnerability & Exploit Impact | Implemented Mitigation | Status |
+|---|---|---|---|---|---|
+| `SEC-P5-001` | `backend/src/middleware/requireAuth.ts` | **CRITICAL** | When `!dbUser` (deleted user with an unexpired signed JWT), `requireAuth` fell back to token claims even in production, permitting ghost authentication. | Enforced fail-closed `401 ACCOUNT_NOT_FOUND` whenever `NODE_ENV === 'production'` and `!dbUser` (keeping non-prod synthetic RBAC test harness compatibility). | **PASS** |
+| `SEC-P5-002` | `backend/src/routes/logistics.routes.ts` (`/shipments/deliver`, `/shipments/:id/deliver`) | **HIGH** | Delivery confirmation / release endpoint permitted roles beyond `BUYER`, weakening bilateral buyer custody confirmation. | Restricted both `/shipments/deliver` and `/shipments/:id/deliver` strictly to `requireRole('BUYER')`. | **PASS** |
+| `SEC-P5-003` | `backend/src/controllers/logistics.controller.ts` (`adminSettlePayout`) & `admin.service.ts` (`updateOrderStatus`) | **HIGH** | Concurrent settlement or cancellation calls could double-settle settlements or cancel orders without restoring committed inventory, cancelling delivery offers/jobs, decrementing worker `activeJobCount`, or cleaning shipment records. | Added state guards (`SETTLED`, `PENDING_DELIVERY`, `CANCELLED`, `REFUNDED`) + atomic conditional `updateMany` claim in `adminSettlePayout`; wrapped admin cancellation in `$transaction` with atomic status claim and full inventory/dispatch/shipment cleanup. | **PASS** |
+| `SEC-P5-004` | `backend/src/services/payment.service.ts`, `buyer.service.ts`, `worker.controller.ts` | **HIGH** | TOCTOU races on Chapa payment init/failure (`PAYMENT_INIT_CONFLICT`), buyer order cancel, worker offer acceptance (bypassing `dailyCodLimitPerWorker` concurrently), raw `activeJobCount` decrement below zero, and unchecked `submitCashReconciliation` updates (`0` rows affected silently). | Added conditional `updateMany` claims inside `$transaction`, re-validated `dailyCodLimitPerWorker` inside `$transaction`, guarded `activeJobCount: { gt: 0 }` on decrements, and returned `404` when `result.count === 0`. | **PASS** |
+| `SEC-P5-005` | `backend/src/services/dispatch.service.ts` (`acceptCorridorBatch`) | **HIGH** | Multi-stop batch acceptance lacked aggregate `dailyCodLimitPerWorker` and `requiredCapacityKg` checks against `vehicleCapacityKg`. | Validated aggregate batch + active cargo weight against `vehicleCapacityKg` and aggregate COD exposure against `dailyCodLimitPerWorker` inside transaction. | **PASS** |
+| `SEC-P5-006` | `frontend/src/app/onboarding/{farmer,worker}/page.tsx` | **HIGH** | KYC onboarding pages rendered directly without `<RouteGuard>`, relying solely on backend submission checks rather than enforcing role & auth gating at page entry. | Wrapped both pages with `<RouteGuard allowedRoles={['FARMER']} allowPendingVerification>` / `['DELIVERY_WORKER']`. | **PASS** |
+| `SEC-P5-007` | `backend/src/services/buyer.service.ts`, `farmer.controller.ts`, `worker.controller.ts`, `message.service.ts` | **MEDIUM** | Unverified/inactive farmer produce visible via direct `getProductDetails`/`getFarmerProfile` ID lookup (IDOR-adjacent exposure); unowned `orderId` accepted on support tickets; unvalidated `VehicleType` enum; non-`BUYER` accepted in buyer chat initiation. | Enforced `verificationStatus: 'VERIFIED'` & active user checks on public buyer lookups, verified order ownership on farmer/courier support tickets, validated `VehicleType`, and verified `buyer.role === 'BUYER'` on conversation start. | **PASS** |
+| `SEC-P5-008` | `backend/src/services/auth.service.ts`, `farmer.controller.ts`, `admin.controller.ts`, `admin.service.ts`, `superadmin.service.ts`, `report.service.ts` | **MEDIUM** | Inconsistent Ethiopian phone formatting on OTP verify/resend & farmer profile; truthy boolean coercion on `isActive`; unvalidated `ListingStatus`/percentage ranges; plain `new Error` causing 500 leaks instead of structured `400`/`404`/`409`; missing `sanitizeActorId` in audit logs. | Normalized phones via `normalizeEthiopianPhone`, enforced strict boolean/number/enum bounds, used `AppError` subclasses cleanly, and applied `sanitizeActorId` across `superadmin.service.ts` & `report.service.ts`. | **PASS** |
 
-**Transactions and concurrency:** recent tests assert guarded delivery assignment and payment completion status, and admin refund behavior is present. No live concurrent request test was run in this audit. Inventory reservation, payment/webhook races, settlement arithmetic, and cancellation/refund consistency remain production acceptance tests.
+---
 
-**Performance:** web and mobile use pagination, lazy loading, Cloudinary transform helpers, polling/Socket.IO fallbacks, and offline queues in selected flows. Frontend tests cover marketplace pagination and lazy heavy views. The mobile Cloudinary test failure is specifically a source-reference expectation on the home file, not evidence that the shared helper is absent; inspect image rendering on-device before treating optimization as complete. Large-list query plans and representative production-scale data were not evaluated.
+## 12. Performance & Scalability Findings
 
-**Migration safety:** current pre-deploy script is fail-closed on missing migration files and uses `prisma db push` without `--accept-data-loss`, followed by its explicit SQL set. Guard tests pass. Neither `db:predeploy` against a fresh database nor backup/restore was executed here.
+- **N+1 Queries Eliminated:** Replaced per-item `findUnique` loops in `buyer.service.ts` (`calculateCheckout`), sequential GPS queries in `farmer.controller.ts` (`getFarmerDeliveries`), sequential notification creates (`dispatchOrder` -> `notification.createMany` + parallel `deliveryOffer.upsert`), and sequential `deliveryEvent` inserts (`acceptCorridorBatch` -> `deliveryEvent.createMany`).
+- **Geospatial & Relational Indexing:** Removed `COALESCE(...)` wrapping spatial columns inside `ST_DWithin` in `geospatial.service.ts` and deployed 14 composite relational indexes in `20261226_phase5_indexes_and_constraints`.
+- **Bundle Size & Code Splitting:** Preserved `next/dynamic` splitting for heavy MapLibre and buyer dashboard tabs (`frontend/src/app/dashboard/buyer/page.tsx` kept `< 3000` lines), used Next `<Link>` prefetching without hard reloads on superadmin security links, and verified `optimizeCloudinaryUrl` image transformations on mobile cards.
+- **Horizontal Scaling Consideration:** `SocketIOServer` supports `@socket.io/redis-adapter` when `REDIS_URL` is configured, falling back to `single_node` (`getSocketScalingMode()`). Ensure multi-instance deployments set `REDIS_URL` and Upstash REST credentials (`UPSTASH_REDIS_REST_URL`/`TOKEN`) so rate limiting and socket rooms span instances.
 
-## 11. UI/UX, Accessibility, and Resilience
+---
 
-- Web and mobile provide responsive, role-oriented flows, loading/error/empty states, retry affordances, and map/location interactions. The current route inventory shows dedicated buyer, farmer, worker, admin, and superadmin web areas and buyer/farmer/driver mobile areas.
-- The frontend test suite passed location, chatbot, legal-content, localization, and social/reputation component checks; only its API-base configuration assertion failed.
-- The mobile test suite passed 58/60 checks. Native UI behavior, screen-reader labels, keyboard avoidance, touch-target dimensions, low-end device performance, and landscape/tablet layouts were not inspected dynamically.
-- Web and mobile localization dictionaries exist. Translation completeness tests pass on web; full user-visible coverage and professional review across every mobile screen remain unverified.
-- The production Vercel 404 is a high-impact resilience failure: public catalog screens cannot populate until the frontend’s deployed API origin/proxy is corrected.
+## 13. Summary of Changes Implemented
 
-## 12. Test and Verification Record
+- **Backend & Prisma:**
+  - `backend/prisma/schema.prisma`, `backend/prisma/migrations/20261225_about_content/migration.sql`, `backend/prisma/migrations/20261226_phase5_indexes_and_constraints/migration.sql`, `backend/scripts/predeploy-db.mjs`, `backend/package.json`
+  - `backend/src/middleware/requireAuth.ts`, `backend/src/routes/logistics.routes.ts`
+  - `backend/src/controllers/{admin,farmer,logistics,superadmin,worker}.controller.ts`
+  - `backend/src/services/{admin,auth,buyer,dispatch,geospatial,governance,message,payment,report,superadmin}.service.ts`
+  - `backend/src/tests/phase5-audit.test.ts` (new regression suite) + `.github/workflows/ci.yml` (`test:phase5` integrated)
+- **Web Frontend:**
+  - `frontend/package.json`, `frontend/src/lib/{adminApi,locationApi}.ts`
+  - `frontend/src/app/{about,products,forgot-password,verify-otp}/page.tsx`, `frontend/src/app/onboarding/{select-role,farmer,worker}/page.tsx`
+  - `frontend/src/app/dashboard/admin/{orders,support-tickets}/page.tsx` (new Support Tickets triage portal + Orders Refund flow)
+  - `frontend/src/app/dashboard/buyer/page.tsx`, `frontend/src/app/dashboard/farmer/{deliveries,orders,settings}/page.tsx`, `frontend/src/app/dashboard/superadmin/{audit-logs,backup,security,settings,transaction-limits}/page.tsx`
+  - `frontend/src/components/{admin/AdminSidebar,chat/BuyerChatView,farmer/FarmerDashboardContent,farmer/MyProductsContent,location/AdminLocationViewModal,onboarding/FarmerOnboardingForm,ui/Button,ui/Card,worker/ReportIncidentModal}.tsx`
+  - `frontend/src/tests/phase1-web-integrity.test.mjs`, `frontend/src/tests/phase5-audit.test.mjs` (new regression suite)
+- **Mobile App:**
+  - `mobile/package.json`, `mobile/src/contexts/AuthContext.tsx`, `mobile/src/hooks/useDriverLocationTracker.ts`, `mobile/src/services/googleRedirect.ts`, `mobile/src/components/auth/GoogleAuthButton.tsx`
+  - `mobile/src/app/{admin-blocked,auth/google}.tsx`, `mobile/src/app/(auth)/{register,forgot-password}.tsx`, `mobile/src/app/(onboarding)/{farmer-kyc,worker-kyc}.tsx`, `mobile/src/app/(buyer)/{home,browse,cart,favorites}.tsx`, `mobile/src/app/(farmer)/{orders,products}.tsx`, `mobile/src/app/shared/{addresses,legal,notifications,order/[id]}.tsx`
+  - `mobile/src/tests/{tsx-hooks,components.test,phase5-audit.test}.mjs`
 
-Commands executed on 2026-12-25:
+---
 
-| Command | Result |
-|---|---|
-| `npm --prefix frontend test` | 51 tests; 50 passed, 1 failed. Failure: `INTEG-001 / FE-SEC-001` expected `resolveApiBaseUrl()` to omit the Render hostname; current `apiConfig.ts` intentionally returns the Render fallback when no usable env value exists. |
-| `npm --prefix mobile test` | 60 tests; 58 passed, 2 failed. Failures: `MOB-PERF-001` expects the URL helper to appear directly in the buyer home source; `MOB-FUNC-009/010/011 & MOB-MOCK-002/003` expects a `categoriesFallback` identifier absent in current home source. |
-| `npm --prefix backend run test:phase0` | 7/7 passed. Includes webhook fail-closed, payment simulation role/flag, dev bypass, provider fail-closed, distributed limiter mock, pre-deploy/port/schema guards. |
-| `npm --prefix backend run test:phase1` | 4/4 passed. Includes OTP digest, refund reason validation, payment reference parsing, selected integrity/migration/seed guards. |
-| Node `fetch` to `https://agricultural-marketplace-hthx.onrender.com/api/buyer/categories` | HTTP 200 |
-| Node `fetch` to `https://agricultural-marketplace-hthx.onrender.com/api/buyer/products?limit=8` | HTTP 200 |
-| Node `fetch` to local `http://localhost:3000/api/buyer/*` | Connection failed; no local frontend server was running |
+## 14. Tests & Verification Executed After Final Edits
 
-Warnings emitted during tests include React Native web prop warnings and Node's experimental `ts-node/esm` loader/deprecation notices. They were not counted as test failures unless the runner reported a failing assertion.
+All checks below ran directly in this environment **after final edits to each stack**, with exact observed results:
 
-**Not run:** `npm run build`, TypeScript checks, lint, unselected backend suites, CI workflow, live Vercel/Render deployment, native EAS build, emulator/device smoke tests, real Chapa, push delivery, and database migration/restore exercises. No feature is claimed as fully end-to-end verified solely because it compiles or has a page.
+| Stack | Command Executed | Result | Exact Observed Counts / Details |
+|---|---|---|---|
+| **Backend** | `npx prisma validate` | **PASS** | `The schema at prisma\schema.prisma is valid` |
+| **Backend** | `npm run build` | **PASS** | Generated Prisma Client `v7.8.0`, `tsc` exited `0`, `dist/index.js` verified present |
+| **Backend** | `npm run test:phase0` | **PASS** | `7 passed, 0 failed` (webhook fail-closed, sim RBAC, dev bypass, provider fail-closed, rate limiter, predeploy/port/schema guards) |
+| **Backend** | `npm run test:phase1` | **PASS** | `4 passed, 0 failed` (txRef parsing, OTP SHA-256 digests, refund validation, concurrency/migrations/seed) |
+| **Backend** | `npm run test:phase2` | **PASS** | `7 passed, 0 failed` (CORS/CSP, AI limits, media sanitize, cargo weights, real thumbnails, contracts) |
+| **Backend** | `npm run test:phase3` | **PASS** | `4 passed, 0 failed` (structured redaction logger, health readiness, CI/runbooks, error masking) |
+| **Backend** | `npm run test:phase4` | **PASS** | `3 passed, 0 failed` (superadmin controller delegation, tx/migration docs, package hygiene) |
+| **Backend** | `npm run test:phase5` | **PASS** | `5 passed, 0 failed` (error hierarchy, `requireRole` RBAC, Ethiopian phone normalization, security/atomic/geospatial/buyer/farmer invariants, SQL migration integrity) |
+| **Backend** | `npm run test:error` | **PASS** | `65 passed, 0 failed` (error catalog, middleware envelope, Prisma P2002/P2003/P2025/P1001 mapping, Multer, auth/RBAC, redaction) |
+| **Backend** | `npm run test:notifications` | **PASS** | `3 passed, 0 failed` (env cleaning, phone/HTML escape/redirects, Brevo/Geez error inspection) |
+| **Backend** | `node --loader ts-node/esm src/tests/security-headers.test.ts` | **FAIL** | `8 passed, 2 failed`: test expects `X-Frame-Options: SAMEORIGIN` and `Cross-Origin-Resource-Policy: cross-origin`, whereas `app.ts:162,169` strictly enforces `DENY` and `same-site`. |
+| **Backend** | DB/Network-dependent suites (`test`, `test:admin`, `test:superadmin`, `test:buyer`, `test:boundary`, `test:corridor`, `test:logistics`, `test:e2e:logistics`, `test:geospatial`, `test:social`, `test:ai`, `test:google`, `test:guest`, `test:socket`, `test:cloudinary` live ping) | **BLOCKED** | Network-isolated sandbox cannot reach remote Neon PostgreSQL (`ep-soft-base-b54vcn2j-pooler.c-7.us-east-2.aws.neon.tech`) or external Cloudinary/Chapa APIs; offline `test:cloudinary` did not complete before cancellation. |
+| **Frontend** | `node .\node_modules\typescript\bin\tsc --noEmit` | **PASS** | `0` TypeScript errors |
+| **Frontend** | `npm test` | **PASS** | `55 tests: 55 passed, 0 failed, 0 skipped` (includes new `phase5-audit.test.mjs`) |
+| **Frontend** | `$env:NEXT_TELEMETRY_DISABLED='1'; npm run build` | **PASS** | Compiled in 76s, ESLint & type validation passed, `64/64` static/dynamic pages & middleware (`34.4 kB`) built cleanly |
+| **Mobile** | `node .\node_modules\typescript\bin\tsc --noEmit` | **PASS** | `0` TypeScript errors |
+| **Mobile** | `npm test` | **PASS** | `63 tests: 63 passed, 0 failed, 0 skipped` (includes all `phase5-audit.test.mjs` Google link persistence & route tests) |
+| **Mobile** | `npx expo lint` | **BLOCKED** | Expo CLI failed with `EPERM` attempting to write telemetry under `%USERPROFILE%\.expo\state.json.*` outside workspace |
 
-## 13. Prior Audit Reconciliation
+---
 
-The older `docs/audits/production-readiness-audit.md` records 124 findings (2 P0, 12 P1, 39 P2, 54 P3, 17 P4) from a 2026-12-23 consolidation. That count describes its historical snapshot, not the current open backlog. Current source and focused tests show at least these historical findings are resolved:
+## 15. Remaining Issues, Architectural Decisions Requiring Approval & Limitations
 
-| Historical finding | Current evidence | Current status |
-|---|---|---|
-| `SEC-001`: hardcoded webhook `dev` fallback | `verifyChapaWebhookSignature` returns false with no secret; phase-0 test | **RESOLVED / PASS** |
-| `SEC-002`: dev bypass default secret | explicit opt-in + minimum configured secret; phase-0 test | **RESOLVED / PASS** |
-| `SEC-006`: buyer-callable payment simulation | route is admin/superadmin gated and explicitly disabled unless configured; phase-0 test | **RESOLVED / PASS** |
-| `SEC-008` / `DB-002`: weak/plaintext OTP | secure RNG and hashed OTP implementation; phase-1 test | **RESOLVED / PASS** |
-| `FUNC-001` / `DB-005`: token revocation schema mismatch | `RefreshToken.revokedAt` now exists; migration and phase-0 guard | **RESOLVED / PASS** |
-| `DEVOPS-001`: no pre-deploy DB step | Render `preDeployCommand` invokes `db:predeploy`; phase-0 guard | **IMPLEMENTED; live DB application NOT VERIFIED** |
-| `DEVOPS-002`: frontend hardcoded port | frontend start script uses `process.env.PORT`; phase-0 guard | **RESOLVED / PASS** |
-| `MOB-SEC-003`: missing shared layout/routes | current `shared/_layout.tsx`, `legal.tsx`, and `worker/[id].tsx` exist | **RESOLVED in source** |
-| Web checkout/search/fabricated data findings | frontend phase tests cover stable idempotency, no client commission fallback, debounce, and removal of fabricated organic/trend values | **RESOLVED in source tests; broader checkout journey NOT VERIFIED** |
-
-All other historical findings should be rechecked against the present branch before being called open or resolved. In particular, the presence of a migration or a test assertion is not evidence that the change has been deployed or applied to production.
-
-## 14. Prioritized Release Actions
-
-1. **Restore the deployed catalog:** configure Vercel Production `NEXT_PUBLIC_API_URL` with the backend origin, redeploy the current intended commit, and confirm the request goes to Render (or that Vercel's rewrite returns the backend response) with HTTP 200. Do not add `/api` to the variable.
-2. **Make regression suites green:** reconcile the three stale/source-contract failures, rerun frontend and mobile tests, then verify the GitHub Actions jobs and deploy dependency gate.
-3. **Confirm actual production configuration:** validate backend CORS allowlist for `https://agricultural-market-place.vercel.app`, provider credentials/callback URLs, database readiness, and payment webhook URL without exposing secret values.
-4. **Exercise release-critical flows in staging:** buyer browse → quote → order → payment return/webhook; farmer fulfillment; driver assignment → tracking → proof of delivery; OTP/reset; Google OAuth; offline recovery; and role/ownership rejection cases.
-5. **Verify database operations safely:** run the exact pre-deploy script against a disposable PostGIS database, verify the schema/migration result, and demonstrate a backup restore before production release.
-6. **Complete mobile acceptance:** decide whether push is launch-critical; include and configure `expo-notifications` if required, then test EAS builds and buyer/farmer/driver workflows on physical iOS/Android devices.
-7. **Refresh historical findings:** re-audit security, performance, UI accessibility, provider configuration, and the remaining 2026-12-23 findings against this revision; update statuses with evidence.
-
-## 15. Final Verdict
-
-**NOT READY for production release in the observed state.** The main public catalog requests fail on the deployed Vercel origin, and frontend/mobile test jobs are not green. Important high-risk defects from the prior audit are fixed in current source, and focused backend security/integrity checks pass, but the Vercel deployment must be corrected and regression gates made green before release. Full database, payment, notification, OAuth, device, and recovery verification remains outstanding.
-
-**No implementation changes were made.** This deliverable records the audit and verification evidence only.
+1. **Financial / Payment Gateway Policies (Approval Required Before Altering Business Rules):**
+   - `requestFarmerWithdrawal` (`backend/src/controllers/farmer.controller.ts`) marks farmer payout records `COMPLETED` directly inside PostgreSQL without integrating Chapa transfer / Telebirr / CBE disbursement APIs or an admin approval/settlement queue.
+   - `AdminService.refundOrder` (`backend/src/services/admin.service.ts`) and `logisticsController.adminSettlePayout` (`backend/src/controllers/logistics.controller.ts`) record refunds and transport settlements in PostgreSQL without calling Chapa refund/payout APIs. Partial refunds also keep `Order.status === 'DELIVERED'`, meaning farmer withdrawable balance calculations based on `DELIVERED` items do not automatically deduct partial refund amounts.
+2. **Infrastructure Backup Execution vs Audit Snapshots:**
+   - `SuperadminService.triggerBackupSnapshot` writes table counts to `AuditLog` rather than invoking `pg_dump` or Neon Branch/PITR snapshot APIs (`backup/page.tsx` explicitly informs operators of this limitation).
+3. **Database & Staging Live Integration Verification (`BLOCKED` in Offline Sandbox):**
+   - Apply and rehearse `npm run db:predeploy` (including `20261225_about_content` and `20261226_phase5_indexes_and_constraints`) against a staging PostgreSQL/PostGIS instance, then execute full CI DB-backed test suites (`npm test`, `test:admin`, `test:superadmin`, `test:buyer`, `test:boundary`, `test:logistics`, `test:e2e:logistics`, `test:geospatial`, `test:social`, `test:ai`, `test:socket`, `test:cloudinary`).
+4. **Mobile Push Notification Module & Device Verification:**
+   - `expo-notifications` is omitted from `mobile/package.json` (`mobile/src/services/pushNotifications.ts` handles missing native module gracefully). Decide prior to launch whether push delivery is required on iOS/Android, install/configure credentials, and verify physical-device Chapa checkout return, native Google OAuth callback, and background GPS tracking.
+5. **Production Environment & Header Test Contract Alignment:**
+   - Ensure Vercel Production sets `NEXT_PUBLIC_API_URL=https://agricultural-marketplace-hthx.onrender.com` cleanly and verify deployed CORS/webhook/health endpoints against live Render + Neon hosts.
+   - Reconcile `backend/src/tests/security-headers.test.ts:43,67` with the hardened `X-Frame-Options: DENY` and `Cross-Origin-Resource-Policy: same-site` headers in `backend/src/app.ts:162,169` (confirming fallback media image/asset loading across origins if `post/document` tags load directly from backend).

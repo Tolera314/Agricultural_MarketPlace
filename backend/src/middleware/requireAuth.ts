@@ -123,6 +123,17 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         select: { isActive: true, tokenVersion: true, role: true },
       });
 
+      if (!dbUser && process.env.NODE_ENV === 'production') {
+        return res.status(401).json({
+          success: false,
+          error: {
+            code: 'ACCOUNT_NOT_FOUND',
+            message: 'Your account no longer exists. Please sign in again.',
+            status: 401,
+          },
+        });
+      }
+
       if (dbUser) {
         if (!dbUser.isActive) {
           return res.status(401).json({

@@ -1,20 +1,14 @@
-import { getAccessToken } from './auth';
-import { API_BASE_URL } from './apiConfig';
+import { authFetch } from './auth';
 import { safeParseApiResponse } from './errorHandler';
 
 async function apiFetch<T = any>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getAccessToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((init.headers as Record<string, string>) || {}),
   };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await authFetch(path, {
     ...init,
-    credentials: 'include',
     headers,
   });
 

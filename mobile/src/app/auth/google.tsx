@@ -9,7 +9,7 @@ import {
   consumePendingGoogleAuthAsync,
   describeGoogleAuthError,
   resolvePostGoogleRoute,
-  stashPendingGoogleLink,
+  stashPendingGoogleLinkAsync,
 } from '../../services/googleRedirect';
 import { Button } from '../../components/ui';
 import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
@@ -77,7 +77,7 @@ export default function GoogleAuthCallback() {
       }
 
       if (pending.mode === 'link') {
-        stashPendingGoogleLink({ credential: code, redirectUri: GOOGLE_REDIRECT_URI });
+        await stashPendingGoogleLinkAsync({ credential: code, redirectUri: GOOGLE_REDIRECT_URI });
         goBack();
         return;
       }
@@ -89,7 +89,7 @@ export default function GoogleAuthCallback() {
       } catch (err: unknown) {
         if (!active) return;
         if (err instanceof ApiClientError && err.code === 'REQUIRES_LINK_VERIFICATION') {
-          stashPendingGoogleLink({
+          await stashPendingGoogleLinkAsync({
             credential: err.linkCredential || '',
             redirectUri: GOOGLE_REDIRECT_URI,
             email: err.email,

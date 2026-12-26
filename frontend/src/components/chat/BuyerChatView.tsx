@@ -477,7 +477,7 @@ export function BuyerChatView({
                       <h3 className="font-extrabold text-xs sm:text-sm text-[#1E2923] dark:text-white">
                         {activePartner.partnerFarmName || activePartner.partnerName}
                       </h3>
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded-full border border-emerald-200/50">
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.5 rounded-full border border-emerald-200/50">
                         <ShieldCheck className="w-2.5 h-2.5" />
                         Verified Grower
                       </span>

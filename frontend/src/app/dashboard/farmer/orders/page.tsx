@@ -75,7 +75,7 @@ export default function FarmerOrdersPage(props: any) {
           shipmentTrackingNumber: o.shipmentTrackingNumber,
           shipmentStatus: o.shipmentStatus,
           date: new Date(o.createdAt).toLocaleDateString(),
-          image: '/images/prod_tomatoes.jpg',
+          image: o.productImage || o.imageUrl || '/images/prod_tomatoes.jpg',
         }));
         setOrders(mapped);
       } else {

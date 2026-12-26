@@ -388,11 +388,13 @@ export async function registerUser(input, meta = {}) {
  */
 export async function verifyOTPUser(identifier, otpCode, meta = {}) {
     const cleanCode = (otpCode || "").trim();
+    const normalizedPhone = normalizeEthiopianPhone(identifier);
     let user = await prisma.user.findFirst({
         where: {
             OR: [
                 { phone: identifier },
                 { phone: identifier.replace(/[\s\-().]/g, "") },
+                ...(normalizedPhone ? [{ phone: normalizedPhone }] : []),
                 { email: identifier.toLowerCase().trim() },
                 { id: identifier },
             ],
@@ -481,11 +483,13 @@ export async function verifyOTPUser(identifier, otpCode, meta = {}) {
  * Resend OTP verification code
  */
 export async function resendOTPUser(identifier) {
+    const normalizedPhone = normalizeEthiopianPhone(identifier);
     let user = await prisma.user.findFirst({
         where: {
             OR: [
                 { phone: identifier },
                 { phone: identifier.replace(/[\s\-().]/g, "") },
+                ...(normalizedPhone ? [{ phone: normalizedPhone }] : []),
                 { email: identifier.toLowerCase().trim() },
                 { id: identifier },
             ],

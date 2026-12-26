@@ -57,10 +57,29 @@ export default function SuperadminSettingsPage() {
     }
   };
 
-  if (loading || !settings) {
+  if (loading) {
     return (
       <div className="py-20 text-center text-gray-400 text-sm">
         Loading platform configuration...
+      </div>
+    );
+  }
+
+  if (error || !settings) {
+    return (
+      <div className="max-w-lg mx-auto my-12 p-6 rounded-2xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-center space-y-4">
+        <AlertCircle className="w-8 h-8 text-red-600 dark:text-red-400 mx-auto" />
+        <p className="text-sm font-semibold text-red-800 dark:text-red-300">
+          {error || 'Unable to load platform configuration.'}
+        </p>
+        <button
+          type="button"
+          onClick={loadSettings}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Retry
+        </button>
       </div>
     );
   }

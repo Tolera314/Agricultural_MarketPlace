@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
@@ -7,7 +8,7 @@ import { farmerApi } from '../../services/farmerApi';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
 import { extractList, getErrorMessage } from '../../utils/format';
 import { EmptyState, ErrorView, LoadingView, ScreenHeader, StatusBadge } from '../../components/ui';
-import { Colors, FontSize, Radius, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { ProductListing } from '../../types';
 
 function img(p: ProductListing): string | null {
@@ -21,6 +22,8 @@ function img(p: ProductListing): string | null {
 
 export default function FarmerProductsScreen() {
   const router = useRouter();
+  const theme = useThemeColors();
+  const insets = useSafeAreaInsets();
   const fetchProducts = useCallback(async (): Promise<ProductListing[]> => {
     const res = await farmerApi.products();
     return extractList<ProductListing>(res, 'products', 'items');
@@ -54,42 +57,42 @@ export default function FarmerProductsScreen() {
   if (error && items.length === 0) return <ErrorView message={error} onRetry={reload} />;
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: theme.background, paddingTop: insets.top }]}>
       <View style={styles.headerPad}>
         <ScreenHeader
           title="My Products"
           subtitle={`${items.length} listing(s)`}
           right={
-            <TouchableOpacity style={styles.addBtn} onPress={() => router.push('/(farmer)/product-new')}>
+            <TouchableOpacity style={[styles.addBtn, { backgroundColor: theme.primary }]} onPress={() => router.push('/(farmer)/product-new')}>
               <Ionicons name="add" size={18} color="#fff" />
               <Text style={styles.addText}>New</Text>
             </TouchableOpacity>
           }
         />
-        <Text style={styles.note}>
+        <Text style={[styles.note, { color: theme.textMuted }]}>
           New products may require verification before appearing in the marketplace.
         </Text>
       </View>
       <FlatList
         data={items}
         keyExtractor={(p) => p.id}
-        contentContainerStyle={{ padding: Spacing.lg, paddingTop: 0 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        contentContainerStyle={{ padding: Spacing.lg, paddingTop: Spacing.sm, paddingBottom: Math.max(insets.bottom + 90, 96) }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={theme.primary} />}
         ListEmptyComponent={<EmptyState icon="leaf-outline" title="No products yet" subtitle="Tap New to list your first product." />}
         renderItem={({ item }) => {
           const uri = img(item);
           return (
-            <View style={styles.row}>
+            <View style={[styles.row, { backgroundColor: theme.surface, borderColor: theme.border }]}>
               {uri ? (
                 <Image source={{ uri }} style={styles.thumb} contentFit="cover" />
               ) : (
-                <View style={[styles.thumb, styles.thumbFallback]}>
-                  <Ionicons name="leaf" size={18} color={Colors.textMuted} />
+                <View style={[styles.thumb, styles.thumbFallback, { backgroundColor: theme.surfaceAlt }]}>
+                  <Ionicons name="leaf" size={18} color={theme.textMuted} />
                 </View>
               )}
               <View style={{ flex: 1 }}>
-                <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-                <Text style={styles.meta}>
+                <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>{item.name}</Text>
+                <Text style={[styles.meta, { color: theme.textSecondary }]}>
                   ETB {Number(item.pricePerUnit ?? 0).toLocaleString()}/{item.unit || 'unit'} · {item.stockQuantity ?? item.availableQuantity ?? 0} in stock
                 </Text>
                 <StatusBadge status={item.status || 'ACTIVE'} />
@@ -99,10 +102,10 @@ export default function FarmerProductsScreen() {
                   onPress={() => router.push({ pathname: '/(farmer)/product-edit', params: { id: item.id } })}
                   style={styles.delBtn}
                 >
-                  <Ionicons name="create-outline" size={18} color={Colors.primary} />
+                  <Ionicons name="create-outline" size={18} color={theme.primary} />
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => remove(item)} style={styles.delBtn}>
-                  <Ionicons name="trash-outline" size={18} color={Colors.danger} />
+                  <Ionicons name="trash-outline" size={18} color={theme.danger} />
                 </TouchableOpacity>
               </View>
             </View>

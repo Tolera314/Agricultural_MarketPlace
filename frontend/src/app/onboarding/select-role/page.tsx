@@ -111,7 +111,7 @@ function SelectRoleContent() {
   }
 
   return (
-    <div className="h-screen max-h-screen overflow-hidden bg-[#FAF8F5] dark:bg-[#07130D] text-[#1D2B22] dark:text-[#E6F4ED] flex flex-col justify-between font-sans transition-colors duration-200">
+    <div className="min-h-screen overflow-x-hidden bg-[#FAF8F5] dark:bg-[#07130D] text-[#1D2B22] dark:text-[#E6F4ED] flex flex-col justify-between font-sans transition-colors duration-200">
       
       {/* ============================================================== */}
       {/* 1. TOP NAVBAR: Only brand name at left & theme toggle at right */}

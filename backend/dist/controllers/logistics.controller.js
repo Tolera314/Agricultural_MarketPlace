@@ -1150,16 +1150,30 @@ export const logisticsController = {
             if (existing.status === 'ON_HOLD_DISPUTE') {
                 throw new BusinessRuleError('Cannot settle payout while shortage/dispute is still open.', 'SETTLEMENT_ON_HOLD', 'status', 400);
             }
+            if (existing.status === 'SETTLED') {
+                throw new BusinessRuleError('This payout settlement has already been marked as settled.', 'SETTLEMENT_ALREADY_SETTLED', 'status', 409);
+            }
+            if (['PENDING_DELIVERY', 'CANCELLED', 'REFUNDED'].includes(existing.status)) {
+                throw new BusinessRuleError(`Cannot settle payout in "${existing.status}" status.`, 'SETTLEMENT_INVALID_STATUS', 'status', 400);
+            }
+            const referenceValue = req.body?.reference || `SETTLE-${Date.now()}`;
             const updated = await prisma.$transaction(async (tx) => {
-                const resSettlement = await tx.transportSettlement.update({
-                    where: { id: settlementId },
+                const claimed = await tx.transportSettlement.updateMany({
+                    where: {
+                        id: settlementId,
+                        status: { notIn: ['ON_HOLD_DISPUTE', 'SETTLED', 'PENDING_DELIVERY', 'CANCELLED', 'REFUNDED'] },
+                    },
                     data: {
                         status: 'SETTLED',
                         settledAt: new Date(),
-                        reference: req.body?.reference || `SETTLE-${Date.now()}`,
+                        reference: referenceValue,
                         notes: req.body?.notes || existing.notes,
                     },
                 });
+                if (claimed.count === 0) {
+                    throw new BusinessRuleError('Settlement status changed concurrently and could not be settled.', 'SETTLEMENT_CONFLICT', 'status', 409);
+                }
+                const resSettlement = await tx.transportSettlement.findUniqueOrThrow({ where: { id: settlementId } });
                 await tx.auditLog.create({
                     data: {
                         actorId: sanitizeActorId(req.auth.sub),

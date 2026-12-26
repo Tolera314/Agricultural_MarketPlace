@@ -75,8 +75,8 @@ export default function ForgotPasswordPage() {
 
       setSubmittedData({
         message: parsed.data?.message || 'A verification code has been dispatched to your contact method.',
-        channel: parsed.data?.data?.channel,
-        recipient: parsed.data?.data?.recipient,
+        channel: (parsed.data as any)?.channel ?? parsed.data?.data?.channel,
+        recipient: (parsed.data as any)?.recipient ?? parsed.data?.data?.recipient,
       });
       setIsLoading(false);
     } catch (err) {

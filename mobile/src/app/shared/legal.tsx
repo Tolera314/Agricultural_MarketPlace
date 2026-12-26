@@ -15,11 +15,12 @@ import { ChipOption, ChipSelector } from '../../components/ChipSelector';
 import { Button, Card, Divider, Row } from '../../components/ui';
 import { FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
-type LegalTab = 'privacy' | 'terms' | 'about';
+type LegalTab = 'privacy' | 'terms' | 'about' | 'how-it-works';
 
 const LEGAL_TABS: readonly ChipOption<LegalTab>[] = [
   { value: 'privacy', label: 'Privacy Policy' },
   { value: 'terms', label: 'Terms of Service' },
+  { value: 'how-it-works', label: 'How It Works' },
   { value: 'about', label: 'About AgriMarket' },
 ];
 
@@ -90,7 +91,7 @@ const TERMS_SECTIONS: readonly {
 
 function resolveInitialTab(raw?: string): LegalTab {
   const lower = String(raw || '').toLowerCase();
-  if (lower === 'terms' || lower === 'about') return lower;
+  if (lower === 'terms' || lower === 'about' || lower === 'how-it-works') return lower;
   return 'privacy';
 }
 
@@ -213,6 +214,61 @@ export default function LegalAndAboutScreen() {
             variant="outline"
             icon="help-buoy-outline"
             onPress={() => router.push('/shared/support')}
+          />
+        </Card>
+      )}
+
+      {activeTab === 'how-it-works' && (
+        <Card>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>How AgriMarket Works</Text>
+          <Text style={[styles.effectiveText, { color: theme.textMuted }]}>
+            Farm-Direct Ordering, Escrow &amp; Verified Logistics
+          </Text>
+          <Divider />
+          <View style={styles.sectionList}>
+            <View style={styles.sectionItem}>
+              <Row style={{ gap: Spacing.xs }}>
+                <Ionicons name="leaf-outline" size={17} color={theme.primary} />
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  1. Browse Verified Ethiopian Farms
+                </Text>
+              </Row>
+              <Text style={[styles.sectionBody, { color: theme.textSecondary }]}>
+                Discover seasonal produce listed directly by verified farmers across local markets
+                and inter-city trade corridors, with transparent farm-gate prices and live stock levels.
+              </Text>
+            </View>
+            <View style={styles.sectionItem}>
+              <Row style={{ gap: Spacing.xs }}>
+                <Ionicons name="card-outline" size={17} color={theme.primary} />
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  2. Checkout via Chapa or Cash on Delivery
+                </Text>
+              </Row>
+              <Text style={[styles.sectionBody, { color: theme.textSecondary }]}>
+                Calculated freight quotes and platform fees appear clearly before placement. Eligible
+                local deliveries support Cash on Delivery or instant Chapa settlement, while bulk
+                inter-city freight provides end-to-end consolidation and milestone tracking.
+              </Text>
+            </View>
+            <View style={styles.sectionItem}>
+              <Row style={{ gap: Spacing.xs }}>
+                <Ionicons name="shield-checkmark-outline" size={17} color={theme.primary} />
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  3. Track Live &amp; Confirm with 6-Digit OTP
+                </Text>
+              </Row>
+              <Text style={[styles.sectionBody, { color: theme.textSecondary }]}>
+                Follow your courier on the live map and inspect produce upon arrival before sharing
+                your 6-digit delivery verification PIN to finalize handover and farmer payouts.
+              </Text>
+            </View>
+          </View>
+          <Divider />
+          <Button
+            title="Browse Fresh Produce"
+            icon="storefront-outline"
+            onPress={() => router.push('/(buyer)/browse')}
           />
         </Card>
       )}

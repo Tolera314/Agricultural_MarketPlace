@@ -289,8 +289,9 @@ export default function ProductsCatalogPage() {
     setFavorites((prev) => ({ ...prev, [id]: !prevVal }));
     try {
       const res = await buyerApi.toggleFavorite(id);
-      if (typeof res?.data?.isFavorited === 'boolean') {
-        setFavorites((prev) => ({ ...prev, [id]: res.data.isFavorited }));
+      const serverVal = res?.data?.isFavorited ?? res?.data?.isFavorite;
+      if (typeof serverVal === 'boolean') {
+        setFavorites((prev) => ({ ...prev, [id]: serverVal }));
       }
     } catch {
       setFavorites((prev) => ({ ...prev, [id]: prevVal }));
@@ -488,7 +489,7 @@ export default function ProductsCatalogPage() {
                     >
                       <span>{cat.name}</span>
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full ${
                           active
                             ? 'bg-white/20 text-white dark:bg-black/15 dark:text-[#042117]'
                             : 'bg-[#E8F5E9] text-[#075C3B] dark:bg-[#163327] dark:text-[#10B981]'

@@ -162,6 +162,11 @@ export default function DeliveriesPage(props: any) {
   ).length;
 
   const pendingFreightCount = freightPickups.filter((p) => !p.farmerConfirmed).length;
+  const confirmedFreightCount = freightPickups.filter((p) => p.farmerConfirmed).length;
+  const gatePassRateLabel =
+    freightPickups.length > 0
+      ? `${confirmedFreightCount} / ${freightPickups.length}`
+      : '0';
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-[#F4F6F5] dark:bg-[#0B1512]">
@@ -220,8 +225,12 @@ export default function DeliveriesPage(props: any) {
           </div>
           <div className="bg-white dark:bg-[#0D2118] p-4 rounded-2xl border border-gray-100 dark:border-white/5 shadow-xs">
             <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Digital Gate Pass Handshakes</span>
-            <div className="text-2xl font-black text-purple-600 mt-1">100%</div>
-            <p className="text-xs text-gray-400 mt-0.5">Verified scale weight handshakes</p>
+            <div className="text-2xl font-black text-purple-600 mt-1">{gatePassRateLabel}</div>
+            <p className="text-xs text-gray-400 mt-0.5">
+              {freightPickups.length > 0
+                ? `${Math.round((confirmedFreightCount / freightPickups.length) * 100)}% verified scale handshakes`
+                : 'No inter-city freight pickups yet'}
+            </p>
           </div>
         </div>
 

@@ -5,6 +5,7 @@ import { setSessionExpiredHandler, setTokensRefreshedHandler } from '../services
 import { disconnectSocket } from '../services/socketClient';
 import { clearOfflineActionsForUser, flushOfflineActions } from '../services/offlineActionQueue';
 import { resetMobileAutoLocationSession } from '../services/autoLocationSession';
+import { clearPushTokenOnSignOut } from '../services/pushNotifications';
 import { AuthTokensPayload, AuthUser } from '../types';
 import { unwrapResponse } from '../utils/format';
 
@@ -144,6 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const prevId = userIdRef.current;
     disconnectSocket();
     try {
+      await clearPushTokenOnSignOut().catch(() => {});
       await authApi.logout();
     } finally {
       await clearSession();

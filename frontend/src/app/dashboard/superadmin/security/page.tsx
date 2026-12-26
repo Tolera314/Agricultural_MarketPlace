@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { superadminApi } from '@/lib/superadminApi';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -38,15 +39,15 @@ function StatCard({
   icon: string; label: string; value: string | number; sublabel?: string; color?: string;
 }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
+    <div className="bg-white dark:bg-[#0E241C] rounded-xl border border-gray-200 dark:border-[#1E3A2F] p-5">
       <div className="flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl"
           style={{ background: `${color}15` }}>
           {icon}
         </div>
         <div>
-          <p className="text-xs text-gray-500 font-medium">{label}</p>
-          <p className="text-xl font-bold text-gray-900">{value}</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">{label}</p>
+          <p className="text-xl font-bold text-gray-900 dark:text-white">{value}</p>
           {sublabel && <p className="text-[11px] text-gray-400 mt-0.5">{sublabel}</p>}
         </div>
       </div>
@@ -187,36 +188,36 @@ function RevokeSessionModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md"
+        className="bg-white dark:bg-[#0E241C] border border-gray-100 dark:border-[#1E3A2F] rounded-2xl shadow-2xl w-full max-w-md"
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between p-6 border-b border-gray-100">
-          <h2 className="text-lg font-bold text-gray-900">Revoke User Sessions</h2>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 text-gray-500 transition-colors">✕</button>
+        <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-[#1E3A2F]">
+          <h2 className="text-lg font-bold text-gray-900 dark:text-white">Revoke User Sessions</h2>
+          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors">✕</button>
         </div>
         <div className="p-6 space-y-4">
-          <p className="text-sm text-gray-600">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
             Enter the User ID whose refresh tokens you want to revoke. All active sessions for that user will be invalidated immediately.
           </p>
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1.5">User ID</label>
+            <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">User ID</label>
             <input
               type="text"
               value={userId}
               onChange={e => setUserId(e.target.value)}
               placeholder="e.g. clxxxxxxxxxxxxx"
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+              className="w-full px-3 py-2 border border-gray-200 dark:border-[#1E3A2F] bg-white dark:bg-[#071912] text-gray-900 dark:text-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
             />
           </div>
           {result && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm">✅ {result}</div>
+            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-300 text-sm">✅ {result}</div>
           )}
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">⚠️ {error}</div>
+            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300 text-sm">⚠️ {error}</div>
           )}
         </div>
         <div className="px-6 pb-6 flex gap-3 justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-gray-200 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors">Cancel</button>
+          <button onClick={onClose} className="px-4 py-2 border border-gray-200 dark:border-[#1E3A2F] text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">Cancel</button>
           <button
             onClick={handleRevoke}
             disabled={loading || !userId.trim()}
@@ -259,12 +260,12 @@ export default function SecurityPage() {
       {/* Page Header */}
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Security</h1>
-          <p className="text-gray-500 text-sm mt-1">Platform security posture, session management, and oversight</p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Security</h1>
+          <p className="text-gray-500 dark:text-gray-400 text-sm mt-1">Platform security posture, session management, and oversight</p>
         </div>
         <button
           onClick={() => setShowRevokeModal(true)}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300 text-sm font-semibold hover:bg-red-100 dark:hover:bg-red-950/50 transition-colors"
         >
           🔓 Revoke User Sessions
         </button>
@@ -272,7 +273,7 @@ export default function SecurityPage() {
 
       {/* Error */}
       {error && (
-        <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+        <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300 text-sm">
           ⚠️ {error}
         </div>
       )}
@@ -281,7 +282,7 @@ export default function SecurityPage() {
       {loading && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[...Array(4)].map((_, i) => (
-            <div key={i} className="h-24 bg-gray-100 animate-pulse rounded-xl" />
+            <div key={i} className="h-24 bg-gray-100 dark:bg-white/5 animate-pulse rounded-xl" />
           ))}
         </div>
       )}
@@ -321,9 +322,12 @@ export default function SecurityPage() {
       )}
 
       {/* Security Checklist */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">Security Controls Audit</h2>
+      <div className="bg-white dark:bg-[#0E241C] rounded-xl border border-gray-200 dark:border-[#1E3A2F] overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100 dark:border-[#1E3A2F] flex items-center justify-between">
+          <div>
+            <h2 className="font-semibold text-gray-900 dark:text-white">Security Controls Overview</h2>
+            <p className="text-[11px] text-gray-400 mt-0.5">Combines live runtime telemetry (rate limiter, CSRF, MFA) with configured platform architecture controls</p>
+          </div>
           {posture && (
             <span
               className="text-xs font-bold px-3 py-1 rounded-full"
@@ -333,23 +337,23 @@ export default function SecurityPage() {
             </span>
           )}
         </div>
-        <div className="divide-y divide-gray-50">
+        <div className="divide-y divide-gray-50 dark:divide-[#1E3A2F]">
           {SECURITY_CHECKS.map(check => {
             const active = posture ? check.getValue(posture, data!) : null;
             return (
-              <div key={check.id} className="flex items-start gap-4 px-6 py-4 hover:bg-gray-50/50 transition-colors">
+              <div key={check.id} className="flex items-start gap-4 px-6 py-4 hover:bg-gray-50/50 dark:hover:bg-white/5 transition-colors">
                 <div className="text-2xl mt-0.5 flex-shrink-0">{check.icon}</div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-medium text-sm text-gray-900">{check.label}</span>
+                    <span className="font-medium text-sm text-gray-900 dark:text-white">{check.label}</span>
                     {loading
-                      ? <span className="inline-block w-16 h-5 bg-gray-200 animate-pulse rounded-full" />
+                      ? <span className="inline-block w-16 h-5 bg-gray-200 dark:bg-white/10 animate-pulse rounded-full" />
                       : active !== null
                         ? <StatusPill ok={active} label={active ? 'Active' : 'Inactive'} />
                         : null
                     }
                   </div>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">{check.description}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">{check.description}</p>
                 </div>
               </div>
             );
@@ -358,21 +362,21 @@ export default function SecurityPage() {
       </div>
 
       {/* Recent High-Risk Security Events */}
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-semibold text-gray-900">Recent High-Risk Activity</h2>
-          <a
+      <div className="bg-white dark:bg-[#0E241C] rounded-xl border border-gray-200 dark:border-[#1E3A2F] overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100 dark:border-[#1E3A2F] flex items-center justify-between">
+          <h2 className="font-semibold text-gray-900 dark:text-white">Recent High-Risk Activity</h2>
+          <Link
             href="/dashboard/superadmin/audit-logs"
-            className="text-xs text-[#059669] font-medium hover:underline"
+            className="text-xs text-[#059669] dark:text-[#34D399] font-medium hover:underline"
           >
             View All Audit Logs →
-          </a>
+          </Link>
         </div>
 
         {loading && (
           <div className="p-6 space-y-3">
             {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-12 bg-gray-100 animate-pulse rounded-lg" />
+              <div key={i} className="h-12 bg-gray-100 dark:bg-white/5 animate-pulse rounded-lg" />
             ))}
           </div>
         )}
@@ -381,12 +385,12 @@ export default function SecurityPage() {
           <div className="px-6 py-12 text-center text-gray-400">
             <div className="text-3xl mb-2">🔍</div>
             <p className="text-sm">No high-risk events recorded recently</p>
-            <p className="text-xs text-gray-300 mt-1">This is a good sign — stay vigilant.</p>
+            <p className="text-xs text-gray-300 dark:text-gray-500 mt-1">This is a good sign — stay vigilant.</p>
           </div>
         )}
 
         {!loading && recentSecurityEvents.length > 0 && (
-          <div className="divide-y divide-gray-50">
+          <div className="divide-y divide-gray-50 dark:divide-[#1E3A2F]">
             {recentSecurityEvents.map((evt: any, idx: number) => (
               <div key={evt.id ?? idx} className="px-6 py-4 flex items-start gap-4">
                 <div className="mt-0.5 flex-shrink-0">
@@ -396,11 +400,11 @@ export default function SecurityPage() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-sm font-medium text-gray-800">{evt.entityType}</span>
+                    <span className="text-sm font-medium text-gray-800 dark:text-gray-200">{evt.entityType}</span>
                     <span className="font-mono text-[11px] text-gray-400 truncate">{evt.entityId}</span>
                   </div>
                   {evt.actor && (
-                    <p className="text-xs text-gray-500 mt-0.5">
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                       by {evt.actor.fullName ?? evt.actorId} · {evt.actor.role}
                     </p>
                   )}
@@ -416,11 +420,11 @@ export default function SecurityPage() {
 
       {/* Security Recommendations */}
       {posture && !posture.mfaEnforced && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 flex items-start gap-4">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800/40 bg-amber-50 dark:bg-amber-950/30 p-5 flex items-start gap-4">
           <div className="text-2xl">⚠️</div>
           <div>
-            <h3 className="font-semibold text-amber-900 text-sm">MFA Not Enforced</h3>
-            <p className="text-amber-800 text-xs mt-1 leading-relaxed">
+            <h3 className="font-semibold text-amber-900 dark:text-amber-300 text-sm">MFA Not Enforced</h3>
+            <p className="text-amber-800 dark:text-amber-200/90 text-xs mt-1 leading-relaxed">
               Multi-Factor Authentication is not currently enforced for admin accounts. Enabling MFA significantly reduces the risk of account compromise. Configure this in System Settings.
             </p>
           </div>
