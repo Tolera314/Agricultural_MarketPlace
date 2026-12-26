@@ -16,8 +16,10 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { adminApi, type PaginationMeta } from '@/lib/adminApi';
+import { useT } from '@/context/LanguageContext';
 
 export default function AdminUsersDirectoryPage() {
+  const t = useT();
   const [users, setUsers] = useState<any[]>([]);
   const [meta, setMeta] = useState<PaginationMeta>({ page: 1, limit: 25, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
@@ -114,10 +116,10 @@ export default function AdminUsersDirectoryPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
             <Users className="w-6 h-6 text-[#059669]" />
-            <span>User Directory & Access Governance</span>
+            <span>{t('admin.users.title')}</span>
           </h1>
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-            Search farmers, buyers, and delivery drivers, inspect verification history, and enforce recorded account actions.
+            {t('admin.users.subtitle')}
           </p>
         </div>
 

@@ -23,6 +23,7 @@ import { RecentOrdersCard } from '@/components/admin/RecentOrdersCard';
 import { SystemAlertsCard } from '@/components/admin/SystemAlertsCard';
 import { adminApi, DashboardData } from '@/lib/adminApi';
 import { useAuth } from '@/context/AuthContext';
+import { useT } from '@/context/LanguageContext';
 
 const PERIOD_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -35,6 +36,7 @@ const PERIOD_OPTIONS = [
 
 export default function AdminDashboardPage() {
   const { user } = useAuth();
+  const t = useT();
   const [period, setPeriod] = useState<string>('7d');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
@@ -82,10 +84,10 @@ export default function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display">
-            Welcome back, {adminFirstName}! 👋
+            {t('admin.dashboard.welcome', { name: adminFirstName })}
           </h1>
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-            System overview and key operational metrics
+            {t('admin.dashboard.subtitle')}
           </p>
         </div>
 
@@ -164,7 +166,7 @@ export default function AdminDashboardPage() {
       {/* 4 Summary Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <StatCard
-          label="Total Farmers"
+          label={t('admin.dashboard.totalFarmers')}
           value={loading ? '...' : data ? data.metrics.totalFarmers : '—'}
           trend={
             loading
@@ -175,7 +177,7 @@ export default function AdminDashboardPage() {
           icon={Users}
         />
         <StatCard
-          label="Total Buyers"
+          label={t('admin.dashboard.totalBuyers')}
           value={loading ? '...' : data ? data.metrics.totalBuyers.toLocaleString() : '—'}
           trend={
             loading
@@ -186,7 +188,7 @@ export default function AdminDashboardPage() {
           icon={ShoppingBag}
         />
         <StatCard
-          label="Total Orders"
+          label={t('admin.dashboard.totalOrders')}
           value={loading ? '...' : data ? data.metrics.totalOrders.toLocaleString() : '—'}
           trend={
             loading
@@ -197,7 +199,7 @@ export default function AdminDashboardPage() {
           icon={Package}
         />
         <StatCard
-          label="Total Revenue"
+          label={t('admin.dashboard.totalRevenue')}
           value={loading ? '...' : data?.metrics?.totalRevenueFormatted ?? '—'}
           trend={
             loading
@@ -290,7 +292,7 @@ export default function AdminDashboardPage() {
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-bold text-[#142E24] dark:text-[#E6F0EB] flex items-center gap-2">
                 <Activity className="w-4 h-4 text-emerald-600" />
-                Recent Platform Activity
+                {t('admin.dashboard.recentActivity')}
               </h2>
             </div>
             <div className="space-y-2.5">

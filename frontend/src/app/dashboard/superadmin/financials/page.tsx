@@ -12,8 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { superadminApi } from '@/lib/superadminApi';
+import { useT } from '@/context/LanguageContext';
 
 export default function SuperadminFinancialOversightPage() {
+  const t = useT();
   const [period, setPeriod] = useState('30d');
   const [data, setData] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,10 +109,10 @@ export default function SuperadminFinancialOversightPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2.5">
             <Landmark className="w-7 h-7 text-[#059669]" />
-            <span>Financial Oversight & Treasury Controls</span>
+            <span>{t('superadmin.financials.title')}</span>
           </h1>
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-            Audit revenue, refunds, payouts, and apply strictly logged before/after settlement adjustments.
+            {t('superadmin.financials.subtitle')}
           </p>
         </div>
 

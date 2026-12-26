@@ -24,8 +24,7 @@ import {
 } from 'lucide-react';
 
 interface NavItem {
-  nameKey?: TranslationKey;
-  label?: string;
+  nameKey: TranslationKey;
   href: string;
   icon: React.ElementType;
 }
@@ -38,7 +37,7 @@ export const SUPERADMIN_NAV_ITEMS: NavItem[] = [
   { nameKey: 'admin.nav.categories', href: '/dashboard/superadmin/categories', icon: Tags },
   { nameKey: 'superadmin.nav.intercityRoutes', href: '/dashboard/superadmin/routes', icon: ArrowLeftRight },
   { nameKey: 'superadmin.nav.commissionsFees', href: '/dashboard/superadmin/commissions', icon: Percent },
-  { label: 'Financial Oversight', href: '/dashboard/superadmin/financials', icon: Landmark },
+  { nameKey: 'superadmin.nav.financialOversight', href: '/dashboard/superadmin/financials', icon: Landmark },
   { nameKey: 'superadmin.nav.transactionLimits', href: '/dashboard/superadmin/transaction-limits', icon: SlidersHorizontal },
   { nameKey: 'superadmin.nav.reportsAnalytics', href: '/dashboard/superadmin/reports', icon: BarChart3 },
   { nameKey: 'superadmin.nav.auditLogs', href: '/dashboard/superadmin/audit-logs', icon: FileText },
@@ -113,7 +112,7 @@ export function SuperadminSidebar({ isOpen = false, onClose }: SuperadminSidebar
                     isActive ? 'text-white' : 'text-[#8AA899]'
                   }`}
                 />
-                <span className="truncate">{item.nameKey ? t(item.nameKey) : item.label}</span>
+                <span className="truncate">{t(item.nameKey)}</span>
               </div>
             </Link>
           );

@@ -369,7 +369,7 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
               <div className="flex items-center gap-2">
                 <Megaphone className="w-4 h-4 text-[#059669]" />
                 <h3 className="text-sm font-bold text-[#142E24] dark:text-[#E2EBE6]">
-                  Send Platform Announcement
+                  {t('admin.notifications.announce')}
                 </h3>
               </div>
               <button

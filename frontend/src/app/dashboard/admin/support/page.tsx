@@ -13,8 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { adminApi, type PaginationMeta } from '@/lib/adminApi';
+import { useT } from '@/context/LanguageContext';
 
 export default function AdminSupportAndDisputesPage() {
+  const t = useT();
   const [activeTab, setActiveTab] = useState<'disputes' | 'tickets'>('disputes');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -136,10 +138,10 @@ export default function AdminSupportAndDisputesPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display flex items-center gap-2">
             <Headphones className="w-6 h-6 text-[#059669]" />
-            <span>Support Tickets & Order Disputes</span>
+            <span>{t('admin.support.title')}</span>
           </h1>
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-            Investigate customer disputes, track outcomes, and reply to incoming platform support requests.
+            {t('admin.support.subtitle')}
           </p>
         </div>
 

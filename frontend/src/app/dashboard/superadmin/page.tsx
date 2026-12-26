@@ -23,6 +23,7 @@ import { RecentActivitiesCard } from '@/components/superadmin/RecentActivitiesCa
 import { QuickActionsCard } from '@/components/superadmin/QuickActionsCard';
 import { superadminApi, SuperadminDashboardData } from '@/lib/superadminApi';
 import { useAuth } from '@/context/AuthContext';
+import { useT } from '@/context/LanguageContext';
 
 const PERIOD_OPTIONS = [
   { label: 'Last 7 days', value: '7d' },
@@ -33,6 +34,7 @@ const PERIOD_OPTIONS = [
 
 export default function SuperadminDashboardPage() {
   const { user } = useAuth();
+  const t = useT();
   const [period, setPeriod] = useState<string>('30d');
   const [showPeriodDropdown, setShowPeriodDropdown] = useState(false);
   const [data, setData] = useState<SuperadminDashboardData | null>(null);
@@ -68,10 +70,10 @@ export default function SuperadminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#142E24] dark:text-[#E6F0EB] font-display">
-            Welcome back, {superadminFirstName}! 🛡️
+            {t('superadmin.dashboard.welcome', { name: superadminFirstName })}
           </h1>
           <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mt-0.5">
-            Full system control, administrative oversight, and platform security
+            {t('superadmin.dashboard.subtitle')}
           </p>
         </div>
 

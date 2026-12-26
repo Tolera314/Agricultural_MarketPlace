@@ -27,15 +27,14 @@ import {
 } from 'lucide-react';
 
 interface NavItem {
-  nameKey?: TranslationKey;
-  label?: string;
+  nameKey: TranslationKey;
   href: string;
   icon: React.ElementType;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { nameKey: 'admin.nav.dashboard', href: '/dashboard/admin', icon: LayoutDashboard },
-  { label: 'Users Directory', href: '/dashboard/admin/users', icon: ShieldCheck },
+  { nameKey: 'admin.nav.usersDirectory', href: '/dashboard/admin/users', icon: ShieldCheck },
   { nameKey: 'admin.nav.productManagement', href: '/dashboard/admin/products', icon: Package },
   { nameKey: 'admin.nav.categories', href: '/dashboard/admin/categories', icon: Tags },
   { nameKey: 'nav.farmers', href: '/dashboard/admin/farmers', icon: Users },
@@ -47,7 +46,7 @@ const NAV_ITEMS: NavItem[] = [
   { nameKey: 'admin.nav.transactions', href: '/dashboard/admin/transactions', icon: CreditCard },
   { nameKey: 'admin.nav.reports', href: '/dashboard/admin/reports', icon: FileText },
   { nameKey: 'admin.nav.moderation', href: '/dashboard/admin/moderation', icon: ShieldAlert },
-  { label: 'Support & Disputes', href: '/dashboard/admin/support', icon: Headphones },
+  { nameKey: 'admin.nav.supportDisputes', href: '/dashboard/admin/support', icon: Headphones },
   { nameKey: 'nav.settings', href: '/dashboard/admin/settings', icon: Settings },
 ];
 
@@ -134,7 +133,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
                     isActive ? 'text-white' : 'text-[#8AA899]'
                   }`}
                 />
-                <span className="truncate">{item.nameKey ? t(item.nameKey) : item.label}</span>
+                <span className="truncate">{t(item.nameKey)}</span>
               </div>
               {item.href === '/dashboard/admin/moderation' && pendingReportsCount > 0 && (
                 <span
