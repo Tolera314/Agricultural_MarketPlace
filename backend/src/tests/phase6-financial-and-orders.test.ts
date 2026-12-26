@@ -82,7 +82,13 @@ test('Decision 2: recordRefundDebitsInTx applies incremental deltas without dupl
     },
   ];
 
+  const lockQueries: string[] = [];
   const mockTx: any = {
+    $queryRaw: async (strings: TemplateStringsArray) => {
+      const sql = strings.join('?');
+      lockQueries.push(sql);
+      return [{ acquired: 1 }];
+    },
     orderItem: {
       findMany: async () => [],
     },
@@ -184,6 +190,10 @@ test('Decision 2: recordRefundDebitsInTx applies incremental deltas without dupl
     reason: 'Pre-delivery cancel refund',
   });
   assert.equal(insertedEntries.length, 2);
+  assert.ok(
+    lockQueries.length > 0 && lockQueries.every((q) => /SELECT\s+1\s+AS\s+acquired\s+FROM\s+pg_advisory_xact_lock/i.test(q)),
+    'Advisory lock query selects int4 column from pg_advisory_xact_lock instead of void'
+  );
 });
 
 test('Decision 1: Admin withdrawal decision requires externalTransferRef on approve and reason on reject', async () => {
@@ -311,6 +321,7 @@ test('Schema, migration, and controller invariants guarantee V1 manual withdrawa
   );
   const predeploySrc = fs.readFileSync(path.join(BACKEND_ROOT, 'scripts', 'predeploy-db.mjs'), 'utf8');
   const farmerCtrl = fs.readFileSync(path.join(BACKEND_SRC, 'controllers', 'farmer.controller.ts'), 'utf8');
+  const ledgerSrc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'financial-ledger.service.ts'), 'utf8');
 
   assert.match(schemaSrc, /model FinancialLedgerEntry/);
   assert.match(schemaSrc, /parentOrderId\s+String\?/);
@@ -320,4 +331,6 @@ test('Schema, migration, and controller invariants guarantee V1 manual withdrawa
   assert.match(predeploySrc, /20261226_phase6_ledger_withdrawals_child_orders\/migration\.sql/);
   assert.match(farmerCtrl, /FinancialLedgerService\.createPendingWithdrawal/);
   assert.equal(farmerCtrl.includes("status: 'COMPLETED'"), false);
+  assert.match(ledgerSrc, /SELECT 1 AS acquired FROM pg_advisory_xact_lock/);
+  assert.doesNotMatch(ledgerSrc, /tx\.\$queryRaw`SELECT pg_advisory_xact_lock/);
 });

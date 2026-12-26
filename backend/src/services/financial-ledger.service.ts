@@ -184,7 +184,7 @@ export function allocateChildOrderShares(params: {
 async function acquireFarmerLedgerLock(tx: PrismaLike, farmerId: string): Promise<void> {
   const lockKey = `farmer-ledger:${farmerId}`;
   if (typeof (tx as any).$queryRaw === 'function') {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+    await tx.$queryRaw`SELECT 1 AS acquired FROM pg_advisory_xact_lock(hashtext(${lockKey})) AS _lock`;
   }
 }
 
@@ -238,58 +238,57 @@ export class FinancialLedgerService {
   static async syncFarmerLedger(tx: PrismaLike, farmerId: string): Promise<void> {
     await acquireFarmerLedgerLock(tx, farmerId);
 
-    const [creditedEntries, candidateItems, farmerWithdrawals] = await Promise.all([
-      tx.financialLedgerEntry.findMany({
-        where: { farmerId },
-        select: {
-          orderId: true,
-          paymentId: true,
-          withdrawalId: true,
-          entryType: true,
-          amount: true,
-          idempotencyKey: true,
+    // Run transaction-bound queries sequentially on the single pg transaction client
+    const creditedEntries = await tx.financialLedgerEntry.findMany({
+      where: { farmerId },
+      select: {
+        orderId: true,
+        paymentId: true,
+        withdrawalId: true,
+        entryType: true,
+        amount: true,
+        idempotencyKey: true,
+      },
+    });
+    const candidateItems = await tx.orderItem.findMany({
+      where: {
+        listing: { farmerId },
+        order: {
+          isParentOrder: false,
+          OR: [
+            { status: OrderStatus.DELIVERED },
+            {
+              status: OrderStatus.REFUNDED,
+              deliveryJob: { status: 'DELIVERED' },
+            },
+            {
+              status: OrderStatus.REFUNDED,
+              shipmentOrders: { some: { shipment: { status: 'DELIVERED' } } },
+            },
+          ],
         },
-      }),
-      tx.orderItem.findMany({
-        where: {
-          listing: { farmerId },
-          order: {
-            isParentOrder: false,
-            OR: [
-              { status: OrderStatus.DELIVERED },
-              {
-                status: OrderStatus.REFUNDED,
-                deliveryJob: { status: 'DELIVERED' },
-              },
-              {
-                status: OrderStatus.REFUNDED,
-                shipmentOrders: { some: { shipment: { status: 'DELIVERED' } } },
-              },
-            ],
-          },
-        },
-        include: {
-          order: {
-            include: {
-              payment: true,
-              parentOrder: {
-                include: {
-                  payment: true,
-                  childOrders: {
-                    include: { items: { select: { subtotal: true, agreedUnitPrice: true, quantity: true, listing: { select: { farmerId: true } } } } },
-                  },
+      },
+      include: {
+        order: {
+          include: {
+            payment: true,
+            parentOrder: {
+              include: {
+                payment: true,
+                childOrders: {
+                  include: { items: { select: { subtotal: true, agreedUnitPrice: true, quantity: true, listing: { select: { farmerId: true } } } } },
                 },
               },
-              items: { select: { subtotal: true, agreedUnitPrice: true, quantity: true, listing: { select: { farmerId: true } } } },
             },
+            items: { select: { subtotal: true, agreedUnitPrice: true, quantity: true, listing: { select: { farmerId: true } } } },
           },
         },
-      }),
-      tx.farmerWithdrawal.findMany({
-        where: { farmerId },
-        select: { id: true, reference: true, amount: true, status: true, destination: true },
-      }),
-    ]);
+      },
+    });
+    const farmerWithdrawals = await tx.farmerWithdrawal.findMany({
+      where: { farmerId },
+      select: { id: true, reference: true, amount: true, status: true, destination: true },
+    });
 
     const existingSaleOrderIds = new Set(
       creditedEntries
@@ -406,43 +405,42 @@ export class FinancialLedgerService {
   static async getFarmerFinancialSummary(tx: PrismaLike, farmerId: string, limit = 50) {
     await this.syncFarmerLedger(tx, farmerId);
 
-    const [ledgerRows, withdrawals, pendingAggregate, recentEntries] = await Promise.all([
-      tx.financialLedgerEntry.findMany({
-        where: { farmerId },
-        select: { entryType: true, direction: true, amount: true },
-      }),
-      tx.farmerWithdrawal.findMany({
-        where: { farmerId },
-        orderBy: { requestedAt: 'desc' },
-        take: limit,
-      }),
-      tx.orderItem.aggregate({
-        where: {
-          listing: { farmerId },
-          order: {
-            isParentOrder: false,
-            status: {
-              in: [
-                OrderStatus.CONFIRMED,
-                OrderStatus.PREPARING,
-                OrderStatus.READY_FOR_PICKUP,
-                OrderStatus.IN_TRANSIT,
-              ],
-            },
+    // Run transaction-bound queries sequentially on the single pg transaction client
+    const ledgerRows = await tx.financialLedgerEntry.findMany({
+      where: { farmerId },
+      select: { entryType: true, direction: true, amount: true },
+    });
+    const withdrawals = await tx.farmerWithdrawal.findMany({
+      where: { farmerId },
+      orderBy: { requestedAt: 'desc' },
+      take: limit,
+    });
+    const pendingAggregate = await tx.orderItem.aggregate({
+      where: {
+        listing: { farmerId },
+        order: {
+          isParentOrder: false,
+          status: {
+            in: [
+              OrderStatus.CONFIRMED,
+              OrderStatus.PREPARING,
+              OrderStatus.READY_FOR_PICKUP,
+              OrderStatus.IN_TRANSIT,
+            ],
           },
         },
-        _sum: { subtotal: true },
-      }),
-      tx.financialLedgerEntry.findMany({
-        where: { farmerId },
-        orderBy: { createdAt: 'desc' },
-        take: limit,
-        include: {
-          order: { select: { id: true, status: true } },
-          withdrawal: { select: { id: true, reference: true, status: true, destination: true, externalTransferRef: true } },
-        },
-      }),
-    ]);
+      },
+      _sum: { subtotal: true },
+    });
+    const recentEntries = await tx.financialLedgerEntry.findMany({
+      where: { farmerId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: {
+        order: { select: { id: true, status: true } },
+        withdrawal: { select: { id: true, reference: true, status: true, destination: true, externalTransferRef: true } },
+      },
+    });
 
     let totalCredits = 0;
     let totalDebits = 0;

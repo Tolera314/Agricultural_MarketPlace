@@ -88,16 +88,14 @@ export async function syncParentOrderStatus(
   const parentId = target.isParentOrder ? target.id : target.parentOrderId;
   if (!parentId) return null;
 
-  const [parent, children] = await Promise.all([
-    tx.order.findUnique({
-      where: { id: parentId },
-      select: { id: true, status: true, paymentStatus: true, confirmedAt: true, cancelledAt: true },
-    }),
-    tx.order.findMany({
-      where: { parentOrderId: parentId },
-      select: { status: true, paymentStatus: true, confirmedAt: true },
-    }),
-  ]);
+  const parent = await tx.order.findUnique({
+    where: { id: parentId },
+    select: { id: true, status: true, paymentStatus: true, confirmedAt: true, cancelledAt: true },
+  });
+  const children = await tx.order.findMany({
+    where: { parentOrderId: parentId },
+    select: { status: true, paymentStatus: true, confirmedAt: true },
+  });
 
   if (!parent || children.length === 0) return null;
 
