@@ -5,6 +5,41 @@ import prisma from '../config/prisma.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'changeme_dev_secret';
 
+type JsonValue = string | number | boolean | null | JsonObject | JsonValue[];
+type JsonObject = { [key: string]: JsonValue };
+
+function asJsonObject(value: unknown, label: string): JsonObject {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return value as JsonObject;
+}
+
+function asJsonArray(value: unknown, label: string): JsonValue[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`${label} must be a JSON array`);
+  }
+  return value;
+}
+
+function asJsonNumber(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`${label} must be a finite number`);
+  }
+  return value;
+}
+
+function asJsonString(value: unknown, label: string): string {
+  if (typeof value !== 'string') {
+    throw new Error(`${label} must be a string`);
+  }
+  return value;
+}
+
+async function readJsonObject(response: Response, label: string): Promise<JsonObject> {
+  return asJsonObject(await response.json(), label);
+}
+
 async function runSuperadminTests() {
   console.log('🧪 Starting Superadmin RBAC & Governance Test Suite...');
 
@@ -102,11 +137,12 @@ async function runSuperadminTests() {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(dashRes.status === 200, 'Superadmin Dashboard returns 200 OK');
-    const dashData = (await dashRes.json()).data;
-    assert(dashData.metrics.totalUsers > 0, 'Total users count is positive');
-    assert(dashData.metrics.totalFarmers > 0, 'Total farmers count is positive');
-    assert(dashData.metrics.totalBuyers > 0, 'Total buyers count is positive');
-    assert(Array.isArray(dashData.platformGrowth) && dashData.platformGrowth.length === 4, 'Platform growth contains 4 week intervals');
+    const dashData = asJsonObject((await readJsonObject(dashRes, 'Dashboard response')).data, 'Dashboard data');
+    const metrics = asJsonObject(dashData.metrics, 'Dashboard metrics');
+    assert(asJsonNumber(metrics.totalUsers, 'Total users') > 0, 'Total users count is positive');
+    assert(asJsonNumber(metrics.totalFarmers, 'Total farmers') > 0, 'Total farmers count is positive');
+    assert(asJsonNumber(metrics.totalBuyers, 'Total buyers') > 0, 'Total buyers count is positive');
+    assert(asJsonArray(dashData.platformGrowth, 'Platform growth').length === 4, 'Platform growth contains 4 week intervals');
     assert(Array.isArray(dashData.cityTradeOverview), 'City trade overview is an array');
     assert(Array.isArray(dashData.recentActivities), 'Recent activities is an array');
 
@@ -115,17 +151,19 @@ async function runSuperadminTests() {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(usersRes.status === 200, 'Superadmin Users endpoint returns 200 OK');
-    const usersJson = await usersRes.json();
-    assert(Array.isArray(usersJson.data.users), 'Users data is an array');
-    assert(usersJson.data.pagination.total > 0, 'User pagination returns total count');
+    const usersData = asJsonObject((await readJsonObject(usersRes, 'Users response')).data, 'Users data');
+    const pagination = asJsonObject(usersData.pagination, 'Users pagination');
+    assert(Array.isArray(usersData.users), 'Users data is an array');
+    assert(asJsonNumber(pagination.total, 'Users total') > 0, 'User pagination returns total count');
 
     // ─── Test 6: Settings read & update ───
     const getSettingsRes = await fetch(`${baseUrl}/api/superadmin/settings`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(getSettingsRes.status === 200, 'Superadmin Settings GET returns 200 OK');
-    const settingsJson = await getSettingsRes.json();
-    assert(settingsJson.data.platform.currency === 'ETB', 'Settings currency is ETB');
+    const settingsData = asJsonObject((await readJsonObject(getSettingsRes, 'Settings response')).data, 'Settings data');
+    const platformSettings = asJsonObject(settingsData.platform, 'Platform settings');
+    assert(asJsonString(platformSettings.currency, 'Platform currency') === 'ETB', 'Settings currency is ETB');
 
     const patchSettingsRes = await fetch(`${baseUrl}/api/superadmin/settings`, {
       method: 'PATCH',
@@ -141,8 +179,9 @@ async function runSuperadminTests() {
       }),
     });
     assert(patchSettingsRes.status === 200, 'Superadmin Settings PATCH returns 200 OK');
-    const patchJson = await patchSettingsRes.json();
-    assert(patchJson.data.limits.localMaxOrderValue === 60000, 'Updated limit is persisted');
+    const patchData = asJsonObject((await readJsonObject(patchSettingsRes, 'Settings update response')).data, 'Settings update data');
+    const updatedLimits = asJsonObject(patchData.limits, 'Updated platform limits');
+    assert(asJsonNumber(updatedLimits.localMaxOrderValue, 'Local maximum order value') === 60000, 'Updated limit is persisted');
 
     const dbSettingsRow = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
     assert(
@@ -168,67 +207,69 @@ async function runSuperadminTests() {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(marketsRes.status === 200, 'Superadmin Markets GET returns 200 OK');
-    const marketsJson = await marketsRes.json();
-    assert(Array.isArray(marketsJson.data.markets), 'Markets data is an array');
-    assert(Array.isArray(marketsJson.data.cities), 'Cities data is an array');
+    const marketsData = asJsonObject((await readJsonObject(marketsRes, 'Markets response')).data, 'Markets data');
+    assert(Array.isArray(marketsData.markets), 'Markets data is an array');
+    assert(Array.isArray(marketsData.cities), 'Cities data is an array');
 
     // ─── Test 8: Intercity Routes ───
     const routesRes = await fetch(`${baseUrl}/api/superadmin/routes`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(routesRes.status === 200, 'Superadmin Routes GET returns 200 OK');
-    const routesJson = await routesRes.json();
-    assert(Array.isArray(routesJson.data.routes), 'Routes list is an array');
+    const routesData = asJsonObject((await readJsonObject(routesRes, 'Routes response')).data, 'Routes data');
+    assert(Array.isArray(routesData.routes), 'Routes list is an array');
 
     // ─── Test 9: Commissions & Pricing Rules ───
     const commRes = await fetch(`${baseUrl}/api/superadmin/commissions`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(commRes.status === 200, 'Superadmin Commissions GET returns 200 OK');
-    const commJson = await commRes.json();
-    assert(Array.isArray(commJson.data), 'Pricing rules is an array');
+    const commData = (await readJsonObject(commRes, 'Commissions response')).data;
+    assert(Array.isArray(commData), 'Pricing rules is an array');
 
     // ─── Test 10: Reports & Analytics ───
     const repRes = await fetch(`${baseUrl}/api/superadmin/reports?period=30d`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(repRes.status === 200, 'Superadmin Reports GET returns 200 OK');
-    const repJson = await repRes.json();
-    assert(repJson.data.financials.grossVolume >= 0, 'Reports gross volume is non-negative');
-    assert(Array.isArray(repJson.data.userDistribution), 'User distribution breakdown exists');
+    const reportData = asJsonObject((await readJsonObject(repRes, 'Reports response')).data, 'Reports data');
+    const reportFinancials = asJsonObject(reportData.financials, 'Report financials');
+    assert(asJsonNumber(reportFinancials.grossVolume, 'Gross volume') >= 0, 'Reports gross volume is non-negative');
+    assert(Array.isArray(reportData.userDistribution), 'User distribution breakdown exists');
 
     // ─── Test 11: Audit Logs ───
     const auditRes = await fetch(`${baseUrl}/api/superadmin/audit-logs?limit=5`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(auditRes.status === 200, 'Superadmin Audit Logs GET returns 200 OK');
-    const auditJson = await auditRes.json();
-    assert(Array.isArray(auditJson.data.logs), 'Audit logs data is an array');
+    const auditData = asJsonObject((await readJsonObject(auditRes, 'Audit logs response')).data, 'Audit logs data');
+    assert(Array.isArray(auditData.logs), 'Audit logs data is an array');
 
     // ─── Test 12: Security Overview ───
     const secRes = await fetch(`${baseUrl}/api/superadmin/security`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(secRes.status === 200, 'Superadmin Security Overview returns 200 OK');
-    const secJson = await secRes.json();
-    assert(secJson.data.posture.superadminCount >= 1, 'Security posture reports at least 1 superadmin');
+    const securityData = asJsonObject((await readJsonObject(secRes, 'Security response')).data, 'Security data');
+    const securityPosture = asJsonObject(securityData.posture, 'Security posture');
+    assert(asJsonNumber(securityPosture.superadminCount, 'Superadmin count') >= 1, 'Security posture reports at least 1 superadmin');
 
     // ─── Test 13: Database Health & Backup Snapshot ───
     const healthRes = await fetch(`${baseUrl}/api/superadmin/backup/health`, {
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(healthRes.status === 200, 'Superadmin Database Health returns 200 OK');
-    const healthJson = await healthRes.json();
-    assert(healthJson.data.status === 'HEALTHY', 'Database status is HEALTHY');
-    assert(healthJson.data.connectionLatencyMs >= 0, 'Connection latency is recorded');
+    const healthData = asJsonObject((await readJsonObject(healthRes, 'Database health response')).data, 'Database health data');
+    assert(asJsonString(healthData.status, 'Database status') === 'HEALTHY', 'Database status is HEALTHY');
+    assert(asJsonNumber(healthData.connectionLatencyMs, 'Database connection latency') >= 0, 'Connection latency is recorded');
 
     const backupRes = await fetch(`${baseUrl}/api/superadmin/backup/snapshot`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${superadminToken}` },
     });
     assert(backupRes.status === 200, 'Superadmin Backup Snapshot trigger returns 200 OK');
-    const backupJson = await backupRes.json();
-    assert(backupJson.data.status === 'COMPLETED', 'Backup snapshot status is COMPLETED');
+    const backupData = asJsonObject((await readJsonObject(backupRes, 'Backup response')).data, 'Backup data');
+    assert(asJsonString(backupData.status, 'Backup status') === 'COMPLETED', 'Backup snapshot status is COMPLETED');
 
     // ─── Test 14: Safeguard: Cannot deactivate or demote last active Superadmin ───
     // Selamawit Assefa is the sole active superadmin in this test run
