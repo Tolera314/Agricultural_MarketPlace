@@ -158,6 +158,7 @@ export async function handleRegister(req, res, next) {
                 requiresVerification: result.requiresVerification,
                 verificationChannel: result.verificationChannel,
                 recipient: result.recipient,
+                otpDelivered: result.otpDelivered,
                 ...buildAuthTokenPayload(req, result),
                 user: result.user,
             },

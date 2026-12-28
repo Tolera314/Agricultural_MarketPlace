@@ -62,7 +62,8 @@ export declare class NotificationService {
     }>;
     /**
      * Send OTP Verification Code.
-     * Rule: Send via email if user provided an email; otherwise send via SMS.
+     * Rule: Send via email if user provided an email (falling back to SMS if email fails);
+     * otherwise send directly via SMS.
      */
     static sendOTPVerification(user: {
         phone: string;
@@ -72,6 +73,8 @@ export declare class NotificationService {
     }): Promise<{
         channel: 'EMAIL' | 'SMS';
         recipient: string;
+        delivered?: boolean;
+        error?: string;
     }>;
     /**
      * Send Welcome Notification upon successful account verification
@@ -112,6 +115,8 @@ export declare class NotificationService {
     }): Promise<{
         channel: 'EMAIL' | 'SMS';
         recipient: string;
+        delivered?: boolean;
+        error?: string;
     }>;
     /**
      * Send Password Reset Success Confirmation Alert

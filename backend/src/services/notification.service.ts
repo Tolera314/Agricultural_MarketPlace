@@ -37,8 +37,14 @@ export function escapeHtml(value: unknown): string {
 export function normalizeEthiopianSmsPhone(rawPhone: string): string {
   const digitsOnly = String(rawPhone || '').replace(/[\s\-+()]/g, '');
   if (!digitsOnly) return '';
-  if (digitsOnly.startsWith('00251')) return digitsOnly.slice(2);
-  if (digitsOnly.startsWith('251')) return digitsOnly;
+  if (digitsOnly.startsWith('00251')) {
+    const rest = digitsOnly.slice(5);
+    return rest.startsWith('0') ? `251${rest.slice(1)}` : `251${rest}`;
+  }
+  if (digitsOnly.startsWith('251')) {
+    const rest = digitsOnly.slice(3);
+    return rest.startsWith('0') ? `251${rest.slice(1)}` : digitsOnly;
+  }
   if (digitsOnly.startsWith('09') || digitsOnly.startsWith('07')) {
     return `251${digitsOnly.slice(1)}`;
   }
@@ -46,6 +52,22 @@ export function normalizeEthiopianSmsPhone(rawPhone: string): string {
     return `251${digitsOnly}`;
   }
   return digitsOnly;
+}
+
+function extractGeezErrorMessage(data: Record<string, any>, status: number): string {
+  if (typeof data?.msg === 'string' && data.msg.trim()) return data.msg.trim();
+  if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim();
+  if (data?.errors && typeof data.errors === 'object') {
+    for (const val of Object.values(data.errors)) {
+      if (Array.isArray(val) && typeof val[0] === 'string' && val[0].trim()) {
+        return val[0].trim();
+      }
+      if (typeof val === 'string' && val.trim()) {
+        return val.trim();
+      }
+    }
+  }
+  return `HTTP ${status}`;
 }
 
 export function resolveLogisticsActionPath(type: string, role?: string | null): string {
@@ -323,9 +345,15 @@ export class NotificationService {
 
     if (!token && ethioKey) {
       console.warn(
-        '[SMS Config Warning] ETHIO_TELECOM_SMS_API_KEY is set without a GEEZ_SMS_TOKEN; configure GEEZ_SMS_TOKEN for live SMS delivery.'
+        '[SMS Config Warning] ETHIO_TELECOM_SMS_API_KEY is set without a GEEZ_SMS_API_KEY/GEEZ_SMS_TOKEN; configure Geez SMS token for live SMS delivery.'
       );
       return { success: false, mocked: false, error: 'GEEZ_SMS_TOKEN_MISSING' };
+    }
+
+    if (senderId && !/^\d+$/.test(senderId)) {
+      console.warn(
+        `[Geez SMS Config Warning] Ignoring non-numeric GEEZ_SMS_SENDER_ID="${senderId}"; Geez SMS requires a numeric shortcode_id or blank.`
+      );
     }
 
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -364,11 +392,12 @@ export class NotificationService {
             await new Promise((r) => setTimeout(r, 250));
             continue;
           }
-          console.error('[Geez SMS Error]', response.status, data?.msg || data?.message || 'Send failed');
+          const errMsg = extractGeezErrorMessage(data, response.status);
+          console.error('[Geez SMS Error]', response.status, errMsg);
           return {
             success: false,
             mocked: false,
-            error: typeof data?.msg === 'string' ? data.msg : `HTTP ${response.status}`,
+            error: errMsg,
           };
         }
 
@@ -404,6 +433,7 @@ export class NotificationService {
     }
 
     const token = this.geezSmsToken;
+    const senderId = this.geezSmsSenderId;
     if (!token) {
       if (process.env.NODE_ENV === 'production') {
         return { success: false, mocked: false, error: 'SMS_GATEWAY_NOT_CONFIGURED' };
@@ -415,6 +445,9 @@ export class NotificationService {
     const url = new URL('https://api.geezsms.com/api/v1/sms/otp');
     url.searchParams.set('phone', cleanPhone);
     url.searchParams.set('token', token);
+    if (senderId && /^\d+$/.test(senderId)) {
+      url.searchParams.set('shortcode_id', senderId);
+    }
 
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
@@ -434,7 +467,7 @@ export class NotificationService {
             await new Promise((r) => setTimeout(r, 250));
             continue;
           }
-          const errMsg = typeof data?.msg === 'string' ? data.msg : `HTTP ${response.status}`;
+          const errMsg = extractGeezErrorMessage(data as Record<string, any>, response.status);
           console.error('[Geez OTP Error]', errMsg);
           return { success: false, mocked: false, error: errMsg };
         }
@@ -456,14 +489,15 @@ export class NotificationService {
 
   /**
    * Send OTP Verification Code.
-   * Rule: Send via email if user provided an email; otherwise send via SMS.
+   * Rule: Send via email if user provided an email (falling back to SMS if email fails);
+   * otherwise send directly via SMS.
    */
   public static async sendOTPVerification(user: {
     phone: string;
     email?: string | null;
     fullName: string;
     otpCode: string;
-  }): Promise<{ channel: 'EMAIL' | 'SMS'; recipient: string }> {
+  }): Promise<{ channel: 'EMAIL' | 'SMS'; recipient: string; delivered?: boolean; error?: string }> {
     const { phone, email, fullName, otpCode } = user;
     const frontendUrl = this.frontendUrl;
 
@@ -483,7 +517,7 @@ export class NotificationService {
         </p>
       `;
 
-      await this.sendEmail({
+      const emailRes = await this.sendEmail({
         to: cleanEmail,
         name: fullName,
         subject: `Your AgriMarket Verification Code: ${otpCode}`,
@@ -498,16 +532,40 @@ export class NotificationService {
         tags: ['otp-verification'],
       });
 
-      return { channel: 'EMAIL', recipient: cleanEmail };
+      if (emailRes.success) {
+        return { channel: 'EMAIL', recipient: cleanEmail, delivered: true };
+      }
+
+      if (!phone || !phone.trim()) {
+        return {
+          channel: 'EMAIL',
+          recipient: cleanEmail,
+          delivered: false,
+          ...(emailRes.error ? { error: emailRes.error } : {}),
+        };
+      }
+
+      console.warn(
+        `[NotificationService] OTP email delivery failed (${emailRes.error || 'unknown'}); falling back to SMS.`
+      );
     }
 
     const smsMessage = `AgriMarket: Your verification code is ${otpCode}. Valid for 15 minutes. Never share this code with anyone.`;
-    await this.sendSMS({
+    const smsRes = await this.sendSMS({
       phone,
       message: smsMessage,
     });
 
-    return { channel: 'SMS', recipient: phone };
+    if (!smsRes.success) {
+      console.error('[NotificationService] OTP SMS delivery failed:', smsRes.error || 'unknown');
+    }
+
+    return {
+      channel: 'SMS',
+      recipient: phone,
+      delivered: smsRes.success,
+      ...(smsRes.error ? { error: smsRes.error } : {}),
+    };
   }
 
   /**
@@ -684,7 +742,7 @@ export class NotificationService {
     email?: string | null;
     fullName: string;
     otpCode: string;
-  }): Promise<{ channel: 'EMAIL' | 'SMS'; recipient: string }> {
+  }): Promise<{ channel: 'EMAIL' | 'SMS'; recipient: string; delivered?: boolean; error?: string }> {
     const { phone, email, fullName, otpCode } = params;
     const frontendUrl = this.frontendUrl;
     const resetUrl = `${frontendUrl}/reset-password`;
@@ -704,7 +762,7 @@ export class NotificationService {
         </p>
       `;
 
-      await this.sendEmail({
+      const emailRes = await this.sendEmail({
         to: cleanEmail,
         name: fullName,
         subject: `AgriMarket Password Reset Code: ${otpCode}`,
@@ -719,12 +777,35 @@ export class NotificationService {
         tags: ['password-reset-otp'],
       });
 
-      return { channel: 'EMAIL', recipient: cleanEmail };
+      if (emailRes.success) {
+        return { channel: 'EMAIL', recipient: cleanEmail, delivered: true };
+      }
+
+      if (!phone || !phone.trim()) {
+        return {
+          channel: 'EMAIL',
+          recipient: cleanEmail,
+          delivered: false,
+          ...(emailRes.error ? { error: emailRes.error } : {}),
+        };
+      }
+
+      console.warn(
+        `[NotificationService] Password reset OTP email failed (${emailRes.error || 'unknown'}); falling back to SMS.`
+      );
     }
 
     const message = `AgriMarket: Your password reset verification code is ${otpCode}. Expires in 15 minutes. Never share this code.`;
-    await this.sendSMS({ phone, message });
-    return { channel: 'SMS', recipient: phone };
+    const smsRes = await this.sendSMS({ phone, message });
+    if (!smsRes.success) {
+      console.error('[NotificationService] Password reset OTP SMS delivery failed:', smsRes.error || 'unknown');
+    }
+    return {
+      channel: 'SMS',
+      recipient: phone,
+      delivered: smsRes.success,
+      ...(smsRes.error ? { error: smsRes.error } : {}),
+    };
   }
 
   /**
@@ -818,7 +899,10 @@ export class NotificationService {
         params.type.includes('DELIVERY') ||
         params.type.includes('COURIER') ||
         params.type.includes('SHIPMENT');
-      const isEssentialSecurityOrOtp = params.type.includes('OTP') || params.type.includes('SECURITY');
+      const isEssentialSecurityOrOtp =
+        params.type.includes('OTP') ||
+        params.type.includes('SECURITY') ||
+        params.metadata?.isDeliveryOtp === true;
       const userOrderSmsOptIn = user.userProfile?.orderSmsUpdates !== false;
       const farmerAllowsSms =
         !farmerPrefs ||

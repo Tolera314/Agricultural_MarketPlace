@@ -395,6 +395,7 @@ export const consolidationService = {
     const destCityName = evaluation.destinationCity || 'Addis Ababa';
     const trackingNumber = `SHP-CON-${crypto.randomInt(10000, 99999)}`;
 
+    const deliveryOtpByOrderId = new Map<string, string>();
     const createdShipment = await prisma.$transaction(async (tx) => {
       // Double-check concurrency inside transaction
       const existingActive = await tx.shipmentOrder.findMany({
@@ -456,6 +457,7 @@ export const consolidationService = {
         });
 
         const deliveryOtp = ord.deliveryOtp || crypto.randomInt(100000, 999999).toString();
+        deliveryOtpByOrderId.set(ord.id, deliveryOtp);
         await tx.order.update({
           where: { id: ord.id },
           data: {
@@ -578,12 +580,15 @@ export const consolidationService = {
       const alloc = evaluation.allocation.allocations.find((a) => a.orderId === ord.id);
       const original = Number(ord.transportFee || 0);
       const savings = alloc ? Math.max(0, Number((original - alloc.allocatedCost).toFixed(2))) : 0;
+      const otpCode = deliveryOtpByOrderId.get(ord.id);
       NotificationService.notifyUserLogisticsEvent({
         userId: ord.buyerId,
         title: `Order Consolidated onto Shipment ${createdShipment.trackingNumber}`,
-        message: `Your order #${ord.id.slice(-6)} has been batched onto shared corridor truck #${createdShipment.trackingNumber}.${savings > 0 ? ` Estimated transport savings credit: ETB ${savings}.` : ''}`,
+        message: `Your order #${ord.id.slice(-6)} has been batched onto shared corridor truck #${createdShipment.trackingNumber}.${savings > 0 ? ` Estimated transport savings credit: ETB ${savings}.` : ''}${otpCode ? ` Delivery OTP: ${otpCode}. Keep this code private until unloading inspection.` : ''}`,
         type: 'ORDER_CONSOLIDATED',
-        metadata: { shipmentId: createdShipment.id, orderId: ord.id },
+        metadata: { shipmentId: createdShipment.id, orderId: ord.id, isDeliveryOtp: Boolean(otpCode) },
+        sendSms: true,
+        sendEmail: true,
       });
     }
 
