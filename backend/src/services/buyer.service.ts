@@ -1413,7 +1413,29 @@ export async function createBuyerOrder(
         dispatchOrder(targetOrder.id).catch((err) => {
           console.warn('[Dispatch broadcast non-blocking error]:', err?.message);
         });
+        if (targetOrder.deliveryOtp) {
+          NotificationService.notifyUserLogisticsEvent({
+            userId: ctx.userId,
+            title: `Order Confirmed (#${targetOrder.id.slice(-6).toUpperCase()})`,
+            message: `Your Cash-on-Delivery order #${targetOrder.id.slice(-6).toUpperCase()} is confirmed. Delivery OTP: ${targetOrder.deliveryOtp}. Share this code with your courier only after inspecting your produce.`,
+            type: 'ORDER_CONFIRMED_OTP',
+            metadata: { orderId: targetOrder.id, isDeliveryOtp: true },
+            sendSms: true,
+            sendEmail: true,
+          });
+        }
       }
+    }
+
+    for (const fg of farmerGroups) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: fg.farmerId,
+        title: `New Confirmed Order (#${createdOrder.id.slice(-6).toUpperCase()})`,
+        message: `A buyer placed a confirmed Cash-on-Delivery order (#${createdOrder.id.slice(-6).toUpperCase()}). Please prepare produce for courier pickup.`,
+        type: 'ORDER_NEW_COD',
+        metadata: { orderId: createdOrder.id },
+        sendSms: true,
+      });
     }
   }
   if (createdOrder.status === 'PENDING_APPROVAL') {

@@ -140,6 +140,7 @@ export declare function registerUser(input: RegisterInput, meta?: RequestMetadat
     requiresVerification: boolean;
     verificationChannel: "SMS" | "EMAIL";
     recipient: string;
+    otpDelivered: boolean;
     accessToken: string;
     refreshToken: string;
     expiresAt: Date;

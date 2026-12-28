@@ -178,12 +178,14 @@ test('MOCK-001: Unconfigured Brevo/Geez notifications fail closed in production 
   const prevNodeEnv = process.env.NODE_ENV;
   const prevBrevoKey = process.env.BREVO_API_KEY;
   const prevSender = process.env.BREVO_SENDER_EMAIL;
+  const prevGeezApiKey = process.env.GEEZ_SMS_API_KEY;
   const prevGeez = process.env.GEEZ_SMS_TOKEN;
   const prevEthio = process.env.ETHIO_TELECOM_SMS_API_KEY;
   try {
     process.env.NODE_ENV = 'production';
     delete process.env.BREVO_API_KEY;
     delete process.env.BREVO_SENDER_EMAIL;
+    delete process.env.GEEZ_SMS_API_KEY;
     delete process.env.GEEZ_SMS_TOKEN;
     delete process.env.ETHIO_TELECOM_SMS_API_KEY;
 
@@ -218,6 +220,7 @@ test('MOCK-001: Unconfigured Brevo/Geez notifications fail closed in production 
       NODE_ENV: prevNodeEnv,
       BREVO_API_KEY: prevBrevoKey,
       BREVO_SENDER_EMAIL: prevSender,
+      GEEZ_SMS_API_KEY: prevGeezApiKey,
       GEEZ_SMS_TOKEN: prevGeez,
       ETHIO_TELECOM_SMS_API_KEY: prevEthio,
     });

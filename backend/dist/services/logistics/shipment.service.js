@@ -237,7 +237,7 @@ export const shipmentService = {
             title: `Inter-City Shipment ${createdShipment.trackingNumber} Scheduled`,
             message: `Your inter-city order shipment #${createdShipment.trackingNumber} (${originGeo.cityName} to ${destGeo.cityName}) has been queued. Delivery OTP: ${deliveryOtp}. Keep this code private until unloading inspection.`,
             type: 'SHIPMENT_CREATED',
-            metadata: { shipmentId: createdShipment.id, orderId, trackingNumber: createdShipment.trackingNumber },
+            metadata: { shipmentId: createdShipment.id, orderId, trackingNumber: createdShipment.trackingNumber, isDeliveryOtp: true },
             sendSms: true,
             sendEmail: true,
         });
@@ -678,7 +678,7 @@ export const shipmentService = {
                     title: `Shipment ${shipment.trackingNumber}: ${newStatus.replace(/_/g, ' ')}`,
                     message: msg,
                     type: 'SHIPMENT_MILESTONE',
-                    metadata: { shipmentId, orderId: so.orderId, status: newStatus },
+                    metadata: { shipmentId, orderId: so.orderId, status: newStatus, isDeliveryOtp: newStatus === 'ARRIVED' && Boolean(so.order.deliveryOtp) },
                     sendSms: newStatus === 'ARRIVED',
                 });
             }

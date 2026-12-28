@@ -607,6 +607,88 @@ export async function verifyTransactionWithChapaApi(
   }
 }
 
+async function notifyConfirmedOrderParticipants(params: {
+  orderId: string;
+  buyerId: string;
+  txRef: string;
+  awaitingApproval: boolean;
+  tradeType: string;
+  fulfillmentType: string | null;
+  isParentOrder: boolean;
+  deliveryOtp?: string | null;
+  childOrders: Array<{ id: string; deliveryOtp?: string | null; status: string }>;
+  effectiveItems: Array<{ listing?: { farmerId?: string | null } | null }>;
+}) {
+  const {
+    orderId,
+    buyerId,
+    txRef,
+    awaitingApproval,
+    tradeType,
+    fulfillmentType,
+    isParentOrder,
+    deliveryOtp,
+    childOrders,
+    effectiveItems,
+  } = params;
+  const orderCode = orderId.slice(-6).toUpperCase();
+  const isIntercity =
+    tradeType === 'INTERCITY' ||
+    fulfillmentType === 'INTERCITY_BULK' ||
+    fulfillmentType === 'INTERCITY_CONSOLIDATED';
+
+  let otpSnippet = '';
+  let hasDeliveryOtp = false;
+  if (!awaitingApproval && !isIntercity) {
+    if (deliveryOtp) {
+      otpSnippet = ` Delivery OTP: ${deliveryOtp}. Share this code with your courier only after inspecting your produce.`;
+      hasDeliveryOtp = true;
+    } else if (isParentOrder && childOrders.length > 0) {
+      const childOtps = childOrders
+        .filter((c) => c.status !== 'CANCELLED' && c.deliveryOtp)
+        .map((c) => `#${c.id.slice(-6).toUpperCase()}: ${c.deliveryOtp}`);
+      if (childOtps.length > 0) {
+        otpSnippet = ` Delivery OTPs: ${childOtps.join(', ')}.`;
+        hasDeliveryOtp = true;
+      }
+    }
+  }
+
+  NotificationService.notifyUserLogisticsEvent({
+    userId: buyerId,
+    title: awaitingApproval
+      ? `Payment Received — Awaiting Route Approval`
+      : `Payment Confirmed for Order #${orderCode}`,
+    message: awaitingApproval
+      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
+      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.${otpSnippet}`,
+    type: 'ORDER_PAYMENT_CONFIRMED',
+    metadata: {
+      orderId,
+      txRef,
+      ...(hasDeliveryOtp ? { isDeliveryOtp: true } : {}),
+    },
+    sendSms: true,
+    sendEmail: true,
+  });
+
+  if (!awaitingApproval) {
+    const farmerIds = Array.from(
+      new Set(effectiveItems.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
+    );
+    for (const farmerId of farmerIds) {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: farmerId,
+        title: `New Paid Order #${orderCode}`,
+        message: `A buyer completed Chapa payment for order #${orderCode}. Prepare the produce for pickup.`,
+        type: 'ORDER_NEW_PAID',
+        metadata: { orderId, txRef },
+        sendSms: true,
+      });
+    }
+  }
+}
+
 /**
  * Finalizes order confirmation and courier/freight dispatch upon verified payment.
  * Atomically commits reserved inventory and creates Shipment idempotently.
@@ -753,35 +835,18 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
     }
   }
 
-  NotificationService.notifyUserLogisticsEvent({
-    userId: payment.order.buyerId,
-    title: awaitingApproval
-      ? `Payment Received — Awaiting Route Approval`
-      : `Payment Confirmed for Order #${payment.orderId.slice(-6).toUpperCase()}`,
-    message: awaitingApproval
-      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
-      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.`,
-    type: 'ORDER_PAYMENT_CONFIRMED',
-    metadata: { orderId: payment.orderId, txRef },
-    sendSms: true,
-    sendEmail: true,
+  notifyConfirmedOrderParticipants({
+    orderId: payment.orderId,
+    buyerId: payment.order.buyerId,
+    txRef,
+    awaitingApproval,
+    tradeType: payment.order.tradeType,
+    fulfillmentType: payment.order.fulfillmentType,
+    isParentOrder: payment.order.isParentOrder,
+    deliveryOtp: payment.order.deliveryOtp,
+    childOrders: payment.order.childOrders,
+    effectiveItems,
   });
-
-  if (!awaitingApproval) {
-    const farmerIds = Array.from(
-      new Set(effectiveItems.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
-    );
-    for (const farmerId of farmerIds) {
-      NotificationService.notifyUserLogisticsEvent({
-        userId: farmerId,
-        title: `New Paid Order #${payment.orderId.slice(-6).toUpperCase()}`,
-        message: `A buyer completed Chapa payment for order #${payment.orderId.slice(-6).toUpperCase()}. Prepare the produce for pickup.`,
-        type: 'ORDER_NEW_PAID',
-        metadata: { orderId: payment.orderId, txRef },
-        sendSms: true,
-      });
-    }
-  }
 
   return {
     success: true,
@@ -925,35 +990,18 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
     }
   }
 
-  NotificationService.notifyUserLogisticsEvent({
-    userId: existingOrder.buyerId,
-    title: awaitingApproval
-      ? `Payment Received — Awaiting Route Approval`
-      : `Payment Confirmed for Order #${orderId.slice(-6).toUpperCase()}`,
-    message: awaitingApproval
-      ? `Your Chapa payment (${txRef}) succeeded. Your inter-city order is now queued for admin approval.`
-      : `Your Chapa payment (${txRef}) is confirmed and your produce order is now being fulfilled.`,
-    type: 'ORDER_PAYMENT_CONFIRMED',
-    metadata: { orderId, txRef },
-    sendSms: true,
-    sendEmail: true,
+  notifyConfirmedOrderParticipants({
+    orderId,
+    buyerId: existingOrder.buyerId,
+    txRef,
+    awaitingApproval,
+    tradeType: existingOrder.tradeType,
+    fulfillmentType: existingOrder.fulfillmentType,
+    isParentOrder: existingOrder.isParentOrder,
+    deliveryOtp: existingOrder.deliveryOtp,
+    childOrders: existingOrder.childOrders,
+    effectiveItems,
   });
-
-  if (!awaitingApproval) {
-    const farmerIds = Array.from(
-      new Set(effectiveItems.map((item) => item.listing?.farmerId).filter(Boolean) as string[])
-    );
-    for (const farmerId of farmerIds) {
-      NotificationService.notifyUserLogisticsEvent({
-        userId: farmerId,
-        title: `New Paid Order #${orderId.slice(-6).toUpperCase()}`,
-        message: `A buyer completed Chapa payment for order #${orderId.slice(-6).toUpperCase()}. Prepare the produce for pickup.`,
-        type: 'ORDER_NEW_PAID',
-        metadata: { orderId, txRef },
-        sendSms: true,
-      });
-    }
-  }
 
   return {
     success: true,

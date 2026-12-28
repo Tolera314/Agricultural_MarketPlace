@@ -77,6 +77,9 @@ test('Phone normalization, HTML escaping, and role-aware redirect path resolutio
   assert.equal(normalizeEthiopianSmsPhone('+251 911-22-33-44'), '251911223344');
   assert.equal(normalizeEthiopianSmsPhone('0911223344'), '251911223344');
   assert.equal(normalizeEthiopianSmsPhone('911223344'), '251911223344');
+  assert.equal(normalizeEthiopianSmsPhone('0711223344'), '251711223344');
+  assert.equal(normalizeEthiopianSmsPhone('+2510911223344'), '251911223344');
+  assert.equal(normalizeEthiopianSmsPhone('002510711223344'), '251711223344');
 
   assert.equal(escapeHtml('<script>alert("x")</script>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
 
@@ -203,6 +206,110 @@ test('Brevo emails and Geez SMS embed hosted FRONTEND_URL links (never localhost
       BREVO_API_KEY: prevBrevoKey,
       GEEZ_SMS_TOKEN: prevGeezToken,
       BREVO_SENDER_EMAIL: prevSender,
+    });
+  }
+});
+
+test('Geez SMS handles GEEZ_SMS_API_KEY, numeric shortcode_id, 422 validation errors, and OTP SMS fallback', async () => {
+  const prevApiKey = process.env.GEEZ_SMS_API_KEY;
+  const prevToken = process.env.GEEZ_SMS_TOKEN;
+  const prevSenderId = process.env.GEEZ_SMS_SENDER_ID;
+  const prevBrevoKey = process.env.BREVO_API_KEY;
+  const prevBrevoSender = process.env.BREVO_SENDER_EMAIL;
+  const originalFetch = globalThis.fetch;
+
+  const calls: Array<{ url: string; method: string; body: Record<string, any> }> = [];
+  let failBrevo = true;
+
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    const parsedBody = init?.body ? JSON.parse(String(init.body)) : {};
+    calls.push({ url: String(url), method: init?.method || 'GET', body: parsedBody });
+
+    if (String(url).includes('api.brevo.com')) {
+      if (failBrevo) {
+        return new Response(JSON.stringify({ message: 'Sender unverified' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ messageId: 'ok' }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (parsedBody.msg === 'TRIGGER_422') {
+      return new Response(
+        JSON.stringify({
+          message: 'The phone number format is invalid.',
+          errors: { phone: ['The phone number format is invalid.'] },
+        }),
+        { status: 422, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return new Response(JSON.stringify({ error: false, acknowledge: 'success' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    delete process.env.GEEZ_SMS_TOKEN;
+    process.env.GEEZ_SMS_API_KEY = 'primary-geez-api-key';
+    process.env.GEEZ_SMS_SENDER_ID = 'AgriMarket'; // non-numeric -> must be ignored
+    process.env.BREVO_API_KEY = 'xkeysib-test-key';
+    process.env.BREVO_SENDER_EMAIL = 'verified@agrimarket.et';
+
+    // 1. Email failure automatically falls back to SMS for registration OTP
+    const otpDelivery = await NotificationService.sendOTPVerification({
+      phone: '0911223344',
+      email: 'buyer@example.com',
+      fullName: 'Abebe',
+      otpCode: '112233',
+    });
+    assert.equal(otpDelivery.channel, 'SMS');
+    assert.equal(otpDelivery.delivered, true);
+
+    const smsCall1 = calls.find((c) => c.url.includes('/sms/send'));
+    assert.ok(smsCall1);
+    assert.equal(smsCall1.body.token, 'primary-geez-api-key');
+    assert.equal(smsCall1.body.phone, '251911223344');
+    assert.equal(smsCall1.body.shortcode_id, undefined);
+    assert.match(smsCall1.body.msg, /112233/);
+
+    // 2. Numeric shortcode_id is included on both /sms/send and /sms/otp
+    process.env.GEEZ_SMS_SENDER_ID = '9090';
+    const resetDelivery = await NotificationService.sendPasswordResetOTP({
+      phone: '+251711223344',
+      email: 'buyer@example.com',
+      fullName: 'Abebe',
+      otpCode: '445566',
+    });
+    assert.equal(resetDelivery.channel, 'SMS');
+    assert.equal(resetDelivery.delivered, true);
+    const smsCall2 = calls.filter((c) => c.url.includes('/sms/send'))[1]!;
+    assert.equal(smsCall2.body.shortcode_id, '9090');
+    assert.equal(smsCall2.body.phone, '251711223344');
+
+    const otpEndpointRes = await NotificationService.sendSMSOtp('0911223344');
+    assert.equal(otpEndpointRes.success, true);
+    const otpGetCall = calls.find((c) => c.url.includes('/sms/otp'))!;
+    assert.match(otpGetCall.url, /shortcode_id=9090/);
+    assert.match(otpGetCall.url, /phone=251911223344/);
+
+    // 3. Laravel 422 validation message is extracted cleanly
+    const errRes = await NotificationService.sendSMS({ phone: '0911223344', message: 'TRIGGER_422' });
+    assert.equal(errRes.success, false);
+    assert.equal(errRes.error, 'The phone number format is invalid.');
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv({
+      GEEZ_SMS_API_KEY: prevApiKey,
+      GEEZ_SMS_TOKEN: prevToken,
+      GEEZ_SMS_SENDER_ID: prevSenderId,
+      BREVO_API_KEY: prevBrevoKey,
+      BREVO_SENDER_EMAIL: prevBrevoSender,
     });
   }
 });

@@ -364,18 +364,22 @@ export async function registerUser(input, meta = {}) {
             expiresAt: otpExpiresAt,
         },
     });
-    // Verification delivery (Email if filled, otherwise SMS)
+    // Verification delivery (Email if filled with SMS fallback, otherwise SMS)
     const delivery = await NotificationService.sendOTPVerification({
         phone: user.phone || "",
         email: user.email,
         fullName: user.fullName,
         otpCode,
     });
+    if (delivery.delivered === false) {
+        console.warn("[Auth] Registration OTP delivery failed:", delivery.error || delivery.channel);
+    }
     const session = await createSession(user, meta);
     return {
         requiresVerification: true,
         verificationChannel: delivery.channel,
         recipient: delivery.recipient,
+        otpDelivered: delivery.delivered ?? true,
         accessToken: session.accessToken,
         refreshToken: session.refreshToken,
         expiresAt: session.expiresAt,
@@ -523,12 +527,15 @@ export async function resendOTPUser(identifier) {
             },
         }),
     ]);
-    await NotificationService.sendOTPVerification({
+    const delivery = await NotificationService.sendOTPVerification({
         phone: user.phone || "",
         email: user.email,
         fullName: user.fullName,
         otpCode,
     });
+    if (delivery.delivered === false) {
+        console.warn("[Auth] Resend OTP delivery failed:", delivery.error || delivery.channel);
+    }
     return {
         success: true,
         message: "If an unverified account exists for this phone or email, a new 6-digit verification code has been sent.",
@@ -626,12 +633,15 @@ export async function forgotPassword(identifier) {
         },
     });
     // Dispatch OTP notification
-    await NotificationService.sendPasswordResetOTP({
+    const delivery = await NotificationService.sendPasswordResetOTP({
         phone: user.phone || "",
         email: user.email,
         fullName: user.fullName,
         otpCode,
     });
+    if (delivery.delivered === false) {
+        console.warn("[Auth] Password reset OTP delivery failed:", delivery.error || delivery.channel);
+    }
     return {
         success: true,
         message: "If an account exists with this phone or email, a recovery code has been sent.",

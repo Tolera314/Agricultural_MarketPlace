@@ -237,15 +237,25 @@ function SignupFormContent() {
 
       // Handle verification flow (OTP Verification UI activation)
       if (payload?.requiresVerification) {
+        const resolvedChannel =
+          String(
+            payload.verificationChannel ||
+              (formData.email.trim() ? "email" : "sms"),
+          ).toLowerCase() === "email"
+            ? "email"
+            : "sms";
         setVerificationState({
           required: true,
-          channel:
-            payload.verificationChannel ||
-            (formData.email.trim() ? "email" : "sms"),
+          channel: resolvedChannel,
           recipient:
             payload.recipient || formData.email.trim() || formData.phone.trim(),
           identifier: payload.user?.phone || formData.phone.trim(),
         });
+        if (payload.otpDelivered === false) {
+          setOtpError(
+            "We could not deliver your verification code automatically. Please verify your contact details or click Resend Code.",
+          );
+        }
         setResendCooldown(30); // 30s initial resend cooldown
         return;
       }

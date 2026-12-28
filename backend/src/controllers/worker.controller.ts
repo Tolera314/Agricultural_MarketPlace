@@ -12,6 +12,7 @@ import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.s
 import { getPlatformSettings } from '../services/governance.service.js';
 import { locationService } from '../services/location.service.js';
 import { RatingService } from '../services/rating.service.js';
+import { NotificationService } from '../services/notification.service.js';
 import { emitDeliveryLifecycleEvent, emitDeliveryLocationUpdate } from '../socket.js';
 import { syncParentOrderStatus } from '../services/order-hierarchy.service.js';
 
@@ -1082,6 +1083,42 @@ export async function updateDeliveryStatus(req: Request, res: Response, next: Ne
       trackingActive: !isTerminal,
       reason: status,
     });
+
+    const orderCode = updated.orderId.slice(-6).toUpperCase();
+    if (status === 'PICKED_UP') {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: job.order.buyerId,
+        title: `Order #${orderCode} Picked Up`,
+        message: `Your produce order #${orderCode} has been collected from the farm and will be dispatched shortly.`,
+        type: 'DELIVERY_PICKED_UP',
+        metadata: { orderId: updated.orderId, jobId: updated.id },
+      });
+    } else if (status === 'EN_ROUTE') {
+      const otpNote = job.order.deliveryOtp
+        ? ` Delivery OTP: ${job.order.deliveryOtp}. Share this code with your courier only after inspecting your produce.`
+        : '';
+      NotificationService.notifyUserLogisticsEvent({
+        userId: job.order.buyerId,
+        title: `Courier En Route — Order #${orderCode}`,
+        message: `Your courier is on the way with order #${orderCode}!${otpNote}`,
+        type: 'DELIVERY_EN_ROUTE_OTP',
+        metadata: {
+          orderId: updated.orderId,
+          jobId: updated.id,
+          isDeliveryOtp: Boolean(job.order.deliveryOtp),
+        },
+        sendSms: true,
+        sendEmail: true,
+      });
+    } else if (status === 'DELIVERED') {
+      NotificationService.notifyUserLogisticsEvent({
+        userId: job.order.buyerId,
+        title: `Order #${orderCode} Delivered`,
+        message: `Order #${orderCode} has been delivered and verified. Thank you for shopping directly with Ethiopian farmers!`,
+        type: 'DELIVERY_COMPLETED',
+        metadata: { orderId: updated.orderId, jobId: updated.id },
+      });
+    }
 
     return res.json({ success: true, message: `Delivery status updated to ${status}.`, data: { id: updated.id, status: updated.status } });
   } catch (err) {

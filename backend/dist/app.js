@@ -210,7 +210,9 @@ app.get('/health/ready', async (_req, res) => {
         emailProvider: Boolean(getCleanEnv(process.env.BREVO_API_KEY) && getCleanEnv(process.env.BREVO_SENDER_EMAIL))
             ? 'brevo_configured'
             : 'unconfigured',
-        smsProvider: Boolean(getCleanEnv(process.env.GEEZ_SMS_TOKEN) || getCleanEnv(process.env.ETHIO_TELECOM_SMS_API_KEY))
+        smsProvider: Boolean(getCleanEnv(process.env.GEEZ_SMS_API_KEY) ||
+            getCleanEnv(process.env.GEEZ_SMS_TOKEN) ||
+            getCleanEnv(process.env.ETHIO_TELECOM_SMS_API_KEY))
             ? 'sms_configured'
             : 'unconfigured',
     };
