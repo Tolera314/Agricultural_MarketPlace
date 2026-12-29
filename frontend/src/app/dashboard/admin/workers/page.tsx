@@ -15,7 +15,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
-import { openProtectedDocument } from '@/lib/documentAccess';
+import {
+  DocumentViewerModal,
+  type DocumentPreviewRequest,
+} from '@/components/admin/DocumentViewerModal';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
@@ -32,7 +35,7 @@ export default function AdminWorkersPage() {
   // Inspection modal
   const [inspectWorker, setInspectWorker] = useState<any | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
-  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreviewRequest | null>(null);
 
   const fetchWorkers = useCallback(async () => {
     setLoading(true);
@@ -83,17 +86,14 @@ export default function AdminWorkersPage() {
     }
   };
 
-  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+  const handleOpenDocument = (
+    url: string | null | undefined,
+    title: string,
+    subtitle?: string
+  ) => {
     if (!url) return;
     setErrorMessage(null);
-    setOpeningDoc(label);
-    try {
-      await openProtectedDocument(url);
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Unable to open the verification document.');
-    } finally {
-      setOpeningDoc(null);
-    }
+    setPreviewDoc({ url, title, subtitle });
   };
 
   return (
@@ -353,14 +353,17 @@ export default function AdminWorkersPage() {
                     {inspectWorker.verificationDocuments.identityDocUrl ? (
                       <button
                         type="button"
-                        disabled={openingDoc === 'identity'}
                         onClick={() =>
-                          handleOpenDocument(inspectWorker.verificationDocuments.identityDocUrl, 'identity')
+                          handleOpenDocument(
+                            inspectWorker.verificationDocuments.identityDocUrl,
+                            inspectWorker.verificationDocuments.identityType || 'Identity Document',
+                            `${inspectWorker.fullName} · Doc #${inspectWorker.verificationDocuments.identityNumber || 'N/A'}`
+                          )
                         }
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>{openingDoc === 'identity' ? 'Opening…' : 'View ID Document'}</span>
+                        <span>View ID Document</span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     ) : (
@@ -382,14 +385,17 @@ export default function AdminWorkersPage() {
                       {inspectWorker.verificationDocuments.faydaDocUrl ? (
                         <button
                           type="button"
-                          disabled={openingDoc === 'fayda'}
                           onClick={() =>
-                            handleOpenDocument(inspectWorker.verificationDocuments.faydaDocUrl, 'fayda')
+                            handleOpenDocument(
+                              inspectWorker.verificationDocuments.faydaDocUrl,
+                              'Fayda National ID',
+                              `${inspectWorker.fullName} · FIN: ${inspectWorker.verificationDocuments.faydaNumber || 'N/A'}`
+                            )
                           }
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                          <span>View Fayda ID</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       ) : (
@@ -410,14 +416,17 @@ export default function AdminWorkersPage() {
                       </div>
                       <button
                         type="button"
-                        disabled={openingDoc === 'license'}
                         onClick={() =>
-                          handleOpenDocument(inspectWorker.verificationDocuments.driverLicenseDocUrl, 'license')
+                          handleOpenDocument(
+                            inspectWorker.verificationDocuments.driverLicenseDocUrl,
+                            "Driver's License Document",
+                            `${inspectWorker.fullName} · License: ${inspectWorker.verificationDocuments.driverLicenseNumber || 'N/A'}`
+                          )
                         }
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>{openingDoc === 'license' ? 'Opening…' : 'View License'}</span>
+                        <span>View License</span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     </div>
@@ -477,11 +486,13 @@ export default function AdminWorkersPage() {
       )}
 
       {errorMessage && (
-        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+        <div className="fixed top-20 right-6 z-[60] p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
           <span>{errorMessage}</span>
           <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
         </div>
       )}
+
+      <DocumentViewerModal request={previewDoc} onClose={() => setPreviewDoc(null)} />
 
       <UrlSearchParamSync onSync={setSearch} />
 

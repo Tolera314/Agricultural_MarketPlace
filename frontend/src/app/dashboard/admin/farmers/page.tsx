@@ -16,7 +16,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
-import { openProtectedDocument } from '@/lib/documentAccess';
+import {
+  DocumentViewerModal,
+  type DocumentPreviewRequest,
+} from '@/components/admin/DocumentViewerModal';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
@@ -33,7 +36,7 @@ export default function AdminFarmersPage() {
   // Inspection modal state
   const [inspectFarmer, setInspectFarmer] = useState<any | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
-  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreviewRequest | null>(null);
 
   const fetchFarmers = useCallback(async () => {
     setLoading(true);
@@ -84,17 +87,14 @@ export default function AdminFarmersPage() {
     }
   };
 
-  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+  const handleOpenDocument = (
+    url: string | null | undefined,
+    title: string,
+    subtitle?: string
+  ) => {
     if (!url) return;
     setErrorMessage(null);
-    setOpeningDoc(label);
-    try {
-      await openProtectedDocument(url);
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Unable to open the verification document.');
-    } finally {
-      setOpeningDoc(null);
-    }
+    setPreviewDoc({ url, title, subtitle });
   };
 
   return (
@@ -337,14 +337,17 @@ export default function AdminFarmersPage() {
                     {inspectFarmer.verificationDocuments.identityDocUrl ? (
                       <button
                         type="button"
-                        disabled={openingDoc === 'identity'}
                         onClick={() =>
-                          handleOpenDocument(inspectFarmer.verificationDocuments.identityDocUrl, 'identity')
+                          handleOpenDocument(
+                            inspectFarmer.verificationDocuments.identityDocUrl,
+                            inspectFarmer.verificationDocuments.identityType || 'Identity Document',
+                            `${inspectFarmer.farmerName} · Doc #${inspectFarmer.verificationDocuments.identityNumber || 'N/A'}`
+                          )
                         }
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>{openingDoc === 'identity' ? 'Opening…' : 'View Document'}</span>
+                        <span>View Document</span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     ) : (
@@ -366,14 +369,17 @@ export default function AdminFarmersPage() {
                       {inspectFarmer.verificationDocuments.faydaDocUrl ? (
                         <button
                           type="button"
-                          disabled={openingDoc === 'fayda'}
                           onClick={() =>
-                            handleOpenDocument(inspectFarmer.verificationDocuments.faydaDocUrl, 'fayda')
+                            handleOpenDocument(
+                              inspectFarmer.verificationDocuments.faydaDocUrl,
+                              'Fayda National ID',
+                              `${inspectFarmer.farmerName} · FIN: ${inspectFarmer.verificationDocuments.faydaNumber || 'N/A'}`
+                            )
                           }
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                          <span>View Fayda ID</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       ) : (
@@ -392,14 +398,17 @@ export default function AdminFarmersPage() {
                       </div>
                       <button
                         type="button"
-                        disabled={openingDoc === 'land'}
                         onClick={() =>
-                          handleOpenDocument(inspectFarmer.verificationDocuments.landCertificateUrl, 'land')
+                          handleOpenDocument(
+                            inspectFarmer.verificationDocuments.landCertificateUrl,
+                            'Land Ownership Certificate',
+                            `${inspectFarmer.farmerName} · ${inspectFarmer.farmName}`
+                          )
                         }
-                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" />
-                        <span>{openingDoc === 'land' ? 'Opening…' : 'View Certificate'}</span>
+                        <span>View Certificate</span>
                         <ExternalLink className="w-3 h-3" />
                       </button>
                     </div>
@@ -459,11 +468,13 @@ export default function AdminFarmersPage() {
       )}
 
       {errorMessage && (
-        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+        <div className="fixed top-20 right-6 z-[60] p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
           <span>{errorMessage}</span>
           <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
         </div>
       )}
+
+      <DocumentViewerModal request={previewDoc} onClose={() => setPreviewDoc(null)} />
 
       <UrlSearchParamSync onSync={setSearch} />
 

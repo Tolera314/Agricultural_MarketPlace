@@ -7,6 +7,8 @@ import {
   validateFileBuffer,
   inMemoryAssetStore,
   isMemoryMediaFallbackAllowed,
+  detectMimeFromBuffer,
+  generateSignedDeliveryUrl,
 } from '../services/cloudinary.service.js';
 
 const SAFE_DOCUMENT_FILENAME_REGEX = /^[A-Za-z0-9._-]+$/;
@@ -413,10 +415,48 @@ export async function uploadDocument(req: Request, res: Response, next: NextFunc
   }
 }
 
+export function buildCloudinaryDocumentCandidateUrls(params: {
+  publicId: string;
+  filename: string;
+  isPdf: boolean;
+}): string[] {
+  const { publicId, filename, isPdf } = params;
+  const extMatch = filename.toLowerCase().match(/\.([a-z0-9]+)$/);
+  const ext = extMatch?.[1] || (isPdf ? 'pdf' : 'jpg');
+
+  if (isPdf) {
+    return Array.from(
+      new Set(
+        [
+          // Primary uploadToCloudinary(..., { resourceType: 'raw', publicId }) format (extensionless public_id)
+          cloudinary.url(publicId, { secure: true, resource_type: 'raw' }),
+          // Explicit .pdf raw asset fallback
+          cloudinary.url(publicId, { secure: true, resource_type: 'raw', format: 'pdf' }),
+          // Legacy image-typed PDF asset fallback
+          cloudinary.url(publicId, { secure: true, resource_type: 'image', format: 'pdf' }),
+          // Signed download URL fallbacks (succeeds even when unauthenticated PDF delivery is restricted)
+          generateSignedDeliveryUrl(publicId, { format: 'pdf', resourceType: 'raw' }),
+          generateSignedDeliveryUrl(publicId, { format: 'pdf', resourceType: 'image' }),
+        ].filter(Boolean)
+      )
+    );
+  }
+
+  return Array.from(
+    new Set(
+      [
+        cloudinary.url(publicId, { secure: true, resource_type: 'image' }),
+        cloudinary.url(publicId, { secure: true, resource_type: 'image', format: ext }),
+        generateSignedDeliveryUrl(publicId, { format: ext, resourceType: 'image' }),
+      ].filter(Boolean)
+    )
+  );
+}
+
 /**
  * 6. GET /api/onboarding/documents/:filename
  * Secure document retrieval with authentication and ownership validation.
- * Redirects authorized callers directly to the Cloudinary asset.
+ * Streams authorized assets cleanly with authentic MIME headers (including PDFs).
  */
 export async function serveDocument(req: Request, res: Response, next: NextFunction) {
   try {
@@ -443,14 +483,14 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
       });
     }
 
+    const docRecord = await prisma.onboardingDocument.findUnique({
+      where: { filename },
+      select: { userId: true, publicId: true, mimeType: true },
+    });
+
     // Role-based authorization: Admins can inspect all verification documents; regular users can only inspect their own
     const isAdmin = userRole === 'ADMIN' || userRole === 'SUPERADMIN';
     if (!isAdmin) {
-      const docRecord = await prisma.onboardingDocument.findUnique({
-        where: { filename },
-        select: { userId: true },
-      });
-
       if (docRecord) {
         if (docRecord.userId !== userId) {
           return res.status(403).json({
@@ -483,9 +523,11 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
       }
     }
 
-    const isPdf = filename.toLowerCase().endsWith('.pdf');
     const filenameWithoutExt = filename.replace(/\.[^/.]+$/, '');
-    const publicId = `agrimarket/documents/${filenameWithoutExt}`;
+    const defaultPublicId = `agrimarket/documents/${filenameWithoutExt}`;
+    const publicId = docRecord?.publicId || defaultPublicId;
+    const isPdf = docRecord?.mimeType === 'application/pdf' || filename.toLowerCase().endsWith('.pdf');
+    const safeDispositionName = filename.replace(/"/g, '');
 
     // Record privileged cross-user document access for accountability.
     // Never log document contents or identity numbers.
@@ -519,15 +561,18 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
 
     // Serve in-memory fallback assets only when explicitly allowed.
     const memoryAsset = isMemoryMediaFallbackAllowed()
-      ? inMemoryAssetStore.get(publicId)
+      ? inMemoryAssetStore.get(publicId) || inMemoryAssetStore.get(defaultPublicId)
       : undefined;
 
     if (memoryAsset) {
-      res.setHeader('Content-Type', memoryAsset.mime);
+      const detected = detectMimeFromBuffer(memoryAsset.buffer);
+      const mime = detected || memoryAsset.mime || (isPdf ? 'application/pdf' : 'application/octet-stream');
+      res.setHeader('Content-Type', mime);
       res.setHeader('Content-Length', memoryAsset.bytes);
       res.setHeader('Cache-Control', 'private, no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+      res.setHeader('Content-Disposition', `inline; filename="${safeDispositionName}"`);
       return res.end(memoryAsset.buffer);
     }
 
@@ -535,33 +580,55 @@ export async function serveDocument(req: Request, res: Response, next: NextFunct
     // authenticated endpoint so the permanent public CDN URL is never exposed
     // to the client (browser history, referer headers, or link sharing).
     if (isCloudinaryConfigured()) {
-      const remoteUrl = cloudinary.url(publicId, {
-        secure: true,
-        resource_type: isPdf ? 'raw' : 'image',
-        format: isPdf ? 'pdf' : undefined,
+      const candidateUrls = buildCloudinaryDocumentCandidateUrls({
+        publicId,
+        filename,
+        isPdf,
       });
 
-      try {
-        const upstream = await fetch(remoteUrl);
-        if (!upstream.ok || !upstream.body) {
-          return res.status(404).json({
-            success: false,
-            error: { field: 'filename', message: 'The requested document could not be found.' },
-          });
-        }
+      let fetchedBuffer: Buffer | null = null;
+      let upstreamHeaderMime: string | null = null;
+      let hadNetworkError = false;
 
-        const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
-        const buffer = Buffer.from(await upstream.arrayBuffer());
+      for (const remoteUrl of candidateUrls) {
+        try {
+          const upstream = await fetch(remoteUrl);
+          if (upstream.ok && upstream.body) {
+            const buf = Buffer.from(await upstream.arrayBuffer());
+            if (buf.length > 0) {
+              fetchedBuffer = buf;
+              upstreamHeaderMime = upstream.headers.get('content-type')?.split(';')[0]?.trim() || null;
+              break;
+            }
+          }
+        } catch (proxyErr) {
+          hadNetworkError = true;
+          console.warn('[Document Proxy] Candidate fetch failed:', proxyErr);
+        }
+      }
+
+      if (fetchedBuffer) {
+        const sniffedMime = detectMimeFromBuffer(fetchedBuffer);
+        const usableUpstreamMime =
+          upstreamHeaderMime && upstreamHeaderMime.toLowerCase() !== 'application/octet-stream'
+            ? upstreamHeaderMime
+            : null;
+        const contentType =
+          sniffedMime ||
+          docRecord?.mimeType ||
+          (isPdf ? 'application/pdf' : usableUpstreamMime) ||
+          'application/octet-stream';
 
         res.setHeader('Content-Type', contentType);
-        res.setHeader('Content-Length', buffer.length);
+        res.setHeader('Content-Length', fetchedBuffer.length);
         res.setHeader('Cache-Control', 'private, no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
-        res.setHeader('Content-Disposition', `inline; filename="${filename.replace(/"/g, '')}"`);
-        return res.end(buffer);
-      } catch (proxyErr) {
-        console.warn('[Document Proxy] Failed to fetch asset from storage:', proxyErr);
+        res.setHeader('Content-Disposition', `inline; filename="${safeDispositionName}"`);
+        return res.end(fetchedBuffer);
+      }
+
+      if (hadNetworkError) {
         return res.status(502).json({
           success: false,
           error: { field: 'filename', message: 'Document storage is temporarily unavailable. Please try again.' },

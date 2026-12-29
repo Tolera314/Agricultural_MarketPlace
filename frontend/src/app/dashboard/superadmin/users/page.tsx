@@ -24,7 +24,10 @@ import {
   MapPin,
 } from 'lucide-react';
 import { superadminApi, AdminUser } from '@/lib/superadminApi';
-import { openProtectedDocument } from '@/lib/documentAccess';
+import {
+  DocumentViewerModal,
+  type DocumentPreviewRequest,
+} from '@/components/admin/DocumentViewerModal';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
@@ -48,21 +51,15 @@ export default function SuperadminUsersPage() {
   const [revokeDialogUserId, setRevokeDialogUserId] = useState<string | null>(null);
   const [revokingSessions, setRevokingSessions] = useState(false);
 
-  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreviewRequest | null>(null);
 
-  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+  const handleOpenDocument = (
+    url: string | null | undefined,
+    title: string,
+    subtitle?: string
+  ) => {
     if (!url) return;
-    setOpeningDoc(label);
-    try {
-      await openProtectedDocument(url);
-    } catch (err: any) {
-      setActionMessage({
-        type: 'error',
-        text: err?.message || 'Unable to open the verification document.',
-      });
-    } finally {
-      setOpeningDoc(null);
-    }
+    setPreviewDoc({ url, title, subtitle });
   };
 
   const handleVerify = async (status: 'VERIFIED' | 'REJECTED') => {
@@ -912,12 +909,17 @@ export default function SuperadminUsersPage() {
                       {docs.identityDocUrl ? (
                         <button
                           type="button"
-                          disabled={openingDoc === 'identity'}
-                          onClick={() => handleOpenDocument(docs.identityDocUrl, 'identity')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={() =>
+                            handleOpenDocument(
+                              docs.identityDocUrl,
+                              docs.identityType || 'National / Kebele ID Document',
+                              `${inspectUser.fullName} · Doc #${docs.identityNumber || 'N/A'}`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'identity' ? 'Opening…' : 'View Document'}</span>
+                          <span>View Document</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       ) : (
@@ -939,12 +941,17 @@ export default function SuperadminUsersPage() {
                         {docs.faydaDocUrl ? (
                           <button
                             type="button"
-                            disabled={openingDoc === 'fayda'}
-                            onClick={() => handleOpenDocument(docs.faydaDocUrl, 'fayda')}
-                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                            onClick={() =>
+                              handleOpenDocument(
+                                docs.faydaDocUrl,
+                                'Fayda National ID',
+                                `${inspectUser.fullName} · FIN: ${docs.faydaNumber || 'N/A'}`
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                            <span>View Fayda ID</span>
                             <ExternalLink className="w-3 h-3" />
                           </button>
                         ) : (
@@ -964,12 +971,17 @@ export default function SuperadminUsersPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={openingDoc === 'land'}
-                          onClick={() => handleOpenDocument(docs.landCertificateUrl, 'land')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={() =>
+                            handleOpenDocument(
+                              docs.landCertificateUrl,
+                              'Land Ownership Certificate',
+                              `${inspectUser.fullName} · ${inspectUser.farmerProfile?.farmName || 'Farmer'}`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'land' ? 'Opening…' : 'View Certificate'}</span>
+                          <span>View Certificate</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       </div>
@@ -988,12 +1000,17 @@ export default function SuperadminUsersPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={openingDoc === 'license'}
-                          onClick={() => handleOpenDocument(docs.driverLicenseDocUrl, 'license')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={() =>
+                            handleOpenDocument(
+                              docs.driverLicenseDocUrl,
+                              'Driver License Document',
+                              `${inspectUser.fullName} · License: ${docs.driverLicenseNumber || 'N/A'}`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'license' ? 'Opening…' : 'View License'}</span>
+                          <span>View License</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       </div>
@@ -1042,6 +1059,8 @@ export default function SuperadminUsersPage() {
       )}
 
       <UrlSearchParamSync onSync={setSearch} />
+
+      <DocumentViewerModal request={previewDoc} onClose={() => setPreviewDoc(null)} />
 
       <ActionDialogModal
         open={Boolean(revokeDialogUserId)}

@@ -357,6 +357,7 @@ export function generateSignedDeliveryUrl(
     return `/api/onboarding/documents/${filename}`;
   }
 
+  configureCloudinary();
   const expiresInSeconds = options.expiresInSeconds || 3600; // 1 hour
   const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
 

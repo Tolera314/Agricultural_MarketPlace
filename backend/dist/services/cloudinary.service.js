@@ -245,6 +245,7 @@ export function generateSignedDeliveryUrl(publicId, options = {}) {
         const filename = publicId.split('/').pop() || publicId;
         return `/api/onboarding/documents/${filename}`;
     }
+    configureCloudinary();
     const expiresInSeconds = options.expiresInSeconds || 3600; // 1 hour
     const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
     return cloudinary.utils.private_download_url(publicId, options.format || 'jpg', {

@@ -16,6 +16,7 @@ import '../config/env.js';
 import http from 'http';
 import app from '../app.js';
 import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
+import { buildCloudinaryDocumentCandidateUrls } from '../controllers/onboarding.controller.js';
 import {
   detectMimeFromBuffer,
   validateFileBuffer,
@@ -255,6 +256,42 @@ async function runCloudinaryTests() {
         assert(deleteRes.success, 'Cloudinary asset deleted successfully via uploader.destroy');
       } catch (err: any) {
         assert(false, `Asset deletion failed: ${err?.message}`);
+      }
+    }
+
+    // Live raw PDF upload + candidate URL resolution (mimics onboarding PDF verification docs)
+    const testPdfBaseId = `pdf-${Date.now()}`;
+    let uploadedPdfPublicId = '';
+    try {
+      const pdfUpload = await uploadToCloudinary(SAMPLE_PDF_BUFFER, {
+        folder: 'agrimarket/tests',
+        publicId: testPdfBaseId,
+        resourceType: 'raw',
+        tags: ['automated_test', 'pdf_test'],
+      });
+      uploadedPdfPublicId = pdfUpload.publicId;
+      const candidateUrls = buildCloudinaryDocumentCandidateUrls({
+        publicId: uploadedPdfPublicId,
+        filename: `${testPdfBaseId}.pdf`,
+        isPdf: true,
+      });
+      let fetchedPdfBuf: Buffer | null = null;
+      for (const u of candidateUrls) {
+        const resp = await fetch(u);
+        if (resp.ok) {
+          fetchedPdfBuf = Buffer.from(await resp.arrayBuffer());
+          break;
+        }
+      }
+      assert(
+        Boolean(fetchedPdfBuf && detectMimeFromBuffer(fetchedPdfBuf) === 'application/pdf'),
+        'Live raw PDF upload is retrievable via candidate URLs and preserves %PDF signature'
+      );
+    } catch (err: any) {
+      assert(false, `Live raw PDF upload/fetch failed: ${err?.message}`);
+    } finally {
+      if (uploadedPdfPublicId) {
+        await deleteFromCloudinary(uploadedPdfPublicId, 'raw').catch(() => {});
       }
     }
   } else {

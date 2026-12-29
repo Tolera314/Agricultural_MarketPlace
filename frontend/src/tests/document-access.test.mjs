@@ -195,3 +195,28 @@ test('openProtectedDocument opens external absolute URLs directly without fetch'
   const tab = openedTabs[openedTabs.length - 1];
   assert.equal(tab.url, external);
 });
+
+test('fetchProtectedDocument normalizes application/octet-stream PDF responses using %PDF magic bytes & extension', async () => {
+  const { setAccessToken, clearClientSessionState } = await import('../lib/auth.ts');
+  const { fetchProtectedDocument } = await import('../lib/documentAccess.ts');
+
+  setAccessToken(makeJwt(), 3600, { silent: true });
+
+  const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // %PDF-1.4
+  globalThis.fetch = async () =>
+    new Response(pdfBytes, {
+      status: 200,
+      headers: { 'content-type': 'application/octet-stream' },
+    });
+
+  const asset = await fetchProtectedDocument('/api/onboarding/documents/land-deed-scan.pdf');
+  assert.equal(asset.isPdf, true);
+  assert.equal(asset.isImage, false);
+  assert.equal(asset.mimeType, 'application/pdf');
+  assert.equal(asset.blob.type, 'application/pdf');
+  assert.equal(asset.fileName, 'land-deed-scan.pdf');
+  assert.ok(asset.objectUrl.startsWith('blob:'));
+  asset.revoke();
+
+  clearClientSessionState();
+});
