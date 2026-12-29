@@ -207,8 +207,14 @@ export default function FarmerSidebar({
       )}
 
       {supportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-md w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] text-slate-800 dark:text-[#EEFAF3]">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+          onClick={() => setSupportOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#0D2118] max-w-md w-full h-full overflow-y-auto shadow-2xl border-l border-[#E3EDE6] dark:border-[#1E4130] text-slate-800 dark:text-[#EEFAF3] animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="px-6 py-4 bg-[#003D31] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Headphones className="w-5 h-5 text-emerald-300" />

@@ -17,6 +17,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { superadminApi, CityItem, MarketItem } from '@/lib/superadminApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 import { useGeolocation } from '@/hooks/useGeolocation';
 import {
@@ -33,6 +35,9 @@ export default function SuperadminMarketsPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<'markets' | 'cities'>('markets');
+  const [marketsPage, setMarketsPage] = useState(1);
+  const [citiesPage, setCitiesPage] = useState(1);
+  const ITEMS_PER_PAGE = 12;
 
   // Modals
   const [showAddCityModal, setShowAddCityModal] = useState(false);
@@ -263,8 +268,9 @@ export default function SuperadminMarketsPage() {
 
       {/* Content View */}
       {activeTab === 'markets' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredMarkets.map((m) => (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredMarkets.slice((marketsPage - 1) * ITEMS_PER_PAGE, marketsPage * ITEMS_PER_PAGE).map((m) => (
             <div
               key={m.id}
               className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-5 shadow-xs flex flex-col justify-between hover:border-emerald-300 transition-all space-y-4"
@@ -332,6 +338,17 @@ export default function SuperadminMarketsPage() {
               </div>
             </div>
           ))}
+          </div>
+          <PaginationBar
+            page={marketsPage}
+            totalPages={Math.max(1, Math.ceil(filteredMarkets.length / ITEMS_PER_PAGE))}
+            totalItems={filteredMarkets.length}
+            pageSize={ITEMS_PER_PAGE}
+            loading={loading}
+            itemLabel="markets"
+            onPageChange={setMarketsPage}
+            className="rounded-2xl border border-[#E3EAE5] dark:border-[#163D2F]"
+          />
         </div>
       ) : (
         <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl shadow-xs overflow-hidden">
@@ -346,7 +363,7 @@ export default function SuperadminMarketsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-[#163D2F]">
-              {cities.map((c) => (
+              {cities.slice((citiesPage - 1) * ITEMS_PER_PAGE, citiesPage * ITEMS_PER_PAGE).map((c) => (
                 <tr key={c.id} className="hover:bg-gray-50/50 dark:hover:bg-[#0E3524]/20">
                   <td className="py-3 px-6 font-bold text-[#142E24] dark:text-[#E6F0EB]">{c.name}</td>
                   <td className="py-3 px-4 text-gray-600 dark:text-gray-300">{c.regionName || '—'}</td>
@@ -363,20 +380,27 @@ export default function SuperadminMarketsPage() {
               ))}
             </tbody>
           </table>
+          <PaginationBar
+            page={citiesPage}
+            totalPages={Math.max(1, Math.ceil(cities.length / ITEMS_PER_PAGE))}
+            totalItems={cities.length}
+            pageSize={ITEMS_PER_PAGE}
+            loading={loading}
+            itemLabel="cities"
+            onPageChange={setCitiesPage}
+          />
         </div>
       )}
 
-      {/* Modal: Add City */}
-      {showAddCityModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#163D2F]">
-              <h3 className="text-base font-bold">Register Ethiopian City</h3>
-              <button onClick={() => setShowAddCityModal(false)} className="cursor-pointer text-gray-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateCity} className="space-y-3.5">
+      {/* Drawer: Add City */}
+      <SlideOverDrawer
+        open={showAddCityModal}
+        onClose={() => setShowAddCityModal(false)}
+        maxWidthClass="max-w-lg"
+        icon={<Globe className="w-5 h-5 text-emerald-600" />}
+        title="Register Ethiopian City"
+      >
+        <form onSubmit={handleCreateCity} className="space-y-3.5 text-xs">
               <div>
                 <label className="block font-semibold mb-1">City Name *</label>
                 <input
@@ -472,21 +496,17 @@ export default function SuperadminMarketsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
-      {/* Modal: Create Market */}
-      {showAddMarketModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#163D2F]">
-              <h3 className="text-base font-bold">Create Agricultural Market</h3>
-              <button onClick={() => setShowAddMarketModal(false)} className="cursor-pointer text-gray-400">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateMarket} className="space-y-3.5">
+      {/* Drawer: Create Market */}
+      <SlideOverDrawer
+        open={showAddMarketModal}
+        onClose={() => setShowAddMarketModal(false)}
+        maxWidthClass="max-w-lg"
+        icon={<Store className="w-5 h-5 text-emerald-600" />}
+        title="Create Agricultural Market"
+      >
+        <form onSubmit={handleCreateMarket} className="space-y-3.5 text-xs">
               <div>
                 <label className="block font-semibold mb-1">Host City *</label>
                 <select
@@ -623,15 +643,19 @@ export default function SuperadminMarketsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
-      {/* Modal: Edit Radius */}
-      {editingMarket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4 text-xs">
-            <h3 className="text-base font-bold">Adjust Service Coverage</h3>
+      {/* Drawer: Edit Radius */}
+      <SlideOverDrawer
+        open={Boolean(editingMarket)}
+        onClose={() => setEditingMarket(null)}
+        maxWidthClass="max-w-sm"
+        icon={<Sliders className="w-5 h-5 text-emerald-600" />}
+        title="Adjust Service Coverage"
+        subtitle={editingMarket?.name}
+      >
+        {editingMarket && (
+          <div className="space-y-4 text-xs">
             <p className="text-gray-500">
               Set the delivery and dispatch radius for <strong>{editingMarket.name}</strong>.
             </p>
@@ -645,14 +669,14 @@ export default function SuperadminMarketsPage() {
                   required
                   value={editRadius}
                   onChange={(e) => setEditRadius(parseInt(e.target.value))}
-                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+                  className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 focus:outline-none"
                 />
               </div>
               <div className="flex justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setEditingMarket(null)}
-                  className="px-4 py-2 border rounded-xl cursor-pointer"
+                  className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -666,8 +690,8 @@ export default function SuperadminMarketsPage() {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
       <UrlSearchParamSync onSync={setSearch} />
     </div>

@@ -18,6 +18,8 @@ import {
 import { adminApi, type CategoryUpsertPayload, type ManagedCategoryItem } from '@/lib/adminApi';
 import { superadminApi } from '@/lib/superadminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 function slugifyName(name: string): string {
   return name
@@ -58,6 +60,8 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
   const categoryFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [formActive, setFormActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [page, setPage] = useState(1);
+  const CATS_PER_PAGE = 12;
   const [formError, setFormError] = useState<string | null>(null);
 
   // Delete confirmation modal
@@ -315,7 +319,10 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             placeholder="Search categories by name, slug, or description..."
             className="w-full pl-10 pr-4 py-2 text-xs rounded-xl border border-[#D4E2DA] dark:border-emerald-900/50 bg-[#F7FAF8] dark:bg-[#071912] text-[#142E24] dark:text-white placeholder:text-[#6B877B] focus:outline-none focus:ring-2 focus:ring-[#075C3B]/25 dark:focus:ring-[#10B981]/30"
           />
@@ -328,7 +335,10 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
               <button
                 key={tab}
                 type="button"
-                onClick={() => setStatusFilter(tab)}
+                onClick={() => {
+                  setPage(1);
+                  setStatusFilter(tab);
+                }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold capitalize transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#075C3B] text-white dark:bg-[#10B981] dark:text-[#042117]'
@@ -382,8 +392,9 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((item) => {
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {filtered.slice((page - 1) * CATS_PER_PAGE, page * CATS_PER_PAGE).map((item) => {
             const busy = togglingId === item.id;
             return (
               <div
@@ -483,32 +494,31 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
               </div>
             );
           })}
+          </div>
+          <div className="bg-white dark:bg-[#0D2118] border border-[#E3EAE5] dark:border-emerald-900/40 rounded-2xl overflow-hidden">
+            <PaginationBar
+              page={page}
+              totalPages={Math.max(1, Math.ceil(filtered.length / CATS_PER_PAGE))}
+              totalItems={filtered.length}
+              pageSize={CATS_PER_PAGE}
+              loading={loading}
+              itemLabel="categories"
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       )}
 
-      {/* Create / Edit Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-[#E3EAE5] dark:border-[#163D2F]">
-            <div className="px-6 py-4 border-b border-[#E3EAE5] dark:border-[#163D2F] flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-extrabold text-[#142E24] dark:text-white">
-                  {editing ? `Edit "${editing.name}"` : 'Add Marketplace Category'}
-                </h2>
-                <p className="text-[11px] text-[#6B877B] dark:text-[#8EAB9E]">
-                  Synchronized immediately across Landing Page, Marketplace, and Farmer catalogs
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSave} className="p-6 space-y-4">
+      {/* Create / Edit Right Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        maxWidthClass="max-w-lg"
+        icon={<Tags className="w-5 h-5 text-emerald-600" />}
+        title={editing ? `Edit "${editing.name}"` : 'Add Marketplace Category'}
+        subtitle="Synchronized immediately across Landing Page, Marketplace, and Farmer catalogs"
+      >
+        <form onSubmit={handleSave} className="space-y-4">
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
                   {formError}
@@ -668,9 +678,7 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
       {/* Delete Confirmation */}
       <ActionDialogModal

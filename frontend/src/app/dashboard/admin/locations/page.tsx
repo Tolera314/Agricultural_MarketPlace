@@ -16,6 +16,7 @@ import {
 import { locationApi, AdminLocationRecordItem } from '@/lib/locationApi';
 import { useAuth } from '@/context/AuthContext';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import {
   LocationMap,
   DeliveryWorkerMarker,
@@ -37,6 +38,8 @@ export default function AdminLocationsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [fleetOverview, setFleetOverview] = useState<any | null>(null);
   const [fleetLoading, setFleetLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const userRole = user?.role || null;
 
@@ -333,7 +336,7 @@ export default function AdminLocationsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E3EDE6] dark:divide-[#1E4130]">
-                    {records.map(rec => (
+                    {records.slice((page - 1) * pageSize, page * pageSize).map(rec => (
                       <tr key={rec.id} className="hover:bg-[#F9FCFA] dark:hover:bg-[#163828]/40 transition-colors">
                         <td className="py-4 px-6">
                           <div className="font-bold text-[#0B3322] dark:text-[#EEFAF3] text-sm">
@@ -417,10 +420,19 @@ export default function AdminLocationsPage() {
               )}
             </div>
 
-            <div className="p-4 sm:p-6 bg-[#F8FAF9] dark:bg-[#0A1812] border-t border-[#E3EDE6] dark:border-[#1A3326] flex items-center justify-between text-xs text-[#6B8B7B] dark:text-[#88B8A0]">
-              <span>Retention Standard: GDPR & DPPA compliant explicit consent GPS logging.</span>
-              <span>Showing {records.length} records</span>
-            </div>
+            <PaginationBar
+              page={page}
+              totalPages={Math.max(1, Math.ceil(records.length / pageSize))}
+              totalItems={records.length}
+              pageSize={pageSize}
+              loading={loading}
+              itemLabel="location records"
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPage(1);
+                setPageSize(nextSize);
+              }}
+            />
           </div>
         )}
       </div>

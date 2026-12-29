@@ -109,8 +109,14 @@ export function AdminLocationViewModal({ open, onClose }: AdminLocationViewModal
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-white dark:bg-[#0D2118] rounded-3xl border border-[#D5E6DC] dark:border-[#1E4130] shadow-2xl overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-4xl h-full flex flex-col bg-white dark:bg-[#0D2118] border-l border-[#D5E6DC] dark:border-[#1E4130] shadow-2xl overflow-hidden animate-in slide-in-from-right duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* Header */}
         <div className="p-5 sm:p-6 border-b border-[#E3EDE6] dark:border-[#1A3326] flex items-center justify-between bg-[#F8FAF9] dark:bg-[#0A1812]">

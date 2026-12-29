@@ -1301,35 +1301,45 @@ export async function requestFarmerWithdrawal(req, res, next) {
 export async function getFarmerDeliveries(req, res, next) {
     try {
         const farmerId = req.auth.sub;
+        const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+        const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '25'), 10) || 25));
+        const skip = (page - 1) * limit;
+        const where = {
+            order: {
+                items: {
+                    some: {
+                        listing: { farmerId },
+                    },
+                },
+            },
+        };
         let jobs = [];
+        let total = 0;
         try {
-            jobs = await prisma.deliveryJob.findMany({
-                where: {
-                    order: {
-                        items: {
-                            some: {
-                                listing: { farmerId },
+            [jobs, total] = await Promise.all([
+                prisma.deliveryJob.findMany({
+                    where,
+                    include: {
+                        order: {
+                            include: {
+                                items: {
+                                    include: { listing: true },
+                                },
+                                buyer: true,
+                            },
+                        },
+                        worker: {
+                            include: {
+                                deliveryProfile: true,
                             },
                         },
                     },
-                },
-                include: {
-                    order: {
-                        include: {
-                            items: {
-                                include: { listing: true },
-                            },
-                            buyer: true,
-                        },
-                    },
-                    worker: {
-                        include: {
-                            deliveryProfile: true,
-                        },
-                    },
-                },
-                orderBy: { createdAt: 'desc' },
-            });
+                    orderBy: { createdAt: 'desc' },
+                    take: limit,
+                    skip,
+                }),
+                prisma.deliveryJob.count({ where }),
+            ]);
         }
         catch (err) {
             console.warn('[Prisma getFarmerDeliveries fallback]:', err?.message);
@@ -1384,6 +1394,12 @@ export async function getFarmerDeliveries(req, res, next) {
         return res.json({
             success: true,
             count: formatted.length,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.max(1, Math.ceil(total / limit)),
+            },
             data: formatted,
         });
     }
@@ -1398,9 +1414,11 @@ export async function getFarmerDeliveries(req, res, next) {
 export async function getFarmerReviews(req, res, next) {
     try {
         const farmerId = req.auth.sub;
+        const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+        const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit || '15'), 10) || 15));
         const ratingData = await RatingService.listUserRatings(farmerId, RatingTargetRole.FARMER, {
-            page: 1,
-            limit: 50,
+            page,
+            limit,
         });
         const formatted = ratingData.reviews.map((r) => {
             const comment = r.review || '';
@@ -1427,9 +1445,16 @@ export async function getFarmerReviews(req, res, next) {
                 repliedAt: r.repliedAt,
             };
         });
+        const total = Number(ratingData.summary?.totalReviews ?? formatted.length);
         return res.json({
             success: true,
             count: formatted.length,
+            pagination: {
+                page,
+                limit,
+                total,
+                totalPages: Math.max(1, Math.ceil(total / limit)),
+            },
             summary: ratingData.summary,
             data: formatted,
         });

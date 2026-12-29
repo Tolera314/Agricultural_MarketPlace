@@ -18,6 +18,8 @@ export declare function decideIntercityApproval(req: Request, res: Response, nex
 export declare function getMarketsAndCities(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function getTransactions(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function getFarmerWithdrawals(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
+export declare function getPaymentTransactions(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
+export declare function getCashReconciliations(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function decideFarmerWithdrawal(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function decideCashReconciliation(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;
 export declare function getReports(req: Request, res: Response, next: NextFunction): Promise<Response<any, Record<string, any>> | undefined>;

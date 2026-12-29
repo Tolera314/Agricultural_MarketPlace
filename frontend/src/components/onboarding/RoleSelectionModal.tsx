@@ -75,9 +75,13 @@ export const RoleSelectionModal: React.FC<RoleSelectionModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="role-selection-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm"
+      onClick={onClose}
     >
-      <div className="relative w-full max-w-4xl bg-white dark:bg-[#0A1A12] border border-[#DEECE2] dark:border-[#1A3F2E] rounded-3xl shadow-2xl p-6 sm:p-8 md:p-10 my-8 transition-all overflow-hidden">
+      <div
+        className="relative w-full max-w-3xl h-full overflow-y-auto bg-white dark:bg-[#0A1A12] border-l border-[#DEECE2] dark:border-[#1A3F2E] shadow-2xl p-6 sm:p-8 md:p-10 animate-in slide-in-from-right duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
         
         {/* Close Button if closable */}
         {onClose && (

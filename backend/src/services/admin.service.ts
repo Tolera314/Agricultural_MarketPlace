@@ -46,6 +46,42 @@ function calculateDateRange(options?: DateFilterOptions): { gte: Date; lte: Date
   return null; // 'all'
 }
 
+function calculateTrendRanges(options?: DateFilterOptions): {
+  current: { gte: Date; lte: Date };
+  previous: { gte: Date; lte: Date };
+  suffix: string;
+} {
+  const bounded = calculateDateRange(options);
+  if (!bounded) {
+    const now = new Date();
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    return {
+      current: { gte: new Date(now.getTime() - thirtyDaysMs), lte: now },
+      previous: { gte: new Date(now.getTime() - 2 * thirtyDaysMs), lte: new Date(now.getTime() - thirtyDaysMs) },
+      suffix: 'last 30d',
+    };
+  }
+  const spanMs = Math.max(24 * 60 * 60 * 1000, bounded.lte.getTime() - bounded.gte.getTime());
+  return {
+    current: bounded,
+    previous: { gte: new Date(bounded.gte.getTime() - spanMs), lte: bounded.gte },
+    suffix: options?.period === 'today' ? 'vs yesterday' : 'vs prev period',
+  };
+}
+
+function formatPeriodTrend(currentVal: number, prevVal: number, suffix: string): string {
+  if (prevVal <= 0 && currentVal <= 0) {
+    return `No new activity (${suffix})`;
+  }
+  if (prevVal <= 0) {
+    return `+${currentVal.toLocaleString()} new (${suffix})`;
+  }
+  const pct = ((currentVal - prevVal) / prevVal) * 100;
+  const rounded = Math.round(pct * 10) / 10;
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded}% ${suffix}`;
+}
+
 function normalizeVerificationStatus(status: any): VerificationStatus {
   const upper = String(status || '').trim().toUpperCase();
   if (upper === 'APPROVED' || upper === 'VERIFIED') return VerificationStatus.VERIFIED;
@@ -167,27 +203,35 @@ export class AdminService {
       ? { isParentOrder: false, createdAt: { gte: dateRange.gte, lte: dateRange.lte } }
       : { isParentOrder: false };
 
-    // 1. Core Summary Metrics
+    // 1. Core Summary Metrics + Period-over-Period Trend Queries
+    const trendWindow = calculateTrendRanges(filter);
+    const activeRevenueStatuses: OrderStatus[] = [
+      OrderStatus.CONFIRMED,
+      OrderStatus.PREPARING,
+      OrderStatus.READY_FOR_PICKUP,
+      OrderStatus.IN_TRANSIT,
+      OrderStatus.DELIVERED,
+    ];
+
     const [
-      totalFarmers,
-      verifiedFarmers,
-      pendingFarmers,
+      farmerStatusGroups,
       totalBuyers,
       totalOrders,
       completedOrderSums,
       pendingApprovalCount,
       lowStockCount,
     ] = await Promise.all([
-      prisma.farmerProfile.count(),
-      prisma.farmerProfile.count({ where: { verificationStatus: 'VERIFIED' } }),
-      prisma.farmerProfile.count({ where: { verificationStatus: 'PENDING' } }),
+      prisma.farmerProfile.groupBy({
+        by: ['verificationStatus'],
+        _count: { _all: true },
+      }),
       prisma.buyerProfile.count(),
       prisma.order.count({
         where: orderDateFilter,
       }),
       prisma.order.aggregate({
         where: {
-          status: { in: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'IN_TRANSIT', 'DELIVERED'] },
+          status: { in: activeRevenueStatuses },
           ...orderDateFilter,
         },
         _sum: {
@@ -201,6 +245,42 @@ export class AdminService {
           status: 'ACTIVE',
           stockQuantity: { lte: 10 },
         },
+      }),
+    ]);
+
+    const totalFarmers = farmerStatusGroups.reduce((sum, g) => sum + g._count._all, 0);
+    const verifiedFarmers =
+      farmerStatusGroups.find((g) => g.verificationStatus === 'VERIFIED')?._count._all ?? 0;
+    const pendingFarmers =
+      farmerStatusGroups.find((g) => g.verificationStatus === 'PENDING')?._count._all ?? 0;
+
+    const [
+      currFarmersInWindow,
+      prevFarmersInWindow,
+      currBuyersInWindow,
+      prevBuyersInWindow,
+    ] = await Promise.all([
+      prisma.farmerProfile.count({ where: { createdAt: { gte: trendWindow.current.gte, lte: trendWindow.current.lte } } }),
+      prisma.farmerProfile.count({ where: { createdAt: { gte: trendWindow.previous.gte, lt: trendWindow.previous.lte } } }),
+      prisma.buyerProfile.count({ where: { createdAt: { gte: trendWindow.current.gte, lte: trendWindow.current.lte } } }),
+      prisma.buyerProfile.count({ where: { createdAt: { gte: trendWindow.previous.gte, lt: trendWindow.previous.lte } } }),
+    ]);
+
+    const [
+      currOrdersInWindow,
+      prevOrdersInWindow,
+      currRevInWindow,
+      prevRevInWindow,
+    ] = await Promise.all([
+      prisma.order.count({ where: { isParentOrder: false, createdAt: { gte: trendWindow.current.gte, lte: trendWindow.current.lte } } }),
+      prisma.order.count({ where: { isParentOrder: false, createdAt: { gte: trendWindow.previous.gte, lt: trendWindow.previous.lte } } }),
+      prisma.order.aggregate({
+        where: { isParentOrder: false, status: { in: activeRevenueStatuses }, createdAt: { gte: trendWindow.current.gte, lte: trendWindow.current.lte } },
+        _sum: { totalAmount: true },
+      }),
+      prisma.order.aggregate({
+        where: { isParentOrder: false, status: { in: activeRevenueStatuses }, createdAt: { gte: trendWindow.previous.gte, lt: trendWindow.previous.lte } },
+        _sum: { totalAmount: true },
       }),
     ]);
 
@@ -353,16 +433,20 @@ export class AdminService {
     return {
       metrics: {
         totalFarmers,
-        totalFarmersTrend: null,
+        totalFarmersTrend: formatPeriodTrend(currFarmersInWindow, prevFarmersInWindow, trendWindow.suffix),
         verifiedFarmers,
         pendingFarmers,
         totalBuyers,
-        totalBuyersTrend: null,
+        totalBuyersTrend: formatPeriodTrend(currBuyersInWindow, prevBuyersInWindow, trendWindow.suffix),
         totalOrders,
-        totalOrdersTrend: null,
+        totalOrdersTrend: formatPeriodTrend(currOrdersInWindow, prevOrdersInWindow, trendWindow.suffix),
         totalRevenue: grossOrderValue,
         totalRevenueFormatted: `ETB ${grossOrderValue.toLocaleString()}`,
-        totalRevenueTrend: null,
+        totalRevenueTrend: formatPeriodTrend(
+          Number(currRevInWindow._sum?.totalAmount || 0),
+          Number(prevRevInWindow._sum?.totalAmount || 0),
+          trendWindow.suffix
+        ),
         platformCommission,
       },
       chartData,
@@ -1727,17 +1811,30 @@ export class AdminService {
     };
   }
 
-  static async getFarmerWithdrawals(query: { page?: number; limit?: number; status?: string } = {}) {
+  static async getFarmerWithdrawals(query: { page?: number; limit?: number; status?: string; search?: string } = {}) {
     const page = Math.max(1, Number(query.page || 1));
-    const limit = Math.min(100, Math.max(1, Number(query.limit || 50)));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
     const skip = (page - 1) * limit;
-    const where: any =
-      query.status && query.status !== 'ALL' ? { status: query.status } : {};
+    const where: any = {};
+    if (query.status && query.status !== 'ALL') {
+      where.status = query.status;
+    }
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { reference: { contains: s, mode: 'insensitive' } },
+        { destination: { contains: s, mode: 'insensitive' } },
+        { accountNumber: { contains: s, mode: 'insensitive' } },
+        { externalTransferRef: { contains: s, mode: 'insensitive' } },
+        { farmer: { fullName: { contains: s, mode: 'insensitive' } } },
+        { farmer: { phone: { contains: s, mode: 'insensitive' } } },
+      ];
+    }
 
-    const [rows, total] = await Promise.all([
+    const [rows, total, pendingAgg, completedAgg, rejectedCount] = await Promise.all([
       prisma.farmerWithdrawal.findMany({
         where,
-        orderBy: [{ requestedAt: 'desc' }],
+        orderBy: [{ status: 'asc' }, { requestedAt: 'desc' }],
         take: limit,
         skip,
         include: {
@@ -1746,13 +1843,16 @@ export class AdminService {
               id: true,
               fullName: true,
               phone: true,
-              farmerProfile: { select: { farmName: true } },
+              farmerProfile: { select: { farmName: true, verificationStatus: true } },
             },
           },
           reviewedBy: { select: { id: true, fullName: true } },
         },
       }),
       prisma.farmerWithdrawal.count({ where }),
+      prisma.farmerWithdrawal.aggregate({ where: { status: 'PENDING' }, _count: { _all: true }, _sum: { amount: true } }),
+      prisma.farmerWithdrawal.aggregate({ where: { status: 'COMPLETED' }, _count: { _all: true }, _sum: { amount: true } }),
+      prisma.farmerWithdrawal.count({ where: { status: 'REJECTED' } }),
     ]);
 
     return {
@@ -1777,6 +1877,173 @@ export class AdminService {
         reviewedAt: w.reviewedAt,
         processedAt: w.processedAt,
       })),
+      summary: {
+        pendingCount: pendingAgg._count._all,
+        pendingAmount: Number(pendingAgg._sum.amount || 0),
+        completedCount: completedAgg._count._all,
+        completedAmount: Number(completedAgg._sum.amount || 0),
+        rejectedCount,
+      },
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  static async getPaymentTransactions(query: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    method?: string;
+    search?: string;
+  } = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
+    const skip = (page - 1) * limit;
+
+    const where: any = {
+      parentOrderId: null,
+      paymentStatus:
+        query.status && query.status !== 'ALL'
+          ? (query.status as PaymentStatus)
+          : { in: ['COMPLETED', 'PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED'] },
+    };
+
+    if (query.method && query.method !== 'ALL') {
+      where.paymentMethod = query.method;
+    }
+
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { id: { contains: s, mode: 'insensitive' } },
+        { buyer: { fullName: { contains: s, mode: 'insensitive' } } },
+        { buyer: { phone: { contains: s, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [orders, total, completedAgg, pendingCount, refundedAgg] = await Promise.all([
+      prisma.order.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip,
+        include: {
+          buyer: { select: { fullName: true, phone: true } },
+          payment: true,
+        },
+      }),
+      prisma.order.count({ where }),
+      prisma.order.aggregate({
+        where: { parentOrderId: null, paymentStatus: 'COMPLETED' },
+        _count: { _all: true },
+        _sum: { totalAmount: true, platformCommission: true },
+      }),
+      prisma.order.count({ where: { parentOrderId: null, paymentStatus: 'PENDING' } }),
+      prisma.payment.aggregate({ _sum: { refundAmount: true } }),
+    ]);
+
+    return {
+      items: orders.map((o) => ({
+        id: o.payment?.id || `txn-${o.id}`,
+        orderId: o.id,
+        buyerName: o.buyer.fullName,
+        buyerPhone: o.buyer.phone,
+        amount: Number(o.totalAmount),
+        amountFormatted: `ETB ${Number(o.totalAmount).toLocaleString()}`,
+        refundAmount: Number(o.payment?.refundAmount || 0),
+        commission: Number(o.platformCommission),
+        deliveryFee: Number(o.deliveryFee),
+        paymentMethod: o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        date: o.createdAt,
+      })),
+      summary: {
+        completedCount: completedAgg._count._all,
+        grossVolume: Number(completedAgg._sum.totalAmount || 0),
+        platformCommission: Number(completedAgg._sum.platformCommission || 0),
+        pendingCount,
+        totalRefunded: Number(refundedAgg._sum.refundAmount || 0),
+      },
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  static async getCashReconciliations(query: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    search?: string;
+  } = {}) {
+    const page = Math.max(1, Number(query.page || 1));
+    const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
+    const skip = (page - 1) * limit;
+
+    const where: any = {};
+    if (query.status && query.status !== 'ALL') {
+      where.status = query.status as ReconciliationStatus;
+    }
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { id: { contains: s, mode: 'insensitive' } },
+        { notes: { contains: s, mode: 'insensitive' } },
+        { worker: { fullName: { contains: s, mode: 'insensitive' } } },
+        { worker: { phone: { contains: s, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [rows, total, pendingAgg, approvedAgg, rejectedCount] = await Promise.all([
+      prisma.cashReconciliation.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip,
+        include: {
+          worker: { select: { fullName: true, phone: true } },
+        },
+      }),
+      prisma.cashReconciliation.count({ where }),
+      prisma.cashReconciliation.aggregate({
+        where: { status: ReconciliationStatus.PENDING },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      prisma.cashReconciliation.aggregate({
+        where: { status: ReconciliationStatus.APPROVED },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      prisma.cashReconciliation.count({ where: { status: ReconciliationStatus.REJECTED } }),
+    ]);
+
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        workerName: r.worker.fullName,
+        workerPhone: r.worker.phone,
+        amount: Number(r.amount),
+        amountFormatted: `ETB ${Number(r.amount).toLocaleString()}`,
+        status: r.status,
+        submittedAt: r.submittedAt,
+        reviewedAt: r.reviewedAt,
+        notes: r.notes,
+      })),
+      summary: {
+        pendingCount: pendingAgg._count._all,
+        pendingAmount: Number(pendingAgg._sum.amount || 0),
+        approvedCount: approvedAgg._count._all,
+        approvedAmount: Number(approvedAgg._sum.amount || 0),
+        rejectedCount,
+      },
       meta: {
         total,
         page,
@@ -1872,7 +2139,7 @@ export class AdminService {
   /**
    * Reports & Analytics
    */
-  static async getReports(period?: '7d' | '30d' | 'month' | 'all') {
+  static async getReports(period?: 'today' | '7d' | '30d' | 'month' | 'all') {
     const dateRange = calculateDateRange(period ? { period } : undefined);
     const orderDateFilter: any = dateRange
       ? { isParentOrder: false, createdAt: { gte: dateRange.gte, lte: dateRange.lte } }
@@ -1998,38 +2265,60 @@ export class AdminService {
   /**
    * Audit Logs
    */
-  static async getAuditLogs(query: { limit?: number; entityType?: string }) {
-    const take = Math.min(query.limit || 50, 100);
+  static async getAuditLogs(query: { page?: number; limit?: number; entityType?: string; search?: string }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const take = Math.min(Number(query.limit) || 50, 100);
+    const skip = (page - 1) * take;
     const where: any = {};
-    if (query.entityType) where.entityType = query.entityType;
+    if (query.entityType && query.entityType !== 'ALL') where.entityType = query.entityType;
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { entityId: { contains: s, mode: 'insensitive' } },
+        { reason: { contains: s, mode: 'insensitive' } },
+        { actor: { fullName: { contains: s, mode: 'insensitive' } } },
+      ];
+    }
 
-    const logs = await prisma.auditLog.findMany({
-      where,
-      take,
-      orderBy: { occurredAt: 'desc' },
-      include: {
-        actor: { select: { fullName: true, role: true, phone: true } },
+    const [logs, total] = await Promise.all([
+      prisma.auditLog.findMany({
+        where,
+        take,
+        skip,
+        orderBy: { occurredAt: 'desc' },
+        include: {
+          actor: { select: { fullName: true, role: true, phone: true } },
+        },
+      }),
+      prisma.auditLog.count({ where }),
+    ]);
+
+    return {
+      items: logs.map((l) => ({
+        id: l.id,
+        actorName: l.actor?.fullName || 'System',
+        actorRole: l.actor?.role || 'SYSTEM',
+        action: l.action,
+        entityType: l.entityType,
+        entityId: l.entityId,
+        reason: l.reason,
+        occurredAt: l.occurredAt,
+        previousValue: l.previousValue,
+        newValue: l.newValue,
+      })),
+      meta: {
+        total,
+        page,
+        limit: take,
+        totalPages: Math.max(1, Math.ceil(total / take)),
       },
-    });
-
-    return logs.map((l) => ({
-      id: l.id,
-      actorName: l.actor?.fullName || 'System',
-      actorRole: l.actor?.role || 'SYSTEM',
-      action: l.action,
-      entityType: l.entityType,
-      entityId: l.entityId,
-      reason: l.reason,
-      occurredAt: l.occurredAt,
-      previousValue: l.previousValue,
-      newValue: l.newValue,
-    }));
+    };
   }
 
   /**
    * Support Ticket Triage & Resolution Queue
    */
-  static async getSupportTickets(query: { status?: string; category?: string; page?: number; limit?: number } = {}) {
+  static async getSupportTickets(query: { status?: string; category?: string; search?: string; page?: number; limit?: number } = {}) {
     const page = Math.max(1, Number(query.page || 1));
     const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
     const skip = (page - 1) * limit;
@@ -2040,6 +2329,15 @@ export class AdminService {
     }
     if (query.category && query.category !== 'ALL') {
       where.category = String(query.category).toUpperCase();
+    }
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { subject: { contains: s, mode: 'insensitive' } },
+        { message: { contains: s, mode: 'insensitive' } },
+        { buyer: { fullName: { contains: s, mode: 'insensitive' } } },
+        { buyer: { phone: { contains: s, mode: 'insensitive' } } },
+      ];
     }
 
     const [items, total] = await Promise.all([

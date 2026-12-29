@@ -12,8 +12,6 @@ import {
   XCircle,
   RefreshCw,
   LogOut,
-  ChevronLeft,
-  ChevronRight,
   X,
   AlertCircle,
   Clock,
@@ -22,11 +20,19 @@ import {
   Sprout,
   Truck,
   MapPin,
+  UserCog,
+  UserX,
+  UserCheck,
 } from 'lucide-react';
 import { superadminApi, AdminUser } from '@/lib/superadminApi';
-import { openProtectedDocument } from '@/lib/documentAccess';
+import {
+  DocumentViewerModal,
+  type DocumentPreviewRequest,
+} from '@/components/admin/DocumentViewerModal';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function SuperadminUsersPage() {
@@ -48,21 +54,15 @@ export default function SuperadminUsersPage() {
   const [revokeDialogUserId, setRevokeDialogUserId] = useState<string | null>(null);
   const [revokingSessions, setRevokingSessions] = useState(false);
 
-  const [openingDoc, setOpeningDoc] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<DocumentPreviewRequest | null>(null);
 
-  const handleOpenDocument = async (url: string | null | undefined, label: string) => {
+  const handleOpenDocument = (
+    url: string | null | undefined,
+    title: string,
+    subtitle?: string
+  ) => {
     if (!url) return;
-    setOpeningDoc(label);
-    try {
-      await openProtectedDocument(url);
-    } catch (err: any) {
-      setActionMessage({
-        type: 'error',
-        text: err?.message || 'Unable to open the verification document.',
-      });
-    } finally {
-      setOpeningDoc(null);
-    }
+    setPreviewDoc({ url, title, subtitle });
   };
 
   const handleVerify = async (status: 'VERIFIED' | 'REJECTED') => {
@@ -512,41 +512,49 @@ export default function SuperadminUsersPage() {
                       {new Date(u.createdAt).toLocaleDateString()}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end gap-1.5">
                         {/* Edit Role Button */}
                         <button
+                          type="button"
                           onClick={() => {
                             setRoleModalUser(u);
                             setTargetRole(u.role === 'SUPERADMIN' ? 'ADMIN' : 'SUPERADMIN');
                             setRoleReason('');
                           }}
-                          className="px-2.5 py-1 rounded-lg border border-gray-200 dark:border-[#163D2F] text-[11px] font-semibold hover:border-emerald-500 hover:text-emerald-600 cursor-pointer"
+                          title="Change Administrative Role"
+                          aria-label="Change Role"
+                          className="p-2 rounded-lg border border-gray-200 dark:border-[#163D2F] text-gray-600 dark:text-gray-300 hover:border-emerald-500 hover:text-emerald-600 cursor-pointer"
                         >
-                          Role
+                          <UserCog className="w-4 h-4" />
                         </button>
 
                         {/* Status Toggle Button */}
                         <button
+                          type="button"
                           onClick={() => {
                             setStatusModalUser(u);
                             setStatusReason('');
                           }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                          title={u.isActive ? 'Suspend Account' : 'Activate Account'}
+                          aria-label={u.isActive ? 'Suspend Account' : 'Activate Account'}
+                          className={`p-2 rounded-lg cursor-pointer ${
                             u.isActive
                               ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20'
                               : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/20'
                           }`}
                         >
-                          {u.isActive ? 'Suspend' : 'Activate'}
+                          {u.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
                         </button>
 
                         {/* Revoke Sessions */}
                         <button
+                          type="button"
                           title="Invalidate all active sessions"
+                          aria-label="Revoke Active Sessions"
                           onClick={() => handleRevokeSessions(u.id)}
-                          className="p-1 text-gray-400 hover:text-red-600 rounded-lg hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
+                          className="p-2 text-gray-400 hover:text-red-600 rounded-lg hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
                         >
-                          <LogOut className="w-3.5 h-3.5" />
+                          <LogOut className="w-4 h-4" />
                         </button>
                       </div>
                     </td>
@@ -558,44 +566,25 @@ export default function SuperadminUsersPage() {
         </div>
 
         {/* Pagination Controls */}
-        <div className="px-6 py-3.5 bg-[#F8FAF9] dark:bg-[#0D261B] border-t border-[#E3EAE5] dark:border-[#163D2F] flex items-center justify-between text-xs">
-          <span className="text-gray-500 dark:text-gray-400">
-            Page {page} of {totalPages || 1}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              disabled={page <= 1}
-              onClick={() => setPage(page - 1)}
-              className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 hover:bg-white dark:hover:bg-[#0A2218] cursor-pointer"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => setPage(page + 1)}
-              className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-[#163D2F] disabled:opacity-40 hover:bg-white dark:hover:bg-[#0A2218] cursor-pointer"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
+        <PaginationBar
+          page={page}
+          totalPages={totalPages || 1}
+          totalItems={totalCount}
+          pageSize={20}
+          loading={loading}
+          itemLabel="users"
+          onPageChange={setPage}
+        />
       </div>
 
-      {/* ─── Modal 1: Provision Administrator ───────────────────────────────── */}
-      {showProvisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#163D2F] pb-3">
-              <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
-                Provision Administrator
-              </h3>
-              <button
-                onClick={() => setShowProvisionModal(false)}
-                className="text-gray-400 hover:text-gray-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* ─── Drawer 1: Provision Administrator ───────────────────────────────── */}
+      <SlideOverDrawer
+        open={showProvisionModal}
+        onClose={() => setShowProvisionModal(false)}
+        maxWidthClass="max-w-md"
+        icon={<UserPlus className="w-5 h-5 text-emerald-600" />}
+        title="Provision Administrator"
+      >
 
             {provisionError && (
               <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl flex items-center gap-2">
@@ -692,11 +681,9 @@ export default function SuperadminUsersPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
-      {/* ─── Modal 2: Account Status Toggle (Activate/Suspend) ───────────────── */}
+      {/* ─── Modal 2: Account Status Toggle Confirmation (Activate/Suspend) ── */}
       {statusModalUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
@@ -743,13 +730,17 @@ export default function SuperadminUsersPage() {
         </div>
       )}
 
-      {/* ─── Modal 3: Change Role ───────────────────────────────────────────── */}
-      {roleModalUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
-            <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
-              Change Administrative Role
-            </h3>
+      {/* ─── Drawer 3: Change Role ──────────────────────────────────────────── */}
+      <SlideOverDrawer
+        open={Boolean(roleModalUser)}
+        onClose={() => setRoleModalUser(null)}
+        maxWidthClass="max-w-md"
+        icon={<UserCog className="w-5 h-5 text-emerald-600" />}
+        title="Change Administrative Role"
+        subtitle={roleModalUser?.fullName}
+      >
+        {roleModalUser && (
+          <div className="space-y-4 text-xs">
             <p className="text-gray-600 dark:text-gray-300">
               Update role for <strong>{roleModalUser.fullName}</strong>. Current role: <span className="font-bold">{roleModalUser.role}</span>.
             </p>
@@ -758,7 +749,7 @@ export default function SuperadminUsersPage() {
               <select
                 value={targetRole}
                 onChange={(e) => setTargetRole(e.target.value as 'ADMIN' | 'SUPERADMIN')}
-                className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none cursor-pointer"
+                className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 focus:outline-none cursor-pointer"
               >
                 <option value="ADMIN">ADMIN (Operations Administrator)</option>
                 <option value="SUPERADMIN">SUPERADMIN (Full Platform Governance)</option>
@@ -771,17 +762,19 @@ export default function SuperadminUsersPage() {
                 placeholder="e.g. Promoted to Senior Operations Lead"
                 value={roleReason}
                 onChange={(e) => setRoleReason(e.target.value)}
-                className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
+                className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 focus:outline-none"
               />
             </div>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => setRoleModalUser(null)}
                 className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] rounded-xl cursor-pointer"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 disabled={actionLoading}
                 onClick={handleRoleChange}
                 className="px-5 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-all cursor-pointer"
@@ -790,35 +783,47 @@ export default function SuperadminUsersPage() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
-      {/* ─── Modal 4: Superadmin Verification Dossier ─────────────────────── */}
-      {inspectUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-3xl w-full max-w-2xl p-6 sm:p-7 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#163D2F] pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold">
-                  {inspectUser.role === 'FARMER' ? <Sprout className="w-5 h-5" /> : <Truck className="w-5 h-5" />}
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-[#142E24] dark:text-[#E6F0EB]">
-                    {inspectUser.role === 'FARMER' ? 'Farmer Verification Dossier' : 'Courier Verification Dossier'}
-                  </h3>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {inspectUser.fullName} • {inspectUser.phone}
-                  </p>
-                </div>
-              </div>
+      {/* ─── Drawer 4: Superadmin Verification Dossier ─────────────────────── */}
+      <SlideOverDrawer
+        open={Boolean(inspectUser)}
+        onClose={() => setInspectUser(null)}
+        maxWidthClass="max-w-2xl"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold">
+            {inspectUser?.role === 'FARMER' ? <Sprout className="w-5 h-5" /> : <Truck className="w-5 h-5" />}
+          </div>
+        }
+        title={inspectUser?.role === 'FARMER' ? 'Farmer Verification Dossier' : 'Courier Verification Dossier'}
+        subtitle={inspectUser ? `${inspectUser.fullName} • ${inspectUser.phone}` : undefined}
+        footer={
+          inspectUser ? (
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={updatingVerification}
+                onClick={() => handleVerify('REJECTED')}
+                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-pointer transition-colors"
+              >
+                Reject Application
+              </button>
 
               <button
-                onClick={() => setInspectUser(null)}
-                className="p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-400 hover:text-gray-600 cursor-pointer"
+                type="button"
+                disabled={updatingVerification}
+                onClick={() => handleVerify('VERIFIED')}
+                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[#059669] hover:bg-[#047857] text-white shadow-sm cursor-pointer transition-colors"
               >
-                <X className="w-5 h-5" />
+                Approve &amp; Verify Account
               </button>
             </div>
+          ) : undefined
+        }
+      >
+        {inspectUser && (
+          <div className="space-y-5">
 
             {/* Applicant Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -912,12 +917,17 @@ export default function SuperadminUsersPage() {
                       {docs.identityDocUrl ? (
                         <button
                           type="button"
-                          disabled={openingDoc === 'identity'}
-                          onClick={() => handleOpenDocument(docs.identityDocUrl, 'identity')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={() =>
+                            handleOpenDocument(
+                              docs.identityDocUrl,
+                              docs.identityType || 'National / Kebele ID Document',
+                              `${inspectUser.fullName} · Doc #${docs.identityNumber || 'N/A'}`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'identity' ? 'Opening…' : 'View Document'}</span>
+                          <span>View Document</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       ) : (
@@ -939,12 +949,17 @@ export default function SuperadminUsersPage() {
                         {docs.faydaDocUrl ? (
                           <button
                             type="button"
-                            disabled={openingDoc === 'fayda'}
-                            onClick={() => handleOpenDocument(docs.faydaDocUrl, 'fayda')}
-                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                            onClick={() =>
+                              handleOpenDocument(
+                                docs.faydaDocUrl,
+                                'Fayda National ID',
+                                `${inspectUser.fullName} · FIN: ${docs.faydaNumber || 'N/A'}`
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5" />
-                            <span>{openingDoc === 'fayda' ? 'Opening…' : 'View Fayda ID'}</span>
+                            <span>View Fayda ID</span>
                             <ExternalLink className="w-3 h-3" />
                           </button>
                         ) : (
@@ -964,12 +979,17 @@ export default function SuperadminUsersPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={openingDoc === 'land'}
-                          onClick={() => handleOpenDocument(docs.landCertificateUrl, 'land')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={() =>
+                            handleOpenDocument(
+                              docs.landCertificateUrl,
+                              'Land Ownership Certificate',
+                              `${inspectUser.fullName} · ${inspectUser.farmerProfile?.farmName || 'Farmer'}`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'land' ? 'Opening…' : 'View Certificate'}</span>
+                          <span>View Certificate</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       </div>
@@ -988,12 +1008,17 @@ export default function SuperadminUsersPage() {
                         </div>
                         <button
                           type="button"
-                          disabled={openingDoc === 'license'}
-                          onClick={() => handleOpenDocument(docs.driverLicenseDocUrl, 'license')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 flex items-center gap-1.5 disabled:opacity-60"
+                          onClick={() =>
+                            handleOpenDocument(
+                              docs.driverLicenseDocUrl,
+                              'Driver License Document',
+                              `${inspectUser.fullName} · License: ${docs.driverLicenseNumber || 'N/A'}`
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>{openingDoc === 'license' ? 'Opening…' : 'View License'}</span>
+                          <span>View License</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       </div>
@@ -1013,35 +1038,16 @@ export default function SuperadminUsersPage() {
                 value={decisionNote}
                 onChange={(e) => setDecisionNote(e.target.value)}
                 placeholder="Enter regulatory review notes or rejection reason..."
-                className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-[#F4F7F5] dark:bg-[#0E261D] text-[#142E24] dark:text-[#E6F0EB] focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#0E261D] text-[#142E24] dark:text-[#E6F0EB] focus:outline-none focus:border-emerald-500"
               />
             </div>
-
-            {/* Modal Actions */}
-            <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-gray-100 dark:border-[#163D2F]">
-              <button
-                type="button"
-                disabled={updatingVerification}
-                onClick={() => handleVerify('REJECTED')}
-                className="px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 cursor-pointer transition-colors"
-              >
-                Reject Application
-              </button>
-
-              <button
-                type="button"
-                disabled={updatingVerification}
-                onClick={() => handleVerify('VERIFIED')}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-[#059669] hover:bg-[#047857] text-white shadow-sm cursor-pointer transition-colors"
-              >
-                Approve &amp; Verify Account
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
       <UrlSearchParamSync onSync={setSearch} />
+
+      <DocumentViewerModal request={previewDoc} onClose={() => setPreviewDoc(null)} />
 
       <ActionDialogModal
         open={Boolean(revokeDialogUserId)}

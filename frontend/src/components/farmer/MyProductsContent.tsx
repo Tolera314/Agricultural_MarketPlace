@@ -13,6 +13,7 @@ import { onboardingApi } from '@/lib/onboardingApi';
 import { farmerApi } from '@/lib/farmerApi';
 import { buyerApi } from '@/lib/buyerApi';
 import { useAuth } from '@/context/AuthContext';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 
 // ─────────────────────────────────────────────
 // Types
@@ -192,7 +193,7 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-end">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-white dark:bg-[#0D2118] h-full w-full max-w-lg shadow-2xl flex flex-col border-l border-gray-100 dark:border-white/10">
+      <div className="relative bg-white dark:bg-[#0D2118] h-full w-full max-w-lg shadow-2xl flex flex-col border-l border-gray-100 dark:border-white/10 animate-in slide-in-from-right duration-200">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-white/5 shrink-0">
           <div>
@@ -434,10 +435,10 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
 function ZoomModal({ product, onClose }: { product: Product; onClose: () => void }) {
   const stars = product.grade === 'Grade A' ? 5 : product.grade === 'Grade B' ? 4 : 3;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end" onClick={onClose}>
       <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
       <div
-        className="relative bg-white dark:bg-[#0D2118] rounded-3xl shadow-2xl overflow-hidden w-full max-w-lg border border-gray-100 dark:border-white/10"
+        className="relative bg-white dark:bg-[#0D2118] shadow-2xl overflow-y-auto w-full max-w-lg h-full border-l border-gray-100 dark:border-white/10 animate-in slide-in-from-right duration-200"
         onClick={e => e.stopPropagation()}
       >
         {/* Close button */}
@@ -615,6 +616,12 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
   const [modal, setModal]             = useState<null | 'add' | Product>(null);
   const [deleteTarget, setDeleteTarget] = useState<string[] | null>(null);
   const [zoomProduct, setZoomProduct] = useState<Product | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, catFilter, statusFilter, sortBy]);
 
   // ── Filter & sort ──────────────────────────
   const filtered = products.filter(p => {
@@ -925,7 +932,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           ) : viewMode === 'grid' ? (
             /* ── Card grid — vertical scroll, equal columns ── */
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {filtered.map(p => (
+              {filtered.slice((page - 1) * pageSize, page * pageSize).map(p => (
                 <div key={p.id}
                   className={`bg-white dark:bg-[#0D2118] rounded-2xl border flex flex-col overflow-hidden shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md ${
                     selected.has(p.id)
@@ -1027,7 +1034,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
                 </div>
               ) : (
                 <div className="divide-y divide-gray-50 dark:divide-white/[0.04]">
-                  {filtered.map(p => (
+                  {filtered.slice((page - 1) * pageSize, page * pageSize).map(p => (
                     <div key={p.id}
                       className={`grid grid-cols-[40px_2.5fr_1.2fr_1fr_1fr_1.2fr_1.4fr] items-center px-4 py-3.5 hover:bg-gray-50/60 dark:hover:bg-white/[0.02] transition-colors ${selected.has(p.id) ? 'bg-emerald-50/50 dark:bg-emerald-900/10' : ''}`}>
                       <button onClick={() => toggleOne(p.id)} className="cursor-pointer">
@@ -1076,6 +1083,22 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
             </div>
           )}
 
+          <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/10 shadow-sm overflow-hidden">
+            <PaginationBar
+              page={page}
+              totalPages={Math.max(1, Math.ceil(filtered.length / pageSize))}
+              totalItems={filtered.length}
+              pageSize={pageSize}
+              loading={loadingProducts}
+              itemLabel="products"
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPage(1);
+                setPageSize(nextSize);
+              }}
+            />
+          </div>
+
           <div className="h-4" />
         </div>
       </div>
@@ -1091,9 +1114,9 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
         />
       )}
       {verificationNotice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex justify-end">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setVerificationNotice(false)} />
-          <div className="relative bg-white dark:bg-[#0D2118] rounded-3xl shadow-2xl p-6 sm:p-8 w-full max-w-md border border-amber-200 dark:border-amber-900/50 text-center space-y-4">
+          <div className="relative bg-white dark:bg-[#0D2118] h-full shadow-2xl p-6 sm:p-8 w-full max-w-md border-l border-amber-200 dark:border-amber-900/50 text-center space-y-4 flex flex-col justify-center animate-in slide-in-from-right duration-200">
             <div className="w-16 h-16 rounded-2xl bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto border border-amber-200 dark:border-amber-800">
               <Lock className="w-8 h-8" />
             </div>

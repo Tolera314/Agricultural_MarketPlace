@@ -104,12 +104,16 @@ export function RatingSubmissionForm({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="rating-modal-title"
+      onClick={onClose}
     >
-      <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden">
+      <div
+        className="w-full max-w-md h-full border-l border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl overflow-y-auto animate-in slide-in-from-right duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-zinc-800">
           <div>
             <h2 id="rating-modal-title" className="text-base font-semibold text-zinc-900 dark:text-zinc-100">

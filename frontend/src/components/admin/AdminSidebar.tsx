@@ -22,14 +22,24 @@ import {
   ShieldAlert,
   Headphones,
   ChevronRight,
+  ChevronDown,
   Tags,
   X,
+  ArrowUpRight,
+  Banknote,
 } from 'lucide-react';
+
+interface NavSubItem {
+  nameKey: TranslationKey;
+  href: string;
+  icon: React.ElementType;
+}
 
 interface NavItem {
   nameKey: TranslationKey;
   href: string;
   icon: React.ElementType;
+  children?: NavSubItem[];
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -42,7 +52,28 @@ const NAV_ITEMS: NavItem[] = [
   { nameKey: 'admin.nav.orders', href: '/dashboard/admin/orders', icon: ClipboardList },
   { nameKey: 'admin.nav.intercity', href: '/dashboard/admin/intercity', icon: ArrowLeftRight },
   { nameKey: 'admin.nav.marketsRegions', href: '/dashboard/admin/markets', icon: MapPin },
-  { nameKey: 'admin.nav.transactions', href: '/dashboard/admin/transactions', icon: CreditCard },
+  {
+    nameKey: 'admin.nav.transactions',
+    href: '/dashboard/admin/transactions',
+    icon: CreditCard,
+    children: [
+      {
+        nameKey: 'admin.nav.transactionsWithdrawals',
+        href: '/dashboard/admin/transactions/withdrawals',
+        icon: ArrowUpRight,
+      },
+      {
+        nameKey: 'admin.nav.transactionsPayments',
+        href: '/dashboard/admin/transactions/payments',
+        icon: CreditCard,
+      },
+      {
+        nameKey: 'admin.nav.transactionsReconciliations',
+        href: '/dashboard/admin/transactions/reconciliations',
+        icon: Banknote,
+      },
+    ],
+  },
   { nameKey: 'admin.nav.reports', href: '/dashboard/admin/reports', icon: FileText },
   { nameKey: 'admin.nav.moderation', href: '/dashboard/admin/moderation', icon: ShieldAlert },
   { nameKey: 'nav.settings', href: '/dashboard/admin/settings', icon: Settings },
@@ -57,6 +88,13 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
   const pathname = usePathname();
   const t = useT();
   const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
+  const [transactionsExpanded, setTransactionsExpanded] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (pathname?.startsWith('/dashboard/admin/transactions')) {
+      setTransactionsExpanded(true);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     let active = true;
@@ -111,6 +149,67 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
             item.href === '/dashboard/admin'
               ? pathname === '/dashboard/admin'
               : Boolean(pathname?.startsWith(item.href));
+
+          if (item.children && item.children.length > 0) {
+            return (
+              <div key={item.nameKey} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setTransactionsExpanded((prev) => !prev)}
+                  aria-expanded={transactionsExpanded}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#04644B] text-white shadow-2xs'
+                      : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 transition-colors ${
+                        isActive ? 'text-white' : 'text-[#8AA899]'
+                      }`}
+                    />
+                    <span className="truncate">{t(item.nameKey)}</span>
+                  </div>
+                  {transactionsExpanded ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                  )}
+                </button>
+
+                {transactionsExpanded && (
+                  <div className="ml-4 pl-2.5 border-l border-[#0D6B53] space-y-1 py-0.5">
+                    {item.children.map((child) => {
+                      const ChildIcon = child.icon;
+                      const childActive = Boolean(pathname?.startsWith(child.href));
+                      return (
+                        <Link
+                          key={child.href}
+                          href={child.href}
+                          onClick={() => {
+                            if (onClose) onClose();
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                            childActive
+                              ? 'bg-[#027A5B] text-white shadow-sm'
+                              : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
+                          }`}
+                        >
+                          <ChildIcon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              childActive ? 'text-white' : 'text-[#8AA899]'
+                            }`}
+                          />
+                          <span className="truncate">{t(child.nameKey)}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
 
           return (
             <Link

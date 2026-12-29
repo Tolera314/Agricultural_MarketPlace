@@ -511,10 +511,16 @@ export function ActiveDeliverySection({
         </div>
       </div>
 
-      {/* Handover Verification Modal */}
+      {/* Handover Verification Slide-Over Drawer */}
       {handoverModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+          onClick={() => setHandoverModalOpen(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#0D2118] max-w-md w-full h-full p-6 shadow-2xl border-l border-[#E3EDE6] dark:border-[#1E4130] space-y-4 overflow-y-auto animate-in slide-in-from-right duration-200"
+            onClick={e => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-[#0B3322] dark:text-[#EEFAF3]">
                 Pickup Handover Checklist

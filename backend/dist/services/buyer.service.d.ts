@@ -126,7 +126,12 @@ export declare function getNearbyFarmers(userLat: number, userLng: number, maxRa
     isSaved: boolean;
     avatarUrl: string | null;
 }[]>;
-/** 3. Browse Products: Nearest-First by default with optional sorting */
+export declare function countSearchProducts(options: {
+    search?: string;
+    category?: string;
+    minPrice?: number;
+    maxPrice?: number;
+}): Promise<number>;
 export declare function searchProducts(options: {
     search?: string;
     category?: string;
@@ -676,6 +681,9 @@ export declare function createBuyerOrder(ctx: BuyerContext, data: {
     duplicatePrevented: boolean;
 }>;
 /** 5b. Get Buyer Orders (PostgreSQL only, returns top-level orders with nested per-farmer childOrders) */
+export declare function countBuyerOrders(ctx: BuyerContext, options?: {
+    status?: string | undefined;
+}): Promise<number>;
 export declare function getBuyerOrders(ctx: BuyerContext, options?: {
     status?: string | undefined;
     page?: number;

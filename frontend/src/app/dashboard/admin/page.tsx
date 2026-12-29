@@ -127,7 +127,7 @@ export default function AdminDashboardPage() {
         <StatCard
           label="Total Farmers"
           value={loading ? '...' : data ? data.metrics.totalFarmers : '—'}
-          trend={loading ? 'Loading...' : data?.metrics?.totalFarmersTrend ?? 'Unavailable'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalFarmersTrend || undefined}
           icon={Users}
         />
         <StatCard
@@ -139,7 +139,7 @@ export default function AdminDashboardPage() {
               ? data.metrics.totalBuyers.toLocaleString()
               : '—'
           }
-          trend={loading ? 'Loading...' : data?.metrics?.totalBuyersTrend ?? 'Unavailable'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalBuyersTrend || undefined}
           icon={ShoppingBag}
         />
         <StatCard
@@ -151,13 +151,13 @@ export default function AdminDashboardPage() {
               ? data.metrics.totalOrders.toLocaleString()
               : '—'
           }
-          trend={loading ? 'Loading...' : data?.metrics?.totalOrdersTrend ?? 'Unavailable'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalOrdersTrend || undefined}
           icon={Package}
         />
         <StatCard
           label="Total Revenue"
           value={loading ? '...' : data?.metrics?.totalRevenueFormatted ?? '—'}
-          trend={loading ? 'Loading...' : data?.metrics?.totalRevenueTrend ?? 'Unavailable'}
+          trend={loading ? 'Loading...' : data?.metrics?.totalRevenueTrend || undefined}
           icon={Banknote}
         />
       </div>

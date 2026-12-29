@@ -14,6 +14,7 @@ import {
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { AuthRequiredModal } from '@/components/auth/AuthRequiredModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import {
   VerifiedFarmerCard,
   VerifiedFarmerCardData,
@@ -46,6 +47,12 @@ export default function FarmersDirectoryPage() {
   const [roleNotice, setRoleNotice] = useState<string | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const FARMERS_PER_PAGE = 12;
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, selectedCity]);
 
   const handleTalkWithFarmer = (farmer: VerifiedFarmerCardData, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -318,15 +325,28 @@ export default function FarmersDirectoryPage() {
             </p>
           </div>
         ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredFarmers.map((farmer) => (
-            <VerifiedFarmerCard
-              key={farmer.id}
-              farmer={farmer}
-              onCardClick={(f) => router.push(`/farmers/${f.id}`)}
-              onTalkWithFarmer={handleTalkWithFarmer}
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {filteredFarmers.slice((page - 1) * FARMERS_PER_PAGE, page * FARMERS_PER_PAGE).map((farmer) => (
+              <VerifiedFarmerCard
+                key={farmer.id}
+                farmer={farmer}
+                onCardClick={(f) => router.push(`/farmers/${f.id}`)}
+                onTalkWithFarmer={handleTalkWithFarmer}
+              />
+            ))}
+          </div>
+          <div className="bg-white dark:bg-[#0C2017] rounded-2xl border border-[#E2EAE5] dark:border-[#193829] overflow-hidden">
+            <PaginationBar
+              page={page}
+              totalPages={Math.max(1, Math.ceil(filteredFarmers.length / FARMERS_PER_PAGE))}
+              totalItems={filteredFarmers.length}
+              pageSize={FARMERS_PER_PAGE}
+              loading={isLoading}
+              itemLabel="farmers"
+              onPageChange={setPage}
             />
-          ))}
+          </div>
         </div>
         )}
       </main>

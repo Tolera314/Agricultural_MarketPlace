@@ -25,16 +25,16 @@ export declare class AdminService {
     static getDashboardOverview(filter?: DateFilterOptions): Promise<{
         metrics: {
             totalFarmers: number;
-            totalFarmersTrend: null;
+            totalFarmersTrend: string;
             verifiedFarmers: number;
             pendingFarmers: number;
             totalBuyers: number;
-            totalBuyersTrend: null;
+            totalBuyersTrend: string;
             totalOrders: number;
-            totalOrdersTrend: null;
+            totalOrdersTrend: string;
             totalRevenue: number;
             totalRevenueFormatted: string;
-            totalRevenueTrend: null;
+            totalRevenueTrend: string;
             platformCommission: number;
         };
         chartData: {
@@ -684,6 +684,7 @@ export declare class AdminService {
         page?: number;
         limit?: number;
         status?: string;
+        search?: string;
     }): Promise<{
         withdrawals: {
             id: string;
@@ -706,6 +707,79 @@ export declare class AdminService {
             reviewedAt: Date | null;
             processedAt: Date | null;
         }[];
+        summary: {
+            pendingCount: number;
+            pendingAmount: number;
+            completedCount: number;
+            completedAmount: number;
+            rejectedCount: number;
+        };
+        meta: {
+            total: number;
+            page: number;
+            limit: number;
+            totalPages: number;
+        };
+    }>;
+    static getPaymentTransactions(query?: {
+        page?: number;
+        limit?: number;
+        status?: string;
+        method?: string;
+        search?: string;
+    }): Promise<{
+        items: {
+            id: string;
+            orderId: string;
+            buyerName: string;
+            buyerPhone: string | null;
+            amount: number;
+            amountFormatted: string;
+            refundAmount: number;
+            commission: number;
+            deliveryFee: number;
+            paymentMethod: import("@prisma/client").$Enums.PaymentMethod;
+            paymentStatus: import("@prisma/client").$Enums.PaymentStatus;
+            date: Date;
+        }[];
+        summary: {
+            completedCount: number;
+            grossVolume: number;
+            platformCommission: number;
+            pendingCount: number;
+            totalRefunded: number;
+        };
+        meta: {
+            total: number;
+            page: number;
+            limit: number;
+            totalPages: number;
+        };
+    }>;
+    static getCashReconciliations(query?: {
+        page?: number;
+        limit?: number;
+        status?: string;
+        search?: string;
+    }): Promise<{
+        items: {
+            id: string;
+            workerName: string;
+            workerPhone: string | null;
+            amount: number;
+            amountFormatted: string;
+            status: import("@prisma/client").$Enums.ReconciliationStatus;
+            submittedAt: Date | null;
+            reviewedAt: Date | null;
+            notes: string | null;
+        }[];
+        summary: {
+            pendingCount: number;
+            pendingAmount: number;
+            approvedCount: number;
+            approvedAmount: number;
+            rejectedCount: number;
+        };
         meta: {
             total: number;
             page: number;
@@ -752,8 +826,8 @@ export declare class AdminService {
     /**
      * Reports & Analytics
      */
-    static getReports(period?: '7d' | '30d' | 'month' | 'all'): Promise<{
-        period: "month" | "7d" | "30d" | "all";
+    static getReports(period?: 'today' | '7d' | '30d' | 'month' | 'all'): Promise<{
+        period: "today" | "month" | "7d" | "30d" | "all";
         summary: {
             totalOrders: number;
             grossVolume: number;
@@ -811,26 +885,37 @@ export declare class AdminService {
      * Audit Logs
      */
     static getAuditLogs(query: {
+        page?: number;
         limit?: number;
         entityType?: string;
+        search?: string;
     }): Promise<{
-        id: string;
-        actorName: string;
-        actorRole: string;
-        action: import("@prisma/client").$Enums.AuditAction;
-        entityType: string;
-        entityId: string;
-        reason: string | null;
-        occurredAt: Date;
-        previousValue: import("@prisma/client/runtime/client").JsonValue;
-        newValue: import("@prisma/client/runtime/client").JsonValue;
-    }[]>;
+        items: {
+            id: string;
+            actorName: string;
+            actorRole: string;
+            action: import("@prisma/client").$Enums.AuditAction;
+            entityType: string;
+            entityId: string;
+            reason: string | null;
+            occurredAt: Date;
+            previousValue: import("@prisma/client/runtime/client").JsonValue;
+            newValue: import("@prisma/client/runtime/client").JsonValue;
+        }[];
+        meta: {
+            total: number;
+            page: number;
+            limit: number;
+            totalPages: number;
+        };
+    }>;
     /**
      * Support Ticket Triage & Resolution Queue
      */
     static getSupportTickets(query?: {
         status?: string;
         category?: string;
+        search?: string;
         page?: number;
         limit?: number;
     }): Promise<{

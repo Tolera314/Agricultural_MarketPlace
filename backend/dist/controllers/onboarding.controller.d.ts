@@ -27,10 +27,15 @@ export declare function getDraft(req: Request, res: Response, next: NextFunction
  * Streams directly from memory buffer into Cloudinary (zero local disk persistence).
  */
 export declare function uploadDocument(req: Request, res: Response, next: NextFunction): Promise<void | Response<any, Record<string, any>>>;
+export declare function buildCloudinaryDocumentCandidateUrls(params: {
+    publicId: string;
+    filename: string;
+    isPdf: boolean;
+}): string[];
 /**
  * 6. GET /api/onboarding/documents/:filename
  * Secure document retrieval with authentication and ownership validation.
- * Redirects authorized callers directly to the Cloudinary asset.
+ * Streams authorized assets cleanly with authentic MIME headers (including PDFs).
  */
 export declare function serveDocument(req: Request, res: Response, next: NextFunction): Promise<void | Response<any, Record<string, any>>>;
 /**

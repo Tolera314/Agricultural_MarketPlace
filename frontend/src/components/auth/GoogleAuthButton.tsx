@@ -290,9 +290,16 @@ export function GoogleAuthButton({
           role="dialog"
           aria-modal="true"
           aria-labelledby="link-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => {
+            setLinkModalOpen(false);
+            setPendingCredential(null);
+          }}
         >
-          <div className="relative w-full max-w-md bg-white dark:bg-[#0D2118] border border-[#CDE0D4] dark:border-[#1E4130] rounded-2xl p-6 shadow-2xl space-y-4">
+          <div
+            className="relative w-full max-w-md h-full overflow-y-auto bg-white dark:bg-[#0D2118] border-l border-[#CDE0D4] dark:border-[#1E4130] p-6 shadow-2xl space-y-4 animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               onClick={() => {

@@ -249,15 +249,19 @@ export const CommunityImpact: React.FC<CommunityImpactProps> = ({
         })}
       </div>
 
-      {/* Interactive Impact & Regional Coverage Modal */}
+      {/* Interactive Impact & Regional Coverage Slide-Over Drawer */}
       {impactModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="agrimarket-impact-modal-title"
+          onClick={() => setImpactModalOpen(false)}
         >
-          <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-gray-100 dark:border-white/10 max-w-2xl w-full p-6 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div
+            className="bg-white dark:bg-[#0D2118] border-l border-gray-100 dark:border-white/10 max-w-2xl w-full h-full p-6 sm:p-8 space-y-5 shadow-2xl overflow-y-auto animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-4 pb-4 border-b border-gray-100 dark:border-white/10">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#075C3B] dark:bg-emerald-950 dark:text-[#10B981] flex items-center justify-center shrink-0">

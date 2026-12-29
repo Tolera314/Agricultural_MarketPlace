@@ -11,14 +11,20 @@ import {
   MapPin,
   Truck,
   CreditCard,
-  X,
+  RotateCcw,
+  XCircle,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, PaginationMeta } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 20, totalPages: 1 });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [tradeTypeFilter, setTradeTypeFilter] = useState('ALL');
@@ -36,18 +42,21 @@ export default function AdminOrdersPage() {
   const fetchOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getOrders({
+      const res = await adminApi.getOrdersPaginated({
         search: search || undefined,
         tradeType: tradeTypeFilter !== 'ALL' ? tradeTypeFilter : undefined,
         status: statusFilter || undefined,
+        page,
+        limit,
       });
-      setOrders(res || []);
+      setOrders(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load orders:', err);
     } finally {
       setLoading(false);
     }
-  }, [search, tradeTypeFilter, statusFilter]);
+  }, [search, tradeTypeFilter, statusFilter, page, limit]);
 
   useEffect(() => {
     fetchOrders();
@@ -287,29 +296,40 @@ export default function AdminOrdersPage() {
                       {o.assignedWorker || 'Unassigned'}
                     </td>
 
-                    <td className="px-5 py-3.5 text-right space-x-1.5">
-                      <button
-                        onClick={() => handleInspect(o.id)}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-[#0E2F22] border border-gray-200 dark:border-[#174A33] text-gray-700 dark:text-gray-200 hover:border-emerald-500 transition-all"
-                      >
-                        Details
-                      </button>
-                      {o.paymentStatus === 'COMPLETED' && o.status !== 'REFUNDED' && (
+                    <td className="px-5 py-3.5 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
                         <button
-                          onClick={() => openRefundModal(o)}
-                          className="px-2 py-1.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 transition-all"
+                          type="button"
+                          onClick={() => handleInspect(o.id)}
+                          title="Inspect Order Details"
+                          aria-label="Inspect Order Details"
+                          className="p-2 rounded-lg bg-white dark:bg-[#0E2F22] border border-gray-200 dark:border-[#174A33] text-gray-700 dark:text-gray-200 hover:border-emerald-500 transition-all cursor-pointer"
                         >
-                          Refund
+                          <Eye className="w-4 h-4" />
                         </button>
-                      )}
-                      {o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'REFUNDED' && (
-                        <button
-                          onClick={() => handleCancelOrder(o.id)}
-                          className="px-2 py-1.5 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all"
-                        >
-                          Cancel
-                        </button>
-                      )}
+                        {o.paymentStatus === 'COMPLETED' && o.status !== 'REFUNDED' && (
+                          <button
+                            type="button"
+                            onClick={() => openRefundModal(o)}
+                            title="Record Refund"
+                            aria-label="Record Refund"
+                            className="p-2 rounded-lg border border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 transition-all cursor-pointer"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                          </button>
+                        )}
+                        {o.status !== 'CANCELLED' && o.status !== 'DELIVERED' && o.status !== 'REFUNDED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelOrder(o.id)}
+                            title="Cancel Order"
+                            aria-label="Cancel Order"
+                            className="p-2 rounded-lg border border-red-200 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -317,31 +337,51 @@ export default function AdminOrdersPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          totalItems={meta.total}
+          pageSize={meta.limit}
+          loading={loading}
+          itemLabel="orders"
+          onPageChange={(next) => setPage(next)}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setLimit(nextSize);
+          }}
+        />
       </div>
 
-      {/* Order Detail Modal */}
-      {selectedOrder && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#143427] pb-3">
-              <div>
-                <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
-                  Order Details #{selectedOrder.id.slice(0, 8)}
-                </h3>
-                <p className="text-xs text-gray-400">
-                  Created {new Date(selectedOrder.createdAt).toLocaleString()} · Trade: {selectedOrder.tradeType}
-                </p>
-              </div>
+      {/* Order Detail Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        maxWidthClass="max-w-2xl"
+        icon={<ClipboardList className="w-5 h-5 text-emerald-600" />}
+        title={selectedOrder ? `Order Details #${selectedOrder.id.slice(0, 8)}` : 'Order Details'}
+        subtitle={
+          selectedOrder
+            ? `Created ${new Date(selectedOrder.createdAt).toLocaleString()} · Trade: ${selectedOrder.tradeType}`
+            : undefined
+        }
+        footer={
+          selectedOrder ? (
+            <div className="flex justify-end">
               <button
+                type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                className="px-4 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold text-xs rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Close
               </button>
             </div>
-
-            {/* Buyer & Delivery */}
-            <div className="grid grid-cols-2 gap-4 text-xs bg-gray-50/75 dark:bg-[#0C2A1E]/40 p-4 rounded-2xl">
+          ) : undefined
+        }
+      >
+        {selectedOrder && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-white dark:bg-[#0E1C17] border border-[#E5EDE4] dark:border-[#1E3A2F] p-4 rounded-2xl">
               <div>
                 <p className="text-gray-400 font-medium">Buyer Contact</p>
                 <p className="font-bold text-gray-800 dark:text-gray-200 mt-0.5">{selectedOrder.buyer.fullName}</p>
@@ -353,12 +393,11 @@ export default function AdminOrdersPage() {
               </div>
             </div>
 
-            {/* Items with Frozen Agreed Unit Price */}
             <div>
               <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
                 Order Items (Agreed Price Snapshots)
               </h4>
-              <div className="divide-y divide-gray-100 dark:divide-[#143427] border border-gray-100 dark:border-[#143427] rounded-xl overflow-hidden">
+              <div className="divide-y divide-gray-100 dark:divide-[#143427] border border-gray-100 dark:border-[#143427] bg-white dark:bg-[#0E1C17] rounded-xl overflow-hidden">
                 {selectedOrder.items.map((item: any) => (
                   <div key={item.id} className="p-3 flex items-center justify-between text-xs">
                     <div>
@@ -375,8 +414,7 @@ export default function AdminOrdersPage() {
               </div>
             </div>
 
-            {/* Financial Breakdown */}
-            <div className="border-t border-gray-100 dark:border-[#143427] pt-3 space-y-1.5 text-xs text-right">
+            <div className="border-t border-gray-100 dark:border-[#143427] pt-3 space-y-1.5 text-xs">
               <div className="flex justify-between text-gray-600 dark:text-gray-400">
                 <span>Product Subtotal:</span>
                 <span>ETB {Number(selectedOrder.productSubtotal).toLocaleString()}</span>
@@ -394,21 +432,12 @@ export default function AdminOrdersPage() {
                 <span className="text-emerald-600 dark:text-emerald-400">ETB {Number(selectedOrder.totalAmount).toLocaleString()}</span>
               </div>
             </div>
-
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setSelectedOrder(null)}
-                className="px-4 py-2 bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-semibold text-xs rounded-xl hover:bg-gray-200 transition-colors"
-              >
-                Close
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
       {errorMessage && (
-        <div className="fixed top-20 right-6 z-50 p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
+        <div className="fixed top-20 right-6 z-[60] p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">
           <span>{errorMessage}</span>
           <button type="button" onClick={() => setErrorMessage(null)} className="underline cursor-pointer">Dismiss</button>
         </div>
@@ -429,30 +458,21 @@ export default function AdminOrdersPage() {
         onClose={() => setCancelOrderId(null)}
       />
 
-      {refundOrderTarget && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form
-            onSubmit={confirmRefundOrder}
-            className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-[#143427] pb-3">
-              <div>
-                <h3 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">
-                  Record Refund · #{refundOrderTarget.id.slice(0, 8)}
-                </h3>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  Order total: ETB {Number(refundOrderTarget.totalAmount).toLocaleString()}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRefundOrderTarget(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      {/* Refund Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={Boolean(refundOrderTarget)}
+        onClose={() => setRefundOrderTarget(null)}
+        maxWidthClass="max-w-md"
+        icon={<RotateCcw className="w-5 h-5 text-amber-600" />}
+        title={refundOrderTarget ? `Record Refund · #${refundOrderTarget.id.slice(0, 8)}` : 'Record Refund'}
+        subtitle={
+          refundOrderTarget
+            ? `Order total: ETB ${Number(refundOrderTarget.totalAmount).toLocaleString()}`
+            : undefined
+        }
+      >
+        {refundOrderTarget && (
+          <form onSubmit={confirmRefundOrder} className="space-y-4">
             <div>
               <label className="block text-xs font-bold text-gray-600 dark:text-gray-300 mb-1">
                 Refund Amount (ETB)
@@ -474,7 +494,7 @@ export default function AdminOrdersPage() {
                 Reason (Audit Trail)
               </label>
               <textarea
-                rows={3}
+                rows={4}
                 required
                 value={refundReason}
                 onChange={(e) => setRefundReason(e.target.value)}
@@ -488,21 +508,21 @@ export default function AdminOrdersPage() {
                 type="button"
                 onClick={() => setRefundOrderTarget(null)}
                 disabled={refunding}
-                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-[#174A33] text-xs font-semibold text-gray-600 dark:text-gray-300"
+                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-[#174A33] text-xs font-semibold text-gray-600 dark:text-gray-300 cursor-pointer"
               >
                 Close
               </button>
               <button
                 type="submit"
                 disabled={refunding}
-                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
                 {refunding ? 'Recording...' : 'Record Refund'}
               </button>
             </div>
           </form>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

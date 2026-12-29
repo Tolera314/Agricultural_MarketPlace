@@ -10,12 +10,16 @@ import {
   UserCheck,
   UserX,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, PaginationMeta } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminBuyersPage() {
   const [buyers, setBuyers] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 20, totalPages: 1 });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -26,14 +30,19 @@ export default function AdminBuyersPage() {
   const fetchBuyers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getBuyers({ search: search || undefined });
-      setBuyers(res || []);
+      const res = await adminApi.getBuyersPaginated({
+        search: search || undefined,
+        page,
+        limit,
+      });
+      setBuyers(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load buyers:', err);
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, page, limit]);
 
   useEffect(() => {
     fetchBuyers();
@@ -182,15 +191,18 @@ export default function AdminBuyersPage() {
 
                     <td className="px-5 py-3.5 text-right">
                       <button
+                        type="button"
                         disabled={updatingId === b.id}
                         onClick={() => handleStatusToggle(b.id, b.isActive)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                        title={b.isActive ? 'Restrict Account' : 'Restore Access'}
+                        aria-label={b.isActive ? 'Restrict Account' : 'Restore Access'}
+                        className={`p-2 rounded-lg border transition-all cursor-pointer disabled:opacity-50 ${
                           b.isActive
-                            ? 'border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300'
-                            : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:text-emerald-300'
+                            ? 'border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/30'
+                            : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:text-emerald-300 dark:hover:bg-emerald-950/30'
                         }`}
                       >
-                        {b.isActive ? 'Restrict Account' : 'Restore Access'}
+                        {b.isActive ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
                       </button>
                     </td>
                   </tr>
@@ -199,6 +211,20 @@ export default function AdminBuyersPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          totalItems={meta.total}
+          pageSize={meta.limit}
+          loading={loading}
+          itemLabel="buyers"
+          onPageChange={(next) => setPage(next)}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setLimit(nextSize);
+          }}
+        />
       </div>
 
       <UrlSearchParamSync onSync={setSearch} />

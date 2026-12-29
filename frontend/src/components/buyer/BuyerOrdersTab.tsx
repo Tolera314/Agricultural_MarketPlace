@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Truck, KeyRound, MapPin, CreditCard, Star, Flag, Scale, Store } from 'lucide-react';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 
 export interface BuyerOrdersTabProps {
   orders: any[];
@@ -38,6 +39,16 @@ export default function BuyerOrdersTab({
   onOpenVerifyDeliveryModal,
   onCancelOrder,
 }: BuyerOrdersTabProps) {
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
+
+  useEffect(() => {
+    const maxPage = Math.max(1, Math.ceil(orders.length / PAGE_SIZE));
+    if (page > maxPage) setPage(1);
+  }, [orders.length, page]);
+
+  const paginatedOrders = orders.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -52,7 +63,7 @@ export default function BuyerOrdersTab({
       </div>
 
       <div className="space-y-4">
-        {orders.map((order) => {
+        {paginatedOrders.map((order) => {
           const isMultiFarmer =
             Boolean(order.isParentOrder) &&
             Array.isArray(order.childOrders) &&
@@ -352,6 +363,17 @@ export default function BuyerOrdersTab({
             </div>
           );
         })}
+      </div>
+
+      <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] overflow-hidden">
+        <PaginationBar
+          page={page}
+          totalPages={Math.max(1, Math.ceil(orders.length / PAGE_SIZE))}
+          totalItems={orders.length}
+          pageSize={PAGE_SIZE}
+          itemLabel="orders"
+          onPageChange={setPage}
+        />
       </div>
     </div>
   );

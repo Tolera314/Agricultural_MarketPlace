@@ -13,6 +13,7 @@ import jwt from 'jsonwebtoken';
 import http from 'http';
 import app from '../app.js';
 import prisma from '../config/prisma.js';
+import { buildCloudinaryDocumentCandidateUrls } from '../controllers/onboarding.controller.js';
 import { inMemoryAssetStore } from '../services/cloudinary.service.js';
 import { AuditAction } from '@prisma/client';
 
@@ -188,8 +189,29 @@ async function runDocumentAccessTests() {
         '5b. Served bytes match the uploaded document'
       );
       assert(
+        String(ownerRes.headers['content-type'] || '').includes('application/pdf'),
+        '5c. PDF response serves application/pdf Content-Type'
+      );
+      assert(
+        String(ownerRes.headers['content-disposition'] || '').includes('inline'),
+        '5d. PDF response uses inline Content-Disposition for browser viewing'
+      );
+      assert(
         String(ownerRes.headers['cache-control'] || '').includes('no-store'),
-        '5c. Document response is marked private/no-store'
+        '5e. Document response is marked private/no-store'
+      );
+
+      // 5f. Cloudinary PDF candidate builder prefers extensionless raw publicId first and includes fallbacks
+      const pdfCandidates = buildCloudinaryDocumentCandidateUrls({
+        publicId,
+        filename,
+        isPdf: true,
+      });
+      assert(
+        pdfCandidates.length >= 3 &&
+          pdfCandidates.some((u) => u.includes('/raw/upload/') && !u.endsWith('.pdf')) &&
+          pdfCandidates.some((u) => u.includes('/image/upload/')),
+        '5f. Cloudinary PDF candidate URLs include extensionless raw, formatted raw, and image fallbacks'
       );
 
       // 6. ADMIN can inspect the document -> 200

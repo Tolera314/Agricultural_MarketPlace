@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { LiveTrackingMap } from '@/components/map/LiveTrackingMap';
 import type { ReportTargetPayload } from '@/components/moderation/ReportDialog';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 export interface BuyerDeliveryTrackingModalProps {
   trackingOrder: any;
@@ -49,27 +50,30 @@ export default function BuyerDeliveryTrackingModal({
   onOpenVerifyDeliveryModal,
   onReportTarget,
 }: BuyerDeliveryTrackingModalProps) {
-  if (!trackingOrder) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
-          <div className="flex items-center gap-2">
-            <Truck className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />
-            <div>
-              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                {trackingOrder.isIntercity ? 'Inter-City Freight Tracking' : 'Delivery Tracking'}
-              </h3>
-              <div className="text-[10px] text-gray-500 font-mono">
-                Order #{trackingOrder.orderNumber} {trackingOrder.trackingNumber ? `• Waybill: ${trackingOrder.trackingNumber}` : ''}
-              </div>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-1 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <SlideOverDrawer
+      open={Boolean(trackingOrder)}
+      onClose={onClose}
+      maxWidthClass="max-w-2xl"
+      icon={<Truck className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />}
+      title={trackingOrder?.isIntercity ? 'Inter-City Freight Tracking' : 'Delivery Tracking'}
+      subtitle={
+        trackingOrder
+          ? `Order #${trackingOrder.orderNumber}${trackingOrder.trackingNumber ? ` • Waybill: ${trackingOrder.trackingNumber}` : ''}`
+          : undefined
+      }
+      footer={
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-2.5 bg-[#075C3B] text-white rounded-xl text-xs font-bold cursor-pointer"
+        >
+          Close Tracking
+        </button>
+      }
+    >
+      {trackingOrder && (
+        <div className="space-y-5">
 
         {(trackingOrder.deliveryId || trackingOrder.orderId || trackingOrder.shipmentOrderId) && (
           <LiveTrackingMap
@@ -350,14 +354,8 @@ export default function BuyerDeliveryTrackingModal({
             )}
           </div>
         )}
-
-        <button
-          onClick={onClose}
-          className="w-full py-2 bg-[#075C3B] text-white rounded-xl text-xs font-bold cursor-pointer"
-        >
-          Close Tracking
-        </button>
-      </div>
-    </div>
+        </div>
+      )}
+    </SlideOverDrawer>
   );
 }

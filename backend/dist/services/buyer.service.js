@@ -253,15 +253,9 @@ export async function getNearbyFarmers(userLat, userLng, maxRadiusKm, buyerId) {
         .filter((f) => f !== null);
 }
 /** 3. Browse Products: Nearest-First by default with optional sorting */
-export async function searchProducts(options) {
-    const userLat = typeof options.userLat === 'number' && Number.isFinite(options.userLat) ? options.userLat : 9.0125;
-    const userLng = typeof options.userLng === 'number' && Number.isFinite(options.userLng) ? options.userLng : 38.7636;
+function buildProductSearchWhere(options) {
     const query = options.search?.toLowerCase().trim();
     const cat = options.category?.toLowerCase().trim();
-    const page = typeof options.page === 'number' && Number.isFinite(options.page) && options.page > 0 ? Math.floor(options.page) : 1;
-    const limit = typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
-        ? Math.min(100, Math.floor(options.limit))
-        : undefined;
     const andFilters = [
         { status: 'ACTIVE' },
         { stockQuantity: { gt: 0 } },
@@ -294,9 +288,21 @@ export async function searchProducts(options) {
             priceRange.lte = options.maxPrice;
         andFilters.push({ pricePerUnit: priceRange });
     }
+    return { AND: andFilters };
+}
+export async function countSearchProducts(options) {
+    return prisma.productListing.count({ where: buildProductSearchWhere(options) });
+}
+export async function searchProducts(options) {
+    const userLat = typeof options.userLat === 'number' && Number.isFinite(options.userLat) ? options.userLat : 9.0125;
+    const userLng = typeof options.userLng === 'number' && Number.isFinite(options.userLng) ? options.userLng : 38.7636;
+    const page = typeof options.page === 'number' && Number.isFinite(options.page) && options.page > 0 ? Math.floor(options.page) : 1;
+    const limit = typeof options.limit === 'number' && Number.isFinite(options.limit) && options.limit > 0
+        ? Math.min(100, Math.floor(options.limit))
+        : undefined;
     const isPriceSqlSort = options.sortBy === 'price_asc' || options.sortBy === 'price_desc';
     const dbQueryArgs = {
-        where: { AND: andFilters },
+        where: buildProductSearchWhere(options),
         include: {
             images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
             category: true,
@@ -1325,6 +1331,16 @@ function formatBuyerOrderRecord(o) {
     };
 }
 /** 5b. Get Buyer Orders (PostgreSQL only, returns top-level orders with nested per-farmer childOrders) */
+export async function countBuyerOrders(ctx, options = {}) {
+    const where = {
+        buyerId: ctx.userId,
+        parentOrderId: null,
+    };
+    if (options.status && options.status !== 'ALL') {
+        where.status = options.status.toUpperCase();
+    }
+    return prisma.order.count({ where });
+}
 export async function getBuyerOrders(ctx, options = {}) {
     const where = {
         buyerId: ctx.userId,
