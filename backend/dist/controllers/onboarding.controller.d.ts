@@ -31,6 +31,7 @@ export declare function buildCloudinaryDocumentCandidateUrls(params: {
     publicId: string;
     filename: string;
     isPdf: boolean;
+    cloudName?: string | undefined;
 }): string[];
 /**
  * 6. GET /api/onboarding/documents/:filename
