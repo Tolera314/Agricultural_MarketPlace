@@ -67,6 +67,7 @@ self.addEventListener('fetch', (event) => {
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/_next/') ||
+    url.pathname.startsWith('/workers/') ||
     request.method !== 'GET' ||
     url.protocol.startsWith('ws') ||
     request.headers.get('upgrade') === 'websocket'

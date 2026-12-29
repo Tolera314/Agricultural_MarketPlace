@@ -13,7 +13,7 @@ interface CategoryItem {
   slug?: string;
   count: string;
   itemCount?: number;
-  image: string;
+  image: string | null;
 }
 
 interface ShopByCategoryProps {
@@ -27,6 +27,7 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
 }) => {
   const t = useT();
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +52,7 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
           count:
             c.count || t("landing.shop.itemCount", { n: c.itemCount ?? 0 }),
           itemCount: c.itemCount ?? 0,
-          image: c.image || "/images/cat_vegetables.jpg",
+          image: c.image || null,
         }));
       setCategories(filtered);
     } catch (err: any) {
@@ -151,15 +152,22 @@ export const ShopByCategory: React.FC<ShopByCategoryProps> = ({
                     : "border-[#E2EAE5] dark:border-[#1E3A2F] hover:border-[#075C3B]/50 dark:hover:border-[#10B981]/50"
                 }`}
               >
-                <div className="w-full h-24 xs:h-28 sm:h-32 overflow-hidden bg-slate-100 dark:bg-slate-900 relative">
-                  <SmartImage
-                    src={cat.image || "/images/cat_vegetables.jpg"}
-                    alt={cat.name}
-                    fill
-                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
-                    className="object-cover transition-transform duration-300 group-hover:scale-105"
-                    loading="lazy"
-                  />
+                <div className="w-full h-24 xs:h-28 sm:h-32 overflow-hidden bg-[#EEF4F0] dark:bg-[#0D2118] relative flex items-center justify-center">
+                  {cat.image && !failedImages[cat.id] ? (
+                    <SmartImage
+                      src={cat.image}
+                      alt={cat.name}
+                      fill
+                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
+                      onError={() =>
+                        setFailedImages((prev) => ({ ...prev, [cat.id]: true }))
+                      }
+                      className="object-cover transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <LayoutGrid className="w-8 h-8 text-[#075C3B]/45 dark:text-[#10B981]/50" />
+                  )}
                 </div>
                 <div className="p-2.5 sm:p-3.5 flex items-center justify-between flex-1">
                   <div className="min-w-0 pr-1">

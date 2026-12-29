@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -54,7 +57,11 @@ if (!globalThis.CustomEvent) {
 import {
   createGeoJsonCircle,
   createOfflineCanvasStyle,
+  createSatelliteStyle,
   ETHIOPIA_DEFAULT_CENTER,
+  isProductionTileWarningVisible,
+  MAPLIBRE_WORKER_PATH,
+  resolveMapLibreWorkerUrl,
   resolveMapStyle,
 } from '../components/map/mapConfig.ts';
 import { calculateHaversineMeters } from '../hooks/useGeolocation.ts';
@@ -317,4 +324,46 @@ test('locationApi.searchPlaces short-circuits short queries and calls /api/locat
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('MapLibre worker URL resolves to synced public asset and satellite style supports raster imagery', () => {
+  assert.equal(MAPLIBRE_WORKER_PATH, '/workers/maplibre-gl-worker.js');
+  assert.equal(
+    resolveMapLibreWorkerUrl('https://agricultural-market-place.vercel.app'),
+    'https://agricultural-market-place.vercel.app/workers/maplibre-gl-worker.js'
+  );
+
+  const satStyle = createSatelliteStyle();
+  assert.equal(satStyle.version, 8);
+  assert.ok(satStyle.sources['esri-world-imagery']);
+  assert.ok(satStyle.sources['esri-reference-labels']);
+  assert.equal(satStyle.layers.length, 2);
+
+  const resolvedSat = resolveMapStyle('satellite');
+  assert.equal(typeof resolvedSat, 'object');
+  assert.equal(isProductionTileWarningVisible('satellite'), false);
+
+  const testsDir = path.dirname(fileURLToPath(import.meta.url));
+  const frontendRoot = path.resolve(testsDir, '..', '..');
+  const publicWorker = path.join(frontendRoot, 'public', 'workers', 'maplibre-gl-worker.js');
+  const nodeWorker = path.join(
+    frontendRoot,
+    'node_modules',
+    'maplibre-gl',
+    'dist',
+    'maplibre-gl-worker.mjs'
+  );
+  assert.ok(fs.existsSync(publicWorker), 'public/workers/maplibre-gl-worker.js must exist');
+  assert.equal(
+    fs.readFileSync(publicWorker).equals(fs.readFileSync(nodeWorker)),
+    true,
+    'public MapLibre worker must match installed maplibre-gl dist worker'
+  );
+
+  const mapInnerSrc = fs.readFileSync(
+    path.join(frontendRoot, 'src', 'components', 'map', 'LocationMapInner.tsx'),
+    'utf8'
+  );
+  assert.match(mapInnerSrc, /setWorkerUrl\(workerUrl\)/);
+  assert.match(mapInnerSrc, /\{ diff: false \}/);
 });

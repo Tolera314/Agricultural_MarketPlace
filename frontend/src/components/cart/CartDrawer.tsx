@@ -307,13 +307,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         key={item.product.id}
                         className="bg-white dark:bg-[#11221C] p-3.5 rounded-2xl border border-[#E5EDE4] dark:border-[#1E3A2F] flex items-center gap-3 shadow-2xs"
                       >
-                        <SmartImage
-                          src={item.product.image || '/images/cat_vegetables.jpg'}
-                          alt={item.product.name}
-                          width={56}
-                          height={56}
-                          className="w-14 h-14 rounded-xl object-cover border border-[#E5EDE4] dark:border-[#1E3A2F] shrink-0"
-                        />
+                        {item.product.image ? (
+                          <SmartImage
+                            src={item.product.image}
+                            alt={item.product.name}
+                            width={56}
+                            height={56}
+                            className="w-14 h-14 rounded-xl object-cover border border-[#E5EDE4] dark:border-[#1E3A2F] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-xl border border-[#E5EDE4] dark:border-[#1E3A2F] bg-[#EEF4F0] dark:bg-[#0D2118] flex items-center justify-center shrink-0">
+                            <ShoppingBag className="w-5 h-5 text-[#075C3B]/50 dark:text-[#34D399]/60" />
+                          </div>
+                        )}
                         <div className="flex-1 min-w-0">
                           <h4 className="text-xs font-bold text-[#173F35] dark:text-[#EDF7F1] truncate">
                             {item.product.name}

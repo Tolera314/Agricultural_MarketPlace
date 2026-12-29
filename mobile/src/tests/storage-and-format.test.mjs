@@ -40,6 +40,38 @@ test('session storage persists, validates, restores, and clears tokens + user sa
   assert.equal(getRefreshToken(), null);
 });
 
+test('mobile session honors rememberMe=false by staying memory-only across restarts', async () => {
+  await clearSession();
+  const tempUser = {
+    id: 'usr-ephemeral',
+    fullName: 'Selam Bekele',
+    phone: '+251922334455',
+    role: 'BUYER',
+  };
+
+  // Seed a prior persistent session first to verify rememberMe=false clears stale disk credentials
+  await saveSession({ accessToken: 'old-acc', refreshToken: 'old-ref' }, tempUser, { persist: true });
+
+  await saveSession(
+    { accessToken: 'mem-acc', refreshToken: 'mem-ref' },
+    tempUser,
+    { persist: false }
+  );
+  assert.equal(getAccessToken(), 'mem-acc');
+  assert.equal(getRefreshToken(), 'mem-ref');
+
+  // Subsequent silent token refresh preserves persist=false policy
+  await saveSession({ accessToken: 'mem-acc-2', refreshToken: 'mem-ref-2' }, null);
+  assert.equal(getAccessToken(), 'mem-acc-2');
+
+  // Simulating cold app restart -> SecureStore holds no session
+  const afterRestart = await loadSession();
+  assert.equal(afterRestart.user, null);
+  assert.equal(afterRestart.hasTokens, false);
+
+  await clearSession();
+});
+
 test('isValidStoredUser rejects corrupted or unauthorized role payloads in SecureStore', async () => {
   await clearSession();
   assert.equal(isValidStoredUser(null), false);

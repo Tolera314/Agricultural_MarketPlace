@@ -5,19 +5,23 @@ import {
   Map as MapLibreMap,
   NavigationControl,
   LngLatBounds,
+  setWorkerUrl,
+  getWorkerUrl,
   type MapMouseEvent,
 } from 'maplibre-gl';
 import { useT } from '@/context/LanguageContext';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { Loader2, AlertTriangle, Map as MapIcon, Search, MapPin, X, Crosshair } from 'lucide-react';
+import { Loader2, AlertTriangle, Map as MapIcon, Search, MapPin, X, Crosshair, Satellite } from 'lucide-react';
 import { MapContext } from './MapContext';
 import { locationApi, type PlaceSearchResult } from '@/lib/locationApi';
 import {
   ETHIOPIA_DEFAULT_CENTER,
   createOfflineCanvasStyle,
   isProductionTileWarningVisible,
+  resolveMapLibreWorkerUrl,
   resolveMapStyle,
   type LatLngPoint,
+  type MapLayerMode,
 } from './mapConfig';
 
 export interface LocationMapProps {
@@ -36,6 +40,8 @@ export interface LocationMapProps {
   error?: string | null;
   caption?: string;
   showLegend?: boolean;
+  defaultMapLayer?: MapLayerMode;
+  showLayerToggle?: boolean;
   children?: React.ReactNode;
 }
 
@@ -55,6 +61,8 @@ export function LocationMapInner({
   error = null,
   caption,
   showLegend,
+  defaultMapLayer = 'streets',
+  showLayerToggle = true,
   children,
 }: LocationMapProps) {
   const t = useT();
@@ -68,8 +76,11 @@ export function LocationMapInner({
   const showPlaceSearch = enableSearch ?? Boolean(onMapClick);
 
   const [mapReady, setMapReady] = useState(false);
+  const [mapLayer, setMapLayer] = useState<MapLayerMode>(defaultMapLayer);
+  const mapLayerRef = useRef<MapLayerMode>(defaultMapLayer);
+  const styleLoadedOnceRef = useRef(false);
   const [tileWarning, setTileWarning] = useState<string | null>(() =>
-    isProductionTileWarningVisible()
+    isProductionTileWarningVisible(defaultMapLayer)
       ? t('map.tilesNotConfigured')
       : null
   );
@@ -86,9 +97,16 @@ export function LocationMapInner({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    // Ensure MapLibre always resolves its worker from our same-origin public/workers asset
+    // instead of relative chunk import.meta.url (which returns text/html 404 in bundled Next.js).
+    const workerUrl = resolveMapLibreWorkerUrl();
+    if (getWorkerUrl() !== workerUrl) {
+      setWorkerUrl(workerUrl);
+    }
+
     const map = new MapLibreMap({
       container: containerRef.current,
-      style: resolveMapStyle(),
+      style: resolveMapStyle(mapLayerRef.current),
       center: [initialCenter.longitude, initialCenter.latitude],
       zoom,
       interactive,
@@ -99,19 +117,27 @@ export function LocationMapInner({
       map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
     }
 
-    map.on('load', () => {
+    const markStyleReady = () => {
+      styleLoadedOnceRef.current = true;
       setMapReady(true);
-    });
+    };
+    map.on('load', markStyleReady);
+    map.on('style.load', markStyleReady);
 
-    map.on('error', () => {
-      // Never crash map UI if tile host is rate-limited or offline; switch gracefully to vector canvas
-      if (!fallbackAppliedRef.current) {
+    map.on('error', (ev: { error?: { message?: string; status?: number }; sourceId?: string }) => {
+      const msg = ev?.error?.message || '';
+      if (msg.includes('AbortError')) return;
+
+      // Ignore individual tile misses once the base style has already initialized;
+      // only fall back when root style loading or worker execution fails cleanly.
+      const isRootStyleOrFatal = !ev?.sourceId || !styleLoadedOnceRef.current;
+      if (!fallbackAppliedRef.current && isRootStyleOrFatal) {
         fallbackAppliedRef.current = true;
         const isDark =
           typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
         setTileWarning(t('map.tilesUnavailable'));
         try {
-          map.setStyle(createOfflineCanvasStyle(isDark));
+          map.setStyle(createOfflineCanvasStyle(isDark), { diff: false });
           setMapReady(true);
         } catch {
           setMapReady(true);
@@ -125,7 +151,7 @@ export function LocationMapInner({
             if (!fallbackAppliedRef.current) return;
             const darkNow = document.documentElement.classList.contains('dark');
             try {
-              map.setStyle(createOfflineCanvasStyle(darkNow));
+              map.setStyle(createOfflineCanvasStyle(darkNow), { diff: false });
             } catch {
               // Ignore style swap errors if map is unmounting
             }
@@ -149,7 +175,25 @@ export function LocationMapInner({
 
     mapRef.current = map;
 
-    return () => {
+    const handleLayerChange = (nextLayer: MapLayerMode) => {
+    if (nextLayer === mapLayerRef.current) return;
+    mapLayerRef.current = nextLayer;
+    setMapLayer(nextLayer);
+    fallbackAppliedRef.current = false;
+    styleLoadedOnceRef.current = false;
+    setTileWarning(
+      isProductionTileWarningVisible(nextLayer) ? t('map.tilesNotConfigured') : null
+    );
+    if (mapRef.current) {
+      try {
+        mapRef.current.setStyle(resolveMapStyle(nextLayer), { diff: false });
+      } catch {
+        // Fallback error listener handles unreachable tile hosts
+      }
+    }
+  };
+
+  return () => {
       themeObserver?.disconnect();
       resizeObserver.disconnect();
       setMapReady(false);
@@ -242,7 +286,25 @@ export function LocationMapInner({
     const timer = setTimeout(() => {
       executePlaceSearch(trimmed);
     }, 350);
-    return () => clearTimeout(timer);
+    const handleLayerChange = (nextLayer: MapLayerMode) => {
+    if (nextLayer === mapLayerRef.current) return;
+    mapLayerRef.current = nextLayer;
+    setMapLayer(nextLayer);
+    fallbackAppliedRef.current = false;
+    styleLoadedOnceRef.current = false;
+    setTileWarning(
+      isProductionTileWarningVisible(nextLayer) ? t('map.tilesNotConfigured') : null
+    );
+    if (mapRef.current) {
+      try {
+        mapRef.current.setStyle(resolveMapStyle(nextLayer), { diff: false });
+      } catch {
+        // Fallback error listener handles unreachable tile hosts
+      }
+    }
+  };
+
+  return () => clearTimeout(timer);
   }, [searchQuery, showPlaceSearch]);
 
   useEffect(() => {
@@ -253,7 +315,25 @@ export function LocationMapInner({
       }
     };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    const handleLayerChange = (nextLayer: MapLayerMode) => {
+    if (nextLayer === mapLayerRef.current) return;
+    mapLayerRef.current = nextLayer;
+    setMapLayer(nextLayer);
+    fallbackAppliedRef.current = false;
+    styleLoadedOnceRef.current = false;
+    setTileWarning(
+      isProductionTileWarningVisible(nextLayer) ? t('map.tilesNotConfigured') : null
+    );
+    if (mapRef.current) {
+      try {
+        mapRef.current.setStyle(resolveMapStyle(nextLayer), { diff: false });
+      } catch {
+        // Fallback error listener handles unreachable tile hosts
+      }
+    }
+  };
+
+  return () => document.removeEventListener('mousedown', handleOutside);
   }, [dropdownOpen]);
 
   const handleSelectPlace = (place: PlaceSearchResult) => {
@@ -272,6 +352,24 @@ export function LocationMapInner({
       longitude: place.longitude,
     });
     onSearchPlaceSelect?.(place);
+  };
+
+  const handleLayerChange = (nextLayer: MapLayerMode) => {
+    if (nextLayer === mapLayerRef.current) return;
+    mapLayerRef.current = nextLayer;
+    setMapLayer(nextLayer);
+    fallbackAppliedRef.current = false;
+    styleLoadedOnceRef.current = false;
+    setTileWarning(
+      isProductionTileWarningVisible(nextLayer) ? t('map.tilesNotConfigured') : null
+    );
+    if (mapRef.current) {
+      try {
+        mapRef.current.setStyle(resolveMapStyle(nextLayer), { diff: false });
+      } catch {
+        // Fallback error listener handles unreachable tile hosts
+      }
+    }
   };
 
   return (
@@ -389,9 +487,51 @@ export function LocationMapInner({
         </div>
       )}
 
-      {caption && (
-        <div className="absolute bottom-2.5 left-2.5 z-10 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0D2118]/90 border border-[#D5E6DC] dark:border-[#1E4130] text-[11px] font-semibold text-[#0B3322] dark:text-[#EEFAF3] shadow-sm max-w-[65%] truncate">
-          {caption}
+      {(caption || showLayerToggle) && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-2.5 left-2.5 z-10 flex flex-col items-start gap-1.5 max-w-[70%] pointer-events-none"
+        >
+          {caption && (
+            <div className="px-2.5 py-1 rounded-lg bg-white/90 dark:bg-[#0D2118]/90 border border-[#D5E6DC] dark:border-[#1E4130] text-[11px] font-semibold text-[#0B3322] dark:text-[#EEFAF3] shadow-sm max-w-full truncate pointer-events-auto">
+              {caption}
+            </div>
+          )}
+
+          {showLayerToggle && (
+            <div
+              role="group"
+              aria-label="Map layer switcher"
+              className="inline-flex items-center p-0.5 rounded-xl bg-white/95 dark:bg-[#0D2118]/95 backdrop-blur-sm border border-[#D5E6DC] dark:border-[#1E4130] shadow-md pointer-events-auto"
+            >
+              <button
+                type="button"
+                onClick={() => handleLayerChange('streets')}
+                aria-pressed={mapLayer === 'streets'}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                  mapLayer === 'streets'
+                    ? 'bg-[#075C3B] text-white dark:bg-[#10B981] dark:text-[#042417]'
+                    : 'text-[#517663] dark:text-[#88B8A0] hover:text-[#0B3322] dark:hover:text-white'
+                }`}
+              >
+                <MapIcon className="w-3 h-3" />
+                <span>{t('map.layerStreets')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLayerChange('satellite')}
+                aria-pressed={mapLayer === 'satellite'}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                  mapLayer === 'satellite'
+                    ? 'bg-[#075C3B] text-white dark:bg-[#10B981] dark:text-[#042417]'
+                    : 'text-[#517663] dark:text-[#88B8A0] hover:text-[#0B3322] dark:hover:text-white'
+                }`}
+              >
+                <Satellite className="w-3 h-3" />
+                <span>{t('map.layerSatellite')}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -422,7 +562,7 @@ export function LocationMapInner({
           }}
           title="Recenter map view"
           aria-label="Recenter map view"
-          className="absolute right-2.5 top-24 z-10 w-8 h-8 rounded-lg bg-white/95 dark:bg-[#0D2118]/95 border border-[#D5E6DC] dark:border-[#1E4130] text-[#075C3B] dark:text-[#10B981] hover:bg-[#F2F7F4] dark:hover:bg-[#163828] shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+          className={`absolute right-2.5 ${showNavigationControls ? 'top-24' : 'top-2.5'} z-10 w-8 h-8 rounded-lg bg-white/95 dark:bg-[#0D2118]/95 border border-[#D5E6DC] dark:border-[#1E4130] text-[#075C3B] dark:text-[#10B981] hover:bg-[#F2F7F4] dark:hover:bg-[#163828] shadow-sm flex items-center justify-center cursor-pointer transition-colors`}
         >
           <Crosshair className="w-3.5 h-3.5" />
         </button>

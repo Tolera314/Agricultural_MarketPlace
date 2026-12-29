@@ -134,6 +134,7 @@ export const farmerApi = {
     handlingRequirement: string;
     imageUrl: string;
     imagePublicId: string;
+    removeImage: boolean;
   }>): Promise<any> {
     return apiFetch(`/api/farmer/products/${id}`, {
       method: 'PATCH',

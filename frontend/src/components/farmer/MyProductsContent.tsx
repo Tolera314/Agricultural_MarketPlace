@@ -118,6 +118,7 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
   );
   const [dragOver, setDragOver] = useState(false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [removedImage, setRemovedImage] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -141,6 +142,7 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
     setModalError(null);
     try {
       const uploaded = await farmerApi.uploadImage(file);
+      setRemovedImage(false);
       setForm(p => ({
         ...p,
         image: uploaded.secureUrl,
@@ -177,8 +179,9 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
       stock: Number(form.stock || 0),
       grade: form.grade,
       status: draft ? 'Draft' : 'Active',
-      image: form.image || '/images/prod_tomatoes.jpg',
+      image: form.image || '',
       ...(form.imagePublicId ? { imagePublicId: form.imagePublicId } : {}),
+      ...(initial && removedImage && !form.image ? { removeImage: true } : {}),
       intercityEligible: Boolean(form.intercityEligible),
       minBulkOrderQty: form.minBulkOrderQty ? Number(form.minBulkOrderQty) : undefined,
       cargoVolumePerUnitM3: form.cargoVolumePerUnitM3 ? Number(form.cargoVolumePerUnitM3) : undefined,
@@ -236,6 +239,20 @@ function ProductModal({ initial, isVerified = true, categoryOptions = [], onSave
                   <div className="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
                     <Upload className="w-6 h-6 text-white" />
                   </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRemovedImage(true);
+                      setForm(p => ({ ...p, image: '', imagePublicId: '' }));
+                    }}
+                    title="Remove product image"
+                    aria-label="Remove product image"
+                    className="absolute top-2 right-2 z-10 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-700 text-white text-[10px] font-bold shadow cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Remove</span>
+                  </button>
                 </>
               ) : (
                 <div className="flex flex-col items-center gap-1.5 text-gray-400">
@@ -432,15 +449,19 @@ function ZoomModal({ product, onClose }: { product: Product; onClose: () => void
         </button>
 
         {/* Full image */}
-        <div className="relative w-full" style={{ height: 320 }}>
-          <Image
-            src={product.image}
-            alt={product.name}
-            fill
-            sizes="(max-width: 640px) 100vw, 512px"
-            className="object-cover"
-            priority
-          />
+        <div className="relative w-full bg-emerald-50 dark:bg-emerald-950/30 flex items-center justify-center" style={{ height: 320 }}>
+          {product.image ? (
+            <Image
+              src={product.image}
+              alt={product.name}
+              fill
+              sizes="(max-width: 640px) 100vw, 512px"
+              className="object-cover"
+              priority
+            />
+          ) : (
+            <Package className="w-16 h-16 text-emerald-700/40 dark:text-emerald-400/50" />
+          )}
           {/* Category + Grade overlay */}
           <div className="absolute bottom-3 left-3 flex items-center gap-2">
             <span className="bg-[#1B4332] text-white text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wide shadow">
@@ -559,7 +580,7 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           handlingRequirement: l.handlingRequirement || 'STANDARD_DRY',
           grade: l.qualityGrade === 'A' ? 'Grade A' : l.qualityGrade === 'B' ? 'Grade B' : l.qualityGrade === 'C' ? 'Grade C' : 'Grade A',
           status: l.status === 'ACTIVE' ? 'Active' : l.status === 'OUT_OF_STOCK' ? 'Out of Stock' : 'Draft',
-          image: l.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+          image: l.images?.[0]?.url || '',
           imagePublicId: l.images?.[0]?.publicId || undefined,
           description: l.description || '',
         }));
@@ -642,8 +663,11 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           status: draft ? 'PAUSED' : 'ACTIVE',
           qualityGrade: data.grade.includes('A') ? 'A' : data.grade.includes('B') ? 'B' : 'C',
           intercityEligible: (data as any).intercityEligible,
-          ...(data.image && data.image.startsWith('http') ? { imageUrl: data.image } : {}),
+          ...(data.image && (data.image.startsWith('http') || data.image.startsWith('/api/onboarding/documents/'))
+            ? { imageUrl: data.image }
+            : {}),
           ...(data.imagePublicId ? { imagePublicId: data.imagePublicId } : {}),
+          ...((data as any).removeImage && !data.image ? { removeImage: true } : {}),
           ...((data as any).minBulkOrderQty ? { minBulkOrderQty: (data as any).minBulkOrderQty } : {}),
           ...((data as any).cargoVolumePerUnitM3 ? { cargoVolumePerUnitM3: (data as any).cargoVolumePerUnitM3 } : {}),
           ...((data as any).handlingRequirement ? { handlingRequirement: (data as any).handlingRequirement } : {}),
@@ -664,7 +688,9 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
           status: draft ? 'PAUSED' : 'ACTIVE',
           qualityGrade: data.grade.includes('A') ? 'A' : data.grade.includes('B') ? 'B' : 'C',
           intercityEligible: Boolean((data as any).intercityEligible),
-          ...(data.image && data.image.startsWith('http') ? { imageUrl: data.image } : {}),
+          ...(data.image && (data.image.startsWith('http') || data.image.startsWith('/api/onboarding/documents/'))
+            ? { imageUrl: data.image }
+            : {}),
           ...(data.imagePublicId ? { imagePublicId: data.imagePublicId } : {}),
           ...((data as any).minBulkOrderQty ? { minBulkOrderQty: (data as any).minBulkOrderQty } : {}),
           ...((data as any).cargoVolumePerUnitM3 ? { cargoVolumePerUnitM3: (data as any).cargoVolumePerUnitM3 } : {}),
@@ -909,13 +935,17 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
                 >
                   {/* Image */}
                   <div
-                    className="relative h-[130px] bg-gray-100 dark:bg-white/5 overflow-hidden cursor-zoom-in"
+                    className="relative h-[130px] bg-gray-100 dark:bg-white/5 overflow-hidden cursor-zoom-in flex items-center justify-center"
                     onClick={() => setZoomProduct(p)}
                     title="Click to zoom"
                   >
-                    <Image src={p.image} alt={p.name} fill sizes="(max-width:640px) 50vw, (max-width:1024px) 33vw, 20vw"
-                      className="object-cover hover:scale-105 transition-transform duration-500"
-                      onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                    {p.image ? (
+                      <Image src={p.image} alt={p.name} fill sizes="(max-width:640px) 50vw, (max-width:1024px) 33vw, 20vw"
+                        className="object-cover hover:scale-105 transition-transform duration-500"
+                        onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                    ) : (
+                      <Package className="w-8 h-8 text-emerald-700/40 dark:text-emerald-400/50" />
+                    )}
                     {/* Category badge */}
                     <span className="absolute top-2 left-2 bg-[#1B4332] text-white text-[9px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide">
                       {p.category}
@@ -1004,8 +1034,12 @@ export default function MyProductsContent({ onOpenSidebar }: { onOpenSidebar: ()
                         {selected.has(p.id) ? <CheckSquare className="w-4 h-4 text-[#1B4332] dark:text-emerald-400" /> : <Square className="w-4 h-4 text-gray-300 dark:text-gray-600" />}
                       </button>
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl overflow-hidden bg-gray-100 dark:bg-white/5 shrink-0 border border-gray-100 dark:border-white/5">
-                          <Image src={p.image} alt={p.name} width={40} height={40} className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                        <div className="w-10 h-10 rounded-xl overflow-hidden bg-gray-100 dark:bg-white/5 shrink-0 border border-gray-100 dark:border-white/5 flex items-center justify-center">
+                          {p.image ? (
+                            <Image src={p.image} alt={p.name} width={40} height={40} className="w-full h-full object-cover" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                          ) : (
+                            <Package className="w-4 h-4 text-emerald-700/50 dark:text-emerald-400/60" />
+                          )}
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-bold text-gray-800 dark:text-white truncate">{p.name}</p>

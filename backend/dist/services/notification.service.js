@@ -405,68 +405,92 @@ export class NotificationService {
     }
     /**
      * Send OTP Verification Code.
-     * Rule: Send via email if user provided an email (falling back to SMS if email fails);
-     * otherwise send directly via SMS.
+     * Always sends SMS to the user's phone number when present, and also sends Email when a valid email is provided.
+     */
+    static async dispatchOtpChannels(params) {
+        const cleanPhone = String(params.phone || '').trim();
+        const cleanEmail = params.email && BASIC_EMAIL_REGEX.test(params.email.trim()) ? params.email.trim() : '';
+        const [smsRes, emailRes] = await Promise.all([
+            cleanPhone
+                ? this.sendSMS({ phone: cleanPhone, message: params.smsMessage })
+                : Promise.resolve(null),
+            cleanEmail
+                ? this.sendEmail({
+                    to: cleanEmail,
+                    name: params.fullName,
+                    subject: params.emailSubject,
+                    htmlContent: buildBrandedEmailHtml({
+                        badge: params.emailBadge,
+                        title: params.emailTitle,
+                        bodyHtml: params.emailBodyHtml,
+                        ctaLabel: params.emailCtaLabel,
+                        ctaUrl: params.emailCtaUrl,
+                    }),
+                    textContent: params.emailTextContent,
+                    tags: [params.emailTag],
+                })
+                : Promise.resolve(null),
+        ]);
+        const channels = [];
+        if (smsRes?.success)
+            channels.push('SMS');
+        if (emailRes?.success)
+            channels.push('EMAIL');
+        if (cleanPhone && smsRes && !smsRes.success) {
+            console.error(`[NotificationService] ${params.logLabel} SMS delivery failed:`, smsRes.error || 'unknown');
+        }
+        if (cleanEmail && emailRes && !emailRes.success) {
+            console.warn(`[NotificationService] ${params.logLabel} email delivery failed:`, emailRes.error || 'unknown');
+        }
+        const delivered = channels.length > 0;
+        const primaryChannel = smsRes?.success || (!emailRes?.success && Boolean(cleanPhone)) ? 'SMS' : 'EMAIL';
+        const recipient = primaryChannel === 'SMS' ? cleanPhone : cleanEmail;
+        const combinedError = !delivered
+            ? [smsRes?.error, emailRes?.error].filter(Boolean).join('; ') || `${params.logLabel} delivery failed`
+            : undefined;
+        return {
+            channel: primaryChannel,
+            channels,
+            recipient,
+            delivered,
+            ...(combinedError ? { error: combinedError } : {}),
+        };
+    }
+    /**
+     * Send OTP Verification Code.
+     * Always sends SMS to the user's phone number when present, and also sends Email when a valid email is provided.
      */
     static async sendOTPVerification(user) {
         const { phone, email, fullName, otpCode } = user;
         const frontendUrl = this.frontendUrl;
-        if (email && BASIC_EMAIL_REGEX.test(email.trim())) {
-            const cleanEmail = email.trim();
-            const verifyUrl = `${frontendUrl}/verify-otp`;
-            const bodyHtml = `
-        <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
-        <p style="margin:0 0 16px 0;">Thank you for registering with AgriMarket Ethiopia. Enter the 6-digit verification code below to activate your account:</p>
-        <div style="margin:24px 0;text-align:center;">
-          <div style="display:inline-block;background-color:#F0FDF4;border:2px dashed #059669;padding:16px 36px;border-radius:12px;">
-            <span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#047857;font-family:monospace;">${escapeHtml(otpCode)}</span>
-          </div>
+        const verifyUrl = `${frontendUrl}/verify-otp`;
+        const bodyHtml = `
+      <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+      <p style="margin:0 0 16px 0;">Thank you for registering with AgriMarket Ethiopia. Enter the 6-digit verification code below to activate your account:</p>
+      <div style="margin:24px 0;text-align:center;">
+        <div style="display:inline-block;background-color:#F0FDF4;border:2px dashed #059669;padding:16px 36px;border-radius:12px;">
+          <span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#047857;font-family:monospace;">${escapeHtml(otpCode)}</span>
         </div>
-        <p style="margin:0;color:#6B7280;font-size:13px;">
-          This code expires in <strong>15 minutes</strong>. If you did not create an AgriMarket account, you can safely ignore this message.
-        </p>
-      `;
-            const emailRes = await this.sendEmail({
-                to: cleanEmail,
-                name: fullName,
-                subject: `Your AgriMarket Verification Code: ${otpCode}`,
-                htmlContent: buildBrandedEmailHtml({
-                    badge: 'Account Verification',
-                    title: 'Verify Your Account',
-                    bodyHtml,
-                    ctaLabel: 'Open Verification Page',
-                    ctaUrl: verifyUrl,
-                }),
-                textContent: `Hello ${fullName}, your AgriMarket verification code is ${otpCode} (valid for 15 minutes). Complete verification at: ${verifyUrl}`,
-                tags: ['otp-verification'],
-            });
-            if (emailRes.success) {
-                return { channel: 'EMAIL', recipient: cleanEmail, delivered: true };
-            }
-            if (!phone || !phone.trim()) {
-                return {
-                    channel: 'EMAIL',
-                    recipient: cleanEmail,
-                    delivered: false,
-                    ...(emailRes.error ? { error: emailRes.error } : {}),
-                };
-            }
-            console.warn(`[NotificationService] OTP email delivery failed (${emailRes.error || 'unknown'}); falling back to SMS.`);
-        }
-        const smsMessage = `AgriMarket: Your verification code is ${otpCode}. Valid for 15 minutes. Never share this code with anyone.`;
-        const smsRes = await this.sendSMS({
+      </div>
+      <p style="margin:0;color:#6B7280;font-size:13px;">
+        This code expires in <strong>15 minutes</strong>. If you did not create an AgriMarket account, you can safely ignore this message.
+      </p>
+    `;
+        return this.dispatchOtpChannels({
             phone,
-            message: smsMessage,
+            email,
+            fullName,
+            smsMessage: `AgriMarket: Your verification code is ${otpCode}. Valid for 15 minutes. Never share this code with anyone.`,
+            emailSubject: `Your AgriMarket Verification Code: ${otpCode}`,
+            emailBadge: 'Account Verification',
+            emailTitle: 'Verify Your Account',
+            emailBodyHtml: bodyHtml,
+            emailCtaLabel: 'Open Verification Page',
+            emailCtaUrl: verifyUrl,
+            emailTextContent: `Hello ${fullName}, your AgriMarket verification code is ${otpCode} (valid for 15 minutes). Complete verification at: ${verifyUrl}`,
+            emailTag: 'otp-verification',
+            logLabel: 'OTP',
         });
-        if (!smsRes.success) {
-            console.error('[NotificationService] OTP SMS delivery failed:', smsRes.error || 'unknown');
-        }
-        return {
-            channel: 'SMS',
-            recipient: phone,
-            delivered: smsRes.success,
-            ...(smsRes.error ? { error: smsRes.error } : {}),
-        };
     }
     /**
      * Send Welcome Notification upon successful account verification
@@ -609,58 +633,33 @@ export class NotificationService {
         const { phone, email, fullName, otpCode } = params;
         const frontendUrl = this.frontendUrl;
         const resetUrl = `${frontendUrl}/reset-password`;
-        if (email && BASIC_EMAIL_REGEX.test(email.trim())) {
-            const cleanEmail = email.trim();
-            const bodyHtml = `
-        <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
-        <p style="margin:0 0 16px 0;">We received a request to reset your AgriMarket password. Enter this single-use 6-digit code on the recovery screen:</p>
-        <div style="text-align:center;margin:24px 0;">
-          <div style="display:inline-block;background-color:#F0FDF4;border:2px dashed #059669;border-radius:12px;padding:16px 36px;">
-            <span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#047857;font-family:monospace;">${escapeHtml(otpCode)}</span>
-          </div>
+        const bodyHtml = `
+      <p style="margin:0 0 12px 0;">Hello <strong>${escapeHtml(fullName)}</strong>,</p>
+      <p style="margin:0 0 16px 0;">We received a request to reset your AgriMarket password. Enter this single-use 6-digit code on the recovery screen:</p>
+      <div style="text-align:center;margin:24px 0;">
+        <div style="display:inline-block;background-color:#F0FDF4;border:2px dashed #059669;border-radius:12px;padding:16px 36px;">
+          <span style="font-size:32px;font-weight:900;letter-spacing:8px;color:#047857;font-family:monospace;">${escapeHtml(otpCode)}</span>
         </div>
-        <p style="margin:0;color:#6B7280;font-size:13px;">
-          This code expires in <strong>15 minutes</strong>. If you did not request a password reset, ignore this message or contact support.
-        </p>
-      `;
-            const emailRes = await this.sendEmail({
-                to: cleanEmail,
-                name: fullName,
-                subject: `AgriMarket Password Reset Code: ${otpCode}`,
-                htmlContent: buildBrandedEmailHtml({
-                    badge: 'Password Recovery',
-                    title: 'Reset Your Password',
-                    bodyHtml,
-                    ctaLabel: 'Open Password Reset Page',
-                    ctaUrl: resetUrl,
-                }),
-                textContent: `Hello ${fullName}, your AgriMarket password reset code is ${otpCode} (valid for 15 minutes). Reset at: ${resetUrl}`,
-                tags: ['password-reset-otp'],
-            });
-            if (emailRes.success) {
-                return { channel: 'EMAIL', recipient: cleanEmail, delivered: true };
-            }
-            if (!phone || !phone.trim()) {
-                return {
-                    channel: 'EMAIL',
-                    recipient: cleanEmail,
-                    delivered: false,
-                    ...(emailRes.error ? { error: emailRes.error } : {}),
-                };
-            }
-            console.warn(`[NotificationService] Password reset OTP email failed (${emailRes.error || 'unknown'}); falling back to SMS.`);
-        }
-        const message = `AgriMarket: Your password reset verification code is ${otpCode}. Expires in 15 minutes. Never share this code.`;
-        const smsRes = await this.sendSMS({ phone, message });
-        if (!smsRes.success) {
-            console.error('[NotificationService] Password reset OTP SMS delivery failed:', smsRes.error || 'unknown');
-        }
-        return {
-            channel: 'SMS',
-            recipient: phone,
-            delivered: smsRes.success,
-            ...(smsRes.error ? { error: smsRes.error } : {}),
-        };
+      </div>
+      <p style="margin:0;color:#6B7280;font-size:13px;">
+        This code expires in <strong>15 minutes</strong>. If you did not request a password reset, ignore this message or contact support.
+      </p>
+    `;
+        return this.dispatchOtpChannels({
+            phone,
+            email,
+            fullName,
+            smsMessage: `AgriMarket: Your password reset verification code is ${otpCode}. Expires in 15 minutes. Never share this code.`,
+            emailSubject: `AgriMarket Password Reset Code: ${otpCode}`,
+            emailBadge: 'Password Recovery',
+            emailTitle: 'Reset Your Password',
+            emailBodyHtml: bodyHtml,
+            emailCtaLabel: 'Open Password Reset Page',
+            emailCtaUrl: resetUrl,
+            emailTextContent: `Hello ${fullName}, your AgriMarket password reset code is ${otpCode} (valid for 15 minutes). Reset at: ${resetUrl}`,
+            emailTag: 'password-reset-otp',
+            logLabel: 'Password reset OTP',
+        });
     }
     /**
      * Send Password Reset Success Confirmation Alert

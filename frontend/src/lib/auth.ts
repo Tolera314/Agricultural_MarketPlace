@@ -24,7 +24,7 @@ export interface AuthState {
   isAuthenticated: boolean;
 }
 
-import { API_BASE_URL } from './apiConfig';
+import { API_BASE_URL, resolveAuthUrl } from './apiConfig';
 
 const API_URL = API_BASE_URL;
 const USER_CACHE_KEY = 'agrimarket_user_profile';
@@ -34,6 +34,7 @@ const REMEMBER_PREF_KEY = 'agrimarket_remember';
 let memoryAccessToken: string | null = null;
 let memoryUser: AuthUser | null = null;
 let authInitialized = false;
+let sessionEpoch = 0;
 let refreshPromise: Promise<string | null> | null = null;
 let restorePromise: Promise<AuthUser | null> | null = null;
 let silentRefreshTimer: any = null;
@@ -88,6 +89,7 @@ function writeClientSessionCookie(active: boolean, rememberMe?: boolean) {
 }
 
 export function clearClientSessionState() {
+  sessionEpoch += 1;
   memoryAccessToken = null;
   memoryUser = null;
   authInitialized = true;
@@ -221,6 +223,9 @@ export function setAccessToken(
   expiresInSeconds = 15 * 60,
   options?: { rememberMe?: boolean; silent?: boolean }
 ) {
+  if (token) {
+    sessionEpoch += 1;
+  }
   memoryAccessToken = token;
   if (token) {
     authInitialized = true;
@@ -254,6 +259,9 @@ export function setAccessToken(
  * Store non-sensitive user profile for instant UI display
  */
 export function setCurrentUser(user: AuthUser | null, options?: { rememberMe?: boolean; silent?: boolean }) {
+  if (user) {
+    sessionEpoch += 1;
+  }
   memoryUser = user;
   if (user) {
     authInitialized = true;
@@ -348,13 +356,21 @@ export async function refreshSession(): Promise<string | null> {
     return refreshPromise;
   }
 
+  const startEpoch = sessionEpoch;
+
   refreshPromise = (async () => {
     try {
-      const res = await fetch(`${API_URL}/api/auth/refresh`, {
+      const res = await fetch(resolveAuthUrl('/api/auth/refresh'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include', // Includes HttpOnly refresh cookie
       });
+
+      // If a newer login/OTP/token update occurred while refresh was in flight,
+      // do not let this stale refresh overwrite or clear the newer session.
+      if (sessionEpoch !== startEpoch) {
+        return memoryAccessToken;
+      }
 
       if (!res.ok) {
         // Only invalidate local session state on definitive auth rejection (401/403),
@@ -370,6 +386,10 @@ export async function refreshSession(): Promise<string | null> {
       const user = json.data?.user;
       const rememberMe = typeof json.data?.rememberMe === 'boolean' ? json.data.rememberMe : undefined;
 
+      if (sessionEpoch !== startEpoch) {
+        return memoryAccessToken || accessToken || null;
+      }
+
       if (user) {
         setCurrentUser(user, { rememberMe, silent: true });
       }
@@ -381,7 +401,7 @@ export async function refreshSession(): Promise<string | null> {
 
       return accessToken || null;
     } catch {
-      return null;
+      return sessionEpoch !== startEpoch ? memoryAccessToken : null;
     } finally {
       refreshPromise = null;
     }
@@ -419,7 +439,7 @@ export async function restoreSession(): Promise<AuthUser | null> {
     const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
     const isProtectedRoute = currentPath.startsWith('/dashboard') || currentPath.startsWith('/onboarding');
 
-    if (!hasCookieHint && !isProtectedRoute) {
+    if (!hasCookieHint && !getRememberPreference() && !isProtectedRoute) {
       // Stale localStorage profile with no session cookie on a public page: clean up without firing 401 /refresh
       clearClientSessionState();
       return null;
@@ -442,8 +462,14 @@ export async function restoreSession(): Promise<AuthUser | null> {
       }
     }
 
+    const startEpoch = sessionEpoch;
     try {
       const token = await refreshSession();
+      if (sessionEpoch !== startEpoch && memoryAccessToken && memoryUser) {
+        authInitialized = true;
+        notifyListeners(false);
+        return memoryUser;
+      }
       if (!token) {
         authInitialized = true;
         notifyListeners(false);
@@ -452,10 +478,15 @@ export async function restoreSession(): Promise<AuthUser | null> {
 
       // Refresh authoritative profile claims from /api/auth/me
       try {
-        const meRes = await fetch(`${API_URL}/api/auth/me`, {
+        const meRes = await fetch(resolveAuthUrl('/api/auth/me'), {
           headers: { Authorization: `Bearer ${token}` },
           credentials: 'include',
         });
+        if (sessionEpoch !== startEpoch && memoryAccessToken && memoryUser) {
+          authInitialized = true;
+          notifyListeners(false);
+          return memoryUser;
+        }
         if (meRes.ok) {
           const meData = await meRes.json();
           if (meData.data?.user) {
@@ -502,7 +533,9 @@ export async function authFetch(path: string, options: RequestInit = {}): Promis
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  let res = await fetch(`${API_URL}${path}`, {
+  const requestUrl = path.startsWith('/api/auth/') ? resolveAuthUrl(path) : `${API_URL}${path}`;
+
+  let res = await fetch(requestUrl, {
     ...options,
     headers,
     credentials: 'include',
@@ -513,7 +546,7 @@ export async function authFetch(path: string, options: RequestInit = {}): Promis
     const newToken = await refreshSession();
     if (newToken) {
       headers.set('Authorization', `Bearer ${newToken}`);
-      res = await fetch(`${API_URL}${path}`, {
+      res = await fetch(requestUrl, {
         ...options,
         headers,
         credentials: 'include',
@@ -533,7 +566,7 @@ export async function loginWithCredentials(
   rememberMe = false
 ): Promise<{ success: boolean; user?: AuthUser; error?: string; field?: string }> {
   try {
-    const res = await fetch(`${API_URL}/api/auth/login`, {
+    const res = await fetch(resolveAuthUrl('/api/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -580,7 +613,7 @@ export async function loginWithCredentials(
  */
 export async function logout(): Promise<void> {
   try {
-    await fetch(`${API_URL}/api/auth/logout`, {
+    await fetch(resolveAuthUrl('/api/auth/logout'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -674,7 +707,7 @@ export interface GoogleAuthResult {
  */
 export async function loginWithGoogle(credential: string, redirectUri?: string): Promise<GoogleAuthResult> {
   try {
-    const res = await fetch(`${API_URL}/api/auth/google`, {
+    const res = await fetch(resolveAuthUrl('/api/auth/google'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -729,7 +762,7 @@ export async function linkGoogleAccount(
   redirectUri?: string
 ): Promise<{ success: boolean; user?: AuthUser; redirectUrl?: string; error?: string }> {
   try {
-    const res = await fetch(`${API_URL}/api/auth/google/link`, {
+    const res = await fetch(resolveAuthUrl('/api/auth/google/link'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -910,8 +943,10 @@ export async function changeUserPassword(
       };
     }
     const newAccessToken: string | undefined = data?.data?.accessToken || data?.data?.token;
+    const rememberFlag =
+      typeof data?.data?.rememberMe === 'boolean' ? data.data.rememberMe : undefined;
     if (newAccessToken) {
-      setAccessToken(newAccessToken, 15 * 60, { rememberMe: true, silent: false });
+      setAccessToken(newAccessToken, 15 * 60, { rememberMe: rememberFlag, silent: false });
     }
     return {
       success: true,

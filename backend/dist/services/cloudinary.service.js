@@ -163,6 +163,27 @@ export async function uploadToCloudinary(buffer, options) {
 /**
  * Safely deletes an asset from Cloudinary or in-memory cache by its publicId.
  */
+export function resolveRealMediaUrl(url) {
+    const trimmed = typeof url === 'string' ? url.trim() : '';
+    if (!trimmed || trimmed.startsWith('/images/')) {
+        return null;
+    }
+    return trimmed;
+}
+export function extractCloudinaryPublicId(url) {
+    if (!url || typeof url !== 'string')
+        return null;
+    const trimmed = url.trim();
+    const match = trimmed.match(/^https?:\/\/res\.cloudinary\.com\/[^/]+\/(?:image|raw|video)\/upload\/(?:[^/]+\/)*?(?:v\d+\/)?(.+?)\.[a-z0-9]+(?:\?.*)?$/i);
+    if (!match || !match[1])
+        return null;
+    try {
+        return decodeURIComponent(match[1]);
+    }
+    catch {
+        return match[1];
+    }
+}
 export async function deleteFromCloudinary(publicId, resourceType = 'image') {
     if (!publicId) {
         return { success: false, result: 'empty_id' };

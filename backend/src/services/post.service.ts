@@ -62,8 +62,7 @@ function sanitizeImageUrl(raw?: string | null): string | null {
   if (
     trimmed.startsWith('https://') ||
     trimmed.startsWith('http://') ||
-    trimmed.startsWith('/api/posts/media/') ||
-    trimmed.startsWith('/images/')
+    trimmed.startsWith('/api/posts/media/')
   ) {
     return trimmed;
   }

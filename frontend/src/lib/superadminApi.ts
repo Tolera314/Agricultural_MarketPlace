@@ -444,6 +444,23 @@ export const superadminApi = {
     return fetchSuperadmin<ManagedCategoryItem[]>(`/api/superadmin/categories${qs ? `?${qs}` : ''}`);
   },
 
+  uploadCategoryImage: async (file: File): Promise<{ secureUrl: string; publicId: string }> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await authFetch('/api/superadmin/categories/upload-image', {
+      method: 'POST',
+      body: fd,
+    });
+    const parsed = await safeParseApiResponse<{ secureUrl: string; publicId: string }>(res);
+    if (!parsed.ok) {
+      throw new ApiClientError(parsed.error || {
+        message: getHumanReadableErrorMessage(res.status),
+        status: res.status,
+      });
+    }
+    return parsed.data as { secureUrl: string; publicId: string };
+  },
+
   createCategory: (payload: CategoryUpsertPayload) =>
     fetchSuperadmin<ManagedCategoryItem>('/api/superadmin/categories', {
       method: 'POST',

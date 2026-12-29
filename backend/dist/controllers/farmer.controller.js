@@ -3,7 +3,7 @@ import { CargoHandlingRequirement, QualityGrade, RatingTargetRole } from '@prism
 import prisma from '../config/prisma.js';
 import { getPlatformSettings } from '../services/governance.service.js';
 import { NotificationService } from '../services/notification.service.js';
-import { validateFileBuffer, uploadToCloudinary } from '../services/cloudinary.service.js';
+import { validateFileBuffer, uploadToCloudinary, deleteFromCloudinary, extractCloudinaryPublicId, resolveRealMediaUrl, } from '../services/cloudinary.service.js';
 import { assertValidCoordinatePair } from '../services/geospatial.service.js';
 import { locationService, ACTIVE_DELIVERY_JOB_STATUSES } from '../services/location.service.js';
 import { RatingService } from '../services/rating.service.js';
@@ -287,7 +287,7 @@ export async function getMyProducts(req, res, next) {
                 where,
                 include: {
                     category: true,
-                    images: true,
+                    images: { orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }] },
                 },
                 orderBy: { createdAt: 'desc' },
                 take: limit,
@@ -297,6 +297,7 @@ export async function getMyProducts(req, res, next) {
         ]);
         const formatted = listings.map((l) => ({
             ...l,
+            images: (l.images || []).filter((img) => Boolean(resolveRealMediaUrl(img.url))),
             availableStock: Math.max(0, Number(l.stockQuantity) - Number(l.reservedQuantity || 0)),
         }));
         return res.json({
@@ -339,6 +340,7 @@ export async function getMyProductById(req, res, next) {
             success: true,
             data: {
                 ...listing,
+                images: (listing.images || []).filter((img) => Boolean(resolveRealMediaUrl(img.url))),
                 availableStock: Math.max(0, Number(listing.stockQuantity) - Number(listing.reservedQuantity || 0)),
             },
         });
@@ -482,9 +484,12 @@ export async function createProduct(req, res, next) {
             }
             resolvedCategoryId = defaultCategory.id;
         }
-        const cleanImageUrl = typeof imageUrl === 'string' &&
-            (imageUrl.trim().startsWith('https://') || imageUrl.trim().startsWith('http://'))
-            ? imageUrl.trim()
+        const trimmedImageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+        const cleanImageUrl = trimmedImageUrl &&
+            (trimmedImageUrl.startsWith('https://') ||
+                trimmedImageUrl.startsWith('http://') ||
+                (trimmedImageUrl.startsWith('/api/onboarding/documents/') && !trimmedImageUrl.includes('..')))
+            ? trimmedImageUrl
             : null;
         const hasExplicitPickup = pickupLatitude !== undefined || pickupLongitude !== undefined;
         const validatedPickup = hasExplicitPickup
@@ -583,7 +588,7 @@ export async function updateProduct(req, res, next) {
                 },
             });
         }
-        const { name, description, categoryId, pricePerUnit, stockQuantity, unit, status, qualityGrade, intercityEligible, minBulkOrderQty, handlingRequirement, cargoVolumePerUnitM3, pickupLatitude, pickupLongitude, imageUrl, imagePublicId, } = req.body;
+        const { name, description, categoryId, pricePerUnit, stockQuantity, unit, status, qualityGrade, intercityEligible, minBulkOrderQty, handlingRequirement, cargoVolumePerUnitM3, pickupLatitude, pickupLongitude, imageUrl, imagePublicId, removeImage, } = req.body;
         const validatedFields = validateListingTextAndEnums({
             ...(name !== undefined ? { name } : {}),
             ...(description !== undefined ? { description } : {}),
@@ -620,10 +625,18 @@ export async function updateProduct(req, res, next) {
             }
             nextCategoryId = matchedCat.id;
         }
-        const cleanImageUrl = typeof imageUrl === 'string' &&
-            (imageUrl.trim().startsWith('https://') || imageUrl.trim().startsWith('http://'))
-            ? imageUrl.trim()
+        const trimmedImageUrl = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+        const cleanImageUrl = trimmedImageUrl &&
+            (trimmedImageUrl.startsWith('https://') ||
+                trimmedImageUrl.startsWith('http://') ||
+                (trimmedImageUrl.startsWith('/api/onboarding/documents/') && !trimmedImageUrl.includes('..')))
+            ? trimmedImageUrl
             : null;
+        const shouldRemoveImage = !cleanImageUrl &&
+            (removeImage === true ||
+                removeImage === 'true' ||
+                imageUrl === null ||
+                (typeof imageUrl === 'string' && trimmedImageUrl === ''));
         if (pricePerUnit !== undefined) {
             const p = Number(pricePerUnit);
             if (!Number.isFinite(p) || p <= 0) {
@@ -650,6 +663,12 @@ export async function updateProduct(req, res, next) {
         if (status !== undefined && !['ACTIVE', 'PAUSED', 'OUT_OF_STOCK', 'REMOVED'].includes(String(status))) {
             return res.status(400).json({ success: false, error: { field: 'status', message: 'Invalid listing status.' } });
         }
+        const existingImages = cleanImageUrl || shouldRemoveImage
+            ? await prisma.listingImage.findMany({
+                where: { listingId },
+                select: { id: true, url: true, publicId: true },
+            })
+            : [];
         const finalListing = await prisma.$transaction(async (tx) => {
             const updated = await tx.productListing.update({
                 where: { id: listingId },
@@ -686,8 +705,21 @@ export async function updateProduct(req, res, next) {
                 });
                 return tx.productListing.findUnique({ where: { id: listingId }, include: { category: true, images: true } });
             }
+            if (shouldRemoveImage) {
+                await tx.listingImage.deleteMany({ where: { listingId } });
+                return tx.productListing.findUnique({ where: { id: listingId }, include: { category: true, images: true } });
+            }
             return updated;
         });
+        if (cleanImageUrl || shouldRemoveImage) {
+            const nextPublicId = typeof imagePublicId === 'string' ? imagePublicId : null;
+            for (const oldImg of existingImages) {
+                const oldPubId = oldImg.publicId || extractCloudinaryPublicId(oldImg.url);
+                if (oldPubId && oldPubId !== nextPublicId && oldImg.url !== cleanImageUrl) {
+                    deleteFromCloudinary(oldPubId, 'image').catch(() => { });
+                }
+            }
+        }
         return res.json({
             success: true,
             message: 'Product updated successfully.',
@@ -711,6 +743,7 @@ export async function deleteProduct(req, res, next) {
         }
         const existing = await prisma.productListing.findUnique({
             where: { id: listingId },
+            include: { images: { select: { url: true, publicId: true } } },
         });
         if (!existing || existing.farmerId !== farmerId) {
             return res.status(404).json({
@@ -746,6 +779,12 @@ export async function deleteProduct(req, res, next) {
                     where: { id: listingId },
                 }),
             ]);
+            for (const img of existing.images || []) {
+                const pubId = img.publicId || extractCloudinaryPublicId(img.url);
+                if (pubId) {
+                    deleteFromCloudinary(pubId, 'image').catch(() => { });
+                }
+            }
         }
         catch (delErr) {
             if (delErr?.code === 'P2003') {
@@ -845,7 +884,7 @@ export async function getFarmerOrders(req, res, next) {
                 orderItemId: item.id,
                 orderNumber: `#AGRI-${item.order.id.slice(-6).toUpperCase()}`,
                 productName: item.listing.name,
-                productImage: item.listing.images?.[0]?.url || null,
+                productImage: resolveRealMediaUrl(item.listing.images?.[0]?.url),
                 quantity: Number(item.quantity),
                 unit: item.listing.unit,
                 pricePerUnit: Number(item.agreedUnitPrice),
@@ -963,7 +1002,7 @@ export async function getFarmerOrderById(req, res, next) {
                     unit: it.listing.unit,
                     pricePerUnit: Number(it.agreedUnitPrice),
                     subtotal: Number(it.subtotal),
-                    imageUrl: it.listing.images[0]?.url || null,
+                    imageUrl: resolveRealMediaUrl(it.listing.images[0]?.url),
                 })),
             },
         });

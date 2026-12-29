@@ -1,5 +1,43 @@
 import type { Request, Response, NextFunction } from 'express';
 import { CategoryService } from '../services/category.service.js';
+import { uploadToCloudinary, validateFileBuffer } from '../services/cloudinary.service.js';
+
+export async function handleUploadCategoryImage(req: Request, res: Response, next: NextFunction) {
+  try {
+    const actorId = req.auth?.sub || 'admin';
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'file', message: 'Please select an image file to upload.' },
+      });
+    }
+
+    validateFileBuffer(req.file.buffer, req.file.originalname, req.file.mimetype, {
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp'],
+      maxSizeBytes: 5 * 1024 * 1024,
+      fieldName: 'file',
+    });
+
+    const uploaded = await uploadToCloudinary(req.file.buffer, {
+      folder: 'agrimarket/categories',
+      resourceType: 'image',
+      tags: ['category_image', `admin_${actorId}`],
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Category image uploaded successfully.',
+      data: {
+        secureUrl: uploaded.secureUrl,
+        publicId: uploaded.publicId,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
 
 function paramId(req: Request): string {
   const raw = req.params.id;

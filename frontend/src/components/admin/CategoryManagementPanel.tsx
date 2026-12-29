@@ -12,20 +12,12 @@ import {
   Search,
   Tags,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { adminApi, type CategoryUpsertPayload, type ManagedCategoryItem } from '@/lib/adminApi';
 import { superadminApi } from '@/lib/superadminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
-
-const PRESET_CATEGORY_IMAGES: Array<{ label: string; url: string }> = [
-  { label: 'Vegetables', url: '/images/cat_vegetables.jpg' },
-  { label: 'Fruits', url: '/images/cat_fruits.jpg' },
-  { label: 'Grains & Cereals', url: '/images/cat_grains.jpg' },
-  { label: 'Coffee & Spices', url: '/images/cat_coffee_spices.jpg' },
-  { label: 'Livestock & Dairy', url: '/images/cat_livestock.jpg' },
-  { label: 'Seeds & Inputs', url: '/images/cat_seeds.jpg' },
-];
 
 function slugifyName(name: string): string {
   return name
@@ -60,7 +52,10 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
   const [formSlug, setFormSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   const [formDescription, setFormDescription] = useState('');
-  const [formIconUrl, setFormIconUrl] = useState('/images/cat_vegetables.jpg');
+  const [formIconUrl, setFormIconUrl] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const categoryFileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [formActive, setFormActive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -117,7 +112,7 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
     setFormSlug('');
     setSlugTouched(false);
     setFormDescription('');
-    setFormIconUrl('/images/cat_vegetables.jpg');
+    setFormIconUrl('');
     setFormActive(true);
     setFormError(null);
     setModalOpen(true);
@@ -129,10 +124,29 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
     setFormSlug(item.slug);
     setSlugTouched(true);
     setFormDescription(item.description || '');
-    setFormIconUrl(item.iconUrl || item.image || '/images/cat_vegetables.jpg');
+    const resolvedIcon =
+      item.iconUrl && !item.iconUrl.startsWith('/images/')
+        ? item.iconUrl
+        : item.image && !item.image.startsWith('/images/')
+          ? item.image
+          : '';
+    setFormIconUrl(resolvedIcon);
     setFormActive(item.isActive);
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const handleUploadCategoryFile = async (file: File) => {
+    setUploadingImage(true);
+    setFormError(null);
+    try {
+      const uploaded = await api.uploadCategoryImage(file);
+      setFormIconUrl(uploaded.secureUrl);
+    } catch (err: any) {
+      setFormError(err?.message || 'Failed to upload category image (JPEG, PNG, WebP under 5MB).');
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -381,15 +395,19 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
                 }`}
               >
                 <div className="flex items-start gap-3.5">
-                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#EEF4F0] dark:bg-[#071912] border border-[#DDE7E0] dark:border-emerald-900/50 shrink-0">
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        e.currentTarget.src = '/images/cat_vegetables.jpg';
-                      }}
-                    />
+                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#EEF4F0] dark:bg-[#071912] border border-[#DDE7E0] dark:border-emerald-900/50 shrink-0 flex items-center justify-center">
+                    {item.image && !failedImages[item.id] ? (
+                      <img
+                        src={item.image}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                        onError={() =>
+                          setFailedImages((prev) => ({ ...prev, [item.id]: true }))
+                        }
+                      />
+                    ) : (
+                      <Tags className="w-6 h-6 text-[#075C3B]/60 dark:text-[#10B981]/60" />
+                    )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
@@ -549,33 +567,67 @@ export function CategoryManagementPanel({ mode, headerLeftSlot }: CategoryManage
 
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-[#142E24] dark:text-emerald-100">
-                  Category Image Preset or Custom URL
+                  Category Image (Cloudinary Upload)
                 </label>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  {PRESET_CATEGORY_IMAGES.map((preset) => {
-                    const selected = formIconUrl === preset.url;
-                    return (
+                <div className="flex items-center gap-3 p-3 rounded-xl border border-[#DDE7E0] dark:border-[#163D2F] bg-[#F7FAF8] dark:bg-[#071912]">
+                  <div className="w-16 h-16 rounded-xl overflow-hidden bg-white dark:bg-[#0D2118] border border-[#DDE7E0] dark:border-[#163D2F] shrink-0 flex items-center justify-center">
+                    {formIconUrl ? (
+                      <img
+                        src={formIconUrl}
+                        alt={formName || 'Category preview'}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Tags className="w-6 h-6 text-[#6B877B] dark:text-[#8EAB9E]" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={categoryFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file) void handleUploadCategoryFile(file);
+                        }}
+                      />
                       <button
-                        key={preset.url}
                         type="button"
-                        onClick={() => setFormIconUrl(preset.url)}
-                        title={preset.label}
-                        className={`relative rounded-xl overflow-hidden aspect-square border-2 transition-all cursor-pointer ${
-                          selected
-                            ? 'border-[#075C3B] dark:border-[#10B981] ring-2 ring-[#075C3B]/25 dark:ring-[#10B981]/25'
-                            : 'border-[#DDE7E0] dark:border-[#163D2F] opacity-80 hover:opacity-100'
-                        }`}
+                        disabled={uploadingImage}
+                        onClick={() => categoryFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
                       >
-                        <img src={preset.url} alt={preset.label} className="w-full h-full object-cover" />
+                        {uploadingImage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{formIconUrl ? 'Replace Image' : 'Upload Image'}</span>
                       </button>
-                    );
-                  })}
+                      {formIconUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setFormIconUrl('')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#6B877B] dark:text-[#8EAB9E]">
+                      Upload a real JPEG, PNG, or WebP photo to Cloudinary (max 5 MB).
+                    </p>
+                  </div>
                 </div>
                 <input
-                  type="text"
+                  type="url"
                   value={formIconUrl}
                   onChange={(e) => setFormIconUrl(e.target.value)}
-                  placeholder="/images/cat_vegetables.jpg or https://..."
+                  placeholder="https://res.cloudinary.com/..."
                   className="w-full px-3.5 py-2 text-xs rounded-xl border border-[#D4E2DA] dark:border-[#163D2F] bg-[#F7FAF8] dark:bg-[#071912] text-[#142E24] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#075C3B]/25 dark:focus:ring-[#10B981]/30"
                 />
               </div>

@@ -17,7 +17,8 @@ import {
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { onboardingApi } from '@/lib/onboardingApi';
 import { AuthRedirectSkeleton, RoleSelectionSkeleton } from '@/components/ui/Skeleton';
-import { getDashboardRouteForUser } from '@/lib/auth';
+import { clearClientSessionState, getDashboardRouteForUser } from '@/lib/auth';
+import { useAuth } from '@/context/AuthContext';
 
 function SelectRoleContent() {
   const router = useRouter();
@@ -29,15 +30,34 @@ function SelectRoleContent() {
     ? rawRedirect
     : null;
 
+  const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [loading, setLoading] = useState(true);
   const [submittingRole, setSubmittingRole] = useState<'FARMER' | 'DELIVERY_WORKER' | 'BUYER' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [redirectTarget, setRedirectTarget] = useState<string | null>(null);
 
+  const loginRedirectUrl = React.useMemo(() => {
+    const returnTarget = safeRedirect
+      ? `/onboarding/select-role?redirect=${encodeURIComponent(safeRedirect)}`
+      : '/onboarding/select-role';
+    return `/login?redirect=${encodeURIComponent(returnTarget)}&session=expired`;
+  }, [safeRedirect]);
+
   useEffect(() => {
+    if (authLoading) return;
+
+    if (!isAuthenticated || !user) {
+      clearClientSessionState();
+      router.replace(loginRedirectUrl);
+      return;
+    }
+
+    let cancelled = false;
+
     async function checkStatus() {
       try {
         const status = await onboardingApi.getStatus();
+        if (cancelled) return;
 
         // If user already finished onboarding
         if (status.onboardingStatus === 'COMPLETED') {
@@ -65,14 +85,22 @@ function SelectRoleContent() {
         }
 
         setLoading(false);
-      } catch (err) {
-        // Allow unauthenticated preview / graceful degradation
+      } catch (err: any) {
+        if (cancelled) return;
+        if (err?.status === 401 || err?.status === 403) {
+          clearClientSessionState();
+          router.replace(loginRedirectUrl);
+          return;
+        }
         setLoading(false);
       }
     }
 
     checkStatus();
-  }, [router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, isAuthenticated, user, router, safeRedirect, loginRedirectUrl]);
 
   const handleSelectRole = async (role: 'FARMER' | 'DELIVERY_WORKER' | 'BUYER') => {
     setSubmittingRole(role);
@@ -82,6 +110,11 @@ function SelectRoleContent() {
     try {
       resData = await onboardingApi.selectRole(role);
     } catch (err: any) {
+      if (err?.status === 401) {
+        clearClientSessionState();
+        router.replace(loginRedirectUrl);
+        return;
+      }
       setErrorMessage(err?.message || 'Unable to assign your selected role. Please sign in again and retry.');
       setSubmittingRole(null);
       return;

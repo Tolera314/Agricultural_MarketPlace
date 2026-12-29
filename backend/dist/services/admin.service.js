@@ -8,6 +8,7 @@ import { sanitizeActorId } from '../middleware/requireAuth.js';
 import { getPlatformSettings } from './governance.service.js';
 import { FinancialLedgerService } from './financial-ledger.service.js';
 import { syncParentOrderStatus } from './order-hierarchy.service.js';
+import { resolveRealMediaUrl } from './cloudinary.service.js';
 function calculateDateRange(options) {
     const now = new Date();
     const period = options?.period || '7d';
@@ -234,7 +235,7 @@ export class AdminService {
                     id: prod.id,
                     name: prod.name,
                     soldCount: Number(g._sum.quantity || 0),
-                    image: prod.images[0]?.url || null,
+                    image: resolveRealMediaUrl(prod.images[0]?.url),
                 };
             })
                 .filter(Boolean);
@@ -275,7 +276,7 @@ export class AdminService {
                     rawStatus: o.status,
                     date: dateFormatted,
                     tradeType: o.tradeType,
-                    image: snapshot.image || null,
+                    image: resolveRealMediaUrl(snapshot.image || snapshot.imageUrl),
                 };
             });
             // 5. System Alerts (real pending operational alerts only)
@@ -377,7 +378,7 @@ export class AdminService {
                 status: p.status,
                 qualityGrade: p.qualityGrade,
                 intercityEligible: p.intercityEligible,
-                images: p.images.map((i) => i.url),
+                images: p.images.map((i) => resolveRealMediaUrl(i.url)).filter((u) => Boolean(u)),
                 createdAt: p.createdAt,
             })),
             meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },

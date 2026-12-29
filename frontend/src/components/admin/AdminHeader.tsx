@@ -27,7 +27,6 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
     const r = user?.role || cached?.role;
     return r === 'SUPERADMIN' ? 'admin.roleSuperAdministrator' : 'admin.roleAdministrator';
   });
-  const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');
   const [searchVal, setSearchVal] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);

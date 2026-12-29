@@ -27,6 +27,7 @@ export function middleware(request: NextRequest) {
     pathname.startsWith('/icons') ||
     pathname.startsWith('/images') ||
     pathname.startsWith('/fonts') ||
+    pathname.startsWith('/workers') ||
     pathname === '/favicon.ico' ||
     pathname === '/icon.svg' ||
     pathname === '/manifest.webmanifest' ||
@@ -93,7 +94,7 @@ export const config = {
      * - api/ (rewritten API proxy)
      * - icons/, images/, fonts/, favicon.ico, icon.svg, manifest.webmanifest, sw.js
      */
-    '/((?!_next/|api/|icons/|images/|fonts/|favicon\\.ico|icon\\.svg|manifest\\.webmanifest|sw\\.js).*)',
+    '/((?!_next/|api/|icons/|images/|fonts/|workers/|favicon\\.ico|icon\\.svg|manifest\\.webmanifest|sw\\.js).*)',
   ],
 };
 

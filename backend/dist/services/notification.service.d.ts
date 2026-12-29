@@ -62,19 +62,24 @@ export declare class NotificationService {
     }>;
     /**
      * Send OTP Verification Code.
-     * Rule: Send via email if user provided an email (falling back to SMS if email fails);
-     * otherwise send directly via SMS.
+     * Always sends SMS to the user's phone number when present, and also sends Email when a valid email is provided.
+     */
+    private static dispatchOtpChannels;
+    /**
+     * Send OTP Verification Code.
+     * Always sends SMS to the user's phone number when present, and also sends Email when a valid email is provided.
      */
     static sendOTPVerification(user: {
         phone: string;
-        email?: string | null;
+        email?: string | null | undefined;
         fullName: string;
         otpCode: string;
     }): Promise<{
         channel: 'EMAIL' | 'SMS';
+        channels?: ('SMS' | 'EMAIL')[] | undefined;
         recipient: string;
-        delivered?: boolean;
-        error?: string;
+        delivered?: boolean | undefined;
+        error?: string | undefined;
     }>;
     /**
      * Send Welcome Notification upon successful account verification
@@ -109,14 +114,15 @@ export declare class NotificationService {
      */
     static sendPasswordResetOTP(params: {
         phone: string;
-        email?: string | null;
+        email?: string | null | undefined;
         fullName: string;
         otpCode: string;
     }): Promise<{
         channel: 'EMAIL' | 'SMS';
+        channels?: ('SMS' | 'EMAIL')[] | undefined;
         recipient: string;
-        delivered?: boolean;
-        error?: string;
+        delivered?: boolean | undefined;
+        error?: string | undefined;
     }>;
     /**
      * Send Password Reset Success Confirmation Alert

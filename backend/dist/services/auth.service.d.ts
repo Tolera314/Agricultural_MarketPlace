@@ -139,6 +139,7 @@ export declare function revokeAllUserSessions(userId: string): Promise<void>;
 export declare function registerUser(input: RegisterInput, meta?: RequestMetadata): Promise<{
     requiresVerification: boolean;
     verificationChannel: "SMS" | "EMAIL";
+    verificationChannels: ("SMS" | "EMAIL")[];
     recipient: string;
     otpDelivered: boolean;
     accessToken: string;

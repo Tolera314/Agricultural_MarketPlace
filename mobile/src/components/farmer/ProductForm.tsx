@@ -108,10 +108,9 @@ export function ProductForm({
     initialProduct?.handlingRequirement || 'VENTILATED_CRATE'
   );
 
+  const initialImageUri = getInitialImageUri(initialProduct);
   const [pickedAsset, setPickedAsset] = useState<SelectedMediaAsset | null>(null);
-  const [existingImageUri, setExistingImageUri] = useState<string | null>(
-    getInitialImageUri(initialProduct)
-  );
+  const [existingImageUri, setExistingImageUri] = useState<string | null>(initialImageUri);
   const [categories, setCategories] = useState<CategoryItem[]>(FALLBACK_CATEGORIES);
   const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [catSearch, setCatSearch] = useState('');
@@ -201,7 +200,11 @@ export function ProductForm({
             }
           : {}),
         status,
-        ...(imageUrl ? { imageUrl, imagePublicId } : {}),
+        ...(imageUrl
+          ? { imageUrl, imagePublicId }
+          : mode === 'edit' && Boolean(initialImageUri) && !existingImageUri && !pickedAsset
+            ? { removeImage: true }
+            : {}),
       };
 
       if (mode === 'create') {

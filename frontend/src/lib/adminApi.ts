@@ -52,7 +52,7 @@ export interface DashboardData {
     id: string;
     name: string;
     soldCount: number;
-    image: string;
+    image: string | null;
   }>;
   recentOrders: Array<{
     id: string;
@@ -63,7 +63,7 @@ export interface DashboardData {
     rawStatus: string;
     date: string;
     tradeType: string;
-    image: string;
+    image: string | null;
   }>;
   systemAlerts: Array<{
     id: string;
@@ -270,6 +270,23 @@ export const adminApi = {
     return fetchAdmin<ManagedCategoryItem[]>(`/api/admin/categories${q ? `?${q}` : ''}`);
   },
 
+  uploadCategoryImage: async (file: File): Promise<{ secureUrl: string; publicId: string }> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await authFetch('/api/admin/categories/upload-image', {
+      method: 'POST',
+      body: fd,
+    });
+    const parsed = await safeParseApiResponse<{ secureUrl: string; publicId: string }>(res);
+    if (!parsed.ok) {
+      throw new ApiClientError(parsed.error || {
+        message: getHumanReadableErrorMessage(res.status),
+        status: res.status,
+      });
+    }
+    return parsed.data as { secureUrl: string; publicId: string };
+  },
+
   createCategory: (payload: CategoryUpsertPayload) =>
     fetchAdmin<ManagedCategoryItem>('/api/admin/categories', {
       method: 'POST',
@@ -311,7 +328,7 @@ export interface ManagedCategoryItem {
   slug: string;
   description: string | null;
   iconUrl: string | null;
-  image: string;
+  image: string | null;
   isActive: boolean;
   totalListingsCount: number;
   activeListingsCount: number;

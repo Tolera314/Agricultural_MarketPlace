@@ -20,7 +20,7 @@ import { syncParentOrderStatus } from './order-hierarchy.service.js';
 import { NotificationService } from './notification.service.js';
 import { geospatialService } from './geospatial.service.js';
 import { haversineMeters, locationService } from './location.service.js';
-import { resolveCategoryImage } from './category.service.js';
+import { resolveCategoryImage, resolveRealMediaUrl } from './category.service.js';
 import { estimateItemWeightKg } from '../utils/cargoWeight.js';
 import crypto from 'crypto';
 
@@ -256,7 +256,7 @@ export async function getNearbyFarmers(
       const productThumbnails = f.productListings.slice(0, 6).map((p) => ({
         id: p.id,
         name: p.name,
-        imageUrl: p.images[0]?.url || resolveCategoryImage(p.category?.slug || '', p.category?.iconUrl),
+        imageUrl: resolveRealMediaUrl(p.images[0]?.url),
       }));
       const cityLabel = f.market?.city?.name || f.region || 'Ethiopia';
       const ratingStats = ratingMap.get(f.userId);
@@ -290,7 +290,7 @@ export async function getNearbyFarmers(
             ? `ETB ${minPrice}${unitSuffix}`
             : `ETB ${minPrice} - ${maxPrice}${unitSuffix}`,
         isSaved: savedSet.has(f.userId),
-        avatarUrl: f.user.userProfile?.avatarUrl ?? null,
+        avatarUrl: resolveRealMediaUrl(f.user.userProfile?.avatarUrl),
       };
     })
     .filter((f): f is NonNullable<typeof f> => f !== null);
@@ -441,11 +441,13 @@ export async function searchProducts(options: {
         rating: ratingStats.rating,
         averageRating: rSummary?.averageRating ?? null,
         reviewsCount: ratingStats.reviewsCount,
-        imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
-        images: (l.images as Array<{ url: string; isPrimary: boolean }>).map((img) => ({
-          url: img.url,
-          isPrimary: img.isPrimary,
-        })),
+        imageUrl: resolveRealMediaUrl(l.images[0]?.url),
+        images: (l.images as Array<{ url: string; isPrimary: boolean }>)
+          .map((img) => ({
+            url: resolveRealMediaUrl(img.url),
+            isPrimary: img.isPrimary,
+          }))
+          .filter((img): img is { url: string; isPrimary: boolean } => Boolean(img.url)),
         intercityEligible: l.intercityEligible,
         status: l.status,
       };
@@ -552,8 +554,10 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
     rating: ratingSummary.averageRating ?? 0,
     averageRating: ratingSummary.averageRating,
     reviewsCount: ratingSummary.totalReviews,
-    imageUrl: listing.images[0]?.url || resolveCategoryImage(listing.category?.slug || '', listing.category?.iconUrl),
-    images: listing.images.map((img) => ({ url: img.url, isPrimary: img.isPrimary })),
+    imageUrl: resolveRealMediaUrl(listing.images[0]?.url),
+    images: listing.images
+      .map((img) => ({ url: resolveRealMediaUrl(img.url), isPrimary: img.isPrimary }))
+      .filter((img): img is { url: string; isPrimary: boolean } => Boolean(img.url)),
     intercityEligible: listing.intercityEligible,
     status: listing.status,
     otherProductsFromFarmer: otherListings.map((ol) => ({
@@ -561,7 +565,7 @@ export async function getProductDetails(productId: string, userLat = 9.0125, use
       name: ol.name,
       pricePerUnit: Number(ol.pricePerUnit),
       unit: ol.unit,
-      imageUrl: ol.images[0]?.url || resolveCategoryImage(ol.category?.slug || '', ol.category?.iconUrl),
+      imageUrl: resolveRealMediaUrl(ol.images[0]?.url),
       categoryName: ol.category?.name || 'Produce',
     })),
   };
@@ -624,7 +628,7 @@ export async function getFarmerProfile(
       intercityEligible: l.intercityEligible,
       originCity: originCityName,
       farmerVerified: profile.verificationStatus === 'VERIFIED',
-      imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl),
+      imageUrl: resolveRealMediaUrl(l.images[0]?.url),
       categoryName: l.category?.name || 'Produce',
       distanceKm: dist,
       distanceDisplay: distRange,
@@ -651,7 +655,7 @@ export async function getFarmerProfile(
     reviewsCount: ratingSummary.totalReviews,
     ratingDistribution: ratingSummary.distribution,
     isSaved: Boolean(savedRecord),
-    avatarUrl: profile.user.userProfile?.avatarUrl ?? null,
+    avatarUrl: resolveRealMediaUrl(profile.user.userProfile?.avatarUrl),
     activeProductsCount: products.length,
     products,
   };
@@ -687,7 +691,7 @@ export async function getCategories() {
       description: 'Browse every verified farm harvest across Ethiopia.',
       count: `${totalCount} Items`,
       itemCount: totalCount,
-      image: '/images/cat_vegetables.jpg',
+      image: null,
     },
     ...categories.map((c) => ({
       id: c.id,
@@ -832,7 +836,7 @@ export async function calculateCheckout(
       pricePerUnit: price,
       quantity: item.quantity,
       subtotal: itemSubtotal,
-      imageUrl: listing.images?.[0]?.url || null,
+      imageUrl: resolveRealMediaUrl(listing.images?.[0]?.url),
       intercityEligible: Boolean(listing.intercityEligible),
       minBulkOrderQty: listing.minBulkOrderQty ? Number(listing.minBulkOrderQty) : undefined,
       handlingRequirement: listing.handlingRequirement || 'STANDARD_DRY',
@@ -1480,7 +1484,7 @@ function formatBuyerOrderItem(it: any, extras?: { childOrderId?: string; childOr
     agreedUnitPrice: Number(it.agreedUnitPrice),
     quantity: it.quantity,
     subtotal: Number(it.subtotal),
-    imageUrl: (it.listingSnapshot as any)?.imageUrl || null,
+    imageUrl: resolveRealMediaUrl((it.listingSnapshot as any)?.imageUrl),
     farmerName: (it.listingSnapshot as any)?.farmerName || 'Local Farmer',
     ...(extras?.childOrderId ? { childOrderId: extras.childOrderId } : {}),
     ...(extras?.childOrderStatus ? { childOrderStatus: extras.childOrderStatus } : {}),
@@ -2081,7 +2085,7 @@ export async function getProductFavorites(ctx: BuyerContext, userLat = 9.0125, u
       pricePerUnit: Number(l.pricePerUnit),
       unit: l.unit,
       stockQuantity: Number(l.stockQuantity),
-      imageUrl: l.images[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl) || null,
+      imageUrl: resolveRealMediaUrl(l.images[0]?.url),
       categoryName: l.category?.name || 'Produce',
       farmerName: l.farmer.fullName,
       farmName: l.farmerProfile?.farmName || l.farmer.fullName,
@@ -2189,8 +2193,10 @@ function mapCartRows(
       farmerId: l.farmerId,
       farmerName: l.farmer?.fullName || 'Local Farmer',
       farmName: l.farmerProfile?.farmName || l.farmer?.fullName || 'Family Farm',
-      imageUrl: l.images?.[0]?.url || resolveCategoryImage(l.category?.slug || '', l.category?.iconUrl) || null,
-      images: (l.images || []).map((img: any) => ({ url: img.url, isPrimary: img.isPrimary })),
+      imageUrl: resolveRealMediaUrl(l.images?.[0]?.url),
+      images: (l.images || [])
+        .map((img: any) => ({ url: resolveRealMediaUrl(img.url), isPrimary: img.isPrimary }))
+        .filter((img: any) => Boolean(img.url)),
       quantity: Number(row.quantity),
     };
   });

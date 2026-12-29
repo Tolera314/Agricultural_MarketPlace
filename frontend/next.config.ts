@@ -22,6 +22,9 @@ const resolvedApiUrl = rawApiUrl
 const rawMapStyleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL;
 const resolvedMapStyleUrl = rawMapStyleUrl ? rawMapStyleUrl.split('#')[0].trim() : '';
 
+const rawSatelliteStyleUrl = process.env.NEXT_PUBLIC_MAP_SATELLITE_STYLE_URL;
+const resolvedSatelliteStyleUrl = rawSatelliteStyleUrl ? rawSatelliteStyleUrl.split('#')[0].trim() : '';
+
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
@@ -43,9 +46,23 @@ const nextConfig: NextConfig = {
       ? { NEXT_PUBLIC_GOOGLE_CLIENT_ID: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID.split('#')[0].trim() }
       : {}),
     ...(resolvedMapStyleUrl ? { NEXT_PUBLIC_MAP_STYLE_URL: resolvedMapStyleUrl } : {}),
+    ...(resolvedSatelliteStyleUrl ? { NEXT_PUBLIC_MAP_SATELLITE_STYLE_URL: resolvedSatelliteStyleUrl } : {}),
   },
   async headers() {
     return [
+      {
+        source: "/workers/:path*",
+        headers: [
+          {
+            key: "Content-Type",
+            value: "application/javascript; charset=utf-8",
+          },
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=604800",
+          },
+        ],
+      },
       {
         source: "/:path*",
         headers: [

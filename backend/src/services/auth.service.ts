@@ -450,7 +450,7 @@ export async function registerUser(input: RegisterInput, meta: RequestMetadata =
     },
   });
 
-  // Verification delivery (Email if filled with SMS fallback, otherwise SMS)
+  // Verification delivery: always dispatch SMS to phone and Email when provided
   const delivery = await NotificationService.sendOTPVerification({
     phone: user.phone || "",
     email: user.email,
@@ -466,6 +466,7 @@ export async function registerUser(input: RegisterInput, meta: RequestMetadata =
   return {
     requiresVerification: true,
     verificationChannel: delivery.channel,
+    verificationChannels: delivery.channels || [delivery.channel],
     recipient: delivery.recipient,
     otpDelivered: delivery.delivered ?? true,
     accessToken: session.accessToken,

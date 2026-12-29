@@ -83,14 +83,14 @@ function GlobalSearch({
       targetPage: 'products',
       label: p.name,
       sub: `${p.category?.name || 'Produce'} · ETB ${p.pricePerUnit}/${p.unit || 'kg'} · ${p.stockQuantity} ${p.unit || 'kg'} available`,
-      image: p.images?.[0]?.url || p.images?.[0]?.imageUrl || '/images/prod_tomatoes.jpg',
+      image: p.images?.[0]?.url || p.images?.[0]?.imageUrl || '',
     })),
     ...orders.map((o) => ({
       type: 'order',
       targetPage: 'orders',
       label: `${o.orderNumber} — ${o.productName}`,
       sub: `Buyer: ${o.buyerName} · ETB ${o.totalPrice?.toLocaleString()} · ${o.status}`,
-      image: o.productImage || '/images/prod_tomatoes.jpg',
+      image: o.productImage || '',
     })),
     ...uniqueCategories.map((catName) => ({
       type: 'category',
@@ -185,8 +185,10 @@ function GlobalSearch({
                       <div className="w-8 h-8 rounded-lg overflow-hidden bg-gray-100 dark:bg-white/5 shrink-0 border border-gray-100 dark:border-white/5 flex items-center justify-center">
                         {item.image ? (
                           <Image src={item.image} alt={item.label} width={32} height={32} className="w-full h-full object-cover" />
+                        ) : item.type === 'category' ? (
+                          <Tag className="w-4 h-4 text-gray-400" />
                         ) : (
-                          <User2 className="w-4 h-4 text-gray-400" />
+                          <Package className="w-4 h-4 text-gray-400" />
                         )}
                       </div>
 

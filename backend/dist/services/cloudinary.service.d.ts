@@ -45,6 +45,8 @@ export declare function uploadToCloudinary(buffer: Buffer, options: {
 /**
  * Safely deletes an asset from Cloudinary or in-memory cache by its publicId.
  */
+export declare function resolveRealMediaUrl(url?: string | null): string | null;
+export declare function extractCloudinaryPublicId(url: string | null | undefined): string | null;
 export declare function deleteFromCloudinary(publicId: string, resourceType?: 'image' | 'raw' | 'video'): Promise<{
     success: boolean;
     result: string;

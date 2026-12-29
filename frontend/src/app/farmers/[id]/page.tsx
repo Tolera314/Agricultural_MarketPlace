@@ -147,7 +147,7 @@ export default function FarmerProfilePage() {
     cultivationMethod: item.qualityGrade === 'A' ? 'Certified Organic' : 'Heirloom / Natural',
     originCity: item.originCity || farmerData?.locationName || 'Ethiopia',
     isIntercityEligible: Boolean(item.intercityEligible),
-    image: item.imageUrl || (item.images && item.images[0]?.url) || '/images/cat_vegetables.jpg',
+    image: item.imageUrl || (item.images && item.images[0]?.url) || '',
     description: item.description || '',
     storageNotes: 'Keep in ventilated produce crate.',
   });
@@ -539,7 +539,7 @@ export default function FarmerProfilePage() {
                   distanceRangeDisplay: item.distanceRangeDisplay ?? farmerData.distanceRangeDisplay,
                   rating: typeof farmerData.averageRating === 'number' ? farmerData.averageRating : Number(farmerData.rating || 0),
                   reviewsCount: Number(farmerData.reviewsCount ?? 0),
-                  imageUrl: item.imageUrl || (item.images && item.images[0]?.url) || '/images/cat_vegetables.jpg',
+                  imageUrl: item.imageUrl || (item.images && item.images[0]?.url) || null,
                   intercityEligible: Boolean(item.intercityEligible),
                   originCity: item.originCity || farmerData.locationName,
                 }}

@@ -9,6 +9,24 @@ import {
 
 const USER_KEY = 'agrimarket_user';
 
+let persistSessionEnabled = true;
+
+export function setSessionPersistence(persist: boolean): void {
+  persistSessionEnabled = Boolean(persist);
+}
+
+export function isSessionPersistenceEnabled(): boolean {
+  return persistSessionEnabled;
+}
+
+async function clearPersistedStorage(): Promise<void> {
+  await Promise.all([
+    SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
+    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    SecureStore.deleteItemAsync(USER_KEY),
+  ]).catch(() => {});
+}
+
 const VALID_ROLES: ReadonlySet<Role> = new Set([
   'FARMER',
   'BUYER',
@@ -35,16 +53,30 @@ export async function saveSession(
     token?: string | null;
     refreshToken?: string | null;
   },
-  user: AuthUser | null
+  user: AuthUser | null,
+  options?: { persist?: boolean }
 ): Promise<void> {
   const access = tokens.accessToken || tokens.token || null;
   const refresh = tokens.refreshToken || null;
   if (access) {
     setAccessToken(access);
-    await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, access);
   }
   if (refresh) {
     setRefreshToken(refresh);
+  }
+
+  if (options?.persist !== undefined) {
+    persistSessionEnabled = Boolean(options.persist);
+  }
+  if (!persistSessionEnabled) {
+    await clearPersistedStorage();
+    return;
+  }
+
+  if (access) {
+    await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, access);
+  }
+  if (refresh) {
     await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refresh);
   }
   if (user) {
@@ -80,11 +112,8 @@ export async function loadSession(): Promise<{ user: AuthUser | null; hasTokens:
 }
 
 export async function clearSession(): Promise<void> {
+  persistSessionEnabled = true;
   setAccessToken(null);
   setRefreshToken(null);
-  await Promise.all([
-    SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
-    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
-    SecureStore.deleteItemAsync(USER_KEY),
-  ]).catch(() => {});
+  await clearPersistedStorage();
 }

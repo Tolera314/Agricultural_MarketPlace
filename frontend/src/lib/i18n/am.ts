@@ -648,6 +648,8 @@ export const AM_DICTIONARY: TranslationDictionary = {
   "map.kmAway": "~{km} ኪሜ ርቀት (ቀጥታ መስመር)",
   "map.activeCrops": "{n} ንቁ ሰብል{plural}",
   "map.cropPlural": "ዎች",
+  "map.layerStreets": "መንገድ",
+  "map.layerSatellite": "ሳተላይት",
   "onboarding.loadingFarmer": "የእርሻ ምዝገባ አርታዒ በመጫን ላይ...",
   "onboarding.loadingWorker": "የማድረሻ ሰራተኛ አርታዒ በመጫን ላይ...",
   "onboarding.verifiedContact": "የተረጋገጠ የመለያ የእውቂያ ቁጥር",
