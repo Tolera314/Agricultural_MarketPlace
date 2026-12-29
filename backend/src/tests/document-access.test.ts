@@ -206,6 +206,7 @@ async function runDocumentAccessTests() {
         publicId,
         filename,
         isPdf: true,
+        cloudName: 'ci-test-cloud',
       });
       assert(
         pdfCandidates.length >= 3 &&

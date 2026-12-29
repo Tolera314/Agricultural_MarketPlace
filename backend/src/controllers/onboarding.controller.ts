@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import prisma from '../config/prisma.js';
-import cloudinary, { isCloudinaryConfigured } from '../config/cloudinary.js';
+import cloudinary, { isCloudinaryConfigured, resolveCloudinaryCredentials } from '../config/cloudinary.js';
 import {
   uploadToCloudinary,
   validateFileBuffer,
@@ -419,8 +419,20 @@ export function buildCloudinaryDocumentCandidateUrls(params: {
   publicId: string;
   filename: string;
   isPdf: boolean;
+  cloudName?: string | undefined;
 }): string[] {
-  const { publicId, filename, isPdf } = params;
+  const { publicId, filename, isPdf, cloudName } = params;
+  const configured = isCloudinaryConfigured();
+  const sdkCloudName = cloudinary.config().cloud_name;
+  const resolvedCloudName =
+    cloudName?.trim() ||
+    resolveCloudinaryCredentials().cloudName ||
+    (typeof sdkCloudName === 'string' && sdkCloudName.trim() ? sdkCloudName.trim() : undefined);
+
+  if (!resolvedCloudName) {
+    return [];
+  }
+
   const extMatch = filename.toLowerCase().match(/\.([a-z0-9]+)$/);
   const ext = extMatch?.[1] || (isPdf ? 'pdf' : 'jpg');
 
@@ -429,14 +441,18 @@ export function buildCloudinaryDocumentCandidateUrls(params: {
       new Set(
         [
           // Primary uploadToCloudinary(..., { resourceType: 'raw', publicId }) format (extensionless public_id)
-          cloudinary.url(publicId, { secure: true, resource_type: 'raw' }),
+          cloudinary.url(publicId, { secure: true, cloud_name: resolvedCloudName, resource_type: 'raw' }),
           // Explicit .pdf raw asset fallback
-          cloudinary.url(publicId, { secure: true, resource_type: 'raw', format: 'pdf' }),
+          cloudinary.url(publicId, { secure: true, cloud_name: resolvedCloudName, resource_type: 'raw', format: 'pdf' }),
           // Legacy image-typed PDF asset fallback
-          cloudinary.url(publicId, { secure: true, resource_type: 'image', format: 'pdf' }),
+          cloudinary.url(publicId, { secure: true, cloud_name: resolvedCloudName, resource_type: 'image', format: 'pdf' }),
           // Signed download URL fallbacks (succeeds even when unauthenticated PDF delivery is restricted)
-          generateSignedDeliveryUrl(publicId, { format: 'pdf', resourceType: 'raw' }),
-          generateSignedDeliveryUrl(publicId, { format: 'pdf', resourceType: 'image' }),
+          ...(configured
+            ? [
+                generateSignedDeliveryUrl(publicId, { format: 'pdf', resourceType: 'raw' }),
+                generateSignedDeliveryUrl(publicId, { format: 'pdf', resourceType: 'image' }),
+              ]
+            : []),
         ].filter(Boolean)
       )
     );
@@ -445,9 +461,9 @@ export function buildCloudinaryDocumentCandidateUrls(params: {
   return Array.from(
     new Set(
       [
-        cloudinary.url(publicId, { secure: true, resource_type: 'image' }),
-        cloudinary.url(publicId, { secure: true, resource_type: 'image', format: ext }),
-        generateSignedDeliveryUrl(publicId, { format: ext, resourceType: 'image' }),
+        cloudinary.url(publicId, { secure: true, cloud_name: resolvedCloudName, resource_type: 'image' }),
+        cloudinary.url(publicId, { secure: true, cloud_name: resolvedCloudName, resource_type: 'image', format: ext }),
+        ...(configured ? [generateSignedDeliveryUrl(publicId, { format: ext, resourceType: 'image' })] : []),
       ].filter(Boolean)
     )
   );
