@@ -16,6 +16,7 @@ import {
   X,
   Phone,
   MapPin,
+  Package,
   RefreshCw,
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
@@ -38,7 +39,7 @@ interface FarmerOrder {
   shipmentTrackingNumber?: string | null;
   shipmentStatus?: string | null;
   date: string;
-  image: string;
+  image: string | null;
 }
 
 export default function FarmerOrdersPage(props: any) {
@@ -75,7 +76,7 @@ export default function FarmerOrdersPage(props: any) {
           shipmentTrackingNumber: o.shipmentTrackingNumber,
           shipmentStatus: o.shipmentStatus,
           date: new Date(o.createdAt).toLocaleDateString(),
-          image: o.productImage || o.imageUrl || '/images/prod_tomatoes.jpg',
+          image: o.productImage || o.imageUrl || null,
         }));
         setOrders(mapped);
       } else {
@@ -285,13 +286,17 @@ export default function FarmerOrdersPage(props: any) {
                     >
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl overflow-hidden bg-gray-100 dark:bg-white/5 relative shrink-0">
-                            <Image
-                              src={ord.image}
-                              alt={ord.product}
-                              fill
-                              className="object-cover"
-                            />
+                          <div className="w-10 h-10 rounded-xl overflow-hidden bg-gray-100 dark:bg-white/5 relative shrink-0 flex items-center justify-center">
+                            {ord.image ? (
+                              <Image
+                                src={ord.image}
+                                alt={ord.product}
+                                fill
+                                className="object-cover"
+                              />
+                            ) : (
+                              <Package className="w-4 h-4 text-emerald-700/50 dark:text-emerald-400/60" />
+                            )}
                           </div>
                           <div>
                             <div className="font-bold text-gray-800 dark:text-white flex items-center gap-1.5">
@@ -395,8 +400,12 @@ export default function FarmerOrdersPage(props: any) {
 
             <div className="py-4 space-y-3 text-xs">
               <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-white/5 rounded-2xl">
-                <div className="w-12 h-12 rounded-xl overflow-hidden relative shrink-0">
-                  <Image src={selectedOrder.image} alt={selectedOrder.product} fill className="object-cover" />
+                <div className="w-12 h-12 rounded-xl overflow-hidden bg-emerald-50 dark:bg-emerald-950/30 relative shrink-0 flex items-center justify-center">
+                  {selectedOrder.image ? (
+                    <Image src={selectedOrder.image} alt={selectedOrder.product} fill className="object-cover" />
+                  ) : (
+                    <Package className="w-5 h-5 text-emerald-700/50 dark:text-emerald-400/60" />
+                  )}
                 </div>
                 <div>
                   <h4 className="font-bold text-sm text-gray-800 dark:text-white">{selectedOrder.product}</h4>

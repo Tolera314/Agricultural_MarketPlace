@@ -168,7 +168,7 @@ test('Brevo emails and Geez SMS embed hosted FRONTEND_URL links (never localhost
     const geezCalls = fetchCalls.filter((c) => c.url.includes('api.geezsms.com'));
 
     assert.equal(brevoCalls.length, 3);
-    assert.equal(geezCalls.length, 3);
+    assert.equal(geezCalls.length, 5);
 
     // Verify OTP email: escaped HTML, textContent, hosted CTA link, no localhost
     assert.match(brevoCalls[0]!.body.htmlContent, /Abebe &lt;Admin&gt;/);
@@ -179,6 +179,10 @@ test('Brevo emails and Geez SMS embed hosted FRONTEND_URL links (never localhost
     assert.doesNotMatch(brevoCalls[0]!.body.htmlContent, /localhost|127\.0\.0\.1/);
     assert.ok(brevoCalls[0]!.body.textContent.includes('654321'));
 
+    // Verify OTP SMS is ALWAYS sent alongside email when phone is provided
+    assert.equal(geezCalls[0]!.body.phone, '251911223344');
+    assert.ok(geezCalls[0]!.body.msg.includes('654321'));
+
     // Verify KYC rejection email points to real hosted verification-status route
     assert.match(
       brevoCalls[1]!.body.htmlContent,
@@ -186,19 +190,22 @@ test('Brevo emails and Geez SMS embed hosted FRONTEND_URL links (never localhost
     );
     assert.match(brevoCalls[1]!.body.htmlContent, /Unclear &lt;ID&gt; scan/);
 
-    // Verify Password reset email points to /reset-password cleanly without OTP in URL
+    // Verify Password reset email points to /reset-password cleanly without OTP in URL,
+    // and password reset OTP SMS is also sent to user phone
     assert.match(
       brevoCalls[2]!.body.htmlContent,
       /href="https:\/\/agricultural-market-place\.vercel\.app\/reset-password"/
     );
+    assert.equal(geezCalls[2]!.body.phone, '251911223344');
+    assert.ok(geezCalls[2]!.body.msg.includes('778899'));
 
     // Verify Geez SMS normalized phone & hosted onboarding resume URL
-    assert.equal(geezCalls[1]!.body.phone, '251911223344');
+    assert.equal(geezCalls[3]!.body.phone, '251911223344');
     assert.match(
-      geezCalls[1]!.body.msg,
+      geezCalls[3]!.body.msg,
       /https:\/\/agricultural-market-place\.vercel\.app\/onboarding\/worker\?resume=true/
     );
-    assert.doesNotMatch(geezCalls[1]!.body.msg, /localhost|127\.0\.0\.1/);
+    assert.doesNotMatch(geezCalls[3]!.body.msg, /localhost|127\.0\.0\.1/);
   } finally {
     globalThis.fetch = originalFetch;
     restoreEnv({
@@ -261,7 +268,7 @@ test('Geez SMS handles GEEZ_SMS_API_KEY, numeric shortcode_id, 422 validation er
     process.env.BREVO_API_KEY = 'xkeysib-test-key';
     process.env.BREVO_SENDER_EMAIL = 'verified@agrimarket.et';
 
-    // 1. Email failure automatically falls back to SMS for registration OTP
+    // 1. Registration OTP delivers SMS reliably even if email delivery fails
     const otpDelivery = await NotificationService.sendOTPVerification({
       phone: '0911223344',
       email: 'buyer@example.com',
@@ -269,7 +276,21 @@ test('Geez SMS handles GEEZ_SMS_API_KEY, numeric shortcode_id, 422 validation er
       otpCode: '112233',
     });
     assert.equal(otpDelivery.channel, 'SMS');
+    assert.deepEqual(otpDelivery.channels, ['SMS']);
     assert.equal(otpDelivery.delivered, true);
+
+    // 1b. When both SMS & Email succeed, BOTH channels are reported with SMS dispatched
+    failBrevo = false;
+    const dualDelivery = await NotificationService.sendOTPVerification({
+      phone: '0911223344',
+      email: 'buyer@example.com',
+      fullName: 'Abebe',
+      otpCode: '223344',
+    });
+    assert.equal(dualDelivery.channel, 'SMS');
+    assert.deepEqual(dualDelivery.channels, ['SMS', 'EMAIL']);
+    assert.equal(dualDelivery.delivered, true);
+    failBrevo = true;
 
     const smsCall1 = calls.find((c) => c.url.includes('/sms/send'));
     assert.ok(smsCall1);
@@ -288,9 +309,10 @@ test('Geez SMS handles GEEZ_SMS_API_KEY, numeric shortcode_id, 422 validation er
     });
     assert.equal(resetDelivery.channel, 'SMS');
     assert.equal(resetDelivery.delivered, true);
-    const smsCall2 = calls.filter((c) => c.url.includes('/sms/send'))[1]!;
-    assert.equal(smsCall2.body.shortcode_id, '9090');
-    assert.equal(smsCall2.body.phone, '251711223344');
+    const sendSmsCalls = calls.filter((c) => c.url.includes('/sms/send'));
+    const smsCallReset = sendSmsCalls[sendSmsCalls.length - 1]!;
+    assert.equal(smsCallReset.body.shortcode_id, '9090');
+    assert.equal(smsCallReset.body.phone, '251711223344');
 
     const otpEndpointRes = await NotificationService.sendSMSOtp('0911223344');
     assert.equal(otpEndpointRes.success, true);

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
 import { getDashboardOverview, getProducts, updateProductStatus, getFarmers, verifyFarmer, getBuyers, updateBuyerStatus, getWorkers, verifyWorker, getOrders, getOrderById, updateOrderStatus, handleRefundOrder, getIntercityRoutes, getIntercityApprovals, decideIntercityApproval, getMarketsAndCities, getTransactions, decideCashReconciliation, getFarmerWithdrawals, decideFarmerWithdrawal, getReports, getSettings, updatePricingRule, getAuditLogs, getModerationReports, getModerationReportDetail, moderateReportAction, moderateReviewAction, getSupportTickets, updateSupportTicket, } from '../controllers/admin.controller.js';
-import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, } from '../controllers/category.controller.js';
+import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, handleUploadCategoryImage, } from '../controllers/category.controller.js';
+import { handleSingleUpload, uploadMemoryImage } from '../middleware/upload.js';
 const router = Router();
 // Protect ALL admin routes with Auth & Role check (ADMIN or SUPERADMIN)
 router.use(requireAuth, requireRole('ADMIN', 'SUPERADMIN'));
@@ -12,6 +13,7 @@ router.get('/products', getProducts);
 router.patch('/products/:id/status', updateProductStatus);
 // Marketplace Categories Management (Shared with SuperAdmin)
 router.get('/categories', handleListCategories);
+router.post('/categories/upload-image', handleSingleUpload('file', uploadMemoryImage), handleUploadCategoryImage);
 router.post('/categories', handleCreateCategory);
 router.patch('/categories/:id', handleUpdateCategory);
 router.delete('/categories/:id', handleDeleteCategory);

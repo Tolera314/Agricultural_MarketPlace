@@ -273,18 +273,48 @@ async function seed() {
     // ============================================================================
     console.log('\n🌾 [5/9] Initializing Agricultural Categories...');
     const categoriesData = [
-        { name: 'Vegetables', slug: 'vegetables', description: 'Fresh farm-grown highland and lowland vegetables' },
-        { name: 'Fruits', slug: 'fruits', description: 'Sun-ripened orchard and citrus fruits' },
-        { name: 'Grains & Cereals', slug: 'grains-cereals', description: 'Ethiopian teff, wheat, barley, maize, and pulses' },
-        { name: 'Coffee & Spices', slug: 'coffee-spices', description: 'Ethiopian specialty coffees, berbere, ginger, and cardamom' },
-        { name: 'Livestock & Dairy', slug: 'livestock-dairy', description: 'Livestock, poultry, honey, and fresh farm dairy' },
-        { name: 'Seeds & Farm Inputs', slug: 'seeds-inputs', description: 'Certified hybrid and organic agricultural seeds and organic fertilizers' },
+        {
+            name: 'Vegetables',
+            slug: 'vegetables',
+            description: 'Fresh farm-grown highland and lowland vegetables',
+            iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530997/agrimarket/categories/seed_vegetables.jpg',
+        },
+        {
+            name: 'Fruits',
+            slug: 'fruits',
+            description: 'Sun-ripened orchard and citrus fruits',
+            iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530992/agrimarket/categories/seed_fruits.jpg',
+        },
+        {
+            name: 'Grains & Cereals',
+            slug: 'grains-cereals',
+            description: 'Ethiopian teff, wheat, barley, maize, and pulses',
+            iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530993/agrimarket/categories/seed_grains_cereals.jpg',
+        },
+        {
+            name: 'Coffee & Spices',
+            slug: 'coffee-spices',
+            description: 'Ethiopian specialty coffees, berbere, ginger, and cardamom',
+            iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530992/agrimarket/categories/seed_coffee_spices.jpg',
+        },
+        {
+            name: 'Livestock & Dairy',
+            slug: 'livestock-dairy',
+            description: 'Livestock, poultry, honey, and fresh farm dairy',
+            iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530995/agrimarket/categories/seed_livestock_dairy.jpg',
+        },
+        {
+            name: 'Seeds & Farm Inputs',
+            slug: 'seeds-inputs',
+            description: 'Certified hybrid and organic agricultural seeds and organic fertilizers',
+            iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530996/agrimarket/categories/seed_seeds_inputs.jpg',
+        },
     ];
     const catMap = new Map();
     for (const cat of categoriesData) {
         const category = await prisma.category.upsert({
             where: { slug: cat.slug },
-            update: { name: cat.name, description: cat.description },
+            update: { name: cat.name, description: cat.description, iconUrl: cat.iconUrl },
             create: cat,
         });
         catMap.set(cat.slug, category.id);
@@ -374,7 +404,7 @@ async function seed() {
         onboardingStatus: 'COMPLETED',
         passwordHash: adminPasswordHash,
         userProfile: {
-            avatarUrl: '/images/avatar_selamawit_hd.jpg',
+            avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531001/agrimarket/avatars/seed_avatar_selamawit_hd.jpg',
             bio: 'Chief Agricultural Marketplace Administrator',
         },
     });
@@ -389,7 +419,6 @@ async function seed() {
         onboardingStatus: 'COMPLETED',
         passwordHash: adminPasswordHash,
         userProfile: {
-            avatarUrl: '/images/avatar_bereket_hd.jpg',
             bio: 'Marketplace Operations & Verification Lead',
         },
     });
@@ -405,7 +434,7 @@ async function seed() {
         onboardingStatus: 'COMPLETED',
         passwordHash: userPasswordHash,
         userProfile: {
-            avatarUrl: '/images/avatar_abebe_hd.jpg',
+            avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531002/agrimarket/avatars/seed_avatar_abebe_hd.jpg',
             bio: 'Third generation organic highland vegetable and cereal farmer',
         },
         farmerProfile: {
@@ -433,7 +462,7 @@ async function seed() {
         onboardingStatus: 'COMPLETED',
         passwordHash: userPasswordHash,
         userProfile: {
-            avatarUrl: '/images/avatar_mekonnen_hd.jpg',
+            avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531003/agrimarket/avatars/seed_avatar_mekonnen_hd.jpg',
             bio: 'Jimma Highland Rainforest Certified Specialty Arabica Coffee Grower',
         },
         farmerProfile: {
@@ -455,7 +484,6 @@ async function seed() {
         onboardingStatus: 'COMPLETED',
         passwordHash: userPasswordHash,
         userProfile: {
-            avatarUrl: '/images/avatar_almaz_hd.jpg',
             bio: 'Sidama Basin fresh fruit orchardist and sweet bell pepper producer',
         },
         farmerProfile: {
@@ -630,7 +658,7 @@ async function seed() {
             stockQuantity: 450,
             qualityGrade: 'A',
             intercityEligible: true,
-            images: ['/images/prod_tomatoes.jpg'],
+            images: ['https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530998/agrimarket/products/seed_tomatoes.jpg'],
             description: 'Vine-ripened organic red tomatoes harvested fresh daily in Bishoftu highland valley.',
         },
         {
@@ -643,7 +671,7 @@ async function seed() {
             stockQuantity: 800,
             qualityGrade: 'A',
             intercityEligible: true,
-            images: ['/images/prod_potatoes.jpg'],
+            images: ['https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530999/agrimarket/products/seed_potatoes.jpg'],
             description: 'Clean, firm highland grade-A potatoes ideal for commercial kitchens, chips, and home cooking.',
         },
         {
@@ -656,7 +684,7 @@ async function seed() {
             stockQuantity: 5, // Low stock triggers reorder alert in admin/farmer dashboard
             qualityGrade: 'B',
             intercityEligible: false,
-            images: ['/images/prod_onions.jpg'],
+            images: [],
             description: 'Cured red onions from Meki-Ziway basin with intense aromatic flavor and long shelf-life.',
         },
         {
@@ -669,7 +697,7 @@ async function seed() {
             stockQuantity: 1200,
             qualityGrade: 'A',
             intercityEligible: true,
-            images: ['/images/prod_coffee.jpg'],
+            images: ['https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531000/agrimarket/products/seed_coffee.jpg'],
             description: 'Specialty green unroasted coffee beans with vibrant citrus notes and rich body from Kaffa rainforest.',
         },
         {
@@ -682,7 +710,7 @@ async function seed() {
             stockQuantity: 950,
             qualityGrade: 'A',
             intercityEligible: true,
-            images: ['/images/prod_maize.jpg'],
+            images: ['https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531001/agrimarket/products/seed_maize.jpg'],
             description: 'Non-GMO sweet yellow corn freshly shucked and naturally dried for milling or livestock feed.',
         },
         {
@@ -695,7 +723,7 @@ async function seed() {
             stockQuantity: 320,
             qualityGrade: 'A',
             intercityEligible: true,
-            images: ['/images/prod_peppers.jpg'],
+            images: [],
             description: 'Crisp green and red bell peppers irrigated from Lake Hawassa basin.',
         },
     ];

@@ -175,14 +175,18 @@ export default function AdminProductsPage() {
                       {/* Product Thumbnail & Name */}
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl overflow-hidden relative shrink-0 border border-gray-100 dark:border-gray-800 bg-gray-50">
-                            <Image
-                              src={p.images[0] || '/images/prod_tomatoes.jpg'}
-                              alt={p.name}
-                              fill
-                              className="object-cover"
-                              sizes="40px"
-                            />
+                          <div className="w-10 h-10 rounded-xl overflow-hidden relative shrink-0 border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-emerald-950/30 flex items-center justify-center">
+                            {p.images?.[0] ? (
+                              <Image
+                                src={p.images[0]}
+                                alt={p.name}
+                                fill
+                                className="object-cover"
+                                sizes="40px"
+                              />
+                            ) : (
+                              <Package className="w-4 h-4 text-emerald-700/50 dark:text-emerald-400/60" />
+                            )}
                           </div>
                           <div>
                             <div className="font-bold text-[#142E24] dark:text-[#E2EAE5]">

@@ -1476,12 +1476,16 @@ function OffersSection({
               >
                 <div>
                   <div className="flex items-center gap-3">
-                    <div className="relative w-12 h-12 rounded-full overflow-hidden shrink-0 border border-[#E3EDE6] dark:border-[#1E4130] bg-slate-100 dark:bg-slate-800">
-                      <img
-                        src={offer.productImage || '/images/prod_tomatoes.jpg'}
-                        alt={offer.product}
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="relative w-12 h-12 rounded-full overflow-hidden shrink-0 border border-[#E3EDE6] dark:border-[#1E4130] bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                      {offer.productImage ? (
+                        <img
+                          src={offer.productImage}
+                          alt={offer.product}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Package className="w-5 h-5 text-[#075C3B]/55 dark:text-[#34D399]/65" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-sm font-bold text-[#0B3322] dark:text-[#EEFAF3] truncate">{offer.product}</h4>
@@ -1640,12 +1644,16 @@ function DeliveriesSection({
                 className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
               >
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="relative w-12 h-12 rounded-full overflow-hidden shrink-0 border border-[#E3EDE6] dark:border-[#1E4130] bg-slate-100 dark:bg-slate-800">
-                    <img
-                      src={job.productImage || '/images/prod_tomatoes.jpg'}
-                      alt={job.product}
-                      className="w-full h-full object-cover"
-                    />
+                  <div className="relative w-12 h-12 rounded-full overflow-hidden shrink-0 border border-[#E3EDE6] dark:border-[#1E4130] bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                    {job.productImage ? (
+                      <img
+                        src={job.productImage}
+                        alt={job.product}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Package className="w-5 h-5 text-[#075C3B]/55 dark:text-[#34D399]/65" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -2299,7 +2307,7 @@ function WorkerDashboardContent(props: any) {
             1,
             Math.ceil((new Date(o.expiresAt || Date.now()).getTime() - Date.now()) / 60000)
           ),
-          image: o.productImage || o.imageUrl || '/images/prod_tomatoes.jpg',
+          image: o.productImage || o.imageUrl || null,
           accepted: o.status === 'ACCEPTED',
         }))
       );

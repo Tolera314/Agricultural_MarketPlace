@@ -525,9 +525,9 @@ test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance ran
                 reviewsCount: 124,
                 productsList: ['Tomatoes', 'Potatoes', 'Cabbage', 'Spinach'],
                 productThumbnails: [
-                  { id: 'p1', name: 'Tomatoes', imageUrl: '/images/prod_tomatoes.jpg' },
-                  { id: 'p2', name: 'Potatoes', imageUrl: '/images/prod_potatoes.jpg' },
-                  { id: 'p3', name: 'Cabbage', imageUrl: '/images/cat_vegetables.jpg' },
+                  { id: 'p1', name: 'Tomatoes', imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530998/agrimarket/products/seed_tomatoes.jpg' },
+                  { id: 'p2', name: 'Potatoes', imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530999/agrimarket/products/seed_potatoes.jpg' },
+                  { id: 'p3', name: 'Vegetables', imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530997/agrimarket/categories/seed_vegetables.jpg' },
                 ],
                 activeProductsCount: 4,
                 priceRangeDisplay: 'ETB 35 - 60/kg',
@@ -584,7 +584,7 @@ test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance ran
         distanceKm: 0.9,
         rating: 4.8,
         reviewsCount: 124,
-        imageUrl: '/images/prod_tomatoes.jpg',
+        imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530998/agrimarket/products/seed_tomatoes.jpg',
         intercityEligible: true,
         originCity: 'Addis Ababa',
       },
@@ -593,6 +593,29 @@ test('VerifiedFarmerCard, VerifiedFarmers, ProductShowcaseCard, and distance ran
       onBuyNow: () => {},
     })
   );
+  const noImgProductHtml = renderToStaticMarkup(
+    React.createElement(ProductShowcaseCard, {
+      product: {
+        id: 'prod-101',
+        name: 'Fresh Red Onions',
+        farmerId: 'f1',
+        farmerName: 'Abebe Kebede',
+        farmName: 'Sheger Fresh Valley Farm',
+        categoryName: 'Vegetables',
+        pricePerUnit: 45,
+        unit: 'kg',
+        stockQuantity: 10,
+        rating: 0,
+        reviewsCount: 0,
+        imageUrl: null,
+      },
+      onCardClick: () => {},
+      onAddToCart: () => {},
+      onBuyNow: () => {},
+    })
+  );
+  assert.match(noImgProductHtml, /Fresh Produce/);
+  assert.doesNotMatch(noImgProductHtml, /cat_vegetables\.jpg|prod_tomatoes\.jpg/);
   assert.match(productHtml, /Fresh Red Tomatoes/);
   assert.match(productHtml, /ETB 120/);
   assert.match(productHtml, /\/box/);

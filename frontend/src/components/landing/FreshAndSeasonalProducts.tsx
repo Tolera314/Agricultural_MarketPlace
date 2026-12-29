@@ -122,7 +122,7 @@ export const FreshAndSeasonalProducts: React.FC<
             p.imageUrl ||
             p.images?.[0]?.url ||
             p.images?.[0]?.imageUrl ||
-            "/images/cat_vegetables.jpg",
+            "",
           description: p.description || "",
           unit: p.unit || "kg",
           stockQuantity: p.availableStock ?? p.stockQuantity ?? 0,

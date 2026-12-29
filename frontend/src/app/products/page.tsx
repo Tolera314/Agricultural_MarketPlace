@@ -116,7 +116,7 @@ export default function ProductsCatalogPage() {
             name: c.name,
             slug: c.slug || c.id,
             itemCount: Number(c.itemCount ?? 0),
-            image: c.image || '/images/cat_vegetables.jpg',
+            image: c.image || '',
           }))
         );
       } else {
@@ -209,7 +209,7 @@ export default function ProductsCatalogPage() {
             imageUrl:
               item.imageUrl ||
               (item.images && item.images[0]?.url) ||
-              '/images/cat_vegetables.jpg',
+              '',
             intercityEligible: !!item.intercityEligible,
             originCity: item.originCity,
           };
@@ -597,7 +597,7 @@ export default function ProductsCatalogPage() {
                         }`}
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          {cat.id === 'all' ? (
+                          {cat.id === 'all' || !cat.image ? (
                             <div
                               className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                                 active
@@ -609,7 +609,7 @@ export default function ProductsCatalogPage() {
                             </div>
                           ) : (
                             <SmartImage
-                              src={cat.image || '/images/cat_vegetables.jpg'}
+                              src={cat.image}
                               alt={cat.name}
                               width={28}
                               height={28}

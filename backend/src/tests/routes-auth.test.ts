@@ -451,6 +451,20 @@ async function runRouteProtectionTests() {
       });
       assert(adminSuperCats.status === 403, 'Ordinary ADMIN blocked from /api/superadmin/categories with 403');
 
+      // Admin cannot assign local /images/ fallback paths to categories
+      const rejectedLocalCat = await makeRequest(
+        server,
+        'POST',
+        '/api/admin/categories',
+        { Authorization: `Bearer ${adminCatTok}` },
+        {
+          name: `LocalFallback Herb ${catSuffix}`,
+          iconUrl: '/images/cat_coffee_spices.jpg',
+          isActive: true,
+        }
+      );
+      assert(rejectedLocalCat.status === 400, 'Rejects legacy /images/ path for category image (400)');
+
       // Admin creates category -> visible in public /api/buyer/categories
       const createdByAdmin = await makeRequest(
         server,
@@ -460,7 +474,7 @@ async function runRouteProtectionTests() {
         {
           name: `Test Herbs ${catSuffix}`,
           description: 'Fresh aromatic herbs for testing',
-          iconUrl: '/images/cat_coffee_spices.jpg',
+          iconUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798530992/agrimarket/categories/seed_coffee_spices.jpg',
           isActive: true,
         }
       );
@@ -473,18 +487,52 @@ async function runRouteProtectionTests() {
         Array.isArray(publicCatsAfterCreate.body?.data) &&
         publicCatsAfterCreate.body.data.some((c: any) => c.id === testCatId);
       assert(visibleInPublic, 'Created category immediately syncs to public /api/buyer/categories');
+      const noLegacyCategoryUrls =
+        Array.isArray(publicCatsAfterCreate.body?.data) &&
+        publicCatsAfterCreate.body.data.every((c: any) => !String(c.image || '').startsWith('/images/'));
+      assert(noLegacyCategoryUrls, 'Public /api/buyer/categories contains zero /images/ fallback paths');
 
-      // SuperAdmin updates same category to inactive -> hidden from public buyer catalog, still visible in admin list
+      // RBAC & validation on category image upload endpoints
+      const buyerUploadCatImg = await makeRequest(
+        server,
+        'POST',
+        '/api/admin/categories/upload-image',
+        { Authorization: `Bearer ${buyerCatTok}` },
+        {}
+      );
+      assert(buyerUploadCatImg.status === 403, 'BUYER blocked from POST /api/admin/categories/upload-image with 403');
+
+      const adminUploadMissingFile = await makeRequest(
+        server,
+        'POST',
+        '/api/admin/categories/upload-image',
+        { Authorization: `Bearer ${adminCatTok}` },
+        {}
+      );
+      assert(adminUploadMissingFile.status === 400, 'POST /api/admin/categories/upload-image validates missing file with 400');
+
+      const superUploadMissingFile = await makeRequest(
+        server,
+        'POST',
+        '/api/superadmin/categories/upload-image',
+        { Authorization: `Bearer ${superCatTok}` },
+        {}
+      );
+      assert(superUploadMissingFile.status === 400, 'POST /api/superadmin/categories/upload-image validates missing file with 400');
+
+      // SuperAdmin updates same category to inactive + clears image -> hidden from public buyer catalog, still visible in admin list with image: null
       const updatedBySuper = await makeRequest(
         server,
         'PATCH',
         `/api/superadmin/categories/${testCatId}`,
         { Authorization: `Bearer ${superCatTok}` },
-        { name: `Test Herbs Updated ${catSuffix}`, isActive: false }
+        { name: `Test Herbs Updated ${catSuffix}`, iconUrl: null, isActive: false }
       );
       assert(
-        updatedBySuper.status === 200 && updatedBySuper.body?.data?.isActive === false,
-        'SuperAdmin updates unified category visibility and name (200)'
+        updatedBySuper.status === 200 &&
+          updatedBySuper.body?.data?.isActive === false &&
+          updatedBySuper.body?.data?.image === null,
+        'SuperAdmin updates unified category visibility and clears image to null cleanly (200)'
       );
 
       const publicCatsAfterHide = await makeRequest(server, 'GET', '/api/buyer/categories');

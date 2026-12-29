@@ -3,12 +3,13 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Package } from 'lucide-react';
 
 interface TopProductItem {
   id: string;
   name: string;
   soldCount: number;
-  image: string;
+  image: string | null;
 }
 
 interface TopProductsCardProps {
@@ -45,14 +46,18 @@ export function TopProductsCard({ products = [] }: TopProductsCardProps) {
               className="group p-2 rounded-xl border border-gray-100 dark:border-[#143427] hover:border-[#10B981]/50 hover:shadow-sm transition-all duration-150 flex flex-col items-center text-center bg-gray-50/50 dark:bg-[#0C2A1E]/40"
             >
               {/* Image Thumbnail */}
-              <div className="w-16 h-16 rounded-xl overflow-hidden relative mb-2 shadow-xs bg-gray-100 dark:bg-gray-800">
-                <Image
-                  src={p.image || '/images/prod_tomatoes.jpg'}
-                  alt={p.name}
-                  fill
-                  className="object-cover group-hover:scale-105 transition-transform duration-200"
-                  sizes="64px"
-                />
+              <div className="w-16 h-16 rounded-xl overflow-hidden relative mb-2 shadow-xs bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
+                {p.image ? (
+                  <Image
+                    src={p.image}
+                    alt={p.name}
+                    fill
+                    className="object-cover group-hover:scale-105 transition-transform duration-200"
+                    sizes="64px"
+                  />
+                ) : (
+                  <Package className="w-6 h-6 text-emerald-700/50 dark:text-emerald-400/60" />
+                )}
               </div>
 
               {/* Product Title */}

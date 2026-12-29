@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Loader2,
   AlertCircle,
+  Package,
 } from 'lucide-react';
 import { Header, Footer } from '@/components/layout';
 import { CartDrawer } from '@/components/cart/CartDrawer';
@@ -119,7 +120,7 @@ export default function ProductDetailPage() {
       image:
         productData.imageUrl ||
         (productData.images && productData.images[0]?.url) ||
-        '/images/cat_vegetables.jpg',
+        '',
       description: productData.description || '',
       storageNotes: 'Keep in cool, ventilated container.',
     };
@@ -186,7 +187,7 @@ export default function ProductDetailPage() {
   const primaryImage =
     productData.imageUrl ||
     (productData.images && productData.images[0]?.url) ||
-    '/images/prod_tomatoes.jpg';
+    null;
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0B1512] text-[#252B26] dark:text-[#E8F7EE] flex flex-col font-sans transition-colors duration-200">
@@ -234,12 +235,19 @@ export default function ProductDetailPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
           {/* Left Column: Product Photo & Badges */}
           <div className="lg:col-span-6 space-y-4">
-            <div className="relative rounded-3xl overflow-hidden bg-slate-100 dark:bg-slate-900 border border-[#E2EAE5] dark:border-[#1E3A2F] shadow-sm aspect-4/3 sm:aspect-16/11">
-              <img
-                src={primaryImage}
-                alt={productData.name}
-                className="w-full h-full object-cover"
-              />
+            <div className="relative rounded-3xl overflow-hidden bg-[#EEF4F0] dark:bg-slate-900 border border-[#E2EAE5] dark:border-[#1E3A2F] shadow-sm aspect-4/3 sm:aspect-16/11 flex items-center justify-center">
+              {primaryImage ? (
+                <img
+                  src={primaryImage}
+                  alt={productData.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center gap-2 text-[#075C3B]/45 dark:text-[#34D399]/50">
+                  <Package className="w-16 h-16" />
+                  <span className="text-sm font-semibold">No product photo uploaded</span>
+                </div>
+              )}
               <div className="absolute top-4 left-4 bg-[#11382B]/85 text-white backdrop-blur-md px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider">
                 {productData.categoryName || 'Agricultural Produce'}
               </div>
@@ -453,12 +461,16 @@ export default function ProductDetailPage() {
                   className="group bg-white dark:bg-[#11221C] rounded-2xl overflow-hidden border border-[#E2EAE5] dark:border-[#1E3A2F] hover:shadow-md transition-all cursor-pointer p-3 flex flex-col justify-between"
                 >
                   <div>
-                    <div className="w-full h-28 bg-slate-100 dark:bg-slate-900 rounded-xl overflow-hidden mb-2">
-                      <img
-                        src={item.imageUrl || (item.images && item.images[0]?.url) || '/images/prod_tomatoes.jpg'}
-                        alt={item.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      />
+                    <div className="w-full h-28 bg-[#EEF4F0] dark:bg-slate-900 rounded-xl overflow-hidden mb-2 flex items-center justify-center">
+                      {item.imageUrl || (item.images && item.images[0]?.url) ? (
+                        <img
+                          src={item.imageUrl || (item.images && item.images[0]?.url)}
+                          alt={item.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        />
+                      ) : (
+                        <Package className="w-8 h-8 text-[#075C3B]/45 dark:text-[#34D399]/50" />
+                      )}
                     </div>
                     <h4 className="font-bold text-xs text-[#11382B] dark:text-[#EDF7F1] line-clamp-1 group-hover:text-[#2E7D32] dark:group-hover:text-[#34D399]">
                       {item.name}

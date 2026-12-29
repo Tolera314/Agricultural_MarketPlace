@@ -9,6 +9,7 @@ import {
   Heart,
   Leaf,
   MapPin,
+  Package,
   ShieldCheck,
   ShoppingCart,
   Star,
@@ -39,7 +40,7 @@ export interface ProductShowcaseCardData {
   distanceRangeDisplay?: string | null;
   rating: number;
   reviewsCount: number;
-  imageUrl: string;
+  imageUrl?: string | null;
   intercityEligible?: boolean;
   originCity?: string | null;
 }
@@ -88,20 +89,23 @@ export const ProductShowcaseCard: React.FC<ProductShowcaseCardProps> = ({
       className="group bg-white dark:bg-[#0B2016] rounded-2xl overflow-hidden border border-[#E2EAE5] dark:border-[#183829] hover:border-[#075C3B]/45 dark:hover:border-[#10B981]/50 hover:shadow-xl dark:hover:shadow-[0_16px_38px_-14px_rgba(16,185,129,0.2)] transition-all duration-200 cursor-pointer flex flex-col self-start w-full"
     >
       {/* Top Product Image Only (+ optional subtle Favorite action & curved wave seam) */}
-      <div className="relative w-full h-44 sm:h-48 overflow-hidden bg-slate-100 dark:bg-[#0D281B]">
-        <SmartImage
-          src={
-            imgFailed
-              ? '/images/cat_vegetables.jpg'
-              : product.imageUrl || '/images/cat_vegetables.jpg'
-          }
-          alt={product.name}
-          fill
-          sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
-          onError={() => setImgFailed(true)}
-          className="object-cover transition-transform duration-300 group-hover:scale-105"
-          loading="lazy"
-        />
+      <div className="relative w-full h-44 sm:h-48 overflow-hidden bg-[#EEF4F0] dark:bg-[#0D281B] flex items-center justify-center">
+        {!imgFailed && product.imageUrl && !product.imageUrl.startsWith('/images/') ? (
+          <SmartImage
+            src={product.imageUrl}
+            alt={product.name}
+            fill
+            sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+            onError={() => setImgFailed(true)}
+            className="object-cover transition-transform duration-300 group-hover:scale-105"
+            loading="lazy"
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-1.5 text-[#075C3B]/45 dark:text-[#10B981]/50">
+            <Package className="w-10 h-10" />
+            <span className="text-[11px] font-semibold">Fresh Produce</span>
+          </div>
+        )}
 
         {onToggleFavorite && (
           <button

@@ -1,22 +1,11 @@
 import { AuditAction } from '@prisma/client';
 import prisma from '../config/prisma.js';
 import { AdminService } from './admin.service.js';
+import { deleteFromCloudinary, extractCloudinaryPublicId, resolveRealMediaUrl } from './cloudinary.service.js';
 import { ConflictError, NotFoundError, ValidationError } from '../utils/errors.js';
-export const CATEGORY_IMAGE_MAP = {
-    vegetables: '/images/cat_vegetables.jpg',
-    fruits: '/images/cat_fruits.jpg',
-    'grains-cereals': '/images/cat_grains.jpg',
-    grains: '/images/cat_grains.jpg',
-    'coffee-spices': '/images/cat_coffee_spices.jpg',
-    livestock: '/images/cat_livestock.jpg',
-    'seeds-inputs': '/images/cat_seeds.jpg',
-    seeds: '/images/cat_seeds.jpg',
-};
-export function resolveCategoryImage(slug, iconUrl) {
-    if (iconUrl && iconUrl.trim()) {
-        return iconUrl.trim();
-    }
-    return CATEGORY_IMAGE_MAP[slug.toLowerCase()] || '/images/cat_vegetables.jpg';
+export { resolveRealMediaUrl };
+export function resolveCategoryImage(_slug, iconUrl) {
+    return resolveRealMediaUrl(iconUrl);
 }
 export function slugifyCategoryName(raw) {
     return raw
@@ -36,11 +25,11 @@ function normalizeAndValidateIconUrl(iconUrl) {
     const trimmed = String(iconUrl).trim();
     if (!trimmed)
         return null;
-    if (trimmed.startsWith('/')) {
-        if (trimmed.startsWith('//') || trimmed.includes('..')) {
-            throw new ValidationError('Invalid category image path.', 'iconUrl');
-        }
+    if (trimmed.startsWith('/api/onboarding/documents/') && !trimmed.includes('..')) {
         return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+        throw new ValidationError('Category image must be uploaded (Cloudinary or https URL).', 'iconUrl');
     }
     try {
         const parsed = new URL(trimmed);
@@ -52,7 +41,7 @@ function normalizeAndValidateIconUrl(iconUrl) {
     catch (err) {
         if (err instanceof ValidationError)
             throw err;
-        throw new ValidationError('Please enter a valid image URL or built-in preset path.', 'iconUrl');
+        throw new ValidationError('Please upload a category image or provide a valid https image URL.', 'iconUrl');
     }
 }
 export class CategoryService {
@@ -238,6 +227,14 @@ export class CategoryService {
             data: updateData,
             include: { _count: { select: { productListings: true } } },
         });
+        if (updateData.iconUrl !== undefined &&
+            existing.iconUrl &&
+            existing.iconUrl !== updateData.iconUrl) {
+            const oldPublicId = extractCloudinaryPublicId(existing.iconUrl);
+            if (oldPublicId && oldPublicId.startsWith('agrimarket/categories/')) {
+                deleteFromCloudinary(oldPublicId, 'image').catch(() => { });
+            }
+        }
         const activeCount = updated.isActive
             ? await prisma.productListing.count({
                 where: {

@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
 import { getDashboardOverview, getUsers, verifyFarmer, verifyWorker, provisionAdministrator, updateUserRole, updateUserStatus, revokeUserSessions, getSettings, updateSettings, getMarketsAndCities, createCity, createMarket, updateMarket, getIntercityRoutes, createIntercityRoute, updateIntercityRoute, getPricingRules, createPricingRule, updatePricingRule, getReports, getAuditLogs, getSecurityOverview, getDatabaseHealth, triggerBackup, handleGetAbout, handleUpdateAbout, } from '../controllers/superadmin.controller.js';
-import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, } from '../controllers/category.controller.js';
+import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, handleUploadCategoryImage, } from '../controllers/category.controller.js';
+import { handleSingleUpload, uploadMemoryImage } from '../middleware/upload.js';
 const router = Router();
 // ─── PUBLIC: About page content (readable by anyone) ─────────────────────────
 router.get('/about', handleGetAbout);
@@ -31,6 +32,7 @@ router.post('/markets', createMarket);
 router.patch('/markets/:id', updateMarket);
 // 4b. Marketplace Categories Management (Unified with Admin)
 router.get('/categories', handleListCategories);
+router.post('/categories/upload-image', handleSingleUpload('file', uploadMemoryImage), handleUploadCategoryImage);
 router.post('/categories', handleCreateCategory);
 router.patch('/categories/:id', handleUpdateCategory);
 router.delete('/categories/:id', handleDeleteCategory);

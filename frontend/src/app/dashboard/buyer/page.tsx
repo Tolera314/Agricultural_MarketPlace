@@ -272,7 +272,7 @@ function BuyerDashboardContent(props: any) {
         unit: entry.product.unit || 'kg',
         quantity: entry.quantity,
         farmerName: entry.product.farmerName || entry.product.farmName || 'Local Farmer',
-        imageUrl: entry.product.image || '/images/prod_tomatoes.jpg',
+        imageUrl: entry.product.image || '',
       })),
     [sharedCartCtx.cart]
   );
@@ -644,7 +644,7 @@ function BuyerDashboardContent(props: any) {
       cultivationMethod: 'Heirloom / Natural' as const,
       originCity: product.originCity || 'Ethiopia',
       isIntercityEligible: Boolean(product.intercityEligible),
-      image: product.imageUrl || product.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+      image: product.imageUrl || product.images?.[0]?.url || '',
       description: product.description || '',
       storageNotes: 'Keep in ventilated produce crate.',
     };
@@ -1488,8 +1488,8 @@ function BuyerDashboardContent(props: any) {
                 {/* Produce Banner Image on Right */}
                 <div className="relative w-48 h-32 md:w-64 md:h-36 rounded-2xl overflow-hidden shrink-0 shadow-xs">
                   <Image
-                    src="/images/cat_vegetables.jpg"
-                    alt="Fresh organic produce basket"
+                    src="/images/farm_bg.jpg"
+                    alt="Fresh Ethiopian agricultural harvests"
                     fill
                     className="object-cover"
                   />
@@ -1761,13 +1761,17 @@ function BuyerDashboardContent(props: any) {
                           }}
                           className="group p-2 rounded-xl hover:bg-[#EBF2EE] dark:hover:bg-[#11241B] transition-colors cursor-pointer flex flex-col items-center gap-1.5"
                         >
-                          <div className="w-12 h-12 rounded-full overflow-hidden border border-[#E5EDE7] dark:border-[#132A20] relative group-hover:scale-105 transition-transform">
-                            <Image
-                              src={cat.image}
-                              alt={cat.name}
-                              fill
-                              className="object-cover"
-                            />
+                          <div className="w-12 h-12 rounded-full overflow-hidden border border-[#E5EDE7] dark:border-[#132A20] bg-[#EBF2EE] dark:bg-[#091812] relative group-hover:scale-105 transition-transform flex items-center justify-center">
+                            {cat.image ? (
+                              <Image
+                                src={cat.image}
+                                alt={cat.name}
+                                fill
+                                className="object-cover"
+                              />
+                            ) : (
+                              <Store className="w-5 h-5 text-[#075C3B]/60 dark:text-[#34D399]/70" />
+                            )}
                           </div>
                           <span className="text-[11px] font-semibold text-[#1E2923] dark:text-[#EDF7F1] leading-tight">
                             {cat.name}
@@ -1831,13 +1835,17 @@ function BuyerDashboardContent(props: any) {
                         className="bg-white dark:bg-[#0D221A] p-4 rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between gap-4 shadow-xs"
                       >
                         <div className="flex items-center gap-3.5">
-                          <div className="w-12 h-12 rounded-xl overflow-hidden border border-[#E5EDE7] dark:border-[#132A20] relative shrink-0">
-                            <Image
-                              src={firstItem?.imageUrl || '/images/prod_tomatoes.jpg'}
-                              alt={firstItem?.productName || 'Produce'}
-                              fill
-                              className="object-cover"
-                            />
+                          <div className="w-12 h-12 rounded-xl overflow-hidden border border-[#E5EDE7] dark:border-[#132A20] bg-[#EBF2EE] dark:bg-[#091812] relative shrink-0 flex items-center justify-center">
+                            {firstItem?.imageUrl ? (
+                              <Image
+                                src={firstItem.imageUrl}
+                                alt={firstItem?.productName || 'Produce'}
+                                fill
+                                className="object-cover"
+                              />
+                            ) : (
+                              <Package className="w-5 h-5 text-[#075C3B]/55 dark:text-[#34D399]/65" />
+                            )}
                           </div>
                           <div>
                             <div className="text-xs font-bold text-[#1E2923] dark:text-white">
@@ -1978,7 +1986,7 @@ function BuyerDashboardContent(props: any) {
                       distanceRangeDisplay: prod.distanceRangeDisplay ?? null,
                       rating: typeof prod.rating === 'number' ? prod.rating : 0,
                       reviewsCount: Number(prod.reviewsCount ?? 0),
-                      imageUrl: prod.imageUrl || prod.images?.[0]?.url || '/images/prod_tomatoes.jpg',
+                      imageUrl: prod.imageUrl || prod.images?.[0]?.url || '',
                       intercityEligible: Boolean(prod.intercityEligible),
                       originCity: prod.originCity || null,
                     }}
@@ -2146,13 +2154,17 @@ function BuyerDashboardContent(props: any) {
                           key={item.listingId}
                           className="bg-[#F4F7F5] dark:bg-[#0D221A] p-3 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] flex items-center gap-3"
                         >
-                          <div className="w-12 h-12 rounded-lg overflow-hidden relative shrink-0">
-                            <Image
-                              src={item.imageUrl}
-                              alt={item.name}
-                              fill
-                              className="object-cover"
-                            />
+                          <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#EBF2EE] dark:bg-[#091812] relative shrink-0 flex items-center justify-center">
+                            {item.imageUrl ? (
+                              <Image
+                                src={item.imageUrl}
+                                alt={item.name}
+                                fill
+                                className="object-cover"
+                              />
+                            ) : (
+                              <ShoppingBag className="w-5 h-5 text-[#075C3B]/55 dark:text-[#34D399]/65" />
+                            )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="font-bold text-xs text-[#1E2923] dark:text-white truncate">

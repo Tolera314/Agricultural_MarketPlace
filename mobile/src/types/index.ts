@@ -1041,6 +1041,7 @@ export interface FarmerProductInput {
   status?: string;
   imageUrl?: string;
   imagePublicId?: string;
+  removeImage?: boolean;
 }
 
 export interface FarmerProfileUpdateInput {

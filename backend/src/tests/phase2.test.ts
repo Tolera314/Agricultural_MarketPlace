@@ -93,8 +93,10 @@ test('Step 2.2 & 2.4: Mocked product thumbnails, hardcoded Hawassa/Shewa labels 
   const adminSvc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'admin.service.ts'), 'utf8');
   const dispatchSvc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'dispatch.service.ts'), 'utf8');
 
-  assert.equal(buyerSvc.includes('/images/prod_tomatoes.jpg'), false);
-  assert.equal(adminSvc.includes('/images/prod_tomatoes.jpg'), false);
+  assert.equal(buyerSvc.includes('/images/prod_'), false);
+  assert.equal(buyerSvc.includes('/images/cat_'), false);
+  assert.equal(adminSvc.includes('/images/prod_'), false);
+  assert.equal(adminSvc.includes('/images/cat_'), false);
   assert.equal(dispatchSvc.includes('Shewa / Oromia Agricultural Belt'), false);
   assert.equal(dispatchSvc.includes('Metropolitan Commercial Core'), false);
   assert.equal(dispatchSvc.includes('Addis Ababa Hub'), false);

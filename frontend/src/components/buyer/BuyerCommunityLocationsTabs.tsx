@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Image from 'next/image';
-import { MessageSquare, Heart, Plus, Trash2 } from 'lucide-react';
+import { MessageSquare, Heart, Plus, Trash2, Package } from 'lucide-react';
 import { RatingSummary } from '@/components/ratings/RatingSummary';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { formatProductLocationRange } from '@/lib/distance';
@@ -160,13 +160,17 @@ export default function BuyerCommunityLocationsTabs({
               key={prod.id}
               className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] p-4 shadow-xs space-y-3"
             >
-              <div className="relative h-36 w-full rounded-xl overflow-hidden bg-[#EBF2EE]">
-                <Image
-                  src={prod.imageUrl || prod.images?.[0]?.url || '/images/prod_tomatoes.jpg'}
-                  alt={prod.name}
-                  fill
-                  className="object-cover"
-                />
+              <div className="relative h-36 w-full rounded-xl overflow-hidden bg-[#EBF2EE] dark:bg-[#091812] flex items-center justify-center">
+                {prod.imageUrl || prod.images?.[0]?.url ? (
+                  <Image
+                    src={prod.imageUrl || prod.images?.[0]?.url}
+                    alt={prod.name}
+                    fill
+                    className="object-cover"
+                  />
+                ) : (
+                  <Package className="w-8 h-8 text-[#075C3B]/45 dark:text-[#34D399]/50" />
+                )}
               </div>
               <div className="flex items-center justify-between">
                 <span className="font-bold text-xs text-[#1E2923] dark:text-white">

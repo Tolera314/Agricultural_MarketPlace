@@ -38,7 +38,9 @@ import {
   handleCreateCategory,
   handleUpdateCategory,
   handleDeleteCategory,
+  handleUploadCategoryImage,
 } from '../controllers/category.controller.js';
+import { handleSingleUpload, uploadMemoryImage } from '../middleware/upload.js';
 
 const router = Router();
 
@@ -54,6 +56,7 @@ router.patch('/products/:id/status', updateProductStatus);
 
 // Marketplace Categories Management (Shared with SuperAdmin)
 router.get('/categories', handleListCategories);
+router.post('/categories/upload-image', handleSingleUpload('file', uploadMemoryImage), handleUploadCategoryImage);
 router.post('/categories', handleCreateCategory);
 router.patch('/categories/:id', handleUpdateCategory);
 router.delete('/categories/:id', handleDeleteCategory);

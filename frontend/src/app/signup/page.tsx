@@ -65,7 +65,9 @@ function SignupFormContent() {
   const [verificationState, setVerificationState] = useState<{
     required: boolean;
     channel: "email" | "sms";
+    channels?: ("email" | "sms")[];
     recipient: string;
+    emailRecipient?: string | null;
     identifier: string;
   } | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>([
@@ -240,15 +242,31 @@ function SignupFormContent() {
         const resolvedChannel =
           String(
             payload.verificationChannel ||
-              (formData.email.trim() ? "email" : "sms"),
+              (formData.phone.trim() ? "sms" : "email"),
           ).toLowerCase() === "email"
             ? "email"
             : "sms";
+        const resolvedChannels: ("email" | "sms")[] = Array.isArray(
+          payload.verificationChannels,
+        )
+          ? payload.verificationChannels
+              .map((ch: unknown) =>
+                String(ch).toLowerCase() === "email"
+                  ? ("email" as const)
+                  : ("sms" as const),
+              )
+              .filter(
+                (v: "email" | "sms", i: number, a: ("email" | "sms")[]) =>
+                  a.indexOf(v) === i,
+              )
+          : [resolvedChannel];
         setVerificationState({
           required: true,
           channel: resolvedChannel,
+          channels: resolvedChannels,
           recipient:
-            payload.recipient || formData.email.trim() || formData.phone.trim(),
+            payload.recipient || formData.phone.trim() || formData.email.trim(),
+          emailRecipient: formData.email.trim() || null,
           identifier: payload.user?.phone || formData.phone.trim(),
         });
         if (payload.otpDelivered === false) {
@@ -435,10 +453,16 @@ function SignupFormContent() {
         return;
       }
 
+      const hasDualChannels =
+        (verificationState.channels?.includes("sms") &&
+          verificationState.channels?.includes("email")) ||
+        Boolean(verificationState.emailRecipient && verificationState.identifier);
       setResendNotice(
-        `A new 6-digit code has been sent via ${
-          verificationState.channel === "email" ? "email" : "SMS"
-        }!`,
+        hasDualChannels
+          ? "A new 6-digit code has been sent via SMS and email!"
+          : `A new 6-digit code has been sent via ${
+              verificationState.channel === "email" ? "email" : "SMS"
+            }!`,
       );
       setResendCooldown(45);
       setOtpDigits(["", "", "", "", "", ""]);
@@ -476,18 +500,32 @@ function SignupFormContent() {
             </h1>
 
             <p className="text-sm text-[#587264] dark:text-[#90B8A3] font-medium leading-relaxed">
-              {verificationState.channel === "email"
-                ? "We sent a 6-digit security code via transactional email to:"
-                : "We sent an automated 6-digit code via Ethio Telecom SMS to:"}
+              {verificationState.channels?.includes("sms") &&
+              verificationState.channels?.includes("email")
+                ? "We sent a 6-digit security code via Ethio Telecom SMS and email to:"
+                : verificationState.channel === "email"
+                  ? "We sent a 6-digit security code via transactional email to:"
+                  : "We sent an automated 6-digit code via Ethio Telecom SMS to:"}
             </p>
 
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EAF5EE] dark:bg-[#122A1E] border border-[#C6DFD0] dark:border-[#1E4331] text-xs font-mono font-bold text-[#0B5D38] dark:text-[#34D399]">
-              {verificationState.channel === "email" ? (
-                <Mail className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <Phone className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span>{verificationState.recipient}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EAF5EE] dark:bg-[#122A1E] border border-[#C6DFD0] dark:border-[#1E4331] text-xs font-mono font-bold text-[#0B5D38] dark:text-[#34D399]">
+                {verificationState.channel === "email" ? (
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{verificationState.recipient}</span>
+              </div>
+              {verificationState.channels?.includes("email") &&
+                verificationState.emailRecipient &&
+                verificationState.emailRecipient !==
+                  verificationState.recipient && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#EAF5EE] dark:bg-[#122A1E] border border-[#C6DFD0] dark:border-[#1E4331] text-xs font-mono font-bold text-[#0B5D38] dark:text-[#34D399]">
+                    <Mail className="w-3.5 h-3.5 shrink-0" />
+                    <span>{verificationState.emailRecipient}</span>
+                  </div>
+                )}
             </div>
           </div>
 

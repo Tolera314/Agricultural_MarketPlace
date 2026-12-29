@@ -50,7 +50,7 @@ export declare function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: n
         productThumbnails: {
             id: string;
             name: string;
-            imageUrl: string;
+            imageUrl: string | null;
         }[];
         activeProductsCount: number;
         productsSummary: string;
@@ -67,7 +67,7 @@ export declare function getBuyerDashboardOverview(ctx: BuyerContext, userLat?: n
         description: string | null;
         count: string;
         itemCount: number;
-        image: string;
+        image: string | null;
     }[];
     recentOrders: {
         id: string;
@@ -116,7 +116,7 @@ export declare function getNearbyFarmers(userLat: number, userLng: number, maxRa
     productThumbnails: {
         id: string;
         name: string;
-        imageUrl: string;
+        imageUrl: string | null;
     }[];
     activeProductsCount: number;
     productsSummary: string;
@@ -169,7 +169,7 @@ export declare function searchProducts(options: {
     rating: number;
     averageRating: number | null;
     reviewsCount: number;
-    imageUrl: any;
+    imageUrl: string | null;
     images: {
         url: string;
         isPrimary: boolean;
@@ -215,7 +215,7 @@ export declare function getProductDetails(productId: string, userLat?: number, u
     rating: number;
     averageRating: number | null;
     reviewsCount: number;
-    imageUrl: string;
+    imageUrl: string | null;
     images: {
         url: string;
         isPrimary: boolean;
@@ -227,7 +227,7 @@ export declare function getProductDetails(productId: string, userLat?: number, u
         name: string;
         pricePerUnit: number;
         unit: string;
-        imageUrl: string;
+        imageUrl: string | null;
         categoryName: string;
     }[];
 } | null>;
@@ -267,7 +267,7 @@ export declare function getFarmerProfile(farmerId: string, userLat?: number, use
         intercityEligible: boolean;
         originCity: string;
         farmerVerified: boolean;
-        imageUrl: string;
+        imageUrl: string | null;
         categoryName: string;
         distanceKm: number;
         distanceDisplay: string;
@@ -282,7 +282,7 @@ export declare function getCategories(): Promise<{
     description: string | null;
     count: string;
     itemCount: number;
-    image: string;
+    image: string | null;
 }[]>;
 /** 4. Checkout Calculation & Verification (Farmer-Controlled Pricing & Intercity Freight) */
 export declare function calculateCheckout(items: {
@@ -937,7 +937,7 @@ export declare function getBuyerCart(ctx: BuyerContext): Promise<{
         farmerId: any;
         farmerName: any;
         farmName: any;
-        imageUrl: any;
+        imageUrl: string | null;
         images: any;
         quantity: number;
     }[];
@@ -971,7 +971,7 @@ export declare function replaceBuyerCart(ctx: BuyerContext, rawItems: Array<{
         farmerId: any;
         farmerName: any;
         farmName: any;
-        imageUrl: any;
+        imageUrl: string | null;
         images: any;
         quantity: number;
     }[];
@@ -1004,7 +1004,7 @@ export declare function syncBuyerCart(ctx: BuyerContext, guestItems: Array<{
         farmerId: any;
         farmerName: any;
         farmName: any;
-        imageUrl: any;
+        imageUrl: string | null;
         images: any;
         quantity: number;
     }[];

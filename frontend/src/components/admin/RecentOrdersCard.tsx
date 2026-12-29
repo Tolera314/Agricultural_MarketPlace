@@ -3,6 +3,7 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Package } from 'lucide-react';
 
 interface RecentOrderItem {
   id: string;
@@ -12,7 +13,7 @@ interface RecentOrderItem {
   status: string;
   rawStatus?: string;
   date: string;
-  image: string;
+  image: string | null;
 }
 
 interface RecentOrdersCardProps {
@@ -82,14 +83,18 @@ export function RecentOrdersCard({ orders = [] }: RecentOrdersCardProps) {
             >
               {/* Left: Thumbnail & Route Details */}
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl overflow-hidden relative shrink-0 border border-gray-100 dark:border-gray-800 bg-gray-50">
-                  <Image
-                    src={order.image || '/images/prod_tomatoes.jpg'}
-                    alt={order.title}
-                    fill
-                    className="object-cover"
-                    sizes="40px"
-                  />
+                <div className="w-10 h-10 rounded-xl overflow-hidden relative shrink-0 border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-emerald-950/30 flex items-center justify-center">
+                  {order.image ? (
+                    <Image
+                      src={order.image}
+                      alt={order.title}
+                      fill
+                      className="object-cover"
+                      sizes="40px"
+                    />
+                  ) : (
+                    <Package className="w-4 h-4 text-emerald-700/50 dark:text-emerald-400/60" />
+                  )}
                 </div>
 
                 <div className="min-w-0">

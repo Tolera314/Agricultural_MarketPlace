@@ -57,7 +57,7 @@ function mapServerItemToCartItem(row: any): CartItem {
     cultivationMethod: row.qualityGrade ? `Grade ${row.qualityGrade}` : 'Standard Harvest',
     originCity: row.originCity || 'Ethiopia',
     isIntercityEligible: Boolean(row.intercityEligible),
-    image: row.imageUrl || '/images/prod_tomatoes.jpg',
+    image: row.imageUrl || '',
     description: '',
     storageNotes: 'Keep in ventilated produce crate.',
   };

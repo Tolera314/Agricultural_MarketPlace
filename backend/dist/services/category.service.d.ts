@@ -1,5 +1,6 @@
-export declare const CATEGORY_IMAGE_MAP: Record<string, string>;
-export declare function resolveCategoryImage(slug: string, iconUrl?: string | null): string;
+import { resolveRealMediaUrl } from './cloudinary.service.js';
+export { resolveRealMediaUrl };
+export declare function resolveCategoryImage(_slug: string, iconUrl?: string | null): string | null;
 export declare function slugifyCategoryName(raw: string): string;
 export interface CategoryRecordDto {
     id: string;
@@ -7,7 +8,7 @@ export interface CategoryRecordDto {
     slug: string;
     description: string | null;
     iconUrl: string | null;
-    image: string;
+    image: string | null;
     isActive: boolean;
     totalListingsCount: number;
     activeListingsCount: number;

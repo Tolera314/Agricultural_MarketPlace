@@ -22,7 +22,6 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
   const t = useT();
   const cached = getCachedUserProfile();
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Superadmin');
-  const [avatarUrl, setAvatarUrl] = useState('/images/avatar_selamawit_hd.jpg');
   const [searchVal, setSearchVal] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);

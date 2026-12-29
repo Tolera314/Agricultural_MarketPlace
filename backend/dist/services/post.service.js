@@ -41,8 +41,7 @@ function sanitizeImageUrl(raw) {
         return null;
     if (trimmed.startsWith('https://') ||
         trimmed.startsWith('http://') ||
-        trimmed.startsWith('/api/posts/media/') ||
-        trimmed.startsWith('/images/')) {
+        trimmed.startsWith('/api/posts/media/')) {
         return trimmed;
     }
     throw new ValidationError('Invalid post image URL. Upload an image through the post uploader.', 'imageUrl', undefined, 'INVALID_IMAGE_URL');

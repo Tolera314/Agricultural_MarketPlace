@@ -47,7 +47,7 @@ export declare class AdminService {
             id: any;
             name: any;
             soldCount: number;
-            image: any;
+            image: string | null;
         } | null)[];
         recentOrders: {
             id: string;
@@ -58,7 +58,7 @@ export declare class AdminService {
             rawStatus: import("@prisma/client").$Enums.OrderStatus;
             date: string;
             tradeType: import("@prisma/client").$Enums.TradeType;
-            image: any;
+            image: string | null;
         }[];
         systemAlerts: {
             id: string;
