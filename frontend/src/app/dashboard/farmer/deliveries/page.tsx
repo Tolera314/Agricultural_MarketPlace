@@ -25,6 +25,7 @@ import { farmerApi } from '@/lib/farmerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { useDashboardSidebar } from '@/context/SidebarContext';
 import { LiveTrackingMap } from '@/components/map';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 interface DeliveryItem {
   id: string;
@@ -201,12 +202,15 @@ export default function DeliveriesPage(props: any) {
           </div>
         </div>
 
-        <Link
-          href="/dashboard/farmer/orders"
-          className="px-3.5 py-1.5 rounded-xl bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200 text-xs font-bold hover:bg-gray-200 transition-colors"
-        >
-          View Orders
-        </Link>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <Link
+            href="/dashboard/farmer/orders"
+            className="hidden sm:inline-flex px-3.5 py-1.5 rounded-xl bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200 text-xs font-bold hover:bg-gray-200 transition-colors"
+          >
+            View Orders
+          </Link>
+          <FarmerHeaderControls />
+        </div>
       </header>
 
       {/* Main Content Area */}

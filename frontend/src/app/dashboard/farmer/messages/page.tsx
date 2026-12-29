@@ -18,6 +18,7 @@ import { messageApi, ConversationSummary, ChatMessageItem } from '@/lib/messageA
 import { createAuthenticatedSocket } from '@/lib/socketClient';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 export default function FarmerMessagesPage(props: any) {
   const { openSidebar } = useDashboardSidebar();
@@ -284,13 +285,16 @@ export default function FarmerMessagesPage(props: any) {
           </div>
         </div>
 
-        <button
-          onClick={() => loadConversations(selectedConversationId || undefined)}
-          className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 text-gray-500 dark:text-gray-400 cursor-pointer"
-          title="Refresh"
-        >
-          <RefreshCw className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <button
+            onClick={() => loadConversations(selectedConversationId || undefined)}
+            className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 text-gray-500 dark:text-gray-400 cursor-pointer"
+            title="Refresh"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <FarmerHeaderControls />
+        </div>
       </header>
 
       {/* Main Content Area */}

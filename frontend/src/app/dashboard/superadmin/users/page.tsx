@@ -65,6 +65,15 @@ export default function SuperadminUsersPage() {
     setPreviewDoc({ url, title, subtitle });
   };
 
+  const handleUrlRoleSync = useCallback((val: string) => {
+    const normalized = val.toUpperCase();
+    const valid = ['SUPERADMIN', 'ADMIN', 'FARMER', 'BUYER', 'DELIVERY_WORKER'].includes(normalized)
+      ? normalized
+      : 'ALL';
+    setRoleFilter(valid);
+    setPage(1);
+  }, []);
+
   const handleVerify = async (status: 'VERIFIED' | 'REJECTED') => {
     if (!inspectUser) return;
     const isFarmer = inspectUser.role === 'FARMER' || !!inspectUser.farmerProfile;
@@ -1046,6 +1055,7 @@ export default function SuperadminUsersPage() {
       </SlideOverDrawer>
 
       <UrlSearchParamSync onSync={setSearch} />
+      <UrlSearchParamSync paramName="role" syncEmpty onSync={handleUrlRoleSync} />
 
       <DocumentViewerModal request={previewDoc} onClose={() => setPreviewDoc(null)} />
 

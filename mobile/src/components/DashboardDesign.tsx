@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { AnimatedPressable } from './AnimatedPressable';
 import { Avatar } from './ui';
+import { LanguageSelector } from './LanguageSelector';
+import { HeaderProfileAvatar } from './HeaderProfileAvatar';
 
 export function getTimeGreeting(): string {
   const hour = new Date().getHours();
@@ -67,32 +69,36 @@ export function DashboardHeader({
         {title}
       </Text>
 
-      {rightAction ? (
-        rightAction
-      ) : (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Notifications"
-          onPress={onNotificationPress}
-          activeOpacity={0.82}
-          style={[
-            styles.circleBtn,
-            {
-              backgroundColor: theme.surface,
-              borderColor: surfaceBorder,
-            },
-          ]}
-        >
-          <Ionicons name="notifications-outline" size={20} color={theme.primary} />
-          {unreadCount > 0 ? (
-            <View style={[styles.notifBadge, { backgroundColor: theme.danger }]}>
-              <Text style={styles.notifBadgeText}>
-                {unreadCount > 9 ? '9+' : unreadCount}
-              </Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-      )}
+      <View style={styles.headerRightGroup}>
+        <LanguageSelector variant="compact" />
+        {rightAction ? (
+          rightAction
+        ) : (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
+            onPress={onNotificationPress}
+            activeOpacity={0.82}
+            style={[
+              styles.circleBtn,
+              {
+                backgroundColor: theme.surface,
+                borderColor: surfaceBorder,
+              },
+            ]}
+          >
+            <Ionicons name="notifications-outline" size={20} color={theme.primary} />
+            {unreadCount > 0 ? (
+              <View style={[styles.notifBadge, { backgroundColor: theme.danger }]}>
+                <Text style={styles.notifBadgeText}>
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        )}
+        <HeaderProfileAvatar size={36} />
+      </View>
     </View>
   );
 }
@@ -455,8 +461,13 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     marginBottom: Spacing.lg,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   circleBtn: {
     width: 44,

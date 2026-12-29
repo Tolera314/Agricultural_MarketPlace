@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MOB_SRC = path.resolve(__dirname, '..');
@@ -64,4 +66,29 @@ test('All mobile app screens implement dynamic theme tokens and safe-area awaren
       `Screen missing safe area handling: ${rel}`
     );
   }
+});
+
+test('Mobile header uses globe-only compact LanguageSelector and circle-only HeaderProfileAvatar', async () => {
+  const { LanguageSelector } = await import('../components/LanguageSelector.tsx');
+  const { HeaderProfileAvatar } = await import('../components/HeaderProfileAvatar.tsx');
+
+  const langHtml = renderToStaticMarkup(React.createElement(LanguageSelector, { variant: 'compact' }));
+  const visibleLangText = langHtml.replace(/<[^>]+>/g, '').trim();
+  assert.match(langHtml, /globe-outline/);
+  assert.equal(visibleLangText, '');
+  assert.equal(langHtml.includes('chevron'), false);
+
+  const avatarHtml = renderToStaticMarkup(React.createElement(HeaderProfileAvatar));
+  const visibleAvatarText = avatarHtml.replace(/<[^>]+>/g, '').trim();
+  assert.match(avatarHtml, /Open profile menu/);
+  assert.match(visibleAvatarText, /^[A-Z]{1,2}$/);
+  assert.equal(avatarHtml.includes('chevron'), false);
+  assert.equal(visibleAvatarText.includes('Sign Out'), false);
+
+  const dashDesignSrc = fs.readFileSync(path.join(MOB_SRC, 'components', 'DashboardDesign.tsx'), 'utf8');
+  const buyerHomeSrc = fs.readFileSync(path.join(MOB_SRC, 'app', '(buyer)', 'home.tsx'), 'utf8');
+  assert.match(dashDesignSrc, /HeaderProfileAvatar/);
+  assert.match(dashDesignSrc, /LanguageSelector/);
+  assert.match(buyerHomeSrc, /HeaderProfileAvatar/);
+  assert.match(buyerHomeSrc, /LanguageSelector/);
 });

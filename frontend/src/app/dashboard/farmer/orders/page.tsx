@@ -23,6 +23,7 @@ import { farmerApi } from '@/lib/farmerApi';
 import { PaginationBar } from '@/components/ui/PaginationBar';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 interface FarmerOrder {
   id: string;
@@ -204,14 +205,15 @@ export default function FarmerOrdersPage(props: any) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <Link
             href="/dashboard/farmer/deliveries"
-            className="px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-100 transition-colors"
+            className="hidden sm:flex px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40 text-xs font-bold items-center gap-1.5 hover:bg-emerald-100 transition-colors"
           >
             <Truck className="w-3.5 h-3.5" />
             <span>Track Deliveries</span>
           </Link>
+          <FarmerHeaderControls />
         </div>
       </header>
 
