@@ -20,12 +20,13 @@ import { RoleSelectionModal } from "@/components/onboarding/RoleSelectionModal";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
 import {
   getDashboardRouteForUser,
+  refreshSession,
   setAccessToken,
   setCurrentUser,
   validatePasswordStrength,
 } from "@/lib/auth";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
-import { API_BASE_URL } from "@/lib/apiConfig";
+import { resolveAuthUrl } from "@/lib/apiConfig";
 import {
   safeParseApiResponse,
   getHumanReadableErrorMessage,
@@ -200,8 +201,7 @@ function SignupFormContent() {
     setErrors({});
 
     try {
-      const apiUrl = API_BASE_URL;
-      const res = await fetch(`${apiUrl}/api/auth/register`, {
+      const res = await fetch(resolveAuthUrl("/api/auth/register"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -373,8 +373,7 @@ function SignupFormContent() {
     setOtpError(null);
 
     try {
-      const apiUrl = API_BASE_URL;
-      const res = await fetch(`${apiUrl}/api/auth/verify-otp`, {
+      const res = await fetch(resolveAuthUrl("/api/auth/verify-otp"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -398,7 +397,7 @@ function SignupFormContent() {
       const data = parsed.data;
       const payload = data?.data !== undefined ? data.data : data;
 
-      // Store in memory
+      // Store in memory & ensure first-party session state
       if (payload?.user) {
         setCurrentUser(payload.user, { rememberMe: true, silent: true });
       }
@@ -406,6 +405,8 @@ function SignupFormContent() {
         setAccessToken(payload.accessToken || payload.token, 15 * 60, {
           rememberMe: true,
         });
+      } else {
+        await refreshSession();
       }
 
       const nextUrl = payload?.user
@@ -433,8 +434,7 @@ function SignupFormContent() {
     setOtpError(null);
 
     try {
-      const apiUrl = API_BASE_URL;
-      const res = await fetch(`${apiUrl}/api/auth/resend-otp`, {
+      const res = await fetch(resolveAuthUrl("/api/auth/resend-otp"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

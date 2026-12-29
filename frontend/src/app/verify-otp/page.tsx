@@ -15,8 +15,8 @@ import {
   Sprout,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
-import { setAccessToken, setCurrentUser, getDashboardRouteForUser, sanitizeRedirectPath } from '@/lib/auth';
-import { API_BASE_URL } from '@/lib/apiConfig';
+import { setAccessToken, setCurrentUser, refreshSession, getDashboardRouteForUser, sanitizeRedirectPath } from '@/lib/auth';
+import { resolveAuthUrl } from '@/lib/apiConfig';
 import { AuthRedirectSkeleton } from '@/components/ui/Skeleton';
 
 function VerifyOtpContent() {
@@ -109,8 +109,7 @@ function VerifyOtpContent() {
     setOtpError(null);
 
     try {
-      const apiUrl = API_BASE_URL;
-      const res = await fetch(`${apiUrl}/api/auth/verify-otp`, {
+      const res = await fetch(resolveAuthUrl('/api/auth/verify-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -135,6 +134,8 @@ function VerifyOtpContent() {
       }
       if (payload?.accessToken || payload?.token) {
         setAccessToken(payload.accessToken || payload.token, 15 * 60, { rememberMe: true });
+      } else {
+        await refreshSession();
       }
 
       const destination = payload?.user
@@ -160,8 +161,7 @@ function VerifyOtpContent() {
     setOtpError(null);
 
     try {
-      const apiUrl = API_BASE_URL;
-      const res = await fetch(`${apiUrl}/api/auth/resend-otp`, {
+      const res = await fetch(resolveAuthUrl('/api/auth/resend-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

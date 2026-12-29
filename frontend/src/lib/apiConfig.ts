@@ -43,6 +43,54 @@ export function resolveApiBaseUrl(): string {
   return cleanEnv || 'http://localhost:5000';
 }
 
+const COOKIE_AUTH_PATHS = new Set([
+  '/api/auth/register',
+  '/api/auth/verify-otp',
+  '/api/auth/resend-otp',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/logout-all',
+  '/api/auth/refresh',
+  '/api/auth/me',
+  '/api/auth/google',
+  '/api/auth/google/link',
+  '/api/auth/password',
+]);
+
+/**
+ * Resolves auth endpoint URLs: when running on a hosted frontend origin that
+ * differs from the backend origin, cookie-issuing auth endpoints route through
+ * the same-origin Next.js proxy (`/api/auth/...`) so HttpOnly refresh cookies
+ * are stored as first-party cookies and avoid third-party cookie blocking.
+ */
+export function resolveAuthUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const baseUrl = resolveApiBaseUrl();
+
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const isLocal =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname === '0.0.0.0';
+
+    if (!isLocal && COOKIE_AUTH_PATHS.has(cleanPath)) {
+      try {
+        const currentOrigin =
+          window.location.origin ||
+          `${window.location.protocol || 'https:'}//${window.location.host || window.location.hostname}`;
+        const apiOrigin = baseUrl ? new URL(baseUrl).origin : '';
+        if (apiOrigin && apiOrigin !== currentOrigin) {
+          return cleanPath;
+        }
+      } catch {
+        // Fallback to direct URL below
+      }
+    }
+  }
+
+  return `${baseUrl}${cleanPath}`;
+}
+
 /** Dynamic getter function */
 export const getApiBaseUrl = (): string => resolveApiBaseUrl();
 
