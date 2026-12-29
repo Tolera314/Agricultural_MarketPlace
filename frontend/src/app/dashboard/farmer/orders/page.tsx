@@ -20,6 +20,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { farmerApi } from '@/lib/farmerApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { useDashboardSidebar } from '@/context/SidebarContext';
 
@@ -53,6 +54,12 @@ export default function FarmerOrdersPage(props: any) {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<FarmerOrder | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter]);
 
   const loadOrders = async () => {
     setLoadingOrders(true);
@@ -279,7 +286,7 @@ export default function FarmerOrdersPage(props: any) {
                     </td>
                   </tr>
                 ) : (
-                  filteredOrders.map((ord) => (
+                  filteredOrders.slice((page - 1) * pageSize, page * pageSize).map((ord) => (
                     <tr
                       key={ord.id}
                       className="hover:bg-gray-50/70 dark:hover:bg-white/[0.02] transition-colors"
@@ -376,13 +383,32 @@ export default function FarmerOrdersPage(props: any) {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={page}
+            totalPages={Math.max(1, Math.ceil(filteredOrders.length / pageSize))}
+            totalItems={filteredOrders.length}
+            pageSize={pageSize}
+            loading={loadingOrders}
+            itemLabel="orders"
+            onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPage(1);
+              setPageSize(nextSize);
+            }}
+          />
         </div>
       </div>
 
-      {/* Order Details Modal */}
+      {/* Order Details Slide-Over Drawer */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg bg-white dark:bg-[#0D2118] rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-white/10 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setSelectedOrder(null)}
+        >
+          <div
+            className="w-full max-w-lg h-full bg-white dark:bg-[#0D2118] p-6 shadow-2xl border-l border-gray-100 dark:border-white/10 overflow-y-auto animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-4 border-b border-gray-100 dark:border-white/10">
               <div>
                 <h3 className="font-extrabold text-base text-gray-800 dark:text-white">

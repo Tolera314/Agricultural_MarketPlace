@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { farmerApi } from '@/lib/farmerApi';
 import { useDashboardSidebar } from '@/context/SidebarContext';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import {
   DollarSign,
   TrendingUp,
@@ -29,6 +30,8 @@ export default function FarmerEarningsPage(props: any) {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [txPage, setTxPage] = useState(1);
+  const TX_PER_PAGE = 12;
   const [earningsData, setEarningsData] = useState<{
     availableBalance: number;
     pendingSettlement: number;
@@ -240,7 +243,7 @@ export default function FarmerEarningsPage(props: any) {
           </div>
 
           <div className="divide-y divide-gray-100 dark:divide-white/5">
-            {earningsData.transactions.map((tx) => {
+            {earningsData.transactions.slice((txPage - 1) * TX_PER_PAGE, txPage * TX_PER_PAGE).map((tx) => {
               const isDebit =
                 typeof tx.amount === 'number'
                   ? tx.amount < 0
@@ -277,13 +280,28 @@ export default function FarmerEarningsPage(props: any) {
               );
             })}
           </div>
+          <PaginationBar
+            page={txPage}
+            totalPages={Math.max(1, Math.ceil(earningsData.transactions.length / TX_PER_PAGE))}
+            totalItems={earningsData.transactions.length}
+            pageSize={TX_PER_PAGE}
+            loading={isLoading}
+            itemLabel="transactions"
+            onPageChange={setTxPage}
+          />
         </div>
       </div>
 
-      {/* Withdrawal Modal */}
+      {/* Withdrawal Slide-Over Drawer */}
       {withdrawModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md bg-white dark:bg-[#0D2118] rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-white/10">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setWithdrawModal(false)}
+        >
+          <div
+            className="w-full max-w-md h-full bg-white dark:bg-[#0D2118] p-6 shadow-2xl border-l border-gray-100 dark:border-white/10 overflow-y-auto animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="font-extrabold text-base text-gray-800 dark:text-white mb-2">
               Request Payout Withdrawal
             </h3>

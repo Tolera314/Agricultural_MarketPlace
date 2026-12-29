@@ -151,11 +151,11 @@ export function DocumentViewerModal({ request, onClose }: DocumentViewerModalPro
       aria-modal="true"
       aria-label={request.title}
       onClick={onClose}
-      className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-5 bg-black/75 backdrop-blur-xs"
+      className="fixed inset-0 z-[70] flex justify-end bg-black/75 backdrop-blur-xs"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0A1A12] border border-[#DCEAE0] dark:border-[#1E4130] shadow-2xl overflow-hidden"
+        className="w-full max-w-4xl h-full flex flex-col bg-white dark:bg-[#0A1A12] border-l border-[#DCEAE0] dark:border-[#1E4130] shadow-2xl overflow-hidden animate-in slide-in-from-right duration-200"
       >
         {/* Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-gray-200 dark:border-white/10 bg-[#F8FBF9] dark:bg-[#0D2118]">

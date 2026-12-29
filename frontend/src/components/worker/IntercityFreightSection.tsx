@@ -544,10 +544,16 @@ export function IntercityFreightSection({
         </div>
       )}
 
-      {/* Release Modal */}
+      {/* Release Drawer */}
       {releaseModalShipment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D2118] rounded-2xl max-w-md w-full p-5 space-y-4 border border-[#E3EDE6] dark:border-[#1E4130]">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setReleaseModalShipment(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#0D2118] max-w-md w-full h-full p-5 space-y-4 border-l border-[#E3EDE6] dark:border-[#1E4130] overflow-y-auto shadow-2xl animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-between items-center">
               <h3 className="font-bold text-sm">Release Load #{releaseModalShipment.trackingNumber}</h3>
               <button onClick={() => setReleaseModalShipment(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
@@ -569,10 +575,16 @@ export function IntercityFreightSection({
         </div>
       )}
 
-      {/* Incident Modal */}
+      {/* Incident Drawer */}
       {incidentModalShipment && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D2118] rounded-2xl max-w-md w-full p-5 space-y-4 border border-[#E3EDE6] dark:border-[#1E4130]">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setIncidentModalShipment(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#0D2118] max-w-md w-full h-full p-5 space-y-4 border-l border-[#E3EDE6] dark:border-[#1E4130] overflow-y-auto shadow-2xl animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex justify-between items-center">
               <h3 className="font-bold text-sm">Report Highway Incident (#{incidentModalShipment.trackingNumber})</h3>
               <button onClick={() => setIncidentModalShipment(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>

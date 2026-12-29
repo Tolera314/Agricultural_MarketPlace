@@ -74,7 +74,16 @@ async function runTests() {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert(dashRes.status === 200, 'Admin Dashboard endpoint returns 200 OK');
-    const dashJson = await dashRes.json();
+    const dashJson = (await dashRes.json()) as {
+      success: boolean;
+      data: {
+        metrics: { totalFarmers: number; totalBuyers: number; totalOrders: number };
+        chartData: unknown[];
+        topProducts: unknown[];
+        recentOrders: unknown[];
+        systemAlerts: unknown[];
+      };
+    };
     assert(dashJson.success === true, 'Dashboard returns success: true');
     assert(dashJson.data.metrics.totalFarmers > 0, 'Total Farmers count is positive');
     assert(dashJson.data.metrics.totalBuyers > 0, 'Total Buyers count is positive');
@@ -89,8 +98,12 @@ async function runTests() {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert(prodRes.status === 200, 'Admin Products endpoint returns 200');
-    const prodJson = await prodRes.json();
+    const prodJson = (await prodRes.json()) as {
+      data: unknown[];
+      meta?: { page: number; limit: number; total: number; totalPages: number };
+    };
     assert(Array.isArray(prodJson.data), 'Products data is an array');
+    assert(typeof prodJson.meta?.total === 'number', 'Products response returns meta total');
 
     // 7. Test Farmers list -> 200
     const farmerRes = await fetch(`${baseUrl}/api/admin/farmers`, {
@@ -110,11 +123,46 @@ async function runTests() {
     });
     assert(marketRes.status === 200, 'Admin Markets endpoint returns 200');
 
-    // 10. Test Transactions Ledger -> 200
+    // 10. Test Split Transactions Endpoints & Paginated Audit Logs -> 200
     const txnRes = await fetch(`${baseUrl}/api/admin/transactions`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert(txnRes.status === 200, 'Admin Transactions endpoint returns 200');
+
+    const paymentsTxnRes = await fetch(`${baseUrl}/api/admin/transactions/payments?page=1&limit=10`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(paymentsTxnRes.status === 200, 'Admin Payment Transactions endpoint returns 200');
+    const paymentsTxnJson = (await paymentsTxnRes.json()) as {
+      success: boolean;
+      data: unknown[];
+      meta?: { page: number; limit: number; total: number; totalPages: number };
+    };
+    assert(Array.isArray(paymentsTxnJson.data), 'Admin Payment Transactions data is an array');
+    assert(typeof paymentsTxnJson.meta?.totalPages === 'number', 'Admin Payment Transactions includes meta pagination');
+
+    const codTxnRes = await fetch(`${baseUrl}/api/admin/transactions/reconciliations?page=1&limit=10`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(codTxnRes.status === 200, 'Admin COD Reconciliations endpoint returns 200');
+    const codTxnJson = (await codTxnRes.json()) as {
+      success: boolean;
+      data: unknown[];
+      meta?: { page: number; limit: number; total: number; totalPages: number };
+    };
+    assert(Array.isArray(codTxnJson.data), 'Admin COD Reconciliations data is an array');
+    assert(typeof codTxnJson.meta?.totalPages === 'number', 'Admin COD Reconciliations includes meta pagination');
+
+    const auditLogsRes = await fetch(`${baseUrl}/api/admin/audit-logs?page=1&limit=10`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(auditLogsRes.status === 200, 'Admin Audit Logs endpoint returns 200');
+    const auditLogsJson = (await auditLogsRes.json()) as {
+      data: unknown[];
+      meta?: { page: number; limit: number; total: number; totalPages: number };
+    };
+    assert(Array.isArray(auditLogsJson.data), 'Admin Audit Logs data is an array');
+    assert(typeof auditLogsJson.meta?.total === 'number', 'Admin Audit Logs includes pagination meta');
 
     // =========================================================================
     // 11. Admin Order Status Transition Enforcement (C4 regression suite)

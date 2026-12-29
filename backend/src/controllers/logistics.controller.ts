@@ -932,58 +932,76 @@ export const logisticsController = {
     try {
       const status = typeof req.query.status === 'string' && req.query.status !== 'ALL' ? req.query.status : undefined;
       const search = typeof req.query.search === 'string' ? req.query.search.trim() : undefined;
+      const page = Math.max(1, parseInt(String(req.query.page || '1'), 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '20'), 10) || 20));
+      const skip = (page - 1) * limit;
 
-      const shipments = await prisma.shipment.findMany({
-        where: {
-          ...(status ? { status: status as any } : {}),
-          ...(search
-            ? {
-                OR: [
-                  { trackingNumber: { contains: search, mode: 'insensitive' } },
-                  { originCityName: { contains: search, mode: 'insensitive' } },
-                  { destinationCityName: { contains: search, mode: 'insensitive' } },
-                ],
-              }
-            : {}),
-        },
-        include: {
-          worker: {
-            select: {
-              id: true,
-              fullName: true,
-              phone: true,
-              deliveryProfile: {
-                select: {
-                  vehicleType: true,
-                  vehiclePlate: true,
-                  vehicleCapacityKg: true,
-                  usableCargoVolumeM3: true,
-                  hasRefrigeration: true,
+      const where = {
+        ...(status ? { status: status as any } : {}),
+        ...(search
+          ? {
+              OR: [
+                { trackingNumber: { contains: search, mode: 'insensitive' as const } },
+                { originCityName: { contains: search, mode: 'insensitive' as const } },
+                { destinationCityName: { contains: search, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
+      };
+
+      const [shipments, total] = await Promise.all([
+        prisma.shipment.findMany({
+          where,
+          include: {
+            worker: {
+              select: {
+                id: true,
+                fullName: true,
+                phone: true,
+                deliveryProfile: {
+                  select: {
+                    vehicleType: true,
+                    vehiclePlate: true,
+                    vehicleCapacityKg: true,
+                    usableCargoVolumeM3: true,
+                    hasRefrigeration: true,
+                  },
                 },
               },
             },
-          },
-          pickups: { orderBy: { pickupSequence: 'asc' } },
-          incidents: { where: { status: { not: 'RESOLVED' } } },
-          events: { orderBy: { occurredAt: 'desc' }, take: 5 },
-          shipmentOrders: {
-            include: {
-              order: {
-                select: {
-                  id: true,
-                  totalAmount: true,
-                  status: true,
-                  buyer: { select: { fullName: true } },
+            pickups: { orderBy: { pickupSequence: 'asc' } },
+            incidents: { where: { status: { not: 'RESOLVED' } } },
+            events: { orderBy: { occurredAt: 'desc' }, take: 5 },
+            shipmentOrders: {
+              include: {
+                order: {
+                  select: {
+                    id: true,
+                    totalAmount: true,
+                    status: true,
+                    buyer: { select: { fullName: true } },
+                  },
                 },
+                deliveryConfirmation: true,
               },
-              deliveryConfirmation: true,
             },
           },
+          orderBy: { createdAt: 'desc' },
+          take: limit,
+          skip,
+        }),
+        prisma.shipment.count({ where }),
+      ]);
+      res.json({
+        success: true,
+        data: shipments,
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
         },
-        orderBy: { createdAt: 'desc' },
-        take: 100,
       });
-      res.json({ success: true, data: shipments });
     } catch (err) {
       next(err);
     }

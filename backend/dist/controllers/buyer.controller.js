@@ -1,5 +1,5 @@
 import { AuthenticationError } from '../utils/errors.js';
-import { getBuyerDashboardOverview, getPublicMarketplaceOverview, getNearbyFarmers, searchProducts, getProductDetails, getFarmerProfile, getCategories, calculateCheckout, getBuyerCart, replaceBuyerCart, syncBuyerCart, clearBuyerCart, createBuyerOrder, getBuyerOrders, getBuyerOrderDetails, cancelBuyerOrder, getBuyerAddresses, createBuyerAddress, updateBuyerAddress, deleteBuyerAddress, toggleSavedFarmer, getSavedFarmers, toggleProductFavorite, getProductFavorites, getBuyerNotifications, markNotificationAsRead, createSupportTicket, } from '../services/buyer.service.js';
+import { getBuyerDashboardOverview, getPublicMarketplaceOverview, getNearbyFarmers, searchProducts, countSearchProducts, getProductDetails, getFarmerProfile, getCategories, calculateCheckout, getBuyerCart, replaceBuyerCart, syncBuyerCart, clearBuyerCart, createBuyerOrder, getBuyerOrders, countBuyerOrders, getBuyerOrderDetails, cancelBuyerOrder, getBuyerAddresses, createBuyerAddress, updateBuyerAddress, deleteBuyerAddress, toggleSavedFarmer, getSavedFarmers, toggleProductFavorite, getProductFavorites, getBuyerNotifications, markNotificationAsRead, createSupportTicket, } from '../services/buyer.service.js';
 import { buildDeliveryTrackingPayload } from './delivery.controller.js';
 function parseOptionalCoord(raw) {
     if (raw === undefined || raw === null || raw === '')
@@ -98,13 +98,19 @@ export async function handleSearchProducts(req, res, next) {
         if (parsedLimit !== undefined && Number.isFinite(parsedLimit) && parsedLimit > 0) {
             options.limit = Math.min(parsedLimit, 100);
         }
-        const data = await searchProducts(options);
+        const [data, total] = await Promise.all([
+            searchProducts(options),
+            countSearchProducts(options),
+        ]);
+        const effectiveLimit = options.limit || Math.max(1, data.length);
         return res.json({
             success: true,
             count: data.length,
             pagination: {
                 page: options.page || 1,
-                limit: options.limit || data.length,
+                limit: effectiveLimit,
+                total,
+                totalPages: Math.max(1, Math.ceil(total / effectiveLimit)),
             },
             data,
         });
@@ -285,15 +291,26 @@ export async function handleGetOrders(req, res, next) {
         const { status, page, limit } = req.query;
         const parsedPage = page ? parseInt(String(page), 10) : undefined;
         const parsedLimit = limit ? parseInt(String(limit), 10) : undefined;
-        const orders = await getBuyerOrders(ctx, {
-            status: typeof status === 'string' ? status : undefined,
-            ...(parsedPage && Number.isFinite(parsedPage) && parsedPage > 0 ? { page: parsedPage } : {}),
-            ...(parsedLimit && Number.isFinite(parsedLimit) && parsedLimit > 0 ? { limit: Math.min(parsedLimit, 100) } : {}),
-        });
+        const effectivePage = parsedPage && Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+        const effectiveLimit = parsedLimit && Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 25;
+        const statusFilter = typeof status === 'string' ? status : undefined;
+        const [orders, total] = await Promise.all([
+            getBuyerOrders(ctx, {
+                status: statusFilter,
+                page: effectivePage,
+                limit: effectiveLimit,
+            }),
+            countBuyerOrders(ctx, { status: statusFilter }),
+        ]);
         return res.json({
             success: true,
             count: orders.length,
-            pagination: { page: parsedPage || 1, limit: parsedLimit || 50 },
+            pagination: {
+                page: effectivePage,
+                limit: effectiveLimit,
+                total,
+                totalPages: Math.max(1, Math.ceil(total / effectiveLimit)),
+            },
             data: orders,
         });
     }

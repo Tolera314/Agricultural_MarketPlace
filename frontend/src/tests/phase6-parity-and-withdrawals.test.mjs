@@ -9,14 +9,14 @@ const FE_SRC = path.resolve(__dirname, '..');
 
 test('Farmer earnings & Admin transactions expose V1 manual payout verification without false instant completion', () => {
   const adminApi = fs.readFileSync(path.join(FE_SRC, 'lib', 'adminApi.ts'), 'utf8');
-  const adminTx = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'admin', 'transactions', 'page.tsx'), 'utf8');
+  const adminWithdrawals = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'admin', 'transactions', 'withdrawals', 'page.tsx'), 'utf8');
   const farmerEarnings = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'farmer', 'earnings', 'page.tsx'), 'utf8');
 
   assert.match(adminApi, /\/api\/admin\/withdrawals/);
   assert.match(adminApi, /decideWithdrawal/);
-  assert.match(adminTx, /externalTransferRef/);
-  assert.match(adminTx, /Record Transfer/);
-  assert.match(adminTx, /Reject & Release Funds/);
+  assert.match(adminWithdrawals, /externalTransferRef/);
+  assert.match(adminWithdrawals, /Record Transfer/);
+  assert.match(adminWithdrawals, /Reject & Release Funds/);
   assert.match(farmerEarnings, /Pending Admin Verification/);
   assert.match(farmerEarnings, /Submit Withdrawal Request/);
   assert.equal(farmerEarnings.includes('Confirm Transfer'), false);

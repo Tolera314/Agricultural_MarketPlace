@@ -5,6 +5,7 @@ import { X, MapPin, Loader2, Navigation } from 'lucide-react';
 import { LocationMap } from '@/components/map/LocationMap';
 import { CustomerLocationMarker } from '@/components/map/CustomerLocationMarker';
 import { locationApi } from '@/lib/locationApi';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 export interface BuyerAddressFormState {
   label: string;
@@ -42,21 +43,15 @@ export default function BuyerAddAddressModal({
   onCreateAddress,
   onClose,
 }: BuyerAddAddressModalProps) {
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-      <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
-        <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
-          <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-            {editingAddressId ? 'Edit Delivery Address' : 'Add Delivery Address'}
-          </h3>
-          <button onClick={onClose} className="p-1 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <form onSubmit={onCreateAddress} className="space-y-3 text-xs">
+    <SlideOverDrawer
+      open={open}
+      onClose={onClose}
+      maxWidthClass="max-w-md"
+      icon={<MapPin className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />}
+      title={editingAddressId ? 'Edit Delivery Address' : 'Add Delivery Address'}
+    >
+      <form onSubmit={onCreateAddress} className="space-y-3 text-xs">
           <div className="p-3 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 font-bold text-emerald-900 dark:text-emerald-300">
@@ -229,7 +224,6 @@ export default function BuyerAddAddressModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </SlideOverDrawer>
   );
 }

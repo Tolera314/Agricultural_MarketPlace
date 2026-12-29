@@ -16,6 +16,8 @@ import {
   Truck,
 } from 'lucide-react';
 import { superadminApi, IntercityRouteItem, CityItem, MarketItem } from '@/lib/superadminApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 export default function SuperadminRoutesPage() {
   const [routes, setRoutes] = useState<IntercityRouteItem[]>([]);
@@ -26,6 +28,8 @@ export default function SuperadminRoutesPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 12;
 
   // Add Route Modal
   const [showAddModal, setShowAddModal] = useState(false);
@@ -207,7 +211,7 @@ export default function SuperadminRoutesPage() {
 
       {/* Routes Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredRoutes.map((r) => (
+        {filteredRoutes.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => (
           <div
             key={r.id}
             className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl p-5 shadow-xs flex flex-col justify-between hover:border-emerald-300 transition-all space-y-4"
@@ -277,18 +281,26 @@ export default function SuperadminRoutesPage() {
         ))}
       </div>
 
-      {/* Modal: Establish Route */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#163D2F]">
-              <h3 className="text-base font-bold">Establish Intercity Route</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      <PaginationBar
+        page={page}
+        totalPages={Math.max(1, Math.ceil(filteredRoutes.length / PAGE_SIZE))}
+        totalItems={filteredRoutes.length}
+        pageSize={PAGE_SIZE}
+        loading={loading}
+        itemLabel="routes"
+        onPageChange={setPage}
+        className="rounded-2xl border border-[#E3EAE5] dark:border-[#163D2F]"
+      />
 
-            <form onSubmit={handleCreateRoute} className="space-y-3.5">
+      {/* Drawer: Establish Route */}
+      <SlideOverDrawer
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        maxWidthClass="max-w-md"
+        icon={<ArrowLeftRight className="w-5 h-5 text-emerald-600" />}
+        title="Establish Intercity Route"
+      >
+        <form onSubmit={handleCreateRoute} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold mb-1">Origin City</label>
@@ -409,64 +421,67 @@ export default function SuperadminRoutesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
-      {/* Modal: Edit Route Policy */}
-      {editingRoute && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
-            <h3 className="text-base font-bold">
-              Configure {editingRoute.originCityName} → {editingRoute.destinationCityName}
-            </h3>
-            <form onSubmit={handleUpdateRoute} className="space-y-4">
-              <div>
-                <label className="block font-semibold mb-1">Corridor Operational Status</label>
-                <select
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as any)}
-                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 cursor-pointer"
-                >
-                  <option value="ACTIVE">ACTIVE (Accepting shipments)</option>
-                  <option value="SUSPENDED">SUSPENDED (Temporarily closed)</option>
-                  <option value="UNDER_REVIEW">UNDER_REVIEW (Auditing logistics)</option>
-                </select>
-              </div>
+      {/* Drawer: Edit Route Policy */}
+      <SlideOverDrawer
+        open={Boolean(editingRoute)}
+        onClose={() => setEditingRoute(null)}
+        maxWidthClass="max-w-md"
+        icon={<ArrowLeftRight className="w-5 h-5 text-emerald-600" />}
+        title={
+          editingRoute
+            ? `Configure ${editingRoute.originCityName} → ${editingRoute.destinationCityName}`
+            : 'Configure Route'
+        }
+      >
+        {editingRoute && (
+          <form onSubmit={handleUpdateRoute} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">Corridor Operational Status</label>
+              <select
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as any)}
+                className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 cursor-pointer"
+              >
+                <option value="ACTIVE">ACTIVE (Accepting shipments)</option>
+                <option value="SUSPENDED">SUSPENDED (Temporarily closed)</option>
+                <option value="UNDER_REVIEW">UNDER_REVIEW (Auditing logistics)</option>
+              </select>
+            </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="editReqAppr"
-                  checked={editRequiresApproval}
-                  onChange={(e) => setEditRequiresApproval(e.target.checked)}
-                  className="w-4 h-4 accent-emerald-600"
-                />
-                <label htmlFor="editReqAppr" className="font-semibold cursor-pointer">
-                  Require administrative sign-off on orders
-                </label>
-              </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="editReqAppr"
+                checked={editRequiresApproval}
+                onChange={(e) => setEditRequiresApproval(e.target.checked)}
+                className="w-4 h-4 accent-emerald-600"
+              />
+              <label htmlFor="editReqAppr" className="font-semibold cursor-pointer">
+                Require administrative sign-off on orders
+              </label>
+            </div>
 
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingRoute(null)}
-                  className="px-4 py-2 border rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2 bg-[#059669] text-white font-bold rounded-xl cursor-pointer"
-                >
-                  Save Policy
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingRoute(null)}
+                className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={actionLoading}
+                className="px-5 py-2 bg-[#059669] text-white font-bold rounded-xl cursor-pointer"
+              >
+                Save Policy
+              </button>
+            </div>
+          </form>
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

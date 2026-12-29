@@ -1,7 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { Eye, FileText } from 'lucide-react';
 import { superadminApi, AuditLogItem } from '@/lib/superadminApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 // ─── Action badge colours ─────────────────────────────────────────────────────
 const ACTION_COLORS: Record<string, string> = {
@@ -47,33 +50,30 @@ function JsonDiff({ label, value }: { label: string; value: any }) {
   );
 }
 
-// ─── Detail Modal ─────────────────────────────────────────────────────────────
-function DetailModal({ log, onClose }: { log: AuditLogItem; onClose: () => void }) {
+// ─── Detail Slide-Over Drawer ─────────────────────────────────────────────────
+function DetailModal({ log, onClose }: { log: AuditLogItem | null; onClose: () => void }) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white dark:bg-[#0E241C] border border-gray-100 dark:border-[#1E3A2F] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-[#1E3A2F]">
-          <div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">Audit Log Detail</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">ID: <span className="font-mono text-xs">{log.id}</span></p>
-          </div>
+    <SlideOverDrawer
+      open={Boolean(log)}
+      onClose={onClose}
+      maxWidthClass="max-w-2xl"
+      icon={<FileText className="w-5 h-5 text-emerald-600" />}
+      title="Audit Log Detail"
+      subtitle={log ? `ID: ${log.id}` : undefined}
+      footer={
+        <div className="flex justify-end">
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors"
+            className="px-4 py-2 rounded-lg bg-[#059669] text-white text-sm font-medium hover:bg-[#047857] transition-colors cursor-pointer"
           >
-            ✕
+            Close
           </button>
         </div>
-
-        {/* Body */}
-        <div className="p-6 space-y-5">
+      }
+    >
+      {log && (
+        <div className="space-y-5">
           <div className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <p className="text-xs font-semibold text-gray-400 uppercase mb-1">Action</p>
@@ -112,17 +112,8 @@ function DetailModal({ log, onClose }: { log: AuditLogItem; onClose: () => void 
             <JsonDiff label="New Value" value={log.newValue} />
           </div>
         </div>
-
-        <div className="px-6 pb-6 flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg bg-[#059669] text-white text-sm font-medium hover:bg-[#047857] transition-colors"
-          >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </SlideOverDrawer>
   );
 }
 
@@ -324,12 +315,15 @@ export default function AuditLogsPage() {
                       <td className="px-4 py-3 text-gray-500 dark:text-gray-400 text-xs max-w-[150px]">
                         <span className="line-clamp-2">{log.reason ?? '—'}</span>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 text-right">
                         <button
+                          type="button"
                           onClick={() => setSelectedLog(log)}
-                          className="text-[#059669] dark:text-[#34D399] hover:text-[#047857] text-xs font-medium hover:underline whitespace-nowrap"
+                          title="Inspect Audit Log Diff"
+                          aria-label="View Details"
+                          className="p-2 rounded-lg text-[#059669] dark:text-[#34D399] hover:bg-emerald-50 dark:hover:bg-[#122D23] transition-colors cursor-pointer"
                         >
-                          View Details
+                          <Eye className="w-4 h-4" />
                         </button>
                       </td>
                     </tr>
@@ -341,36 +335,21 @@ export default function AuditLogsPage() {
         )}
 
         {/* Pagination */}
-        {!loading && !error && pagination.totalPages > 1 && (
-          <div className="flex items-center justify-between px-5 py-4 border-t border-gray-100 dark:border-[#1E3A2F]">
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Showing {((pagination.page - 1) * pagination.limit) + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPage(p => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="px-3 py-1.5 border border-gray-200 dark:border-[#1E3A2F] rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                ← Previous
-              </button>
-              <span className="text-xs text-gray-500 dark:text-gray-400">{page} / {pagination.totalPages}</span>
-              <button
-                onClick={() => setPage(p => Math.min(pagination.totalPages, p + 1))}
-                disabled={page >= pagination.totalPages}
-                className="px-3 py-1.5 border border-gray-200 dark:border-[#1E3A2F] rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Next →
-              </button>
-            </div>
-          </div>
+        {!loading && !error && (
+          <PaginationBar
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.total}
+            pageSize={pagination.limit}
+            loading={loading}
+            itemLabel="audit logs"
+            onPageChange={setPage}
+          />
         )}
       </div>
 
-      {/* Detail Modal */}
-      {selectedLog && (
-        <DetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
-      )}
+      {/* Detail Slide-Over Drawer */}
+      <DetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { useDashboardSidebar } from '@/context/SidebarContext';
 import { RatingSummary } from '@/components/ratings/RatingSummary';
 import { RatingDistribution } from '@/components/ratings/RatingDistribution';
 import type { RatingSummaryData } from '@/lib/ratingApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 
 interface ReviewItem {
   id: string;
@@ -33,6 +34,8 @@ export default function ReviewsPage(props: any) {
   const [loading, setLoading] = useState(true);
   const [replyInput, setReplyInput] = useState<{ [key: string]: string }>({});
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const REVIEWS_PER_PAGE = 10;
 
   useEffect(() => {
     async function loadReviews() {
@@ -141,7 +144,7 @@ export default function ReviewsPage(props: any) {
           </div>
         ) : (
           <div className="space-y-4">
-            {reviews.map((rev) => (
+            {reviews.slice((page - 1) * REVIEWS_PER_PAGE, page * REVIEWS_PER_PAGE).map((rev) => (
               <div
                 key={rev.id}
                 className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 p-5 shadow-xs space-y-3"
@@ -202,6 +205,17 @@ export default function ReviewsPage(props: any) {
                 )}
               </div>
             ))}
+            <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/5 overflow-hidden">
+              <PaginationBar
+                page={page}
+                totalPages={Math.max(1, Math.ceil(reviews.length / REVIEWS_PER_PAGE))}
+                totalItems={reviews.length}
+                pageSize={REVIEWS_PER_PAGE}
+                loading={loading}
+                itemLabel="reviews"
+                onPageChange={setPage}
+              />
+            </div>
           </div>
         )}
       </div>

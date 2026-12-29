@@ -41,7 +41,7 @@ test('FE-PERF-005 & FE-PERF-006: SmartImage & marketplace pagination wired clean
   const productsSrc = fs.readFileSync(path.join(FE_SRC, 'app', 'products', 'page.tsx'), 'utf8');
   assert.match(cardSrc, /SmartImage/);
   assert.match(productsSrc, /SmartImage/);
-  assert.match(productsSrc, /Next Page/);
+  assert.match(productsSrc, /PaginationBar/);
 });
 
 test('FE-MOCK-005: Farmer earnings modal binds saved payoutDestination and honest confirmation copy', () => {

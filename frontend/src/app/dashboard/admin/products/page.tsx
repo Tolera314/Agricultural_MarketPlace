@@ -15,12 +15,16 @@ import {
   Tag,
   Scale,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, PaginationMeta } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 20, totalPages: 1 });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -32,17 +36,20 @@ export default function AdminProductsPage() {
   const fetchProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getProducts({
+      const res = await adminApi.getProductsPaginated({
         search: search || undefined,
         status: statusFilter || undefined,
+        page,
+        limit,
       });
-      setProducts(res || []);
+      setProducts(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load products:', err);
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, page, limit]);
 
   useEffect(() => {
     fetchProducts();
@@ -249,15 +256,18 @@ export default function AdminProductsPage() {
                       {/* Actions */}
                       <td className="px-5 py-3.5 text-right">
                         <button
+                          type="button"
                           disabled={updatingId === p.id}
                           onClick={() => handleStatusToggle(p.id, p.status)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                          title={p.status === 'ACTIVE' ? 'Pause Listing' : 'Restore Listing'}
+                          aria-label={p.status === 'ACTIVE' ? 'Pause Listing' : 'Restore Listing'}
+                          className={`p-2 rounded-lg border transition-all cursor-pointer disabled:opacity-50 ${
                             p.status === 'ACTIVE'
-                              ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-900/60 dark:text-amber-300'
-                              : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/60 dark:text-emerald-300'
+                              ? 'border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-900/60 dark:text-amber-300 dark:hover:bg-amber-950/30'
+                              : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900/60 dark:text-emerald-300 dark:hover:bg-emerald-950/30'
                           }`}
                         >
-                          {p.status === 'ACTIVE' ? 'Pause Listing' : 'Restore Listing'}
+                          {p.status === 'ACTIVE' ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </td>
                     </tr>
@@ -267,6 +277,20 @@ export default function AdminProductsPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          totalItems={meta.total}
+          pageSize={meta.limit}
+          loading={loading}
+          itemLabel="products"
+          onPageChange={(next) => setPage(next)}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setLimit(nextSize);
+          }}
+        />
       </div>
 
       {errorMessage && (

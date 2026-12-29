@@ -15,13 +15,14 @@ import {
   Plus,
   Snowflake,
   FileText,
-  X,
   AlertTriangle,
   Sliders,
   Calendar,
   Download,
   ExternalLink,
   History,
+  UserCheck,
+  Scale,
 } from 'lucide-react';
 import {
   logisticsApi,
@@ -30,6 +31,8 @@ import {
 } from '@/lib/logisticsApi';
 import { adminApi } from '@/lib/adminApi';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 type AdminTab =
   | 'overview'
@@ -45,8 +48,11 @@ export default function AdminIntercityLogisticsPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<any | null>(null);
   const [approvals, setApprovals] = useState<any[]>([]);
+  const [approvalsPage, setApprovalsPage] = useState(1);
   const [routes, setRoutes] = useState<any[]>([]);
   const [shipments, setShipments] = useState<any[]>([]);
+  const [shipmentsPage, setShipmentsPage] = useState(1);
+  const PAGE_SIZE = 15;
   const [shipSearch, setShipSearch] = useState('');
   const [shipStatusFilter, setShipStatusFilter] = useState('ALL');
   const [adminWorkers, setAdminWorkers] = useState<any[]>([]);
@@ -608,19 +614,37 @@ export default function AdminIntercityLogisticsPage() {
               {approvals.length === 0 ? (
                 <tr><td colSpan={6} className="p-8 text-center text-[#4C725E]">No inter-city approval requests in queue.</td></tr>
               ) : (
-                approvals.map((a) => (
+                approvals.slice((approvalsPage - 1) * PAGE_SIZE, approvalsPage * PAGE_SIZE).map((a) => (
                   <tr key={a.id}>
                     <td className="p-4 font-bold">{a.productSummary}<div className="text-[10px] font-mono text-[#4C725E]">#{a.orderId.slice(-6).toUpperCase()}</div></td>
                     <td className="p-4">{a.buyerName}</td>
                     <td className="p-4">{a.originCity} &rarr; {a.destinationCity}</td>
                     <td className="p-4 font-black">{a.totalAmountFormatted}</td>
                     <td className="p-4"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">{a.status}</span></td>
-                    <td className="p-4 text-right space-x-2">
+                    <td className="p-4 text-right">
                       {a.status === 'PENDING' && (
-                        <>
-                          <button onClick={() => handleDecideApproval(a.id, 'APPROVED')} disabled={busy === a.id} className="px-3 py-1 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer">Approve</button>
-                          <button onClick={() => handleDecideApproval(a.id, 'REJECTED')} disabled={busy === a.id} className="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold cursor-pointer">Reject</button>
-                        </>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDecideApproval(a.id, 'APPROVED')}
+                            disabled={busy === a.id}
+                            title="Approve Inter-City Trade"
+                            aria-label="Approve Inter-City Trade"
+                            className="p-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDecideApproval(a.id, 'REJECTED')}
+                            disabled={busy === a.id}
+                            title="Reject Inter-City Trade"
+                            aria-label="Reject Inter-City Trade"
+                            className="p-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white cursor-pointer disabled:opacity-50"
+                          >
+                            <XCircle className="w-4 h-4" />
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -628,6 +652,14 @@ export default function AdminIntercityLogisticsPage() {
               )}
             </tbody>
           </table>
+          <PaginationBar
+            page={approvalsPage}
+            totalPages={Math.max(1, Math.ceil(approvals.length / PAGE_SIZE))}
+            totalItems={approvals.length}
+            pageSize={PAGE_SIZE}
+            itemLabel="approval requests"
+            onPageChange={setApprovalsPage}
+          />
         </div>
       )}
 
@@ -638,12 +670,18 @@ export default function AdminIntercityLogisticsPage() {
             <input
               placeholder="Search tracking #, origin or destination city..."
               value={shipSearch}
-              onChange={(e) => setShipSearch(e.target.value)}
+              onChange={(e) => {
+                setShipmentsPage(1);
+                setShipSearch(e.target.value);
+              }}
               className="flex-1 px-4 py-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#0B1E15] text-xs"
             />
             <select
               value={shipStatusFilter}
-              onChange={(e) => setShipStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setShipmentsPage(1);
+                setShipStatusFilter(e.target.value);
+              }}
               className="px-4 py-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#0B1E15] text-xs font-bold"
             >
               {['ALL', 'REQUESTED', 'SCHEDULED', 'PICKUP_IN_PROGRESS', 'LOADING', 'READY_FOR_DISPATCH', 'IN_TRANSIT', 'ARRIVED', 'UNLOADING', 'DELIVERED', 'PARTIALLY_DELIVERED', 'FAILED', 'CANCELLED'].map((s) => (
@@ -668,7 +706,7 @@ export default function AdminIntercityLogisticsPage() {
                 {shipments.length === 0 ? (
                   <tr><td colSpan={6} className="p-8 text-center text-[#4C725E]">No shipments match current filter.</td></tr>
                 ) : (
-                  shipments.map((s) => (
+                  shipments.slice((shipmentsPage - 1) * PAGE_SIZE, shipmentsPage * PAGE_SIZE).map((s) => (
                     <tr key={s.id}>
                       <td className="p-4 font-mono font-bold">#{s.trackingNumber}<div className="text-[10px] text-[#4C725E] font-sans">{s.shipmentOrders?.length || 1} order(s)</div></td>
                       <td className="p-4">
@@ -690,37 +728,53 @@ export default function AdminIntercityLogisticsPage() {
                       </td>
                       <td className="p-4 font-black">ETB {Number(s.totalTransportCost).toLocaleString()}</td>
                       <td className="p-4"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">{s.status}</span></td>
-                      <td className="p-4 text-right space-x-1.5 whitespace-nowrap">
-                        <button
-                          onClick={() => {
-                            setAssignModal(s);
-                            setAssignForm({
-                              workerId: s.assignedWorkerId || verifiedWorkersList[0]?.id || '',
-                            });
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold cursor-pointer"
-                        >
-                          {s.assignedWorkerId ? 'Reassign' : 'Assign Truck Worker'}
-                        </button>
-                        <button
-                          onClick={() => {
-                            setRescheduleModal(s);
-                            setRescheduleForm({
-                              scheduledPickupDate: s.scheduledPickupDate ? new Date(s.scheduledPickupDate).toISOString().slice(0, 16) : '',
-                              estimatedArrivalDate: s.estimatedArrivalDate ? new Date(s.estimatedArrivalDate).toISOString().slice(0, 16) : '',
-                              reason: '',
-                            });
-                          }}
-                          className="px-2.5 py-1 rounded-lg border border-[#DEECE2] dark:border-[#1A3F2E] font-bold cursor-pointer"
-                        >
-                          Schedule
-                        </button>
+                      <td className="p-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAssignModal(s);
+                              setAssignForm({
+                                workerId: s.assignedWorkerId || verifiedWorkersList[0]?.id || '',
+                              });
+                            }}
+                            title={s.assignedWorkerId ? 'Reassign Truck Worker' : 'Assign Truck Worker'}
+                            aria-label={s.assignedWorkerId ? 'Reassign Truck Worker' : 'Assign Truck Worker'}
+                            className="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                          >
+                            <UserCheck className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRescheduleModal(s);
+                              setRescheduleForm({
+                                scheduledPickupDate: s.scheduledPickupDate ? new Date(s.scheduledPickupDate).toISOString().slice(0, 16) : '',
+                                estimatedArrivalDate: s.estimatedArrivalDate ? new Date(s.estimatedArrivalDate).toISOString().slice(0, 16) : '',
+                                reason: '',
+                              });
+                            }}
+                            title="Update Pickup & Arrival Schedule"
+                            aria-label="Update Pickup & Arrival Schedule"
+                            className="p-2 rounded-lg border border-[#DEECE2] dark:border-[#1A3F2E] text-[#142E24] dark:text-[#E2EAE5] hover:bg-gray-50 dark:hover:bg-[#122E21] cursor-pointer"
+                          >
+                            <Calendar className="w-4 h-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
+            <PaginationBar
+              page={shipmentsPage}
+              totalPages={Math.max(1, Math.ceil(shipments.length / PAGE_SIZE))}
+              totalItems={shipments.length}
+              pageSize={PAGE_SIZE}
+              itemLabel="shipments"
+              onPageChange={setShipmentsPage}
+            />
           </div>
         </div>
       )}
@@ -1102,52 +1156,52 @@ export default function AdminIntercityLogisticsPage() {
         </div>
       )}
 
-      {/* MODAL: CREATE / EDIT FIXED TRANSPORT RATE */}
-      {isRateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-lg w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm">{editingRateId ? 'Edit Fixed Transport Rate Rule' : 'Add Fixed Transport Rate Rule'}</h3>
-              <button onClick={() => setIsRateModalOpen(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <form onSubmit={handleSaveRate} className="space-y-3 text-xs">
-              <input required placeholder="Policy Rule Name (e.g. Addis -> Hawassa Isuzu 5T)" value={rateForm.name} onChange={(e) => setRateForm({ ...rateForm, name: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              <select value={rateForm.vehicleCategory} onChange={(e) => setRateForm({ ...rateForm, vehicleCategory: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]">
-                {VEHICLE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <input placeholder="Origin City (Blank = National)" value={rateForm.originCityName} onChange={(e) => setRateForm({ ...rateForm, originCityName: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-                <input placeholder="Dest City (Blank = National)" value={rateForm.destinationCityName} onChange={(e) => setRateForm({ ...rateForm, destinationCityName: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div><label className="font-bold block mb-1">Min Dist (km)</label><input type="number" value={rateForm.minDistanceKm} onChange={(e) => setRateForm({ ...rateForm, minDistanceKm: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-                <div><label className="font-bold block mb-1">Max Dist (km)</label><input type="number" placeholder="∞" value={rateForm.maxDistanceKm} onChange={(e) => setRateForm({ ...rateForm, maxDistanceKm: e.target.value })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div><label className="font-bold block mb-1">Base Pickup (ETB)</label><input type="number" required value={rateForm.basePickupFee} onChange={(e) => setRateForm({ ...rateForm, basePickupFee: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-                <div><label className="font-bold block mb-1">Per km (ETB)</label><input type="number" step="0.5" required value={rateForm.ratePerKm} onChange={(e) => setRateForm({ ...rateForm, ratePerKm: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-                <div><label className="font-bold block mb-1">Per kg (ETB)</label><input type="number" step="0.1" value={rateForm.ratePerKg} onChange={(e) => setRateForm({ ...rateForm, ratePerKg: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-                <div><label className="font-bold block mb-1">Extra Stop (ETB)</label><input type="number" value={rateForm.additionalPickupFee} onChange={(e) => setRateForm({ ...rateForm, additionalPickupFee: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-                <div><label className="font-bold block mb-1">Loading (ETB)</label><input type="number" value={rateForm.loadingUnloadingFee} onChange={(e) => setRateForm({ ...rateForm, loadingUnloadingFee: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-                <div><label className="font-bold block mb-1">Cold Mult.</label><input type="number" step="0.05" value={rateForm.coldChainMultiplier} onChange={(e) => setRateForm({ ...rateForm, coldChainMultiplier: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-              </div>
-              <input placeholder="Audit Change Reason" value={rateForm.changeReason} onChange={(e) => setRateForm({ ...rateForm, changeReason: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              <button type="submit" disabled={busy === 'save-rate'} className="w-full py-2.5 rounded-xl bg-[#075C3B] text-white font-bold cursor-pointer">
-                {editingRateId ? 'Save Versioned Rate Update' : 'Create Fixed Rate Rule'}
-              </button>
-            </form>
+      {/* DRAWER: CREATE / EDIT FIXED TRANSPORT RATE */}
+      <SlideOverDrawer
+        open={isRateModalOpen}
+        onClose={() => setIsRateModalOpen(false)}
+        maxWidthClass="max-w-lg"
+        icon={<DollarSign className="w-5 h-5 text-emerald-600" />}
+        title={editingRateId ? 'Edit Fixed Transport Rate Rule' : 'Add Fixed Transport Rate Rule'}
+      >
+        <form onSubmit={handleSaveRate} className="space-y-3 text-xs">
+          <input required placeholder="Policy Rule Name (e.g. Addis -> Hawassa Isuzu 5T)" value={rateForm.name} onChange={(e) => setRateForm({ ...rateForm, name: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
+          <select value={rateForm.vehicleCategory} onChange={(e) => setRateForm({ ...rateForm, vehicleCategory: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]">
+            {VEHICLE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+          <div className="grid grid-cols-2 gap-2">
+            <input placeholder="Origin City (Blank = National)" value={rateForm.originCityName} onChange={(e) => setRateForm({ ...rateForm, originCityName: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
+            <input placeholder="Dest City (Blank = National)" value={rateForm.destinationCityName} onChange={(e) => setRateForm({ ...rateForm, destinationCityName: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className="font-bold block mb-1">Min Dist (km)</label><input type="number" value={rateForm.minDistanceKm} onChange={(e) => setRateForm({ ...rateForm, minDistanceKm: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Max Dist (km)</label><input type="number" placeholder="∞" value={rateForm.maxDistanceKm} onChange={(e) => setRateForm({ ...rateForm, maxDistanceKm: e.target.value })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div><label className="font-bold block mb-1">Base Pickup (ETB)</label><input type="number" required value={rateForm.basePickupFee} onChange={(e) => setRateForm({ ...rateForm, basePickupFee: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Per km (ETB)</label><input type="number" step="0.5" required value={rateForm.ratePerKm} onChange={(e) => setRateForm({ ...rateForm, ratePerKm: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Per kg (ETB)</label><input type="number" step="0.1" value={rateForm.ratePerKg} onChange={(e) => setRateForm({ ...rateForm, ratePerKg: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Extra Stop (ETB)</label><input type="number" value={rateForm.additionalPickupFee} onChange={(e) => setRateForm({ ...rateForm, additionalPickupFee: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Loading (ETB)</label><input type="number" value={rateForm.loadingUnloadingFee} onChange={(e) => setRateForm({ ...rateForm, loadingUnloadingFee: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Cold Mult.</label><input type="number" step="0.05" value={rateForm.coldChainMultiplier} onChange={(e) => setRateForm({ ...rateForm, coldChainMultiplier: Number(e.target.value) })} className="w-full p-2 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+          </div>
+          <input placeholder="Audit Change Reason" value={rateForm.changeReason} onChange={(e) => setRateForm({ ...rateForm, changeReason: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
+          <button type="submit" disabled={busy === 'save-rate'} className="w-full py-2.5 rounded-xl bg-[#075C3B] text-white font-bold cursor-pointer">
+            {editingRateId ? 'Save Versioned Rate Update' : 'Create Fixed Rate Rule'}
+          </button>
+        </form>
+      </SlideOverDrawer>
 
-      {/* MODAL: ADMIN MANUAL ASSIGN */}
-      {assignModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm">Assign Verified Truck Worker to #{assignModal.trackingNumber}</h3>
-              <button onClick={() => setAssignModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
+      {/* DRAWER: ADMIN MANUAL ASSIGN */}
+      <SlideOverDrawer
+        open={Boolean(assignModal)}
+        onClose={() => setAssignModal(null)}
+        maxWidthClass="max-w-md"
+        icon={<Truck className="w-5 h-5 text-indigo-600" />}
+        title={assignModal ? `Assign Truck Worker to #${assignModal.trackingNumber}` : 'Assign Truck Worker'}
+      >
+        {assignModal && (
+          <div className="space-y-4">
             <p className="text-[11px] text-[#4C725E]">
               Required load: <strong>{assignModal.totalCargoWeightKg} kg</strong> · <strong>{assignModal.totalCargoVolumeM3} m³</strong>
               {assignModal.requiresColdChain ? ' · Cold-Chain Refrigeration Required' : ''}
@@ -1157,7 +1211,7 @@ export default function AdminIntercityLogisticsPage() {
                 required
                 value={assignForm.workerId}
                 onChange={(e) => setAssignForm({ workerId: e.target.value })}
-                className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]"
+                className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]"
               >
                 <option value="">Select verified pickup/heavy truck worker...</option>
                 {verifiedWorkersList.map((w) => {
@@ -1174,49 +1228,49 @@ export default function AdminIntercityLogisticsPage() {
               </button>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
-      {/* MODAL: RESCHEDULE SHIPMENT */}
-      {rescheduleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm">Reschedule #{rescheduleModal.trackingNumber}</h3>
-              <button onClick={() => setRescheduleModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <form onSubmit={handleReschedule} className="space-y-3 text-xs">
-              <div><label className="font-bold block mb-1">Scheduled Pickup Date/Time</label><input type="datetime-local" value={rescheduleForm.scheduledPickupDate} onChange={(e) => setRescheduleForm({ ...rescheduleForm, scheduledPickupDate: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-              <div><label className="font-bold block mb-1">Estimated Arrival</label><input type="datetime-local" value={rescheduleForm.estimatedArrivalDate} onChange={(e) => setRescheduleForm({ ...rescheduleForm, estimatedArrivalDate: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" /></div>
-              <input placeholder="Reschedule Reason" value={rescheduleForm.reason} onChange={(e) => setRescheduleForm({ ...rescheduleForm, reason: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              <button type="submit" disabled={busy === rescheduleModal.id} className="w-full py-2.5 rounded-xl bg-[#075C3B] text-white font-bold cursor-pointer">Save Updated Schedule</button>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* DRAWER: RESCHEDULE SHIPMENT */}
+      <SlideOverDrawer
+        open={Boolean(rescheduleModal)}
+        onClose={() => setRescheduleModal(null)}
+        maxWidthClass="max-w-md"
+        icon={<Calendar className="w-5 h-5 text-emerald-600" />}
+        title={rescheduleModal ? `Reschedule #${rescheduleModal.trackingNumber}` : 'Reschedule Shipment'}
+      >
+        {rescheduleModal && (
+          <form onSubmit={handleReschedule} className="space-y-3 text-xs">
+            <div><label className="font-bold block mb-1">Scheduled Pickup Date/Time</label><input type="datetime-local" value={rescheduleForm.scheduledPickupDate} onChange={(e) => setRescheduleForm({ ...rescheduleForm, scheduledPickupDate: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <div><label className="font-bold block mb-1">Estimated Arrival</label><input type="datetime-local" value={rescheduleForm.estimatedArrivalDate} onChange={(e) => setRescheduleForm({ ...rescheduleForm, estimatedArrivalDate: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" /></div>
+            <input placeholder="Reschedule Reason" value={rescheduleForm.reason} onChange={(e) => setRescheduleForm({ ...rescheduleForm, reason: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
+            <button type="submit" disabled={busy === rescheduleModal.id} className="w-full py-2.5 rounded-xl bg-[#075C3B] text-white font-bold cursor-pointer">Save Updated Schedule</button>
+          </form>
+        )}
+      </SlideOverDrawer>
 
-      {/* MODAL: RESOLVE DISPUTE & SETTLEMENT */}
-      {disputeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0B1E15] rounded-2xl max-w-md w-full p-6 space-y-4 border border-[#DEECE2] dark:border-[#1A3F2E]">
-            <div className="flex justify-between items-center">
-              <h3 className="font-bold text-sm">Resolve Dispute &amp; Financial Hold</h3>
-              <button onClick={() => setDisputeModal(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
-            </div>
-            <form onSubmit={handleResolveDispute} className="space-y-3 text-xs">
-              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200">{disputeModal.reason}</div>
-              <select value={disputeResolution.decision} onChange={(e) => setDisputeResolution({ ...disputeResolution, decision: e.target.value as any })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]">
-                <option value="PARTIAL_REFUND">Partial Refund / Adjustment</option>
-                <option value="RELEASE_PAYOUT">Release Full Payout to Carrier &amp; Farmer</option>
-                <option value="FULL_REFUND">Full Refund to Buyer</option>
-              </select>
-              <input type="number" step="0.01" placeholder="Adjustment / Refund Amount (ETB)" value={disputeResolution.refundAmount} onChange={(e) => setDisputeResolution({ ...disputeResolution, refundAmount: Number(e.target.value) })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              <textarea required rows={2} placeholder="Administrative resolution notes..." value={disputeResolution.resolutionNotes} onChange={(e) => setDisputeResolution({ ...disputeResolution, resolutionNotes: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-[#FAF8F5] dark:bg-[#07130D]" />
-              <button type="submit" disabled={busy === disputeModal.id} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">Apply Resolution</button>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* DRAWER: RESOLVE DISPUTE & SETTLEMENT */}
+      <SlideOverDrawer
+        open={Boolean(disputeModal)}
+        onClose={() => setDisputeModal(null)}
+        maxWidthClass="max-w-md"
+        icon={<Scale className="w-5 h-5 text-indigo-600" />}
+        title="Resolve Dispute & Financial Hold"
+      >
+        {disputeModal && (
+          <form onSubmit={handleResolveDispute} className="space-y-3 text-xs">
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200">{disputeModal.reason}</div>
+            <select value={disputeResolution.decision} onChange={(e) => setDisputeResolution({ ...disputeResolution, decision: e.target.value as any })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]">
+              <option value="PARTIAL_REFUND">Partial Refund / Adjustment</option>
+              <option value="RELEASE_PAYOUT">Release Full Payout to Carrier &amp; Farmer</option>
+              <option value="FULL_REFUND">Full Refund to Buyer</option>
+            </select>
+            <input type="number" step="0.01" placeholder="Adjustment / Refund Amount (ETB)" value={disputeResolution.refundAmount} onChange={(e) => setDisputeResolution({ ...disputeResolution, refundAmount: Number(e.target.value) })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
+            <textarea required rows={2} placeholder="Administrative resolution notes..." value={disputeResolution.resolutionNotes} onChange={(e) => setDisputeResolution({ ...disputeResolution, resolutionNotes: e.target.value })} className="w-full p-2.5 rounded-xl border border-[#DEECE2] dark:border-[#1A3F2E] bg-white dark:bg-[#07130D]" />
+            <button type="submit" disabled={busy === disputeModal.id} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-bold cursor-pointer">Apply Resolution</button>
+          </form>
+        )}
+      </SlideOverDrawer>
 
       <ActionDialogModal
         open={Boolean(promptDialog)}

@@ -8,9 +8,10 @@ import {
   CheckCircle2,
   Clock,
   MessageSquare,
-  X,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, PaginationMeta } from '@/lib/adminApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 interface SupportTicketRow {
   id: string;
@@ -45,6 +46,9 @@ const STATUS_BADGES: Record<string, string> = {
 
 export default function AdminSupportTicketsPage() {
   const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 20, totalPages: 1 });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('');
@@ -59,17 +63,20 @@ export default function AdminSupportTicketsPage() {
     setLoading(true);
     setError(null);
     try {
-      const rows = await adminApi.getSupportTickets({
+      const res = await adminApi.getSupportTicketsPaginated({
         status: statusFilter || undefined,
         search: search.trim() || undefined,
+        page,
+        limit,
       });
-      setTickets(Array.isArray(rows) ? rows : []);
+      setTickets(Array.isArray(res.items) ? res.items : []);
+      setMeta(res.meta);
     } catch (err: any) {
       setError(err?.message || 'Failed to load support tickets.');
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, search]);
+  }, [statusFilter, search, page, limit]);
 
   useEffect(() => {
     void loadTickets();
@@ -155,14 +162,20 @@ export default function AdminSupportTicketsPage() {
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             placeholder="Search by subject, message, user name, or phone..."
             className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] text-xs text-[#142E24] dark:text-[#E6F0EB] focus:outline-none focus:border-[#10B981]"
           />
         </div>
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setPage(1);
+            setStatusFilter(e.target.value);
+          }}
           className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] text-xs font-semibold text-[#142E24] dark:text-[#E6F0EB] focus:outline-none"
         >
           <option value="">All Statuses</option>
@@ -227,43 +240,47 @@ export default function AdminSupportTicketsPage() {
                 <button
                   type="button"
                   onClick={() => openTicketModal(ticket)}
-                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] text-xs font-bold transition-colors cursor-pointer"
+                  title={ticket.reply ? 'Update Response' : 'Respond & Triage'}
+                  aria-label={ticket.reply ? 'Update Response' : 'Respond & Triage'}
+                  className="shrink-0 p-2 rounded-lg bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#042117] transition-colors cursor-pointer"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  <span>{ticket.reply ? 'Update Response' : 'Respond & Triage'}</span>
+                  <MessageSquare className="w-4 h-4" />
                 </button>
               </div>
             ))}
           </div>
         )}
+
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          totalItems={meta.total}
+          pageSize={meta.limit}
+          loading={loading}
+          itemLabel="tickets"
+          onPageChange={(next) => setPage(next)}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setLimit(nextSize);
+          }}
+        />
       </div>
 
-      {selected && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
-          onClick={() => setSelected(null)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] shadow-2xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-[#142E24] dark:text-[#E6F0EB]">{selected.subject}</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                  From {selected.buyer?.fullName || 'User'} ({selected.buyer?.phone || selected.buyer?.email || 'No contact'})
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-gray-50 dark:bg-[#0E2E20] text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
+      <SlideOverDrawer
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        maxWidthClass="max-w-lg"
+        icon={<Headphones className="w-5 h-5 text-emerald-600" />}
+        title={selected?.subject || 'Support Ticket'}
+        subtitle={
+          selected
+            ? `From ${selected.buyer?.fullName || 'User'} (${selected.buyer?.phone || selected.buyer?.email || 'No contact'})`
+            : undefined
+        }
+      >
+        {selected && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-[#0E1C17] border border-[#E5EDE4] dark:border-[#1E3A2F] text-xs text-gray-700 dark:text-gray-300 leading-relaxed">
               {selected.message}
             </div>
 
@@ -273,7 +290,7 @@ export default function AdminSupportTicketsPage() {
                 <select
                   value={nextStatus}
                   onChange={(e) => setNextStatus(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#F4F7F5] dark:bg-[#0E261D] border border-gray-200 dark:border-[#163D2F] text-[#142E24] dark:text-[#E6F0EB]"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0E261D] border border-gray-200 dark:border-[#163D2F] text-[#142E24] dark:text-[#E6F0EB]"
                 >
                   <option value="OPEN">OPEN</option>
                   <option value="IN_PROGRESS">IN PROGRESS</option>
@@ -289,7 +306,7 @@ export default function AdminSupportTicketsPage() {
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
                   placeholder="Write your official support response (sent via notification to the user)..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#F4F7F5] dark:bg-[#0E261D] border border-gray-200 dark:border-[#163D2F] text-[#142E24] dark:text-[#E6F0EB] focus:outline-none focus:border-[#10B981]"
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#0E261D] border border-gray-200 dark:border-[#163D2F] text-[#142E24] dark:text-[#E6F0EB] focus:outline-none focus:border-[#10B981]"
                 />
               </div>
 
@@ -311,8 +328,8 @@ export default function AdminSupportTicketsPage() {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

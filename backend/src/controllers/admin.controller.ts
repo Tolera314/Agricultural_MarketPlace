@@ -278,12 +278,52 @@ export async function getFarmerWithdrawals(req: Request, res: Response, next: Ne
     const page = req.query.page ? Number(req.query.page) : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
     const data = await AdminService.getFarmerWithdrawals({
       ...(page && Number.isFinite(page) ? { page } : {}),
       ...(limit && Number.isFinite(limit) ? { limit } : {}),
       ...(status ? { status } : {}),
+      ...(search ? { search } : {}),
     });
     return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPaymentTransactions(req: Request, res: Response, next: NextFunction) {
+  try {
+    const page = req.query.page ? Number(req.query.page) : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const method = typeof req.query.method === 'string' ? req.query.method : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const result = await AdminService.getPaymentTransactions({
+      ...(page && Number.isFinite(page) ? { page } : {}),
+      ...(limit && Number.isFinite(limit) ? { limit } : {}),
+      ...(status ? { status } : {}),
+      ...(method ? { method } : {}),
+      ...(search ? { search } : {}),
+    });
+    return res.json({ success: true, data: result.items, meta: result.meta, summary: result.summary });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCashReconciliations(req: Request, res: Response, next: NextFunction) {
+  try {
+    const page = req.query.page ? Number(req.query.page) : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const result = await AdminService.getCashReconciliations({
+      ...(page && Number.isFinite(page) ? { page } : {}),
+      ...(limit && Number.isFinite(limit) ? { limit } : {}),
+      ...(status ? { status } : {}),
+      ...(search ? { search } : {}),
+    });
+    return res.json({ success: true, data: result.items, meta: result.meta, summary: result.summary });
   } catch (err) {
     next(err);
   }
@@ -402,9 +442,14 @@ export async function updatePricingRule(req: Request, res: Response, next: NextF
 
 export async function getAuditLogs(req: Request, res: Response, next: NextFunction) {
   try {
-    const { limit, entityType } = req.query as any;
-    const logs = await AdminService.getAuditLogs({ limit: Number(limit) || 50, entityType });
-    return res.json({ success: true, data: logs });
+    const { page, limit, entityType, search } = req.query as any;
+    const result = await AdminService.getAuditLogs({
+      ...(page ? { page: Number(page) } : {}),
+      limit: Number(limit) || 50,
+      entityType,
+      ...(typeof search === 'string' ? { search } : {}),
+    });
+    return res.json({ success: true, data: result.items, meta: result.meta });
   } catch (err) {
     next(err);
   }
@@ -472,10 +517,11 @@ export async function moderateReviewAction(req: Request, res: Response, next: Ne
 
 export async function getSupportTickets(req: Request, res: Response, next: NextFunction) {
   try {
-    const { status, category, page, limit } = req.query as any;
+    const { status, category, search, page, limit } = req.query as any;
     const result = await AdminService.getSupportTickets({
       ...(status ? { status: String(status) } : {}),
       ...(category ? { category: String(category) } : {}),
+      ...(typeof search === 'string' && search.trim() ? { search: search.trim() } : {}),
       ...(page ? { page: Number(page) } : {}),
       ...(limit ? { limit: Number(limit) } : {}),
     });

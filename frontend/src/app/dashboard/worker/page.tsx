@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useParams, usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { WorkerBottomNav } from '@/components/layout/MobileBottomNav';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import {
   LayoutDashboard,
@@ -519,8 +520,14 @@ function FullRouteModal({
   const primaryDestination = stops[0]?.location || 'Ethiopia';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] flex flex-col max-h-[90vh]">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-[#0D2118] max-w-lg w-full h-full overflow-hidden shadow-2xl border-l border-[#E3EDE6] dark:border-[#1E4130] flex flex-col animate-in slide-in-from-right duration-200"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="px-6 py-4 bg-[#083827] dark:bg-[#062419] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Compass className="w-5 h-5 text-emerald-400" />
@@ -655,8 +662,14 @@ function EditVehicleModal({
   const isTruckType = ['PICKUP_TRUCK', 'TRUCK'].includes(vehicleType);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-[#0D2118] max-w-sm w-full h-full overflow-y-auto shadow-2xl border-l border-[#E3EDE6] dark:border-[#1E4130] flex flex-col animate-in slide-in-from-right duration-200"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="px-6 py-4 bg-[#083827] dark:bg-[#062419] text-white flex items-center justify-between">
           <h3 className="text-base font-bold">Edit Vehicle Details</h3>
           <button onClick={onClose} className="text-white/80 hover:text-white cursor-pointer">
@@ -789,8 +802,14 @@ function ContactSupportModal({ open, onClose }: { open: boolean; onClose: () => 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-[#0D2118] max-w-sm w-full h-full overflow-y-auto shadow-2xl border-l border-[#E3EDE6] dark:border-[#1E4130] flex flex-col animate-in slide-in-from-right duration-200"
+        onClick={e => e.stopPropagation()}
+      >
         <div className="px-6 py-4 bg-[#083827] dark:bg-[#062419] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Headphones className="w-5 h-5 text-emerald-400" />
@@ -1569,18 +1588,31 @@ function DeliveriesSection({
   const [jobs, setJobs] = useState<DeliveryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>('ALL');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalJobs, setTotalJobs] = useState(0);
+  const PAGE_SIZE = 15;
 
   const loadDeliveries = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await workerApi.deliveries({ status: filter === 'ALL' ? undefined : filter });
+      const res = await workerApi.deliveries({
+        status: filter === 'ALL' ? undefined : filter,
+        page,
+        limit: PAGE_SIZE,
+      });
       setJobs(res?.data?.jobs || []);
+      const total = Number(res?.data?.total ?? res?.data?.jobs?.length ?? 0);
+      setTotalJobs(total);
+      setTotalPages(Math.max(1, Math.ceil(total / PAGE_SIZE)));
     } catch {
       setJobs([]);
+      setTotalJobs(0);
+      setTotalPages(1);
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, page]);
 
   useEffect(() => {
     loadDeliveries();
@@ -1600,7 +1632,10 @@ function DeliveriesSection({
           {['ALL', 'EN_ROUTE', 'DELIVERED', 'FAILED'].map(f => (
             <button
               key={f}
-              onClick={() => setFilter(f)}
+              onClick={() => {
+                setPage(1);
+                setFilter(f);
+              }}
               className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${filter === f
                 ? 'bg-[#075C3B] text-white'
                 : 'text-[#47705B] dark:text-[#88B8A0] hover:text-[#075C3B]'
@@ -1703,6 +1738,17 @@ function DeliveriesSection({
               </div>
             );
           })}
+          <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] overflow-hidden">
+            <PaginationBar
+              page={page}
+              totalPages={totalPages}
+              totalItems={totalJobs}
+              pageSize={PAGE_SIZE}
+              loading={loading}
+              itemLabel="deliveries"
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       );
       })()}
@@ -1715,6 +1761,8 @@ function DeliveriesSection({
 function EarningsSection() {
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('today');
   const [earnings, setEarnings] = useState<any>(null);
+  const [recPage, setRecPage] = useState(1);
+  const REC_PER_PAGE = 10;
   const [reconciliations, setReconciliations] = useState<any[]>([]);
   const [pendingCodTotal, setPendingCodTotal] = useState<number>(0);
   const [loading, setLoading] = useState(true);
@@ -1857,7 +1905,7 @@ function EarningsSection() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EDF5F0] dark:divide-[#1A3326]">
-                {reconciliations.map(r => (
+                {reconciliations.slice((recPage - 1) * REC_PER_PAGE, recPage * REC_PER_PAGE).map(r => (
                   <tr key={r.id} className="text-[#0B3322] dark:text-[#EEFAF3]">
                     <td className="py-3 font-mono text-[11px]">{r.id.slice(0, 10)}</td>
                     <td className="py-3 font-bold text-[#075C3B] dark:text-[#34D399]">ETB {r.amount}</td>
@@ -1883,6 +1931,15 @@ function EarningsSection() {
                 ))}
               </tbody>
             </table>
+            <PaginationBar
+              page={recPage}
+              totalPages={Math.max(1, Math.ceil(reconciliations.length / REC_PER_PAGE))}
+              totalItems={reconciliations.length}
+              pageSize={REC_PER_PAGE}
+              loading={loading}
+              itemLabel="reconciliations"
+              onPageChange={setRecPage}
+            />
           </div>
         )}
       </div>

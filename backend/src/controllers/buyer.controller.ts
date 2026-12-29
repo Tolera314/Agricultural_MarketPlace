@@ -6,6 +6,7 @@ import {
   getPublicMarketplaceOverview,
   getNearbyFarmers,
   searchProducts,
+  countSearchProducts,
   getProductDetails,
   getFarmerProfile,
   getCategories,
@@ -16,6 +17,7 @@ import {
   clearBuyerCart,
   createBuyerOrder,
   getBuyerOrders,
+  countBuyerOrders,
   getBuyerOrderDetails,
   cancelBuyerOrder,
   getBuyerAddresses,
@@ -145,14 +147,20 @@ export async function handleSearchProducts(req: Request, res: Response, next: Ne
       options.limit = Math.min(parsedLimit, 100);
     }
 
-    const data = await searchProducts(options);
+    const [data, total] = await Promise.all([
+      searchProducts(options),
+      countSearchProducts(options),
+    ]);
+    const effectiveLimit = options.limit || Math.max(1, data.length);
 
     return res.json({
       success: true,
       count: data.length,
       pagination: {
         page: options.page || 1,
-        limit: options.limit || data.length,
+        limit: effectiveLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / effectiveLimit)),
       },
       data,
     });
@@ -361,15 +369,27 @@ export async function handleGetOrders(req: Request, res: Response, next: NextFun
     const parsedPage = page ? parseInt(String(page), 10) : undefined;
     const parsedLimit = limit ? parseInt(String(limit), 10) : undefined;
 
-    const orders = await getBuyerOrders(ctx, {
-      status: typeof status === 'string' ? status : undefined,
-      ...(parsedPage && Number.isFinite(parsedPage) && parsedPage > 0 ? { page: parsedPage } : {}),
-      ...(parsedLimit && Number.isFinite(parsedLimit) && parsedLimit > 0 ? { limit: Math.min(parsedLimit, 100) } : {}),
-    });
+    const effectivePage = parsedPage && Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const effectiveLimit = parsedLimit && Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 25;
+    const statusFilter = typeof status === 'string' ? status : undefined;
+
+    const [orders, total] = await Promise.all([
+      getBuyerOrders(ctx, {
+        status: statusFilter,
+        page: effectivePage,
+        limit: effectiveLimit,
+      }),
+      countBuyerOrders(ctx, { status: statusFilter }),
+    ]);
     return res.json({
       success: true,
       count: orders.length,
-      pagination: { page: parsedPage || 1, limit: parsedLimit || 50 },
+      pagination: {
+        page: effectivePage,
+        limit: effectiveLimit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / effectiveLimit)),
+      },
       data: orders,
     });
   } catch (err: any) {

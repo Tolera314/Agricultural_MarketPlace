@@ -100,8 +100,14 @@ export function ProofOfDeliveryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-[#0D2118] rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-[#E3EDE6] dark:border-[#1E4130] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white dark:bg-[#0D2118] max-w-lg w-full h-full overflow-y-auto shadow-2xl border-l border-[#E3EDE6] dark:border-[#1E4130] flex flex-col animate-in slide-in-from-right duration-200"
+        onClick={e => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="p-5 bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-100 dark:border-emerald-900/60 flex items-center justify-between">
           <div className="flex items-center gap-3">

@@ -5,26 +5,30 @@ import {
   Sprout,
   Search,
   CheckCircle2,
-  AlertCircle,
   RefreshCw,
   MapPin,
   FileText,
   ExternalLink,
-  X,
   ShieldCheck,
   Clock,
-  XCircle,
+  Eye,
+  Ban,
 } from 'lucide-react';
-import { adminApi } from '@/lib/adminApi';
+import { adminApi, PaginationMeta } from '@/lib/adminApi';
 import {
   DocumentViewerModal,
   type DocumentPreviewRequest,
 } from '@/components/admin/DocumentViewerModal';
 import { ActionDialogModal } from '@/components/ui/ActionDialogModal';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 import { UrlSearchParamSync } from '@/components/ui/UrlSearchParamSync';
 
 export default function AdminFarmersPage() {
   const [farmers, setFarmers] = useState<any[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 20, totalPages: 1 });
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -33,7 +37,7 @@ export default function AdminFarmersPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [verifyDialog, setVerifyDialog] = useState<{ farmerProfileId: string; status: string } | null>(null);
 
-  // Inspection modal state
+  // Inspection drawer state
   const [inspectFarmer, setInspectFarmer] = useState<any | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
   const [previewDoc, setPreviewDoc] = useState<DocumentPreviewRequest | null>(null);
@@ -41,17 +45,20 @@ export default function AdminFarmersPage() {
   const fetchFarmers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await adminApi.getFarmers({
+      const res = await adminApi.getFarmersPaginated({
         search: search || undefined,
         status: statusFilter || undefined,
+        page,
+        limit,
       });
-      setFarmers(res || []);
+      setFarmers(res.items || []);
+      setMeta(res.meta);
     } catch (err: any) {
       console.error('Failed to load farmers:', err);
     } finally {
       setLoading(false);
     }
-  }, [search, statusFilter]);
+  }, [search, statusFilter, page, limit]);
 
   useEffect(() => {
     fetchFarmers();
@@ -134,7 +141,10 @@ export default function AdminFarmersPage() {
             type="text"
             placeholder="Search by farmer name, farm name, or phone..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setSearch(e.target.value);
+            }}
             className="w-full pl-10 pr-4 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           />
         </div>
@@ -231,35 +241,46 @@ export default function AdminFarmersPage() {
                       {f.verificationNote || 'No notes on record'}
                     </td>
 
-                    <td className="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
-                      <button
-                        onClick={() => {
-                          setInspectFarmer(f);
-                          setDecisionReason(f.verificationNote || '');
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-[#142E24] dark:text-[#E2EAE5] transition-all"
-                      >
-                        Inspect
-                      </button>
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInspectFarmer(f);
+                            setDecisionReason(f.verificationNote || '');
+                          }}
+                          title="Inspect Dossier & Documents"
+                          aria-label="Inspect Dossier"
+                          className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 dark:bg-white/10 dark:hover:bg-white/15 text-[#142E24] dark:text-[#E2EAE5] transition-all cursor-pointer"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
 
-                      {f.verificationStatus !== 'VERIFIED' && (
-                        <button
-                          disabled={updatingId === f.id}
-                          onClick={() => handleVerify(f.id, 'VERIFIED')}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-xs"
-                        >
-                          Approve
-                        </button>
-                      )}
-                      {f.verificationStatus !== 'REJECTED' && f.verificationStatus !== 'SUSPENDED' && (
-                        <button
-                          disabled={updatingId === f.id}
-                          onClick={() => handleVerify(f.id, 'SUSPENDED')}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-red-200 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 transition-all"
-                        >
-                          Suspend
-                        </button>
-                      )}
+                        {f.verificationStatus !== 'VERIFIED' && (
+                          <button
+                            type="button"
+                            disabled={updatingId === f.id}
+                            onClick={() => handleVerify(f.id, 'VERIFIED')}
+                            title="Approve Farmer"
+                            aria-label="Approve Farmer"
+                            className="p-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {f.verificationStatus !== 'REJECTED' && f.verificationStatus !== 'SUSPENDED' && (
+                          <button
+                            type="button"
+                            disabled={updatingId === f.id}
+                            onClick={() => handleVerify(f.id, 'SUSPENDED')}
+                            title="Suspend Farmer"
+                            aria-label="Suspend Farmer"
+                            className="p-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/50 dark:text-red-400 dark:hover:bg-red-950/20 transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <Ban className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -267,34 +288,72 @@ export default function AdminFarmersPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={meta.page}
+          totalPages={meta.totalPages}
+          totalItems={meta.total}
+          pageSize={meta.limit}
+          loading={loading}
+          itemLabel="farmers"
+          onPageChange={(next) => setPage(next)}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setLimit(nextSize);
+          }}
+        />
       </div>
 
-      {/* Application Inspection Modal */}
-      {inspectFarmer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white dark:bg-[#0A1A12] border border-[#E3EAE5] dark:border-[#163D2F] rounded-3xl max-w-2xl w-full p-6 sm:p-8 space-y-6 shadow-2xl overflow-y-auto max-h-[90vh]">
-            <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/5 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center">
-                  <Sprout className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base sm:text-lg text-[#11261D] dark:text-[#E8F5EF]">
-                    Farmer Verification Dossier
-                  </h3>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {inspectFarmer.farmerName} · {inspectFarmer.farmName}
-                  </span>
-                </div>
-              </div>
+      {/* Application Inspection Right Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={Boolean(inspectFarmer)}
+        onClose={() => setInspectFarmer(null)}
+        maxWidthClass="max-w-2xl"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center">
+            <Sprout className="w-5 h-5 text-emerald-600" />
+          </div>
+        }
+        title="Farmer Verification Dossier"
+        subtitle={inspectFarmer ? `${inspectFarmer.farmerName} · ${inspectFarmer.farmName}` : undefined}
+        footer={
+          inspectFarmer ? (
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={updatingId === inspectFarmer.id}
+                onClick={() =>
+                  handleVerify(
+                    inspectFarmer.id,
+                    'REJECTED',
+                    decisionReason || 'Identification document or farm credentials need correction.'
+                  )
+                }
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+              >
+                Reject with Reason
+              </button>
 
               <button
-                onClick={() => setInspectFarmer(null)}
-                className="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 text-gray-400"
+                type="button"
+                disabled={updatingId === inspectFarmer.id}
+                onClick={() =>
+                  handleVerify(
+                    inspectFarmer.id,
+                    'VERIFIED',
+                    decisionReason || 'Verified agricultural credentials and national identification.'
+                  )
+                }
+                className="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm cursor-pointer disabled:opacity-50"
               >
-                <X className="w-5 h-5" />
+                Approve Farmer
               </button>
             </div>
+          ) : undefined
+        }
+      >
+        {inspectFarmer && (
+          <div className="space-y-5">
 
             {/* Dossier Body */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -429,43 +488,12 @@ export default function AdminFarmersPage() {
                 value={decisionReason}
                 onChange={(e) => setDecisionReason(e.target.value)}
                 placeholder="Enter notes or explanation..."
-                className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50/50 dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 text-[#11261D] dark:text-[#E8F5EF]"
               />
             </div>
-
-            {/* Modal Actions */}
-            <div className="pt-2 flex items-center justify-end gap-2 border-t border-gray-100 dark:border-white/5">
-              <button
-                disabled={updatingId === inspectFarmer.id}
-                onClick={() =>
-                  handleVerify(
-                    inspectFarmer.id,
-                    'REJECTED',
-                    decisionReason || 'Identification document or farm credentials need correction.'
-                  )
-                }
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 hover:bg-rose-100"
-              >
-                Reject with Reason
-              </button>
-
-              <button
-                disabled={updatingId === inspectFarmer.id}
-                onClick={() =>
-                  handleVerify(
-                    inspectFarmer.id,
-                    'VERIFIED',
-                    decisionReason || 'Verified agricultural credentials and national identification.'
-                  )
-                }
-                className="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
-              >
-                Approve Farmer
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
       {errorMessage && (
         <div className="fixed top-20 right-6 z-[60] p-3.5 bg-rose-600 text-white text-xs font-semibold rounded-xl shadow-xl flex items-center gap-3">

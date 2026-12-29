@@ -57,6 +57,7 @@ import { useNotificationSocket } from '@/hooks/useNotificationSocket';
 import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi';
 import { VerifiedFarmerCard } from '@/components/marketplace/VerifiedFarmerCard';
 import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 import { formatDistanceRangeKm } from '@/lib/distance';
 import { RatingSubmissionForm, type RatingModalTarget } from '@/components/ratings/RatingSubmissionForm';
 import { ReportDialog, type ReportTargetPayload } from '@/components/moderation/ReportDialog';
@@ -2446,23 +2447,16 @@ function BuyerDashboardContent(props: any) {
         />
       )}
 
-      {/* ─── MODAL: VERIFY DELIVERY & SCALE WEIGHT ─────────────────────── */}
-      {verifyDeliveryModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
-              <div className="flex items-center gap-2">
-                <Scale className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                  Verify Delivery: #{verifyDeliveryModal.orderNumber}
-                </h3>
-              </div>
-              <button onClick={() => setVerifyDeliveryModal(null)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmDeliveryVerification} className="space-y-4 text-xs">
+      {/* ─── DRAWER: VERIFY DELIVERY & SCALE WEIGHT ────────────────────── */}
+      <SlideOverDrawer
+        open={Boolean(verifyDeliveryModal)}
+        onClose={() => setVerifyDeliveryModal(null)}
+        maxWidthClass="max-w-md"
+        icon={<Scale className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />}
+        title={verifyDeliveryModal ? `Verify Delivery: #${verifyDeliveryModal.orderNumber}` : 'Verify Delivery'}
+      >
+        {verifyDeliveryModal && (
+          <form onSubmit={handleConfirmDeliveryVerification} className="space-y-4 text-xs">
               <div className="bg-amber-50/70 dark:bg-amber-950/30 p-3 rounded-xl border border-amber-200 dark:border-amber-800 space-y-1">
                 <div className="font-bold text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-amber-600" />
@@ -2608,9 +2602,8 @@ function BuyerDashboardContent(props: any) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
 
       {/* ─── MODAL: ADD ADDRESS ────────────────────────────────────── */}
       {isAddressModalOpen && (
@@ -2628,20 +2621,15 @@ function BuyerDashboardContent(props: any) {
         />
       )}
 
-      {/* ─── MODAL: SUPPORT & ISSUES ───────────────────────────────── */}
-      {isSupportOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-2 border-b border-[#E5EDE7] dark:border-[#132A20]">
-              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                Contact AgriMarket Support
-              </h3>
-              <button onClick={() => setIsSupportOpen(false)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitSupport} className="space-y-3 text-xs">
+      {/* ─── DRAWER: SUPPORT & ISSUES ──────────────────────────────── */}
+      <SlideOverDrawer
+        open={isSupportOpen}
+        onClose={() => setIsSupportOpen(false)}
+        maxWidthClass="max-w-md"
+        icon={<HelpCircle className="w-5 h-5 text-[#075C3B] dark:text-[#34D399]" />}
+        title="Contact AgriMarket Support"
+      >
+        <form onSubmit={handleSubmitSupport} className="space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-[#517663] mb-1">Topic / Subject</label>
                 <input
@@ -2712,9 +2700,7 @@ function BuyerDashboardContent(props: any) {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
       {/* ─── DRAWER: NOTIFICATIONS ─────────────────────────────────── */}
       {isNotificationsOpen && (
@@ -2761,31 +2747,18 @@ function BuyerDashboardContent(props: any) {
         </div>
       )}
 
-      {/* ─── MODAL: ORDER FEEDBACK & SAFETY REPORTING ────────────────── */}
-      {feedbackOrderId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true">
-          <div className="bg-white dark:bg-[#0D221A] rounded-2xl border border-[#E5EDE7] dark:border-[#132A20] max-w-lg w-full p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E5EDE7] dark:border-[#132A20]">
-              <div>
-                <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">
-                  Order Feedback, Ratings &amp; Safety
-                </h3>
-                <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                  Rate your farmer and delivery worker separately after delivery, or submit a private report.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setFeedbackOrderId(null);
-                  setFeedbackEligibility(null);
-                }}
-                aria-label="Close order feedback modal"
-                className="p-1 cursor-pointer text-zinc-400 hover:text-zinc-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* ─── DRAWER: ORDER FEEDBACK & SAFETY REPORTING ───────────────── */}
+      <SlideOverDrawer
+        open={Boolean(feedbackOrderId)}
+        onClose={() => {
+          setFeedbackOrderId(null);
+          setFeedbackEligibility(null);
+        }}
+        maxWidthClass="max-w-lg"
+        icon={<Star className="w-5 h-5 text-amber-500" />}
+        title="Order Feedback, Ratings & Safety"
+        subtitle="Rate your farmer and delivery worker separately after delivery, or submit a private report."
+      >
 
             {feedbackLoading ? (
               <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#517663]">
@@ -2921,9 +2894,7 @@ function BuyerDashboardContent(props: any) {
                 )}
               </div>
             )}
-          </div>
-        </div>
-      )}
+      </SlideOverDrawer>
 
       <RatingSubmissionForm
         open={Boolean(ratingTarget)}

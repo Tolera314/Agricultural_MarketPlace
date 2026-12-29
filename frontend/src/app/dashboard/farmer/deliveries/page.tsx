@@ -487,10 +487,16 @@ export default function DeliveriesPage(props: any) {
         )}
       </div>
 
-      {/* ─── MODAL: CONFIRM GATE HANDOVER ──────────────────────────── */}
+      {/* ─── DRAWER: CONFIRM GATE HANDOVER ─────────────────────────── */}
       {selectedPickupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D2118] rounded-2xl border border-gray-100 dark:border-white/10 max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setSelectedPickupModal(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#0D2118] border-l border-gray-100 dark:border-white/10 max-w-md w-full h-full p-6 space-y-4 shadow-2xl overflow-y-auto animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-white/10">
               <div className="flex items-center gap-2">
                 <Truck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
@@ -642,8 +648,14 @@ export default function DeliveriesPage(props: any) {
       )}
 
       {liveTrackingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0D2118] rounded-3xl border border-[#DCEAE0] dark:border-[#1E4130] max-w-2xl w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs"
+          onClick={() => setLiveTrackingId(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#0D2118] border-l border-[#DCEAE0] dark:border-[#1E4130] max-w-2xl w-full h-full p-5 sm:p-6 shadow-2xl overflow-y-auto space-y-4 animate-in slide-in-from-right duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-gray-100 dark:border-white/10 pb-3">
               <h3 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
                 <Truck className="w-4 h-4 text-emerald-600" />

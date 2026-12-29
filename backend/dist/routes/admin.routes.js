@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
-import { getDashboardOverview, getProducts, updateProductStatus, getFarmers, verifyFarmer, getBuyers, updateBuyerStatus, getWorkers, verifyWorker, getOrders, getOrderById, updateOrderStatus, handleRefundOrder, getIntercityRoutes, getIntercityApprovals, decideIntercityApproval, getMarketsAndCities, getTransactions, decideCashReconciliation, getFarmerWithdrawals, decideFarmerWithdrawal, getReports, getSettings, updatePricingRule, getAuditLogs, getModerationReports, getModerationReportDetail, moderateReportAction, moderateReviewAction, getSupportTickets, updateSupportTicket, } from '../controllers/admin.controller.js';
+import { getDashboardOverview, getProducts, updateProductStatus, getFarmers, verifyFarmer, getBuyers, updateBuyerStatus, getWorkers, verifyWorker, getOrders, getOrderById, updateOrderStatus, handleRefundOrder, getIntercityRoutes, getIntercityApprovals, decideIntercityApproval, getMarketsAndCities, getTransactions, getPaymentTransactions, getCashReconciliations, decideCashReconciliation, getFarmerWithdrawals, decideFarmerWithdrawal, getReports, getSettings, updatePricingRule, getAuditLogs, getModerationReports, getModerationReportDetail, moderateReportAction, moderateReviewAction, getSupportTickets, updateSupportTicket, } from '../controllers/admin.controller.js';
 import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, handleUploadCategoryImage, } from '../controllers/category.controller.js';
 import { handleSingleUpload, uploadMemoryImage } from '../middleware/upload.js';
 const router = Router();
@@ -39,6 +39,8 @@ router.patch('/intercity/approvals/:id', decideIntercityApproval);
 router.get('/markets', getMarketsAndCities);
 // Financial Ledger, Farmer Withdrawals & COD Reconciliation
 router.get('/transactions', getTransactions);
+router.get('/transactions/payments', getPaymentTransactions);
+router.get('/transactions/reconciliations', getCashReconciliations);
 router.patch('/transactions/reconciliations/:id', decideCashReconciliation);
 router.get('/withdrawals', getFarmerWithdrawals);
 router.patch('/withdrawals/:id', decideFarmerWithdrawal);

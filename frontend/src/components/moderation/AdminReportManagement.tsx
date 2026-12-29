@@ -5,7 +5,6 @@ import {
   ShieldAlert,
   Search,
   Eye,
-  X,
   CheckCircle2,
   Ban,
   EyeOff,
@@ -19,6 +18,8 @@ import { adminApi } from '@/lib/adminApi';
 import { REPORT_REASON_OPTIONS } from '@/lib/reportApi';
 import { resolveBackendMediaUrl } from '@/lib/socialApi';
 import { getHumanReadableErrorMessage } from '@/lib/errorHandler';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 const STATUS_BADGES: Record<string, string> = {
   PENDING: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
@@ -281,10 +282,11 @@ export function AdminReportManagement() {
                       <button
                         type="button"
                         onClick={() => openDetail(rep.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-medium text-white"
+                        title="Inspect Report & Moderate"
+                        aria-label="Inspect Report"
+                        className="p-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition-colors cursor-pointer"
                       >
-                        <Eye className="h-3.5 w-3.5" />
-                        Inspect
+                        <Eye className="h-4 w-4" />
                       </button>
                     </td>
                   </tr>
@@ -294,69 +296,43 @@ export function AdminReportManagement() {
           </div>
         )}
 
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-              className="px-3 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 disabled:opacity-40"
-            >
-              Previous
-            </button>
-            <span className="text-zinc-500">Page {page} of {totalPages}</span>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-              className="px-3 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        )}
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          pageSize={20}
+          loading={loading}
+          itemLabel="reports"
+          onPageChange={(next) => setPage(next)}
+        />
       </div>
 
-      {/* Inspection & Enforcement Drawer/Modal */}
-      {selectedId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-2xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-zinc-800 bg-white dark:bg-zinc-900">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="h-5 w-5 text-amber-600" />
-                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                  Report Investigation & Moderation
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedId(null);
-                  setDetailData(null);
-                }}
-                aria-label="Close investigation dialog"
-                className="p-1.5 rounded-lg text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {detailLoading || !detailData?.report ? (
-              <div className="p-8 text-center text-sm text-zinc-500">Loading report details...</div>
-            ) : (
-              <div className="p-5 space-y-5">
-                {(() => {
-                  const rep = detailData.report;
-                  return (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${STATUS_BADGES[rep.status] || ''}`}>
-                          {rep.status}
-                        </span>
-                        <span className="text-xs text-zinc-500">
-                          Submitted {new Date(rep.createdAt).toLocaleString()}
-                        </span>
-                      </div>
+      {/* Inspection & Enforcement Right Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={Boolean(selectedId)}
+        onClose={() => {
+          setSelectedId(null);
+          setDetailData(null);
+        }}
+        maxWidthClass="max-w-2xl"
+        icon={<ShieldAlert className="h-5 w-5 text-amber-600" />}
+        title="Report Investigation & Moderation"
+      >
+        {detailLoading || !detailData?.report ? (
+          <div className="p-8 text-center text-sm text-zinc-500">Loading report details...</div>
+        ) : (
+          <div className="space-y-5">
+            {(() => {
+              const rep = detailData.report;
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${STATUS_BADGES[rep.status] || ''}`}>
+                      {rep.status}
+                    </span>
+                    <span className="text-xs text-zinc-500">
+                      Submitted {new Date(rep.createdAt).toLocaleString()}
+                    </span>
+                  </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3 space-y-1">
@@ -576,14 +552,12 @@ export function AdminReportManagement() {
                           </div>
                         </div>
                       )}
-                    </>
-                  );
-                })()}
-              </div>
-            )}
+                </>
+              );
+            })()}
           </div>
-        </div>
-      )}
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }

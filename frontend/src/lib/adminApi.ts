@@ -1,6 +1,19 @@
 import { authFetch } from './auth';
 import { safeParseApiResponse, ApiClientError, getHumanReadableErrorMessage } from './errorHandler';
 
+export interface PaginationMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  meta: PaginationMeta;
+  summary?: any;
+}
+
 async function fetchAdmin<T>(path: string, options: RequestInit = {}): Promise<T> {
   try {
     const res = await authFetch(path, options);
@@ -15,6 +28,47 @@ async function fetchAdmin<T>(path: string, options: RequestInit = {}): Promise<T
     }
 
     return parsed.data as T;
+  } catch (err: any) {
+    if (err instanceof ApiClientError) {
+      throw err;
+    }
+    throw new ApiClientError({
+      code: 'NETWORK_ERROR',
+      message: getHumanReadableErrorMessage(err),
+      status: 0,
+    });
+  }
+}
+
+async function fetchAdminPaginated<T>(
+  path: string,
+  options: RequestInit = {},
+  fallbackLimit = 20
+): Promise<PaginatedResult<T>> {
+  try {
+    const res = await authFetch(path, options);
+    const parsed = await safeParseApiResponse<T[]>(res);
+
+    if (!parsed.ok) {
+      throw new ApiClientError(parsed.error || {
+        message: getHumanReadableErrorMessage(res.status),
+        status: res.status,
+      });
+    }
+
+    const items = Array.isArray(parsed.data) ? parsed.data : [];
+    const meta: PaginationMeta = parsed.meta || {
+      total: items.length,
+      page: 1,
+      limit: fallbackLimit,
+      totalPages: 1,
+    };
+
+    return {
+      items,
+      meta,
+      ...(parsed.summary !== undefined ? { summary: parsed.summary } : {}),
+    };
   } catch (err: any) {
     if (err instanceof ApiClientError) {
       throw err;
@@ -90,9 +144,13 @@ export const adminApi = {
   getDashboard: (period = '7d') => fetchAdmin<DashboardData>(`/api/admin/dashboard?period=${period}`),
 
   // Products
-  getProducts: (params?: { categoryId?: string; status?: string; search?: string; stock?: string }) => {
+  getProducts: (params?: { categoryId?: string; status?: string; search?: string; stock?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/products${q ? `?${q}` : ''}`);
+  },
+  getProductsPaginated: (params?: { categoryId?: string; status?: string; search?: string; stock?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/products${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
   updateProductStatus: (id: string, status: string, reason: string) =>
     fetchAdmin<any>(`/api/admin/products/${id}/status`, {
@@ -101,9 +159,13 @@ export const adminApi = {
     }),
 
   // Farmers
-  getFarmers: (params?: { status?: string; search?: string }) => {
+  getFarmers: (params?: { status?: string; search?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/farmers${q ? `?${q}` : ''}`);
+  },
+  getFarmersPaginated: (params?: { status?: string; search?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/farmers${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
   verifyFarmer: (id: string, status: string, note: string) =>
     fetchAdmin<any>(`/api/admin/farmers/${id}/verify`, {
@@ -112,9 +174,13 @@ export const adminApi = {
     }),
 
   // Buyers
-  getBuyers: (params?: { search?: string }) => {
+  getBuyers: (params?: { search?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/buyers${q ? `?${q}` : ''}`);
+  },
+  getBuyersPaginated: (params?: { search?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/buyers${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
   updateBuyerStatus: (id: string, isActive: boolean, reason: string) =>
     fetchAdmin<any>(`/api/admin/buyers/${id}/status`, {
@@ -123,9 +189,13 @@ export const adminApi = {
     }),
 
   // Delivery Workers
-  getWorkers: (params?: { status?: string; availability?: string; search?: string }) => {
+  getWorkers: (params?: { status?: string; availability?: string; search?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/workers${q ? `?${q}` : ''}`);
+  },
+  getWorkersPaginated: (params?: { status?: string; availability?: string; search?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/workers${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
   verifyWorker: (id: string, status: string, reason: string) =>
     fetchAdmin<any>(`/api/admin/workers/${id}/verify`, {
@@ -134,9 +204,13 @@ export const adminApi = {
     }),
 
   // Orders
-  getOrders: (params?: { tradeType?: string; status?: string; search?: string }) => {
+  getOrders: (params?: { tradeType?: string; status?: string; search?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/orders${q ? `?${q}` : ''}`);
+  },
+  getOrdersPaginated: (params?: { tradeType?: string; status?: string; search?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/orders${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
   getOrderById: (id: string) => fetchAdmin<any>(`/api/admin/orders/${id}`),
   updateOrderStatus: (id: string, status: string, reason: string) =>
@@ -164,14 +238,22 @@ export const adminApi = {
       `/api/admin/transactions${q ? `?${q}` : ''}`
     );
   },
+  getPaymentTransactions: (params?: { page?: number; limit?: number; status?: string; method?: string; search?: string }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/transactions/payments${q ? `?${q}` : ''}`, {}, params?.limit || 20);
+  },
+  getCashReconciliations: (params?: { page?: number; limit?: number; status?: string; search?: string }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/transactions/reconciliations${q ? `?${q}` : ''}`, {}, params?.limit || 20);
+  },
   decideReconciliation: (id: string, decision: 'APPROVED' | 'REJECTED', notes?: string) =>
     fetchAdmin<any>(`/api/admin/transactions/reconciliations/${id}`, {
       method: 'PATCH',
       body: JSON.stringify({ decision, notes }),
     }),
-  getWithdrawals: (params?: { status?: string; page?: number; limit?: number }) => {
+  getWithdrawals: (params?: { status?: string; search?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
-    return fetchAdmin<{ withdrawals: any[]; meta: any }>(
+    return fetchAdmin<{ withdrawals: any[]; meta: PaginationMeta; summary?: any }>(
       `/api/admin/withdrawals${q ? `?${q}` : ''}`
     );
   },
@@ -197,9 +279,13 @@ export const adminApi = {
     }),
 
   // Audit Logs
-  getAuditLogs: (params?: { limit?: number; entityType?: string }) => {
+  getAuditLogs: (params?: { page?: number; limit?: number; entityType?: string; search?: string }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/audit-logs${q ? `?${q}` : ''}`);
+  },
+  getAuditLogsPaginated: (params?: { page?: number; limit?: number; entityType?: string; search?: string }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/audit-logs${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
 
   // Safety & Content Moderation Reports
@@ -313,6 +399,10 @@ export const adminApi = {
   getSupportTickets: (params?: { status?: string; search?: string; page?: number; limit?: number }) => {
     const q = buildQueryString(params);
     return fetchAdmin<any[]>(`/api/admin/support-tickets${q ? `?${q}` : ''}`);
+  },
+  getSupportTicketsPaginated: (params?: { status?: string; category?: string; search?: string; page?: number; limit?: number }) => {
+    const q = buildQueryString(params);
+    return fetchAdminPaginated<any>(`/api/admin/support-tickets${q ? `?${q}` : ''}`, {}, params?.limit || 20);
   },
 
   updateSupportTicket: (id: string, payload: { status?: string; reply?: string }) =>

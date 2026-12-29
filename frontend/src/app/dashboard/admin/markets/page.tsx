@@ -10,10 +10,13 @@ import {
   Globe2,
 } from 'lucide-react';
 import { adminApi } from '@/lib/adminApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 
 export default function AdminMarketsPage() {
   const [data, setData] = useState<{ cities: any[]; markets: any[] }>({ cities: [], markets: [] });
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -119,7 +122,7 @@ export default function AdminMarketsPage() {
                   </td>
                 </tr>
               ) : (
-                data.markets.map((m) => (
+                data.markets.slice((page - 1) * pageSize, page * pageSize).map((m) => (
                   <tr key={m.id} className="hover:bg-gray-50/50 dark:hover:bg-[#0E2F22]/30 transition-colors">
                     <td className="px-4 py-3 font-bold text-gray-800 dark:text-gray-200">
                       {m.name}
@@ -144,6 +147,20 @@ export default function AdminMarketsPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={page}
+          totalPages={Math.max(1, Math.ceil(data.markets.length / pageSize))}
+          totalItems={data.markets.length}
+          pageSize={pageSize}
+          loading={loading}
+          itemLabel="markets"
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setPageSize(nextSize);
+          }}
+        />
       </div>
     </div>
   );

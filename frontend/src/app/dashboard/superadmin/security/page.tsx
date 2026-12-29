@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { ShieldAlert } from 'lucide-react';
 import { superadminApi } from '@/lib/superadminApi';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SecurityPosture {
@@ -160,8 +162,8 @@ const EVENT_ACTION_COLORS: Record<string, string> = {
   DELETE:         'bg-red-100 text-red-700',
 };
 
-// ─── Session Revocation Modal ─────────────────────────────────────────────────
-function RevokeSessionModal({ onClose }: { onClose: () => void }) {
+// ─── Session Revocation Slide-Over Drawer ────────────────────────────────────
+function RevokeSessionModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [userId, setUserId] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -183,51 +185,50 @@ function RevokeSessionModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-white dark:bg-[#0E241C] border border-gray-100 dark:border-[#1E3A2F] rounded-2xl shadow-2xl w-full max-w-md"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-[#1E3A2F]">
-          <h2 className="text-lg font-bold text-gray-900 dark:text-white">Revoke User Sessions</h2>
-          <button onClick={onClose} className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-gray-500 dark:text-gray-400 transition-colors">✕</button>
-        </div>
-        <div className="p-6 space-y-4">
-          <p className="text-sm text-gray-600 dark:text-gray-300">
-            Enter the User ID whose refresh tokens you want to revoke. All active sessions for that user will be invalidated immediately.
-          </p>
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">User ID</label>
-            <input
-              type="text"
-              value={userId}
-              onChange={e => setUserId(e.target.value)}
-              placeholder="e.g. clxxxxxxxxxxxxx"
-              className="w-full px-3 py-2 border border-gray-200 dark:border-[#1E3A2F] bg-white dark:bg-[#071912] text-gray-900 dark:text-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
-            />
-          </div>
-          {result && (
-            <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-300 text-sm">✅ {result}</div>
-          )}
-          {error && (
-            <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300 text-sm">⚠️ {error}</div>
-          )}
-        </div>
-        <div className="px-6 pb-6 flex gap-3 justify-end">
-          <button onClick={onClose} className="px-4 py-2 border border-gray-200 dark:border-[#1E3A2F] text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-white/5 transition-colors">Cancel</button>
+    <SlideOverDrawer
+      open={open}
+      onClose={onClose}
+      maxWidthClass="max-w-md"
+      icon={<ShieldAlert className="w-5 h-5 text-red-600" />}
+      title="Revoke User Sessions"
+      footer={
+        <div className="flex gap-3 justify-end">
+          <button type="button" onClick={onClose} className="px-4 py-2 border border-gray-200 dark:border-[#1E3A2F] text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer">
+            Cancel
+          </button>
           <button
+            type="button"
             onClick={handleRevoke}
             disabled={loading || !userId.trim()}
-            className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             {loading ? 'Revoking…' : 'Revoke Sessions'}
           </button>
         </div>
+      }
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          Enter the User ID whose refresh tokens you want to revoke. All active sessions for that user will be invalidated immediately.
+        </p>
+        <div>
+          <label className="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">User ID</label>
+          <input
+            type="text"
+            value={userId}
+            onChange={e => setUserId(e.target.value)}
+            placeholder="e.g. clxxxxxxxxxxxxx"
+            className="w-full px-3 py-2 border border-gray-200 dark:border-[#1E3A2F] bg-white dark:bg-[#071912] text-gray-900 dark:text-white rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#059669]/30 focus:border-[#059669]"
+          />
+        </div>
+        {result && (
+          <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-300 text-sm">✅ {result}</div>
+        )}
+        {error && (
+          <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/40 text-red-700 dark:text-red-300 text-sm">⚠️ {error}</div>
+        )}
       </div>
-    </div>
+    </SlideOverDrawer>
   );
 }
 
@@ -431,8 +432,8 @@ export default function SecurityPage() {
         </div>
       )}
 
-      {/* Session Revocation Modal */}
-      {showRevokeModal && <RevokeSessionModal onClose={() => setShowRevokeModal(false)} />}
+      {/* Session Revocation Slide-Over Drawer */}
+      <RevokeSessionModal open={showRevokeModal} onClose={() => setShowRevokeModal(false)} />
     </div>
   );
 }

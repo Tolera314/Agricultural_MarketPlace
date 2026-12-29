@@ -15,9 +15,13 @@ import {
   DollarSign,
 } from 'lucide-react';
 import { superadminApi, PricingRuleItem } from '@/lib/superadminApi';
+import { PaginationBar } from '@/components/ui/PaginationBar';
+import { SlideOverDrawer } from '@/components/ui/SlideOverDrawer';
 
 export default function SuperadminCommissionsPage() {
   const [rules, setRules] = useState<PricingRuleItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -237,7 +241,7 @@ export default function SuperadminCommissionsPage() {
                   </td>
                 </tr>
               ) : (
-                rules.map((r) => (
+                rules.slice((page - 1) * pageSize, page * pageSize).map((r) => (
                   <tr key={r.id} className="hover:bg-gray-50/50 dark:hover:bg-[#0E3524]/20">
                     <td className="py-3 px-6">
                       <p className="font-bold text-[#142E24] dark:text-[#E6F0EB]">{r.name}</p>
@@ -267,14 +271,17 @@ export default function SuperadminCommissionsPage() {
                     </td>
                     <td className="py-3 px-4 text-right">
                       <button
+                        type="button"
                         onClick={() => {
                           setEditingRule(r);
                           setEditVal(r.value);
                           setEditActive(r.isActive);
                         }}
-                        className="px-2.5 py-1 text-[11px] font-semibold border border-gray-200 dark:border-[#163D2F] rounded-lg hover:border-emerald-500 cursor-pointer"
+                        title="Adjust Fee Rule"
+                        aria-label="Adjust Fee Rule"
+                        className="p-2 border border-gray-200 dark:border-[#163D2F] rounded-lg text-gray-600 dark:text-gray-300 hover:border-emerald-500 hover:text-emerald-600 cursor-pointer"
                       >
-                        Adjust
+                        <Edit2 className="w-4 h-4" />
                       </button>
                     </td>
                   </tr>
@@ -283,152 +290,165 @@ export default function SuperadminCommissionsPage() {
             </tbody>
           </table>
         </div>
+
+        <PaginationBar
+          page={page}
+          totalPages={Math.max(1, Math.ceil(rules.length / pageSize))}
+          totalItems={rules.length}
+          pageSize={pageSize}
+          loading={loading}
+          itemLabel="pricing rules"
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPage(1);
+            setPageSize(nextSize);
+          }}
+        />
       </div>
 
-      {/* Modal: New Fee Rule */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-[#163D2F]">
-              <h3 className="text-base font-bold">Configure Fee Policy</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 cursor-pointer">
-                <X className="w-5 h-5" />
+      {/* Drawer: New Fee Rule */}
+      <SlideOverDrawer
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        maxWidthClass="max-w-md"
+        icon={<Percent className="w-5 h-5 text-emerald-600" />}
+        title="Configure Fee Policy"
+      >
+        <form onSubmit={handleCreateRule} className="space-y-3.5 text-xs">
+          <div>
+            <label className="block font-semibold mb-1">Rule Name *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Standard Platform Marketplace Commission"
+              value={ruleForm.name}
+              onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })}
+              className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Fee Type *</label>
+            <select
+              value={ruleForm.type}
+              onChange={(e) => setRuleForm({ ...ruleForm, type: e.target.value })}
+              className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 cursor-pointer"
+            >
+              <option value="COMMISSION_PERCENTAGE">COMMISSION_PERCENTAGE (%)</option>
+              <option value="FLAT_COMMISSION">FLAT_COMMISSION (ETB)</option>
+              <option value="DELIVERY_BASE_FEE">DELIVERY_BASE_FEE (ETB)</option>
+              <option value="INTERCITY_FEE">INTERCITY_FEE (ETB)</option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold mb-1">Scope</label>
+              <select
+                value={ruleForm.scope}
+                onChange={(e) => setRuleForm({ ...ruleForm, scope: e.target.value })}
+                className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500 cursor-pointer"
+              >
+                <option value="GLOBAL">GLOBAL</option>
+                <option value="CATEGORY">CATEGORY</option>
+                <option value="MARKET">MARKET</option>
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Value *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={ruleForm.value}
+                onChange={(e) => setRuleForm({ ...ruleForm, value: parseFloat(e.target.value) || 0 })}
+                className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold mb-1">Description / Policy Notes</label>
+            <input
+              type="text"
+              placeholder="Applies to all transactions..."
+              value={ruleForm.description}
+              onChange={(e) => setRuleForm({ ...ruleForm, description: e.target.value })}
+              className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500"
+            />
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddModal(false)}
+              className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] rounded-xl cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={actionLoading}
+              className="px-5 py-2 bg-[#059669] hover:bg-[#047857] text-white font-bold rounded-xl cursor-pointer"
+            >
+              Save Policy
+            </button>
+          </div>
+        </form>
+      </SlideOverDrawer>
+
+      {/* Drawer: Edit Rule */}
+      <SlideOverDrawer
+        open={Boolean(editingRule)}
+        onClose={() => setEditingRule(null)}
+        maxWidthClass="max-w-sm"
+        icon={<Edit2 className="w-5 h-5 text-emerald-600" />}
+        title={editingRule ? `Update ${editingRule.name}` : 'Update Pricing Rule'}
+      >
+        {editingRule && (
+          <form onSubmit={handleUpdateRule} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold mb-1">
+                Rate / Amount ({editingRule.type.includes('PERCENTAGE') ? '%' : 'ETB'})
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editVal}
+                onChange={(e) => setEditVal(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 bg-white dark:bg-[#0E261D] rounded-xl border border-gray-200 dark:border-[#163D2F] focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="activeCheck"
+                checked={editActive}
+                onChange={(e) => setEditActive(e.target.checked)}
+                className="w-4 h-4 accent-emerald-600"
+              />
+              <label htmlFor="activeCheck" className="font-semibold cursor-pointer">
+                Policy rule is currently active
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingRule(null)}
+                className="px-4 py-2 border border-gray-200 dark:border-[#163D2F] rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={actionLoading}
+                className="px-5 py-2 bg-[#059669] text-white font-bold rounded-xl cursor-pointer"
+              >
+                Update
               </button>
             </div>
-            <form onSubmit={handleCreateRule} className="space-y-3.5">
-              <div>
-                <label className="block font-semibold mb-1">Rule Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Standard Platform Marketplace Commission"
-                  value={ruleForm.name}
-                  onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Fee Type *</label>
-                <select
-                  value={ruleForm.type}
-                  onChange={(e) => setRuleForm({ ...ruleForm, type: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 cursor-pointer"
-                >
-                  <option value="COMMISSION_PERCENTAGE">COMMISSION_PERCENTAGE (%)</option>
-                  <option value="FLAT_COMMISSION">FLAT_COMMISSION (ETB)</option>
-                  <option value="DELIVERY_BASE_FEE">DELIVERY_BASE_FEE (ETB)</option>
-                  <option value="INTERCITY_FEE">INTERCITY_FEE (ETB)</option>
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold mb-1">Scope</label>
-                  <select
-                    value={ruleForm.scope}
-                    onChange={(e) => setRuleForm({ ...ruleForm, scope: e.target.value })}
-                    className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500 cursor-pointer"
-                  >
-                    <option value="GLOBAL">GLOBAL</option>
-                    <option value="CATEGORY">CATEGORY</option>
-                    <option value="MARKET">MARKET</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold mb-1">Value *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={ruleForm.value}
-                    onChange={(e) => setRuleForm({ ...ruleForm, value: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Description / Policy Notes</label>
-                <input
-                  type="text"
-                  placeholder="Applies to all transactions..."
-                  value={ruleForm.description}
-                  onChange={(e) => setRuleForm({ ...ruleForm, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500"
-                />
-              </div>
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 border rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2 bg-[#059669] hover:bg-[#047857] text-white font-bold rounded-xl cursor-pointer"
-                >
-                  Save Policy
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Edit Rule */}
-      {editingRule && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4 text-xs">
-            <h3 className="text-base font-bold">Update {editingRule.name}</h3>
-            <form onSubmit={handleUpdateRule} className="space-y-4">
-              <div>
-                <label className="block font-semibold mb-1">
-                  Rate / Amount ({editingRule.type.includes('PERCENTAGE') ? '%' : 'ETB'})
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={editVal}
-                  onChange={(e) => setEditVal(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3 py-2 bg-[#F4F7F5] dark:bg-[#0E261D] rounded-xl border border-transparent focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="activeCheck"
-                  checked={editActive}
-                  onChange={(e) => setEditActive(e.target.checked)}
-                  className="w-4 h-4 accent-emerald-600"
-                />
-                <label htmlFor="activeCheck" className="font-semibold cursor-pointer">
-                  Policy rule is currently active
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingRule(null)}
-                  className="px-4 py-2 border rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-5 py-2 bg-[#059669] text-white font-bold rounded-xl cursor-pointer"
-                >
-                  Update
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </SlideOverDrawer>
     </div>
   );
 }
