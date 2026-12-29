@@ -118,7 +118,7 @@ const MOCK_MODULES = {
   `,
   'react-native-maps': `
     import React from 'react';
-    const MapView = (p) => React.createElement('div', { 'data-map': 'true' }, p.children);
+    const MapView = (p) => React.createElement('div', { 'data-map': 'true', 'data-map-type': p.mapType || 'standard' }, p.children);
     export default MapView;
     export const Marker = (p) => React.createElement('div', { 'data-marker': p.title || 'pin' }, p.children);
     export const Polyline = () => React.createElement('div', { 'data-polyline': 'true' });

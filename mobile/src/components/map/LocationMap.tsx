@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapView, { Circle, Marker, Polyline, UrlTile } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,6 +6,7 @@ import { computeMapRegion, isValidCoordinate, LatLngPoint } from '../../utils/lo
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 
 export type MapPinRole = 'FARMER' | 'BUYER' | 'DRIVER' | 'PICKUP' | 'DROPOFF' | 'USER';
+export type MobileMapLayerMode = 'standard' | 'satellite';
 
 export interface MapMarkerItem {
   id: string;
@@ -26,6 +27,8 @@ export interface LocationMapProps {
   interactive?: boolean;
   onMapPress?: (coords: LatLngPoint) => void;
   fallbackCenter?: LatLngPoint;
+  defaultMapMode?: MobileMapLayerMode;
+  showMapTypeToggle?: boolean;
 }
 
 const PIN_META: Record<MapPinRole, { color: string; icon: keyof typeof Ionicons.glyphMap; label: string }> = {
@@ -38,6 +41,8 @@ const PIN_META: Record<MapPinRole, { color: string; icon: keyof typeof Ionicons.
 };
 
 const CONFIGURED_TILE_URL = process.env.EXPO_PUBLIC_MAP_TILE_URL?.trim() || '';
+const CONFIGURED_SATELLITE_TILE_URL =
+  process.env.EXPO_PUBLIC_MAP_SATELLITE_TILE_URL?.trim() || '';
 
 const DARK_MAP_STYLE = [
   { elementType: 'geometry', stylers: [{ color: '#0e1f17' }] },
@@ -55,9 +60,12 @@ export function LocationMap({
   interactive = true,
   onMapPress,
   fallbackCenter,
+  defaultMapMode = 'standard',
+  showMapTypeToggle = true,
 }: LocationMapProps) {
   const theme = useThemeColors();
   const mapRef = useRef<MapView | null>(null);
+  const [mapMode, setMapMode] = useState<MobileMapLayerMode>(defaultMapMode);
 
   const validMarkers = useMemo(
     () => markers.filter((m) => isValidCoordinate(m.latitude, m.longitude)),
@@ -120,13 +128,18 @@ export function LocationMap({
     );
   }
 
+  const activeTileUrl =
+    mapMode === 'satellite' ? CONFIGURED_SATELLITE_TILE_URL : CONFIGURED_TILE_URL;
+  const nativeMapType = mapMode === 'satellite' ? 'hybrid' : 'standard';
+
   return (
     <View style={[styles.container, { height, borderColor: theme.border, backgroundColor: theme.surfaceAlt }]}>
       <MapView
         ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialRegion={initialRegion}
-        customMapStyle={theme.isDark ? DARK_MAP_STYLE : undefined}
+        mapType={nativeMapType}
+        customMapStyle={mapMode === 'standard' && theme.isDark ? DARK_MAP_STYLE : undefined}
         scrollEnabled={interactive}
         zoomEnabled={interactive}
         rotateEnabled={false}
@@ -142,8 +155,8 @@ export function LocationMap({
             : undefined
         }
       >
-        {CONFIGURED_TILE_URL ? (
-          <UrlTile urlTemplate={CONFIGURED_TILE_URL} maximumZ={19} flipY={false} />
+        {activeTileUrl ? (
+          <UrlTile urlTemplate={activeTileUrl} maximumZ={19} flipY={false} />
         ) : null}
 
         {radiusCircle && isValidCoordinate(radiusCircle.center.latitude, radiusCircle.center.longitude) ? (
@@ -202,6 +215,64 @@ export function LocationMap({
         </View>
       )}
 
+      {showMapTypeToggle && (
+        <View
+          style={[
+            styles.layerSwitch,
+            { backgroundColor: theme.surface + 'F2', borderColor: theme.border },
+          ]}
+        >
+          <TouchableOpacity
+            style={[
+              styles.layerBtn,
+              mapMode === 'standard' && { backgroundColor: theme.primary },
+            ]}
+            onPress={() => setMapMode('standard')}
+            accessibilityRole="button"
+            accessibilityLabel="Street map view"
+            accessibilityState={{ selected: mapMode === 'standard' }}
+          >
+            <Ionicons
+              name="map-outline"
+              size={12}
+              color={mapMode === 'standard' ? theme.primaryOnDarkText : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.layerBtnText,
+                { color: mapMode === 'standard' ? theme.primaryOnDarkText : theme.textSecondary },
+              ]}
+            >
+              Street
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.layerBtn,
+              mapMode === 'satellite' && { backgroundColor: theme.primary },
+            ]}
+            onPress={() => setMapMode('satellite')}
+            accessibilityRole="button"
+            accessibilityLabel="Satellite map view"
+            accessibilityState={{ selected: mapMode === 'satellite' }}
+          >
+            <Ionicons
+              name="planet-outline"
+              size={12}
+              color={mapMode === 'satellite' ? theme.primaryOnDarkText : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.layerBtnText,
+                { color: mapMode === 'satellite' ? theme.primaryOnDarkText : theme.textSecondary },
+              ]}
+            >
+              Satellite
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {validMarkers.length > 0 && (
         <TouchableOpacity
           style={[styles.recenterBtn, { backgroundColor: theme.surface, borderColor: theme.border }]}
@@ -250,6 +321,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     elevation: 3,
+  },
+  layerSwitch: {
+    position: 'absolute',
+    top: Spacing.sm,
+    right: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 3,
+    borderRadius: Radius.full,
+    borderWidth: 1,
+    elevation: 4,
+    zIndex: 5,
+    gap: 2,
+  },
+  layerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+  },
+  layerBtnText: {
+    fontSize: 10,
+    fontWeight: '800',
   },
   legendBar: {
     position: 'absolute',

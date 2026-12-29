@@ -169,6 +169,8 @@ export default function LoginScreen() {
               style={styles.checkRow}
               onPress={() => setRememberMe(v => !v)}
               activeOpacity={0.7}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: rememberMe }}
             >
               <View
                 style={[

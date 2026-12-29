@@ -92,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!data?.user || !isValidStoredUser(data.user)) {
       throw new Error('Unexpected authentication response from server.');
     }
-    await saveSession(data, data.user);
+    await saveSession(data, data.user, { persist: Boolean(input.rememberMe) });
     setUser(data.user);
     return data.user;
   }, []);
@@ -104,7 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!data?.user || !isValidStoredUser(data.user)) {
         throw new Error('Unexpected Google authentication response.');
       }
-      await saveSession(data, data.user);
+      await saveSession(data, data.user, { persist: true });
       setUser(data.user);
       return data.user;
     },
@@ -118,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!data?.user || !isValidStoredUser(data.user)) {
         throw new Error('Unexpected account linking response.');
       }
-      await saveSession(data, data.user);
+      await saveSession(data, data.user, { persist: true });
       setUser(data.user);
       return data.user;
     },
@@ -178,7 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (data: AuthTokensPayload | null): Promise<AuthUser | null> => {
       if (!data) return null;
       const validUser = data.user && isValidStoredUser(data.user) ? data.user : null;
-      await saveSession(data, validUser);
+      await saveSession(data, validUser, { persist: true });
       if (validUser) setUser(validUser);
       return validUser;
     },

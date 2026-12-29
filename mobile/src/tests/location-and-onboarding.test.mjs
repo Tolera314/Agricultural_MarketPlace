@@ -43,6 +43,7 @@ import { MAX_AVATAR_BYTES, validateAvatarAsset } from '../app/shared/account-set
 import { KpiTile, VerificationBanner } from '../components/dashboard.tsx';
 import { LocationStatusBadge } from '../components/map/LocationStatusBadge.tsx';
 import { LiveTrackingMap } from '../components/map/LiveTrackingMap.tsx';
+import { LocationMap } from '../components/map/LocationMap.tsx';
 
 function jsonResponse(status, body) {
   return new Response(JSON.stringify(body), {
@@ -433,4 +434,23 @@ test('Google OAuth native redirect state, single-use link stash, and safe BUYER 
     '/(farmer)/dashboard'
   );
   assert.match(describeGoogleAuthError('redirect_uri_mismatch'), /EXPO_PUBLIC_GOOGLE_REDIRECT_URI/);
+});
+
+test('Mobile LocationMap supports Street and Satellite (hybrid) layer views', () => {
+  const streetHtml = renderToStaticMarkup(
+    React.createElement(LocationMap, {
+      markers: [{ id: 'm1', latitude: 9.032, longitude: 38.746, title: 'Farm', role: 'FARMER' }],
+    })
+  );
+  assert.match(streetHtml, /Street/);
+  assert.match(streetHtml, /Satellite/);
+  assert.match(streetHtml, /data-map-type="standard"/);
+
+  const satelliteHtml = renderToStaticMarkup(
+    React.createElement(LocationMap, {
+      defaultMapMode: 'satellite',
+      markers: [{ id: 'm1', latitude: 9.032, longitude: 38.746, title: 'Farm', role: 'FARMER' }],
+    })
+  );
+  assert.match(satelliteHtml, /data-map-type="hybrid"/);
 });

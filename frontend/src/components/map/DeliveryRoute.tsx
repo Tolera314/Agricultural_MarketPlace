@@ -34,35 +34,41 @@ export function DeliveryRoute({
     const stroke = colorHex || (isRoadRoute ? '#075C3B' : '#0284C7');
 
     const applyLayer = () => {
-      if (!map.getStyle()) return;
-      const existing = map.getSource(sourceId) as any;
-      if (existing) {
-        existing.setData(geojson);
-        return;
-      }
+      try {
+        if (!map.getStyle()) return;
+        const existing = map.getSource(sourceId) as any;
+        if (existing) {
+          existing.setData(geojson);
+          return;
+        }
 
-      map.addSource(sourceId, { type: 'geojson', data: geojson });
-      map.addLayer({
-        id: layerId,
-        type: 'line',
-        source: sourceId,
-        layout: {
-          'line-join': 'round',
-          'line-cap': 'round',
-        },
-        paint: {
-          'line-color': stroke,
-          'line-width': isRoadRoute ? 4.5 : 3,
-          'line-opacity': isRoadRoute ? 0.9 : 0.72,
-          ...(isRoadRoute ? {} : { 'line-dasharray': [2, 2] }),
-        },
-      });
+        map.addSource(sourceId, { type: 'geojson', data: geojson });
+        map.addLayer({
+          id: layerId,
+          type: 'line',
+          source: sourceId,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round',
+          },
+          paint: {
+            'line-color': stroke,
+            'line-width': isRoadRoute ? 4.5 : 3,
+            'line-opacity': isRoadRoute ? 0.9 : 0.72,
+            ...(isRoadRoute ? {} : { 'line-dasharray': [2, 2] }),
+          },
+        });
+      } catch {
+        // Style may still be transitioning during layer switches; style.load retries cleanly
+      }
     };
 
     applyLayer();
+    map.on('style.load', applyLayer);
     map.on('styledata', applyLayer);
 
     return () => {
+      map.off('style.load', applyLayer);
       map.off('styledata', applyLayer);
       try {
         if (map.getLayer(layerId)) map.removeLayer(layerId);

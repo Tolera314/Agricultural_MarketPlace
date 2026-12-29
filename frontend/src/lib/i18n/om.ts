@@ -695,6 +695,8 @@ export const OM_DICTIONARY: TranslationDictionary = {
   "map.kmAway": "~{km} km fagaatee (sarara sirrii)",
   "map.activeCrops": "Gosa socho'aa {n}{plural}",
   "map.cropPlural": "oota",
+  "map.layerStreets": "Daandii",
+  "map.layerSatellite": "Saatalaayitii",
   "onboarding.loadingFarmer": "Fuula galagaa qonnaa jira...",
   "onboarding.loadingWorker": "Fuula galagaa ergaa jira...",
   "onboarding.verifiedContact": "Lakkoofsa quunnamtii herrega mirkaneeffame",

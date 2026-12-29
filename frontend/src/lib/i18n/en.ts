@@ -682,6 +682,8 @@ export const EN_DICTIONARY = {
   "map.kmAway": "~{km} km away (straight-line)",
   "map.activeCrops": "{n} active crop{plural}",
   "map.cropPlural": "s",
+  "map.layerStreets": "Street",
+  "map.layerSatellite": "Satellite",
   "onboarding.loadingFarmer": "Loading farmer onboarding wizard...",
   "onboarding.loadingWorker": "Loading delivery worker wizard...",
   "onboarding.verifiedContact": "Verified account contact number",

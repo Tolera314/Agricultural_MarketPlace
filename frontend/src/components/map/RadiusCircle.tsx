@@ -40,40 +40,46 @@ export function RadiusCircle({
     const polygon = createGeoJsonCircle(longitude, latitude, radiusKm);
 
     const applyCircle = () => {
-      if (!map.getStyle()) return;
-      const existing = map.getSource(sourceId) as any;
-      if (existing) {
-        existing.setData(polygon);
-        return;
-      }
+      try {
+        if (!map.getStyle()) return;
+        const existing = map.getSource(sourceId) as any;
+        if (existing) {
+          existing.setData(polygon);
+          return;
+        }
 
-      map.addSource(sourceId, { type: 'geojson', data: polygon });
-      map.addLayer({
-        id: fillLayerId,
-        type: 'fill',
-        source: sourceId,
-        paint: {
-          'fill-color': fillColor,
-          'fill-opacity': 1,
-        },
-      });
-      map.addLayer({
-        id: lineLayerId,
-        type: 'line',
-        source: sourceId,
-        paint: {
-          'line-color': strokeColor,
-          'line-width': 2,
-          'line-dasharray': [3, 2],
-          'line-opacity': 0.75,
-        },
-      });
+        map.addSource(sourceId, { type: 'geojson', data: polygon });
+        map.addLayer({
+          id: fillLayerId,
+          type: 'fill',
+          source: sourceId,
+          paint: {
+            'fill-color': fillColor,
+            'fill-opacity': 1,
+          },
+        });
+        map.addLayer({
+          id: lineLayerId,
+          type: 'line',
+          source: sourceId,
+          paint: {
+            'line-color': strokeColor,
+            'line-width': 2,
+            'line-dasharray': [3, 2],
+            'line-opacity': 0.75,
+          },
+        });
+      } catch {
+        // Style may still be transitioning during layer switches; style.load retries cleanly
+      }
     };
 
     applyCircle();
+    map.on('style.load', applyCircle);
     map.on('styledata', applyCircle);
 
     return () => {
+      map.off('style.load', applyCircle);
       map.off('styledata', applyCircle);
       try {
         if (map.getLayer(lineLayerId)) map.removeLayer(lineLayerId);

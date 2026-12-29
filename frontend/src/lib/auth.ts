@@ -439,7 +439,7 @@ export async function restoreSession(): Promise<AuthUser | null> {
     const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
     const isProtectedRoute = currentPath.startsWith('/dashboard') || currentPath.startsWith('/onboarding');
 
-    if (!hasCookieHint && !isProtectedRoute) {
+    if (!hasCookieHint && !getRememberPreference() && !isProtectedRoute) {
       // Stale localStorage profile with no session cookie on a public page: clean up without firing 401 /refresh
       clearClientSessionState();
       return null;
@@ -943,8 +943,10 @@ export async function changeUserPassword(
       };
     }
     const newAccessToken: string | undefined = data?.data?.accessToken || data?.data?.token;
+    const rememberFlag =
+      typeof data?.data?.rememberMe === 'boolean' ? data.data.rememberMe : undefined;
     if (newAccessToken) {
-      setAccessToken(newAccessToken, 15 * 60, { rememberMe: true, silent: false });
+      setAccessToken(newAccessToken, 15 * 60, { rememberMe: rememberFlag, silent: false });
     }
     return {
       success: true,

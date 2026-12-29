@@ -190,6 +190,87 @@ test('AUTH-CROSS-ORIGIN: resolveAuthUrl routes cookie-auth calls through same-or
     assert.equal(getCurrentUser()?.id, 'new-user-1');
 
     clearClientSessionState();
+
+    // Verify Remember-Me cookie duration & password-change preservation
+    const origWindow = globalThis.window;
+    const store = new Map();
+    const writtenCookies = [];
+    const cookieJar = {
+      get cookie() {
+        return writtenCookies[writtenCookies.length - 1] || '';
+      },
+      set cookie(val) {
+        writtenCookies.push(String(val));
+      },
+    };
+    globalThis.document = cookieJar;
+    globalThis.window = {
+      location: { protocol: 'https:', pathname: '/dashboard/farmer' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => true,
+    };
+    globalThis.localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+      removeItem: (k) => { store.delete(k); },
+      clear: () => { store.clear(); },
+    };
+
+    const { loginWithCredentials, changeUserPassword } = await import('../lib/auth.ts');
+
+    // Login with rememberMe=false -> session cookie (no max-age) + agrimarket_remember='0'
+    globalThis.fetch = async (url) => {
+      if (String(url).endsWith('/api/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              accessToken: 'jwt.no.remember',
+              rememberMe: false,
+              user: freshUser,
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          message: 'Password updated',
+          data: { accessToken: 'jwt.rotated', rememberMe: false },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const noRem = await loginWithCredentials('0911223344', 'Pass1234!', false);
+    assert.equal(noRem.success, true);
+    assert.equal(store.get('agrimarket_remember'), '0');
+    assert.doesNotMatch(writtenCookies[writtenCookies.length - 1], /max-age=2592000/);
+
+    // Password change honors server rememberMe=false instead of forcing persistent cookie
+    await changeUserPassword('Pass1234!', 'NewPass1234!');
+    assert.equal(store.get('agrimarket_remember'), '0');
+    assert.doesNotMatch(writtenCookies[writtenCookies.length - 1], /max-age=2592000/);
+
+    // Login with rememberMe=true -> 30d max-age + agrimarket_remember='1'
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { accessToken: 'jwt.remember', rememberMe: true, user: freshUser },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    const withRem = await loginWithCredentials('0911223344', 'NewPass1234!', true);
+    assert.equal(withRem.success, true);
+    assert.equal(store.get('agrimarket_remember'), '1');
+    assert.match(writtenCookies[writtenCookies.length - 1], /max-age=2592000/);
+
+    clearClientSessionState();
+    if (origWindow === undefined) delete globalThis.window;
+    else globalThis.window = origWindow;
   } finally {
     globalThis.fetch = origFetch;
     if (origDocument === undefined) delete globalThis.document;
