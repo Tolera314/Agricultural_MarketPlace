@@ -1,16 +1,15 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Search, Bell, LogOut, Shield, Menu } from 'lucide-react';
+import { Search, Bell, Shield, Menu } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { useT } from '@/context/LanguageContext';
 import type { TranslationKey } from '@/lib/i18n';
-import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface AdminHeaderProps {
   onSearch?: (query: string) => void;
@@ -29,7 +28,6 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
   });
   const [searchVal, setSearchVal] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [showDropdown, setShowDropdown] = useState(false);
 
   useEffect(() => {
     const current = user || getCachedUserProfile();
@@ -128,51 +126,22 @@ export function AdminHeader({ onSearch, onOpenMobileMenu }: AdminHeaderProps) {
         <LanguageSelector />
         <ThemeToggle />
 
-        {/* User Profile Badge */}
-        <div className="relative">
-          <div
-            onClick={() => setShowDropdown(!showDropdown)}
-            className="flex items-center gap-3 cursor-pointer group p-1 rounded-xl hover:bg-gray-50 dark:hover:bg-[#0E261D] transition-colors"
-          >
-            <UserAvatar
-              name={adminName}
-              src={(user as any)?.avatarUrl}
-              size="md"
-            />
-            <div className="text-left hidden sm:block">
-              <div className="text-sm font-semibold text-[#1B362C] dark:text-[#E2EBE6] leading-tight group-hover:text-[#059669] transition-colors">
-                {adminName}
-              </div>
-              <div className="text-[11px] font-medium text-gray-500 dark:text-gray-400 leading-none mt-0.5">
-                {t(adminRoleKey)}
-              </div>
-            </div>
-          </div>
-
-          {/* Profile Dropdown */}
-          {showDropdown && (
-            <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-2xl shadow-xl py-2 z-30 animate-in fade-in zoom-in-95 duration-150">
-              <div className="px-4 py-2 border-b border-gray-100 dark:border-[#173D2F]">
-                <p className="text-xs font-semibold text-gray-800 dark:text-gray-200">{adminName}</p>
-                <p className="text-[11px] text-gray-500 dark:text-gray-400">{t(adminRoleKey)}</p>
-              </div>
-              <button
-                onClick={() => router.push('/dashboard/admin/settings')}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2"
-              >
-                <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                {t('common.settingsSecurity')}
-              </button>
-              <button
-                onClick={handleLogout}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 flex items-center gap-2"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                {t('nav.signOut')}
-              </button>
-            </div>
-          )}
-        </div>
+        {/* Circle-Only User Profile Dropdown */}
+        <ProfileAvatarMenu
+          name={adminName}
+          subtitle={t(adminRoleKey)}
+          avatarUrl={(user as any)?.avatarUrl}
+          size="md"
+          actions={[
+            {
+              label: t('common.settingsSecurity'),
+              icon: Shield,
+              onClick: () => router.push('/dashboard/admin/settings'),
+            },
+          ]}
+          onSignOut={handleLogout}
+          signOutLabel={t('nav.signOut')}
+        />
       </div>
     </header>
   );

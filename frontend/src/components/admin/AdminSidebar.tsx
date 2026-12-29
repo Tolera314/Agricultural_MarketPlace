@@ -27,6 +27,7 @@ import {
   X,
   ArrowUpRight,
   Banknote,
+  Sprout,
 } from 'lucide-react';
 
 interface NavSubItem {
@@ -36,6 +37,7 @@ interface NavSubItem {
 }
 
 interface NavItem {
+  groupId?: 'users' | 'transactions';
   nameKey: TranslationKey;
   href: string;
   icon: React.ElementType;
@@ -46,13 +48,34 @@ const NAV_ITEMS: NavItem[] = [
   { nameKey: 'admin.nav.dashboard', href: '/dashboard/admin', icon: LayoutDashboard },
   { nameKey: 'admin.nav.productManagement', href: '/dashboard/admin/products', icon: Package },
   { nameKey: 'admin.nav.categories', href: '/dashboard/admin/categories', icon: Tags },
-  { nameKey: 'nav.farmers', href: '/dashboard/admin/farmers', icon: Users },
-  { nameKey: 'admin.nav.buyers', href: '/dashboard/admin/buyers', icon: ShoppingBag },
-  { nameKey: 'admin.nav.deliveryWorkers', href: '/dashboard/admin/workers', icon: Truck },
+  {
+    groupId: 'users',
+    nameKey: 'nav.users',
+    href: '/dashboard/admin/farmers',
+    icon: Users,
+    children: [
+      {
+        nameKey: 'nav.farmers',
+        href: '/dashboard/admin/farmers',
+        icon: Sprout,
+      },
+      {
+        nameKey: 'admin.nav.buyers',
+        href: '/dashboard/admin/buyers',
+        icon: ShoppingBag,
+      },
+      {
+        nameKey: 'admin.nav.deliveryWorkers',
+        href: '/dashboard/admin/workers',
+        icon: Truck,
+      },
+    ],
+  },
   { nameKey: 'admin.nav.orders', href: '/dashboard/admin/orders', icon: ClipboardList },
   { nameKey: 'admin.nav.intercity', href: '/dashboard/admin/intercity', icon: ArrowLeftRight },
   { nameKey: 'admin.nav.marketsRegions', href: '/dashboard/admin/markets', icon: MapPin },
   {
+    groupId: 'transactions',
     nameKey: 'admin.nav.transactions',
     href: '/dashboard/admin/transactions',
     icon: CreditCard,
@@ -79,43 +102,28 @@ const NAV_ITEMS: NavItem[] = [
   { nameKey: 'nav.settings', href: '/dashboard/admin/settings', icon: Settings },
 ];
 
-interface AdminSidebarProps {
-  isOpen?: boolean;
+interface AdminSidebarContentProps {
+  pathname: string | null;
+  expandedGroups: Record<'users' | 'transactions', boolean>;
+  onToggleGroup: (groupId: 'users' | 'transactions') => void;
+  pendingReportsCount: number;
   onClose?: () => void;
+  t: ReturnType<typeof useT>;
 }
 
-export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
-  const pathname = usePathname();
-  const t = useT();
-  const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
-  const [transactionsExpanded, setTransactionsExpanded] = useState<boolean>(true);
-
-  useEffect(() => {
-    if (pathname?.startsWith('/dashboard/admin/transactions')) {
-      setTransactionsExpanded(true);
-    }
-  }, [pathname]);
-
-  useEffect(() => {
-    let active = true;
-    adminApi
-      .getModerationReports({ status: 'PENDING', limit: 1 })
-      .then((res) => {
-        if (active && typeof res?.counts?.pending === 'number') {
-          setPendingReportsCount(res.counts.pending);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [pathname]);
-
-  const SidebarBody = () => (
-    <div className="flex flex-col h-full bg-[#003D31] text-white">
+function AdminSidebarContent({
+  pathname,
+  expandedGroups,
+  onToggleGroup,
+  pendingReportsCount,
+  onClose,
+  t,
+}: AdminSidebarContentProps) {
+  return (
+    <div className="flex flex-col h-full bg-[#003D31] text-white select-none">
       {/* Brand Header */}
-      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
+      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between shrink-0">
+        <Link href="/" onClick={() => onClose?.()} className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
             <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
               <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
@@ -132,8 +140,9 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
         </Link>
         {onClose && (
           <button
+            type="button"
             onClick={onClose}
-            className="lg:hidden text-white/70 hover:text-white cursor-pointer"
+            className="lg:hidden p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-[#054E3F] transition-colors cursor-pointer"
             aria-label={t('common.closeMenu')}
           >
             <X className="w-5 h-5" />
@@ -142,22 +151,27 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
       </div>
 
       {/* Navigation list */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto scroll-smooth overscroll-contain">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const isActive =
-            item.href === '/dashboard/admin'
-              ? pathname === '/dashboard/admin'
-              : Boolean(pathname?.startsWith(item.href));
+          const isGroup = Boolean(item.children && item.children.length > 0 && item.groupId);
+          const isActive = isGroup
+            ? Boolean(item.children?.some((child) => pathname?.startsWith(child.href)))
+            : item.href === '/dashboard/admin'
+            ? pathname === '/dashboard/admin'
+            : Boolean(pathname?.startsWith(item.href));
 
-          if (item.children && item.children.length > 0) {
+          if (isGroup && item.groupId && item.children) {
+            const groupId = item.groupId;
+            const isExpanded = expandedGroups[groupId];
+
             return (
               <div key={item.nameKey} className="space-y-1">
                 <button
                   type="button"
-                  onClick={() => setTransactionsExpanded((prev) => !prev)}
-                  aria-expanded={transactionsExpanded}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  onClick={() => onToggleGroup(groupId)}
+                  aria-expanded={isExpanded}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors duration-150 cursor-pointer ${
                     isActive
                       ? 'bg-[#04644B] text-white shadow-2xs'
                       : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
@@ -171,42 +185,50 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
                     />
                     <span className="truncate">{t(item.nameKey)}</span>
                   </div>
-                  {transactionsExpanded ? (
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-80" />
-                  )}
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 shrink-0 opacity-80 transition-transform duration-200 ${
+                      isExpanded ? 'rotate-0' : '-rotate-90'
+                    }`}
+                  />
                 </button>
 
-                {transactionsExpanded && (
-                  <div className="ml-4 pl-2.5 border-l border-[#0D6B53] space-y-1 py-0.5">
-                    {item.children.map((child) => {
-                      const ChildIcon = child.icon;
-                      const childActive = Boolean(pathname?.startsWith(child.href));
-                      return (
-                        <Link
-                          key={child.href}
-                          href={child.href}
-                          onClick={() => {
-                            if (onClose) onClose();
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                            childActive
-                              ? 'bg-[#027A5B] text-white shadow-sm'
-                              : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
-                          }`}
-                        >
-                          <ChildIcon
-                            className={`w-3.5 h-3.5 shrink-0 ${
-                              childActive ? 'text-white' : 'text-[#8AA899]'
+                <div
+                  aria-hidden={!isExpanded}
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+                    isExpanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'
+                  }`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="ml-4 pl-2.5 border-l border-[#0D6B53] space-y-1 py-0.5">
+                      {item.children.map((child) => {
+                        const ChildIcon = child.icon;
+                        const childActive = Boolean(pathname?.startsWith(child.href));
+                        return (
+                          <Link
+                            key={child.href}
+                            href={child.href}
+                            tabIndex={isExpanded ? undefined : -1}
+                            onClick={() => {
+                              onClose?.();
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[11px] font-bold transition-colors duration-150 cursor-pointer ${
+                              childActive
+                                ? 'bg-[#027A5B] text-white shadow-sm'
+                                : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
                             }`}
-                          />
-                          <span className="truncate">{t(child.nameKey)}</span>
-                        </Link>
-                      );
-                    })}
+                          >
+                            <ChildIcon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                childActive ? 'text-white' : 'text-[#8AA899]'
+                              }`}
+                            />
+                            <span className="truncate">{t(child.nameKey)}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             );
           }
@@ -216,9 +238,9 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
               key={item.nameKey}
               href={item.href}
               onClick={() => {
-                if (onClose) onClose();
+                onClose?.();
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors duration-150 cursor-pointer ${
                 isActive
                   ? 'bg-[#027A5B] text-white shadow-sm'
                   : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
@@ -246,12 +268,12 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
       </nav>
 
       {/* Bottom Assistance & GPS Audit Card */}
-      <div className="p-3.5 border-t border-[#064E3F]">
+      <div className="p-3.5 border-t border-[#064E3F] shrink-0">
         <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53] space-y-2.5">
           <Link
             href="/dashboard/admin/locations"
             onClick={() => {
-              if (onClose) onClose();
+              onClose?.();
             }}
             className="w-full flex items-center justify-between text-xs font-semibold text-emerald-300 hover:text-white transition-colors"
           >
@@ -266,7 +288,7 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
             <Link
               href="/dashboard/admin/support-tickets"
               onClick={() => {
-                if (onClose) onClose();
+                onClose?.();
               }}
               className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs text-center"
             >
@@ -278,27 +300,84 @@ export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
       </div>
     </div>
   );
+}
+
+interface AdminSidebarProps {
+  isOpen?: boolean;
+  onClose?: () => void;
+}
+
+export function AdminSidebar({ isOpen = false, onClose }: AdminSidebarProps) {
+  const pathname = usePathname();
+  const t = useT();
+  const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
+  const [expandedGroups, setExpandedGroups] = useState<Record<'users' | 'transactions', boolean>>({
+    users: true,
+    transactions: true,
+  });
+
+  useEffect(() => {
+    if (
+      pathname?.startsWith('/dashboard/admin/farmers') ||
+      pathname?.startsWith('/dashboard/admin/buyers') ||
+      pathname?.startsWith('/dashboard/admin/workers')
+    ) {
+      setExpandedGroups((prev) => (prev.users ? prev : { ...prev, users: true }));
+    }
+    if (pathname?.startsWith('/dashboard/admin/transactions')) {
+      setExpandedGroups((prev) => (prev.transactions ? prev : { ...prev, transactions: true }));
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    let active = true;
+    adminApi
+      .getModerationReports({ status: 'PENDING', limit: 1 })
+      .then((res) => {
+        if (active && typeof res?.counts?.pending === 'number') {
+          setPendingReportsCount(res.counts.pending);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  const handleToggleGroup = (groupId: 'users' | 'transactions') => {
+    setExpandedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
 
   return (
     <>
       {/* Desktop Sticky/Fixed Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:fixed lg:left-0 lg:top-0 lg:bottom-0 lg:w-60 lg:z-30 shadow-[4px_0_24px_rgba(0,0,0,0.06)]">
-        <SidebarBody />
+        <AdminSidebarContent
+          pathname={pathname}
+          expandedGroups={expandedGroups}
+          onToggleGroup={handleToggleGroup}
+          pendingReportsCount={pendingReportsCount}
+          t={t}
+        />
       </aside>
 
       {/* Mobile Drawer */}
       {isOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-          <div className="relative w-64 max-w-full h-full z-10">
-            <SidebarBody />
-          </div>
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/90 dark:bg-[#003D31] text-slate-800 dark:text-white flex items-center justify-center shadow-md cursor-pointer z-20"
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity" onClick={onClose} />
+          <div
+            className="relative w-64 max-w-full h-full z-10 animate-in slide-in-from-left duration-200"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
+            <AdminSidebarContent
+              pathname={pathname}
+              expandedGroups={expandedGroups}
+              onToggleGroup={handleToggleGroup}
+              pendingReportsCount={pendingReportsCount}
+              onClose={onClose}
+              t={t}
+            />
+          </div>
         </div>
       )}
     </>

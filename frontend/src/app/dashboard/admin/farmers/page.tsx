@@ -139,7 +139,7 @@ export default function AdminFarmersPage() {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
-            placeholder="Search by farmer name, farm name, or phone..."
+            placeholder="Search by farmer name or phone..."
             value={search}
             onChange={(e) => {
               setPage(1);
@@ -170,7 +170,7 @@ export default function AdminFarmersPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-gray-50/75 dark:bg-[#0C2A1E]/60 text-gray-500 dark:text-gray-400 font-semibold uppercase tracking-wider border-b border-[#E3EAE5] dark:border-[#163D2F]">
               <tr>
-                <th className="px-5 py-3.5">Farmer & Farm Name</th>
+                <th className="px-5 py-3.5">Farmer</th>
                 <th className="px-4 py-3.5">Contact Details</th>
                 <th className="px-4 py-3.5">Location & Market Hub</th>
                 <th className="px-4 py-3.5">Listings Count</th>
@@ -198,9 +198,6 @@ export default function AdminFarmersPage() {
                     <td className="px-5 py-3.5">
                       <div className="font-bold text-[#142E24] dark:text-[#E2EAE5]">
                         {f.farmerName}
-                      </div>
-                      <div className="text-[11px] text-gray-500 dark:text-gray-400">
-                        {f.farmName} {f.isOrganic ? '· (Organic Certified)' : ''}
                       </div>
                     </td>
 
@@ -315,7 +312,7 @@ export default function AdminFarmersPage() {
           </div>
         }
         title="Farmer Verification Dossier"
-        subtitle={inspectFarmer ? `${inspectFarmer.farmerName} · ${inspectFarmer.farmName}` : undefined}
+        subtitle={inspectFarmer ? inspectFarmer.farmerName : undefined}
         footer={
           inspectFarmer ? (
             <div className="flex items-center justify-end gap-2">
@@ -461,7 +458,7 @@ export default function AdminFarmersPage() {
                           handleOpenDocument(
                             inspectFarmer.verificationDocuments.landCertificateUrl,
                             'Land Ownership Certificate',
-                            `${inspectFarmer.farmerName} · ${inspectFarmer.farmName}`
+                            inspectFarmer.farmerName
                           )
                         }
                         className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 cursor-pointer"

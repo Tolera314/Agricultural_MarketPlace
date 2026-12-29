@@ -49,6 +49,7 @@ import {
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
@@ -450,7 +451,7 @@ function BuyerDashboardContent(props: any) {
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // User Profile
-  const { user, setUser: setAuthUser } = useAuth();
+  const { user, setUser: setAuthUser, logout } = useAuth();
   const cachedUser = getCachedUserProfile();
   const [userProfile, setUserProfile] = useState<{ fullName: string; phone: string; role: string }>(() => ({
     fullName: user?.fullName || cachedUser?.fullName || 'Customer',
@@ -1259,11 +1260,11 @@ function BuyerDashboardContent(props: any) {
     }
   };
 
-  const SidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#003D31] text-white">
+  const sidebarBody = (
+    <div className="flex flex-col h-full bg-[#003D31] text-white select-none">
       {/* Brand Header */}
-      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
+      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between shrink-0">
+        <Link href="/" onClick={() => setSidebarOpen(false)} className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
             <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
               <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
@@ -1279,8 +1280,9 @@ function BuyerDashboardContent(props: any) {
           </div>
         </Link>
         <button
+          type="button"
           onClick={() => setSidebarOpen(false)}
-          className="lg:hidden text-white/70 hover:text-white cursor-pointer"
+          className="lg:hidden p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-[#054E3F] transition-colors cursor-pointer"
           aria-label="Close menu"
         >
           <X className="w-5 h-5" />
@@ -1288,7 +1290,7 @@ function BuyerDashboardContent(props: any) {
       </div>
 
       {/* Navigation Items */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto scroll-smooth overscroll-contain">
         {BUYER_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -1301,14 +1303,14 @@ function BuyerDashboardContent(props: any) {
                 setActiveTab(item.id as BuyerTab);
                 setSidebarOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors duration-150 cursor-pointer ${isActive
                 ? 'bg-[#027A5B] text-white shadow-sm'
                 : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
                 }`}
             >
-              <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
-                <span>{item.label}</span>
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
+                <span className="truncate">{item.label}</span>
               </div>
             </Link>
           );
@@ -1316,11 +1318,15 @@ function BuyerDashboardContent(props: any) {
       </nav>
 
       {/* Need Help Card */}
-      <div className="p-3.5 border-t border-[#064E3F]">
+      <div className="p-3.5 border-t border-[#064E3F] shrink-0">
         <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53]">
           <p className="text-[11px] font-bold text-white mb-2">Need Help?</p>
           <button
-            onClick={() => setIsSupportOpen(true)}
+            type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              setIsSupportOpen(true);
+            }}
             className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
           >
             <HelpCircle className="w-3.5 h-3.5 text-emerald-300" />
@@ -1352,22 +1358,19 @@ function BuyerDashboardContent(props: any) {
 
       {/* Desktop Left Sidebar (Fixed and Sticky - does not scroll) */}
       <aside className="hidden lg:flex lg:flex-col lg:fixed lg:left-0 lg:top-0 lg:bottom-0 lg:w-60 lg:z-30 shadow-[4px_0_24px_rgba(0,0,0,0.06)]">
-        <SidebarContent />
+        {sidebarBody}
       </aside>
 
       {/* Mobile Sidebar Overlay Drawer */}
       {sidebarOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />
-          <div className="relative w-64 max-w-full h-full z-10">
-            <SidebarContent />
-          </div>
-          <button
-            onClick={() => setSidebarOpen(false)}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/90 dark:bg-[#003D31] text-slate-800 dark:text-white flex items-center justify-center shadow-md cursor-pointer z-20"
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity" onClick={() => setSidebarOpen(false)} />
+          <div
+            className="relative w-64 max-w-full h-full z-10 animate-in slide-in-from-left duration-200"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
+            {sidebarBody}
+          </div>
         </div>
       )}
 
@@ -1441,25 +1444,35 @@ function BuyerDashboardContent(props: any) {
               )}
             </button>
 
-            {/* User Profile Pill */}
-            <div className="flex items-center gap-2.5 pl-2 border-l border-[#E5EDE7] dark:border-[#132A20]">
-              <UserAvatar
-                name={userProfile.fullName || user?.fullName}
-                src={(user as any)?.avatarUrl}
-                size="sm"
-              />
-              <div className="hidden md:block text-left">
-                <div className="text-xs font-bold text-[#1E2923] dark:text-[#EDF7F1] leading-tight">
-                  {userProfile.fullName}
-                </div>
-                <div className="text-[10px] text-[#517663] dark:text-[#88B8A0] font-medium leading-tight">
-                  {user?.role
-                    ? user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase()
-                    : 'Buyer'}
-                </div>
-              </div>
-              <ChevronDown className="w-3.5 h-3.5 text-[#7A9988] hidden md:block" />
-            </div>
+            {/* Circle-Only User Profile Dropdown */}
+            <ProfileAvatarMenu
+              name={userProfile.fullName || user?.fullName}
+              subtitle={
+                user?.role
+                  ? user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase()
+                  : 'Buyer'
+              }
+              avatarUrl={(user as any)?.avatarUrl}
+              size="sm"
+              actions={[
+                {
+                  label: 'Overview',
+                  icon: LayoutDashboard,
+                  onClick: () => setActiveTab('dashboard'),
+                },
+                {
+                  label: 'My Orders',
+                  icon: Package,
+                  onClick: () => setActiveTab('orders'),
+                },
+                {
+                  label: 'My Profile & Settings',
+                  icon: User,
+                  onClick: () => setActiveTab('profile'),
+                },
+              ]}
+              onSignOut={() => logout()}
+            />
           </div>
         </header>
 

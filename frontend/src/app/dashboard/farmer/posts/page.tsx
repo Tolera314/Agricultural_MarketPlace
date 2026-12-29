@@ -9,6 +9,7 @@ import { farmerApi } from '@/lib/farmerApi';
 import type { FarmerPostItem } from '@/lib/socialApi';
 import { PostComposer } from '@/components/social/PostComposer';
 import { PostList } from '@/components/social/PostList';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 export default function FarmerPostsPage(props: any) {
   const { user } = useAuth();
@@ -64,15 +65,18 @@ export default function FarmerPostsPage(props: any) {
           </div>
         </div>
 
-        {user?.id && (
-          <Link
-            href={`/farmers/${encodeURIComponent(user.id)}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
-          >
-            <span>Public Profile</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
-        )}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {user?.id && (
+            <Link
+              href={`/farmers/${encodeURIComponent(user.id)}`}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50"
+            >
+              <span>Public Profile</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          )}
+          <FarmerHeaderControls />
+        </div>
       </header>
 
       <main className="flex-1 overflow-y-auto p-4 sm:p-6">

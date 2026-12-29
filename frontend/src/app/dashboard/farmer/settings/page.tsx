@@ -16,6 +16,7 @@ import { farmerApi } from '@/lib/farmerApi';
 import { useAuth } from '@/context/AuthContext';
 import { useDashboardSidebar } from '@/context/SidebarContext';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 export default function SettingsPage(props: any) {
   const { openSidebar } = useDashboardSidebar();
@@ -111,18 +112,22 @@ export default function SettingsPage(props: any) {
           </div>
         </div>
 
-        <button
-          onClick={handleSave}
-          disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm flex items-center gap-1.5 disabled:opacity-50"
-        >
-          {saving ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Save className="w-3.5 h-3.5" />
-          )}
-          <span>{saveSuccess ? 'Settings Saved!' : saving ? 'Saving...' : 'Save Preferences'}</span>
-        </button>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <button
+            onClick={handleSave}
+            disabled={saving || loading}
+            className="px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm flex items-center gap-1.5 disabled:opacity-50"
+          >
+            {saving ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">{saveSuccess ? 'Settings Saved!' : saving ? 'Saving...' : 'Save Preferences'}</span>
+            <span className="sm:hidden">{saveSuccess ? 'Saved' : 'Save'}</span>
+          </button>
+          <FarmerHeaderControls />
+        </div>
       </header>
 
       {/* Main Content Area */}

@@ -33,7 +33,7 @@ import { farmerApi } from '@/lib/farmerApi';
 import { useAuth } from '@/context/AuthContext';
 import { getCachedUserProfile } from '@/lib/auth';
 import { UserAvatar } from '@/components/ui/UserAvatar';
-import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 // ────────────────────────────────────────────────────────────
 // ────────────────────────────────────────────────────────────
@@ -773,11 +773,7 @@ export default function FarmerDashboardContent({
               <Bell className="w-5 h-5" />
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
             </button>
-            <button className="flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer">
-              <UserAvatar name={farmerDisplayName} src={(user as any)?.avatarUrl} size="sm" />
-              <span className="hidden sm:block text-sm font-semibold text-gray-700 dark:text-gray-200">{farmerDisplayName}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-            </button>
+            <FarmerHeaderControls farmerName={farmerDisplayName} onSelectPage={onNavigate} />
           </div>
         </header>
 
@@ -818,7 +814,6 @@ export default function FarmerDashboardContent({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <LanguageSelector />
           {/* Notification bell + live dropdown */}
           <div className="relative" ref={notifRef}>
             <button
@@ -880,15 +875,8 @@ export default function FarmerDashboardContent({
             )}
           </div>
 
-          {/* User avatar + name */}
-          <button className="flex items-center gap-2 px-2 py-1 rounded-xl hover:bg-gray-50 dark:hover:bg-white/5 transition-colors cursor-pointer">
-            <UserAvatar name={farmerDisplayName} src={(user as any)?.avatarUrl} size="sm" />
-            <div className="hidden sm:flex flex-col items-start">
-              <span className="text-xs font-bold text-gray-800 dark:text-gray-100 leading-tight">{farmerDisplayName}</span>
-              <span className="text-[10px] text-gray-400 dark:text-gray-500 leading-tight">Farmer</span>
-            </div>
-            <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
-          </button>
+          {/* Circle-only avatar dropdown + Language selector */}
+          <FarmerHeaderControls farmerName={farmerDisplayName} onSelectPage={onNavigate} />
         </div>
       </header>
 

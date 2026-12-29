@@ -1,15 +1,14 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Search, Bell, LogOut, Shield, Menu } from 'lucide-react';
+import { Search, Bell, Shield, Menu } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
 import { useT } from '@/context/LanguageContext';
-import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface SuperadminHeaderProps {
   onSearch?: (query: string) => void;
@@ -24,7 +23,6 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
   const [adminName, setAdminName] = useState(() => user?.fullName || cached?.fullName || 'Superadmin');
   const [searchVal, setSearchVal] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [showDropdown, setShowDropdown] = useState(false);
 
   useEffect(() => {
     const current = user || getCachedUserProfile();
@@ -120,64 +118,27 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
         <LanguageSelector />
         <ThemeToggle />
 
-        {/* User Profile Badge */}
-        <div className="relative">
-          <div
-            onClick={() => setShowDropdown(!showDropdown)}
-            className="flex items-center gap-2.5 sm:gap-3 cursor-pointer group p-1 rounded-xl hover:bg-gray-50 dark:hover:bg-[#0E261D] transition-colors"
-          >
-            <UserAvatar
-              name={adminName}
-              src={(user as any)?.avatarUrl}
-              size="md"
-            />
-            <div className="text-left hidden sm:block">
-              <div className="text-sm font-semibold text-[#1B362C] dark:text-[#E2EBE6] leading-tight group-hover:text-[#059669] transition-colors">
-                {adminName}
-              </div>
-              <div className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 leading-none mt-0.5">
-                {t('superadmin.roleLabel')}
-              </div>
-            </div>
-          </div>
-
-          {/* Profile Dropdown */}
-          {showDropdown && (
-            <div className="absolute right-0 mt-2 w-52 bg-white dark:bg-[#0A2218] border border-[#E5EAE7] dark:border-[#173D2F] rounded-2xl shadow-xl py-2 z-30 animate-in fade-in zoom-in-95 duration-150">
-              <div className="px-4 py-2 border-b border-gray-100 dark:border-[#173D2F]">
-                <p className="text-xs font-semibold text-gray-800 dark:text-gray-200">{adminName}</p>
-                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">{t('superadmin.roleLabel')}</p>
-              </div>
-              <button
-                onClick={() => {
-                  setShowDropdown(false);
-                  router.push('/dashboard/superadmin/settings');
-                }}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2 cursor-pointer"
-              >
-                <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                {t('superadmin.nav.systemSettings')}
-              </button>
-              <button
-                onClick={() => {
-                  setShowDropdown(false);
-                  router.push('/dashboard/superadmin/security');
-                }}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-[#0E261D] flex items-center gap-2 cursor-pointer"
-              >
-                <Shield className="w-3.5 h-3.5 text-emerald-600" />
-                {t('superadmin.securityOversight')}
-              </button>
-              <button
-                onClick={handleLogout}
-                className="w-full text-left px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 flex items-center gap-2 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                {t('nav.signOut')}
-              </button>
-            </div>
-          )}
-        </div>
+        {/* Circle-Only User Profile Dropdown */}
+        <ProfileAvatarMenu
+          name={adminName}
+          subtitle={t('superadmin.roleLabel')}
+          avatarUrl={(user as any)?.avatarUrl}
+          size="md"
+          actions={[
+            {
+              label: t('superadmin.nav.systemSettings'),
+              icon: Shield,
+              onClick: () => router.push('/dashboard/superadmin/settings'),
+            },
+            {
+              label: t('superadmin.securityOversight'),
+              icon: Shield,
+              onClick: () => router.push('/dashboard/superadmin/security'),
+            },
+          ]}
+          onSignOut={handleLogout}
+          signOutLabel={t('nav.signOut')}
+        />
       </div>
     </header>
   );

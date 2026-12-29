@@ -20,6 +20,8 @@ import {
 import { MarketLocation } from '@/types';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSelector } from './LanguageSelector';
+import { ProfileAvatarMenu } from './ProfileAvatarMenu';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useT } from '@/context/LanguageContext';
@@ -72,9 +74,7 @@ export const Header: React.FC<HeaderProps> = ({
   const effectiveOpenCart = onOpenCart || (() => setIsCartDrawerOpen(true));
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<NavItemKey>('home');
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Sync active nav item with current route
   useEffect(() => {
@@ -89,30 +89,16 @@ export const Header: React.FC<HeaderProps> = ({
     }
   }, [pathname]);
 
-  // Close user dropdown on outside click
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setUserDropdownOpen(false);
-      }
-    };
-    if (userDropdownOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [userDropdownOpen]);
-
-  // Close mobile drawer and dropdown when pressing Escape
+  // Close mobile drawer when pressing Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (mobileMenuOpen) setMobileMenuOpen(false);
-        if (userDropdownOpen) setUserDropdownOpen(false);
+      if (e.key === 'Escape' && mobileMenuOpen) {
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mobileMenuOpen, userDropdownOpen]);
+  }, [mobileMenuOpen]);
 
   // Prevent background scroll when mobile drawer is open
   useEffect(() => {
@@ -159,19 +145,9 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const handleLogout = async () => {
-    setUserDropdownOpen(false);
     setMobileMenuOpen(false);
     await logout();
   };
-
-  const userInitials = user?.fullName
-    ? user.fullName
-        .split(' ')
-        .map((n) => n[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase()
-    : 'U';
 
   return (
     <>
@@ -280,8 +256,8 @@ export const Header: React.FC<HeaderProps> = ({
                 // Smooth non-flicker loading placeholder
                 <div className="w-28 h-9 rounded-full bg-slate-100 dark:bg-[#18352A] animate-pulse" />
               ) : isAuthenticated && user ? (
-                // Authenticated: Dashboard Link + User Dropdown
-                <div className="flex items-center gap-2" ref={dropdownRef}>
+                // Authenticated: Dashboard Link + Circle Profile Dropdown
+                <div className="flex items-center gap-2">
                   <Link
                     href={getRoleDashboardUrl(user.role)}
                     prefetch={false}
@@ -291,69 +267,28 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>{t(getRoleLabelKey(user.role))}</span>
                   </Link>
 
-                  {/* User Profile Avatar & Dropdown Trigger */}
-                  <div className="relative">
-                    <button
-                      onClick={() => setUserDropdownOpen(!userDropdownOpen)}
-                      className="w-9 h-9 rounded-full bg-gradient-to-br from-emerald-600 to-teal-800 text-white font-bold text-xs flex items-center justify-center shadow-xs hover:ring-2 hover:ring-emerald-500/50 transition-all cursor-pointer"
-                      aria-label={t('header.userMenuAria')}
-                    >
-                      {userInitials}
-                    </button>
-
-                    {/* Dropdown Menu */}
-                    {userDropdownOpen && (
-                      <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0E1E17] border border-[#DEECE2] dark:border-[#1E3A2F] shadow-xl py-2 z-50 text-left animate-in fade-in zoom-in-95 duration-100">
-                        <div className="px-4 py-2 border-b border-[#F0F5F2] dark:border-[#18352A]">
-                          <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
-                            {user.fullName}
-                          </p>
-                          <p className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
-                            {user.phone || user.email}
-                          </p>
-                          <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                            {user.role}
-                          </span>
-                        </div>
-
-                        <div className="py-1">
-                          <Link
-                            href={getRoleDashboardUrl(user.role)}
-                            prefetch={false}
-                            onClick={() => setUserDropdownOpen(false)}
-                            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
-                          >
-                            <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>{t('header.dashboard')}</span>
-                          </Link>
-
-                          <Link
-                            href={
-                              user.role === 'BUYER'
-                                ? '/dashboard/buyer?tab=orders'
-                                : getRoleDashboardUrl(user.role)
-                            }
-                            prefetch={false}
-                            onClick={() => setUserDropdownOpen(false)}
-                            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:bg-[#F3F9F5] dark:hover:bg-[#163025] transition-colors"
-                          >
-                            <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>{user.role === 'BUYER' ? t('header.myOrdersProfile') : t('header.accountSettings')}</span>
-                          </Link>
-                        </div>
-
-                        <div className="border-t border-[#F0F5F2] dark:border-[#18352A] pt-1">
-                          <button
-                            onClick={handleLogout}
-                            className="w-full flex items-center gap-2 px-4 py-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors text-left cursor-pointer"
-                          >
-                            <LogOut className="w-3.5 h-3.5" />
-                            <span>{t('nav.signOut')}</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  <ProfileAvatarMenu
+                    name={user.fullName}
+                    subtitle={user.phone || user.email}
+                    badge={user.role}
+                    avatarUrl={(user as any)?.avatarUrl}
+                    size="sm"
+                    ariaLabel={t('header.userMenuAria')}
+                    actions={[
+                      {
+                        label: t('header.dashboard'),
+                        icon: LayoutDashboard,
+                        href: getRoleDashboardUrl(user.role),
+                      },
+                      {
+                        label: user.role === 'BUYER' ? t('header.myOrdersProfile') : t('header.accountSettings'),
+                        icon: User,
+                        href: user.role === 'BUYER' ? '/dashboard/buyer?tab=orders' : getRoleDashboardUrl(user.role),
+                      },
+                    ]}
+                    onSignOut={handleLogout}
+                    signOutLabel={t('nav.signOut')}
+                  />
                 </div>
               ) : (
                 // Unauthenticated Guest: Log In only
@@ -369,7 +304,7 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
 
-            {/* Mobile Right Side: Language + Theme Toggle + Cart Button + Mobile Menu Trigger */}
+            {/* Mobile Right Side: Language + Theme Toggle + Cart Button + Profile Avatar + Mobile Menu Trigger */}
             <div className="lg:hidden flex items-center gap-1.5 sm:gap-2">
               <LanguageSelector />
               <ThemeToggle />
@@ -386,6 +321,31 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                 )}
               </button>
+
+              {isAuthenticated && user && (
+                <ProfileAvatarMenu
+                  name={user.fullName}
+                  subtitle={user.phone || user.email}
+                  badge={user.role}
+                  avatarUrl={(user as any)?.avatarUrl}
+                  size="sm"
+                  ariaLabel={t('header.userMenuAria')}
+                  actions={[
+                    {
+                      label: t('header.dashboard'),
+                      icon: LayoutDashboard,
+                      href: getRoleDashboardUrl(user.role),
+                    },
+                    {
+                      label: user.role === 'BUYER' ? t('header.myOrdersProfile') : t('header.accountSettings'),
+                      icon: User,
+                      href: user.role === 'BUYER' ? '/dashboard/buyer?tab=orders' : getRoleDashboardUrl(user.role),
+                    },
+                  ]}
+                  onSignOut={handleLogout}
+                  signOutLabel={t('nav.signOut')}
+                />
+              )}
 
               <button
                 type="button"
@@ -424,9 +384,7 @@ export const Header: React.FC<HeaderProps> = ({
               {isAuthenticated && user && (
                 <div className="mb-3 p-3 rounded-2xl bg-[#E8F5E9] dark:bg-[#18352A] border border-[#DEECE2] dark:border-[#214738] flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-emerald-700 text-white font-bold text-xs flex items-center justify-center">
-                      {userInitials}
-                    </div>
+                    <UserAvatar name={user.fullName} src={user.avatarUrl} size="sm" />
                     <div>
                       <p className="text-xs font-bold text-gray-900 dark:text-white leading-tight">
                         {user.fullName}

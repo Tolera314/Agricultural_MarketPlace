@@ -476,7 +476,6 @@ export class AdminService {
             where.verificationStatus = query.status;
         if (query.search) {
             where.OR = [
-                { farmName: { contains: query.search, mode: 'insensitive' } },
                 { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
                 { user: { phone: { contains: query.search } } },
             ];
@@ -488,7 +487,15 @@ export class AdminService {
                 orderBy: { createdAt: 'desc' },
                 skip,
                 take: limit,
-                include: {
+                select: {
+                    id: true,
+                    userId: true,
+                    verificationStatus: true,
+                    verificationNote: true,
+                    verificationDocuments: true,
+                    farmLatitude: true,
+                    farmLongitude: true,
+                    createdAt: true,
                     user: { select: { id: true, fullName: true, phone: true, email: true, isVerified: true, isActive: true } },
                     market: { select: { id: true, name: true } },
                     _count: { select: { productListings: true } },
@@ -503,12 +510,9 @@ export class AdminService {
                 farmerName: f.user.fullName,
                 phone: f.user.phone,
                 email: f.user.email,
-                farmName: f.farmName,
-                description: f.farmDescription,
                 verificationStatus: f.verificationStatus,
                 verificationNote: f.verificationNote,
                 verificationDocuments: f.verificationDocuments,
-                isOrganic: f.isOrganic,
                 marketName: f.market?.name || 'Local Agro Hub',
                 coordinates: { latitude: f.farmLatitude, longitude: f.farmLongitude },
                 listingsCount: f._count.productListings,

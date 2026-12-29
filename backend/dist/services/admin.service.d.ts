@@ -143,12 +143,9 @@ export declare class AdminService {
             farmerName: string;
             phone: string | null;
             email: string | null;
-            farmName: string;
-            description: string | null;
             verificationStatus: import("@prisma/client").$Enums.VerificationStatus;
             verificationNote: string | null;
-            verificationDocuments: any;
-            isOrganic: boolean;
+            verificationDocuments: import("@prisma/client/runtime/client").JsonValue;
             marketName: string;
             coordinates: {
                 latitude: number;

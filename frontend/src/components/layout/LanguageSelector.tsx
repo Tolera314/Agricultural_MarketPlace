@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Globe } from 'lucide-react';
+import { Check, Globe } from 'lucide-react';
 import { useLanguage, type LanguageChangeResult } from '@/context/LanguageContext';
 import { normalizeLanguage, type SupportedLanguage } from '@/lib/i18n';
 
@@ -13,12 +13,6 @@ export interface LanguageSelectorProps {
   disabled?: boolean;
   onResult?: (result: LanguageChangeResult) => void;
 }
-
-const COMPACT_CODES: Record<SupportedLanguage, string> = {
-  en: 'EN',
-  om: 'OM',
-  am: 'አማ',
-};
 
 export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
   variant = 'compact',
@@ -111,16 +105,14 @@ export const LanguageSelector: React.FC<LanguageSelectorProps> = ({
       <button
         type="button"
         disabled={disabled || isSavingLanguage}
-        aria-label={ariaLabel}
+        aria-label={`${ariaLabel} (${currentLanguageMeta.nativeLabel})`}
+        title={currentLanguageMeta.nativeLabel}
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => setOpen((prev) => !prev)}
-        className="h-9 px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer disabled:opacity-60 bg-[#F0F7F3] text-[#075C3B] hover:bg-[#E5F2EB] border border-[#D5E5DC] dark:bg-[#183127] dark:text-[#6EE7B7] dark:hover:bg-[#204235] dark:border-[#234A3B]"
+        className="w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer disabled:opacity-60 bg-[#F0F7F3] text-[#075C3B] hover:bg-[#E5F2EB] border border-[#D5E5DC] dark:bg-[#183127] dark:text-[#6EE7B7] dark:hover:bg-[#204235] dark:border-[#234A3B]"
       >
-        <Globe className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden sm:inline">{currentLanguageMeta.nativeLabel}</span>
-        <span className="sm:hidden">{COMPACT_CODES[language]}</span>
-        <ChevronDown className={`w-3 h-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+        <Globe className="w-4 h-4 shrink-0" />
       </button>
 
       {open && (

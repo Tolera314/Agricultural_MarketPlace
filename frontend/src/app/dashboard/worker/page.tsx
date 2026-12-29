@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
 import { LocationConsentModal } from '@/components/location/LocationConsentModal';
 import { AdminLocationViewModal } from '@/components/location/AdminLocationViewModal';
@@ -2295,7 +2296,6 @@ function WorkerDashboardContent(props: any) {
   const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
   const [supportModalOpen, setSupportModalOpen] = useState(false);
-  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [incidentModalOpen, setIncidentModalOpen] = useState(false);
   const [locationPromptModalOpen, setLocationPromptModalOpen] = useState(false);
@@ -2505,12 +2505,11 @@ function WorkerDashboardContent(props: any) {
   // Active delivery job ID if exists
   const activeJobId = dashData?.activeJob?.id || null;
 
-  // Sidebar Component
-  const SidebarContent = () => (
-    <div className="flex flex-col h-full bg-[#003D31] text-white">
+  const sidebarBody = (
+    <div className="flex flex-col h-full bg-[#003D31] text-white select-none">
       {/* Brand Header */}
-      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
+      <div className="px-5 py-5 border-b border-[#064E3F] flex items-center justify-between shrink-0">
+        <Link href="/" onClick={() => setSidebarOpen(false)} className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#10B981]/20 flex items-center justify-center shrink-0">
             <svg className="w-5 h-5" viewBox="0 0 36 36" fill="none">
               <path d="M18 4C18 4 23 11 23 18C23 21 21 24 18 25C15 24 13 21 13 18C13 11 18 4 18 4Z" fill="#10B981" />
@@ -2525,10 +2524,18 @@ function WorkerDashboardContent(props: any) {
             </p>
           </div>
         </Link>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(false)}
+          className="lg:hidden p-1.5 rounded-lg text-white/70 hover:text-white hover:bg-[#054E3F] transition-colors cursor-pointer"
+          aria-label="Close menu"
+        >
+          <X className="w-5 h-5" />
+        </button>
       </div>
 
       {/* Navigation Items (All 9 sections from delivery.md) */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto scroll-smooth overscroll-contain">
         {NAV_ITEMS.map(item => {
           const Icon = item.icon;
           const isActive = activeSection === item.key;
@@ -2557,14 +2564,14 @@ function WorkerDashboardContent(props: any) {
                 setActiveSection(item.key as NavKey);
                 setSidebarOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-colors duration-150 cursor-pointer ${isActive
                 ? 'bg-[#027A5B] text-white shadow-sm'
                 : 'text-[#A2C2B5] hover:bg-[#054E3F] hover:text-white'
                 }`}
             >
-              <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
-                <span>{item.label}</span>
+              <div className="flex items-center gap-3 min-w-0">
+                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#8AA899]'}`} />
+                <span className="truncate">{item.label}</span>
               </div>
               {badgeText && (
                 <span
@@ -2580,11 +2587,15 @@ function WorkerDashboardContent(props: any) {
       </nav>
 
       {/* Need Help Card */}
-      <div className="p-3.5 border-t border-[#064E3F]">
+      <div className="p-3.5 border-t border-[#064E3F] shrink-0">
         <div className="bg-[#085441] rounded-2xl p-3.5 border border-[#0D6B53]">
           <p className="text-[11px] font-bold text-white mb-2">Need Help?</p>
           <button
-            onClick={() => setSupportModalOpen(true)}
+            type="button"
+            onClick={() => {
+              setSidebarOpen(false);
+              setSupportModalOpen(true);
+            }}
             className="w-full py-2 px-3 rounded-xl bg-[#027A5B] hover:bg-[#038C68] text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs"
           >
             <Headphones className="w-3.5 h-3.5 text-emerald-300" />
@@ -2599,22 +2610,19 @@ function WorkerDashboardContent(props: any) {
     <div className="min-h-screen bg-[#F4F7F5] dark:bg-[#07130D] flex font-sans text-slate-800 dark:text-[#E6F4ED] transition-colors duration-200">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:fixed lg:left-0 lg:top-0 lg:bottom-0 lg:w-60 lg:z-30 shadow-[4px_0_24px_rgba(0,0,0,0.06)]">
-        <SidebarContent />
+        {sidebarBody}
       </aside>
 
       {/* Mobile Sidebar Overlay Drawer */}
       {sidebarOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setSidebarOpen(false)} />
-          <div className="relative w-64 max-w-full h-full z-10">
-            <SidebarContent />
-          </div>
-          <button
-            onClick={() => setSidebarOpen(false)}
-            className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/90 dark:bg-[#003D31] text-slate-800 dark:text-white flex items-center justify-center shadow-md cursor-pointer z-20"
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity" onClick={() => setSidebarOpen(false)} />
+          <div
+            className="relative w-64 max-w-full h-full z-10 animate-in slide-in-from-left duration-200"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
+            {sidebarBody}
+          </div>
         </div>
       )}
 
@@ -2692,68 +2700,30 @@ function WorkerDashboardContent(props: any) {
               )}
             </button>
 
-            <div className="relative">
-              <button
-                onClick={() => setProfileDropdownOpen(p => !p)}
-                className="flex items-center gap-2.5 p-1 sm:pr-3 rounded-full hover:bg-[#F0F5F2] dark:hover:bg-[#163828] transition-colors cursor-pointer"
-              >
-                <UserAvatar
-                  name={user?.fullName || dashData?.worker?.fullName || 'Delivery Partner'}
-                  src={(user as any)?.avatarUrl || (dashData?.worker as any)?.avatarUrl}
-                  size="sm"
-                />
-                <div className="hidden md:block text-left leading-tight">
-                  <p className="text-xs font-bold text-[#0B3322] dark:text-[#EEFAF3]">
-                    {user?.fullName || dashData?.worker?.fullName || 'Delivery Partner'}
-                  </p>
-                  <p className="text-[10px] text-[#719985] dark:text-[#88B8A0] font-semibold">Delivery Worker</p>
-                </div>
-                <ChevronDown className="w-3.5 h-3.5 text-[#719985] dark:text-[#88B8A0]" />
-              </button>
-
-              {profileDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-[#0D2118] rounded-2xl border border-[#E3EDE6] dark:border-[#1E4130] shadow-xl p-2 z-30 animate-in fade-in duration-150">
-                  <button
-                    onClick={() => {
-                      navigateToSection('vehicle');
-                      setProfileDropdownOpen(false);
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs font-semibold text-[#0B3322] dark:text-[#EEFAF3] hover:bg-[#F0F5F2] dark:hover:bg-[#163828] rounded-xl flex items-center gap-2"
-                  >
-                    <User className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399]" />
-                    Profile & Vehicle
-                  </button>
-                  <button
-                    onClick={() => {
-                      setSupportModalOpen(true);
-                      setProfileDropdownOpen(false);
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs font-semibold text-[#0B3322] dark:text-[#EEFAF3] hover:bg-[#F0F5F2] dark:hover:bg-[#163828] rounded-xl flex items-center gap-2"
-                  >
-                    <Headphones className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399]" />
-                    Support Desk
-                  </button>
-                  <button
-                    onClick={() => {
-                      setAdminModalOpen(true);
-                      setProfileDropdownOpen(false);
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs font-semibold text-[#0B3322] dark:text-[#EEFAF3] hover:bg-[#F0F5F2] dark:hover:bg-[#163828] rounded-xl flex items-center gap-2"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#075C3B] dark:text-[#34D399]" />
-                    GPS Audit Trail
-                  </button>
-                  <div className="my-1 border-t border-[#EDF5F0] dark:border-[#1A3326]" />
-                  <button
-                    onClick={handleLogout}
-                    className="w-full text-left px-3 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl flex items-center gap-2"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Sign Out
-                  </button>
-                </div>
-              )}
-            </div>
+            <ProfileAvatarMenu
+              name={user?.fullName || dashData?.worker?.fullName || 'Delivery Partner'}
+              subtitle="Delivery Worker"
+              avatarUrl={(user as any)?.avatarUrl || (dashData?.worker as any)?.avatarUrl}
+              size="sm"
+              actions={[
+                {
+                  label: 'Profile & Vehicle',
+                  icon: User,
+                  onClick: () => navigateToSection('vehicle'),
+                },
+                {
+                  label: 'Support Desk',
+                  icon: Headphones,
+                  onClick: () => setSupportModalOpen(true),
+                },
+                {
+                  label: 'GPS Audit Trail',
+                  icon: ShieldCheck,
+                  onClick: () => setAdminModalOpen(true),
+                },
+              ]}
+              onSignOut={handleLogout}
+            />
           </div>
         </header>
 

@@ -15,6 +15,7 @@ import { RatingSummary } from '@/components/ratings/RatingSummary';
 import { RatingDistribution } from '@/components/ratings/RatingDistribution';
 import type { RatingSummaryData } from '@/lib/ratingApi';
 import { PaginationBar } from '@/components/ui/PaginationBar';
+import { FarmerHeaderControls } from '@/components/farmer/FarmerHeaderControls';
 
 interface ReviewItem {
   id: string;
@@ -106,12 +107,15 @@ export default function ReviewsPage(props: any) {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-800/40 text-amber-800 dark:text-amber-300 font-extrabold text-xs">
-          <RatingSummary
-            compact
-            averageRating={computedAvg}
-            totalReviews={totalCount}
-          />
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5 bg-amber-50 dark:bg-amber-950/30 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-800/40 text-amber-800 dark:text-amber-300 font-extrabold text-xs">
+            <RatingSummary
+              compact
+              averageRating={computedAvg}
+              totalReviews={totalCount}
+            />
+          </div>
+          <FarmerHeaderControls />
         </div>
       </header>
 

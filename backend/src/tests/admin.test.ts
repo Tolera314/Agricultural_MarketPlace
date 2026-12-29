@@ -105,11 +105,21 @@ async function runTests() {
     assert(Array.isArray(prodJson.data), 'Products data is an array');
     assert(typeof prodJson.meta?.total === 'number', 'Products response returns meta total');
 
-    // 7. Test Farmers list -> 200
+    // 7. Test Farmers list -> 200 (farmer name only, no farmName)
     const farmerRes = await fetch(`${baseUrl}/api/admin/farmers`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     assert(farmerRes.status === 200, 'Admin Farmers endpoint returns 200');
+    const farmerJson = (await farmerRes.json()) as {
+      data: Array<Record<string, unknown>>;
+    };
+    assert(Array.isArray(farmerJson.data), 'Farmers data is an array');
+    const firstFarmer = farmerJson.data[0];
+    if (firstFarmer) {
+      assert(typeof firstFarmer.farmerName === 'string', 'Farmer item includes farmerName');
+      assert(!('farmName' in firstFarmer), 'Admin Farmers response omits farmName');
+      assert(!('description' in firstFarmer), 'Admin Farmers response omits farm description');
+    }
 
     // 8. Test Intercity Approvals list -> 200
     const apprRes = await fetch(`${baseUrl}/api/admin/intercity/approvals`, {

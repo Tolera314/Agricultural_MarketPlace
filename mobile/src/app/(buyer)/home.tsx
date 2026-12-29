@@ -27,6 +27,8 @@ import { optimizeCloudinaryUrl } from '../../utils/cloudinaryUrl';
 import { extractList, getErrorMessage } from '../../utils/format';
 import { ErrorView } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
+import { LanguageSelector } from '../../components/LanguageSelector';
+import { HeaderProfileAvatar } from '../../components/HeaderProfileAvatar';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { CategoryItem, FarmerSummary, ProductListing } from '../../types';
 
@@ -689,19 +691,23 @@ export default function BuyerHomeScreen() {
             <Ionicons name="menu" size={26} color={theme.text} />
           </TouchableOpacity>
 
-          <Text style={[styles.headerTitle, { color: theme.text }]}>
+          <Text style={[styles.headerTitle, { color: theme.text }]} numberOfLines={1}>
             {isAuthenticated
               ? `${getTimeGreeting()}, ${firstName}`
               : 'AgriMarket'}
           </Text>
 
-          <TouchableOpacity
-            onPress={() => router.push('/(buyer)/browse')}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={styles.headerIconBtn}
-          >
-            <Ionicons name="search-outline" size={24} color={theme.text} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => router.push('/(buyer)/browse')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.headerIconBtn}
+            >
+              <Ionicons name="search-outline" size={22} color={theme.text} />
+            </TouchableOpacity>
+            <LanguageSelector variant="compact" />
+            <HeaderProfileAvatar size={34} />
+          </View>
         </View>
 
         {/* Hero Banner */}
