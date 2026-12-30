@@ -1247,6 +1247,13 @@ export const EN_DICTIONARY = {
   "landing.testimonials.prevAria": "Previous testimonial",
   "landing.testimonials.nextAria": "Next testimonial",
   "landing.testimonials.slideAria": "Go to slide {n}",
+  "landing.testimonials.verifiedOrder": "Verified Order",
+  "landing.testimonials.allRoles": "All Voices",
+  "landing.testimonials.buyers": "Buyers",
+  "landing.testimonials.farmers": "Farmers",
+  "landing.testimonials.couriers": "Logistics",
+  "landing.testimonials.reviewsLabel": "{count} verified reviews",
+  "landing.testimonials.replyPrefix": "Partner Reply:",
 
   // CTA Banner section
   "landing.cta.badge": "Join AgriMarket Today",

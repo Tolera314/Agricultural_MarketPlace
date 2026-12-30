@@ -254,4 +254,67 @@ export function generateSignedDeliveryUrl(publicId, options = {}) {
         expires_at: expiresAt,
     });
 }
+const PUBLIC_MEDIA_FOLDER_MAP = {
+    about: 'agrimarket/about',
+    avatars: 'agrimarket/avatars',
+    categories: 'agrimarket/categories',
+    products: 'agrimarket/products',
+    posts: 'agrimarket/posts',
+};
+export function resolveSafePublicMediaFolder(folder) {
+    const key = (folder || 'about').trim().toLowerCase();
+    return PUBLIC_MEDIA_FOLDER_MAP[key] || PUBLIC_MEDIA_FOLDER_MAP.about;
+}
+/**
+ * Lists safe, non-sensitive public image assets stored in Cloudinary
+ * (excluding private KYC verification documents and test scratch assets).
+ */
+export async function listPublicCloudinaryMedia(options = {}) {
+    if (!isCloudinaryConfigured()) {
+        return [];
+    }
+    configureCloudinary();
+    const requestedFolder = (options.folder || 'all').trim().toLowerCase();
+    const maxResults = Math.min(100, Math.max(1, Number(options.maxResults || 60)));
+    const allowedPrefixes = Object.values(PUBLIC_MEDIA_FOLDER_MAP);
+    const queryPrefix = requestedFolder !== 'all' && requestedFolder in PUBLIC_MEDIA_FOLDER_MAP
+        ? PUBLIC_MEDIA_FOLDER_MAP[requestedFolder]
+        : 'agrimarket/';
+    try {
+        const response = await cloudinary.api.resources({
+            type: 'upload',
+            resource_type: 'image',
+            prefix: queryPrefix,
+            max_results: maxResults,
+        });
+        const resources = Array.isArray(response?.resources) ? response.resources : [];
+        return resources
+            .filter((r) => {
+            const publicId = String(r?.public_id || '');
+            if (!r?.secure_url || !publicId)
+                return false;
+            return allowedPrefixes.some((prefix) => publicId.startsWith(`${prefix}/`) || publicId === prefix);
+        })
+            .map((r) => {
+            const publicId = String(r.public_id);
+            const parts = publicId.split('/');
+            const folder = parts.length >= 2 ? parts[1] || 'about' : 'about';
+            return {
+                publicId,
+                secureUrl: String(r.secure_url),
+                format: String(r.format || 'jpg'),
+                bytes: Number(r.bytes || 0),
+                width: typeof r.width === 'number' ? r.width : undefined,
+                height: typeof r.height === 'number' ? r.height : undefined,
+                folder,
+                createdAt: String(r.created_at || new Date().toISOString()),
+            };
+        })
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+    catch (err) {
+        console.warn('[Cloudinary Media List Warning]', err?.message || err);
+        return [];
+    }
+}
 //# sourceMappingURL=cloudinary.service.js.map

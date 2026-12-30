@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, Save, Plus, Trash2, GripVertical, Upload, User } from 'lucide-react';
+import { RefreshCw, Save, Plus, Trash2, GripVertical, Images, ImagePlus, User, Link2 } from 'lucide-react';
 import { superadminApi, type AboutContent, type AboutTeamMember } from '@/lib/superadminApi';
+import { MediaPickerDrawer } from '@/components/shared/MediaPickerDrawer';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -39,11 +40,19 @@ export default function SuperadminAboutPage() {
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const [pickerTarget, setPickerTarget] = useState<
+    | { kind: 'hero' }
+    | { kind: 'member'; id: string; name: string }
+    | null
+  >(null);
+  const [urlOverridesOpen, setUrlOverridesOpen] = useState<Record<string, boolean>>({});
+
   const [form, setForm] = useState<AboutContent>({
     headline: '',
     description: '',
     mission: '',
     vision: '',
+    heroImageUrl: null,
     teamMembers: [],
     updatedAt: '',
   });
@@ -76,6 +85,7 @@ export default function SuperadminAboutPage() {
         description: form.description,
         mission: form.mission,
         vision: form.vision,
+        heroImageUrl: form.heroImageUrl || null,
         teamMembers: form.teamMembers.map((m, i) => ({ ...m, order: i })),
       });
       setForm(updated);
@@ -214,6 +224,51 @@ export default function SuperadminAboutPage() {
             placeholder="Our vision for the future…"
           />
         </label>
+
+        {/* Hero / Feature Banner Media Picker */}
+        <div>
+          <span className="block text-xs font-semibold text-[#517663] dark:text-[#88B8A0] mb-1.5">
+            About Banner Image (optional)
+          </span>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-3.5 rounded-xl border border-[#E2EAE5] dark:border-[#1E3A2F] bg-[#F9FBF9] dark:bg-[#0A1A11]">
+            <div className="w-full sm:w-44 h-24 rounded-xl overflow-hidden bg-[#EBF7F0] dark:bg-[#0F2C1D] border border-[#DCE7E0] dark:border-[#1E3A2F] flex items-center justify-center shrink-0">
+              {form.heroImageUrl ? (
+                <img
+                  src={form.heroImageUrl}
+                  alt={form.headline || 'About banner preview'}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <ImagePlus className="w-7 h-7 text-[#075C3B]/40 dark:text-[#34D399]/40" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPickerTarget({ kind: 'hero' })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#032216] text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Images className="w-3.5 h-3.5" />
+                  <span>{form.heroImageUrl ? 'Change Banner Image' : 'Choose or Upload Image'}</span>
+                </button>
+                {form.heroImageUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, heroImageUrl: null }))}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-semibold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
+                Browse existing Cloudinary images or upload a new banner directly from your device.
+              </p>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* ── Team members ── */}
@@ -281,24 +336,62 @@ export default function SuperadminAboutPage() {
                       placeholder="CEO & Co-founder"
                     />
                   </label>
-                  <label className="block sm:col-span-2">
-                    <span className="text-xs font-semibold text-[#517663] dark:text-[#88B8A0]">
-                      Photo URL
-                      <span className="ml-1 font-normal opacity-60">(Cloudinary or any HTTPS URL)</span>
+                  <div className="sm:col-span-2">
+                    <span className="block text-xs font-semibold text-[#517663] dark:text-[#88B8A0] mb-1.5">
+                      Profile Photo
                     </span>
-                    <div className="mt-1 flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPickerTarget({
+                            kind: 'member',
+                            id: member.id,
+                            name: member.name || 'Team Member',
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#075C3B] hover:bg-[#05482E] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white dark:text-[#032216] text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        <Images className="w-3.5 h-3.5" />
+                        <span>{member.imageUrl ? 'Change Photo' : 'Choose or Upload Photo'}</span>
+                      </button>
+
+                      {member.imageUrl && (
+                        <button
+                          type="button"
+                          onClick={() => updateMember(member.id, { imageUrl: null })}
+                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-semibold cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUrlOverridesOpen((prev) => ({
+                            ...prev,
+                            [member.id]: !prev[member.id],
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg border border-[#E2EAE5] dark:border-[#1E3A2F] text-[11px] font-semibold text-[#517663] dark:text-[#88B8A0] hover:bg-white dark:hover:bg-[#11221C] cursor-pointer"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>{urlOverridesOpen[member.id] ? 'Hide URL' : 'Paste URL'}</span>
+                      </button>
+                    </div>
+
+                    {urlOverridesOpen[member.id] && (
                       <input
                         type="url"
                         value={member.imageUrl ?? ''}
                         onChange={(e) => updateMember(member.id, { imageUrl: e.target.value || null })}
-                        className="flex-1 rounded-lg border border-[#E2EAE5] dark:border-[#1E3A2F] bg-white dark:bg-[#111F17] px-3 py-2 text-sm text-[#1A2E22] dark:text-[#E8F7EE] focus:outline-none focus:ring-2 focus:ring-[#075C3B]/30"
+                        className="mt-2 w-full rounded-lg border border-[#E2EAE5] dark:border-[#1E3A2F] bg-white dark:bg-[#111F17] px-3 py-2 text-xs text-[#1A2E22] dark:text-[#E8F7EE] focus:outline-none focus:ring-2 focus:ring-[#075C3B]/30"
                         placeholder="https://res.cloudinary.com/…"
                       />
-                      <span className="flex items-center justify-center w-10 h-10 rounded-lg border border-[#E2EAE5] dark:border-[#1E3A2F] text-[#517663] dark:text-[#88B8A0]" title="Paste a Cloudinary URL above">
-                        <Upload className="w-4 h-4" />
-                      </span>
-                    </div>
-                  </label>
+                    )}
+                  </div>
                   <label className="block sm:col-span-2">
                     <span className="text-xs font-semibold text-[#517663] dark:text-[#88B8A0]">Bio (optional)</span>
                     <textarea
@@ -355,6 +448,33 @@ export default function SuperadminAboutPage() {
           </div>
         )}
       </section>
+
+      <MediaPickerDrawer
+        open={Boolean(pickerTarget)}
+        onClose={() => setPickerTarget(null)}
+        currentUrl={
+          pickerTarget?.kind === 'hero'
+            ? form.heroImageUrl
+            : pickerTarget?.kind === 'member'
+              ? form.teamMembers.find((m) => m.id === pickerTarget.id)?.imageUrl ?? null
+              : null
+        }
+        defaultFolder={pickerTarget?.kind === 'hero' ? 'about' : 'avatars'}
+        uploadFolder={pickerTarget?.kind === 'hero' ? 'about' : 'avatars'}
+        title={
+          pickerTarget?.kind === 'hero'
+            ? 'Select About Banner Image'
+            : `Select Photo · ${pickerTarget?.kind === 'member' ? pickerTarget.name : 'Team Member'}`
+        }
+        subtitle="Pick a Cloudinary asset or upload a new photo directly — no manual URL copy-paste required."
+        onSelect={(secureUrl) => {
+          if (pickerTarget?.kind === 'hero') {
+            setForm((f) => ({ ...f, heroImageUrl: secureUrl }));
+          } else if (pickerTarget?.kind === 'member') {
+            updateMember(pickerTarget.id, { imageUrl: secureUrl });
+          }
+        }}
+      />
     </div>
   );
 }

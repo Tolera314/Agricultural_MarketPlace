@@ -16,8 +16,20 @@ export interface AboutContent {
   description: string;
   mission: string;
   vision: string;
+  heroImageUrl?: string | null;
   teamMembers: AboutTeamMember[];
   updatedAt: string;
+}
+
+export interface MediaLibraryItem {
+  publicId: string;
+  secureUrl: string;
+  format: string;
+  bytes: number;
+  width?: number;
+  height?: number;
+  folder: string;
+  createdAt: string;
 }
 
 async function fetchSuperadmin<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -477,7 +489,7 @@ export const superadminApi = {
     fetchSuperadmin<{ deletedId: string; name: string }>(`/api/superadmin/categories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
-  // 12. About Page Content
+  // 12. About Page Content & Cloudinary Media Library
   getAbout: () =>
     fetchSuperadmin<AboutContent>('/api/superadmin/about'),
   updateAbout: (patch: Partial<AboutContent>) =>
@@ -485,5 +497,35 @@ export const superadminApi = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  getMediaLibrary: (folder = 'all') =>
+    fetchSuperadmin<MediaLibraryItem[]>(
+      `/api/superadmin/media?folder=${encodeURIComponent(folder)}`
+    ),
+  uploadMediaImage: async (
+    file: File,
+    folder: 'about' | 'avatars' | 'categories' = 'about'
+  ): Promise<{ secureUrl: string; publicId: string; format: string; bytes: number; folder: string }> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('folder', folder);
+    const res = await authFetch(`/api/superadmin/media/upload?folder=${encodeURIComponent(folder)}`, {
+      method: 'POST',
+      body: fd,
+    });
+    const parsed = await safeParseApiResponse<{
+      secureUrl: string;
+      publicId: string;
+      format: string;
+      bytes: number;
+      folder: string;
+    }>(res);
+    if (!parsed.ok) {
+      throw new ApiClientError(parsed.error || {
+        message: getHumanReadableErrorMessage(res.status),
+        status: res.status,
+      });
+    }
+    return parsed.data as { secureUrl: string; publicId: string; format: string; bytes: number; folder: string };
+  },
 };
 

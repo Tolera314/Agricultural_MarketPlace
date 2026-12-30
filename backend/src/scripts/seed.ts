@@ -363,6 +363,7 @@ async function seed() {
     farmerProfile?: {
       farmName: string;
       farmDescription: string;
+      region?: string;
       farmLatitude: number;
       farmLongitude: number;
       isOrganic: boolean;
@@ -488,6 +489,7 @@ async function seed() {
     onboardingStatus: 'COMPLETED',
     passwordHash: adminPasswordHash,
     userProfile: {
+      avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798575210/agrimarket/avatars/wup8i6q6zu5z8r4q1p8i.png',
       bio: 'Marketplace Operations & Verification Lead',
     },
   });
@@ -511,6 +513,7 @@ async function seed() {
     farmerProfile: {
       farmName: 'Sheger Fresh Valley Farm',
       farmDescription: 'Premium organic red tomatoes, highland potatoes, and seasonal onions',
+      region: 'Bishoftu, Oromia',
       farmLatitude: 9.0200,
       farmLongitude: 38.7500,
       isOrganic: true,
@@ -540,6 +543,7 @@ async function seed() {
     farmerProfile: {
       farmName: 'Kaffa Forest Specialty Coffee Estate',
       farmDescription: 'Single-origin organic washed and natural shade-grown Arabica coffees',
+      region: 'Jimma, Oromia',
       farmLatitude: 7.6700,
       farmLongitude: 36.8300,
       isOrganic: true,
@@ -557,11 +561,13 @@ async function seed() {
     onboardingStatus: 'COMPLETED',
     passwordHash: userPasswordHash,
     userProfile: {
+      avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635480/agrimarket/avatars/seed_avatar_almaz_hd.jpg',
       bio: 'Sidama Basin fresh fruit orchardist and sweet bell pepper producer',
     },
     farmerProfile: {
       farmName: 'Lake Hawassa Green Oasis',
       farmDescription: 'Irrigated horticultural produce, sweet peppers, papayas, and avocado orchards',
+      region: 'Hawassa, Sidama',
       farmLatitude: 7.0580,
       farmLongitude: 38.4750,
       isOrganic: true,
@@ -609,6 +615,10 @@ async function seed() {
     isVerified: true,
     onboardingStatus: 'COMPLETED',
     passwordHash: userPasswordHash,
+    userProfile: {
+      avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635482/agrimarket/avatars/seed_avatar_haile_hd.jpg',
+      bio: 'Verified Addis Ababa & regional rapid produce delivery partner',
+    },
     deliveryProfile: {
       vehicleType: 'MOTORCYCLE',
       vehiclePlate: 'AA-3-54921',
@@ -701,6 +711,10 @@ async function seed() {
     isVerified: true,
     onboardingStatus: 'COMPLETED',
     passwordHash: userPasswordHash,
+    userProfile: {
+      avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635479/agrimarket/avatars/seed_avatar_kidist_hd.jpg',
+      bio: 'Addis Ababa fresh family & retail kitchen produce buyer',
+    },
     buyerProfile: {
       preferredDeliveryAddress: 'Bole Medhanealem, Addis Ababa',
       preferredLatitude: 8.9954,
@@ -716,6 +730,10 @@ async function seed() {
     isVerified: true,
     onboardingStatus: 'COMPLETED',
     passwordHash: userPasswordHash,
+    userProfile: {
+      avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635480/agrimarket/avatars/seed_avatar_solomon_hd.jpg',
+      bio: 'Commercial hospitality & wholesale produce procurement lead',
+    },
     buyerProfile: {
       preferredDeliveryAddress: 'Kazanchis Commercial District, Addis Ababa',
       preferredLatitude: 9.0190,
@@ -1274,6 +1292,188 @@ async function seed() {
         },
       });
     }
+  }
+
+  // ============================================================================
+  // 10B. VERIFIED COMMUNITY REVIEWS & TESTIMONIALS (100% Real Cloudinary Avatars)
+  // ============================================================================
+  console.log('\n⭐ [9B/9] Seeding Verified Community Reviews & Testimonials...');
+
+  const tomatoesListingId = productMap.get('Fresh Red Tomatoes') ?? null;
+  const coffeeListingId = productMap.get('Jimma Grade 1 Arabica Coffee') ?? null;
+  const peppersListingId = productMap.get('Fresh Sweet Bell Peppers') ?? null;
+
+  const seededReviews = [
+    {
+      id: 'rev-seed-testimonial-1',
+      reviewerId: buyer1.id,
+      orderId: 'ord-history-local-1',
+      listingId: tomatoesListingId,
+      targetUserId: abebeUser.id,
+      targetRole: 'FARMER' as const,
+      rating: 5,
+      comment:
+        'Every crate of Bishoftu red tomatoes arrived crisp, evenly graded, and weighed on the spot. Paying via Chapa and verifying the 6-digit handover OTP made restocking our kitchen effortless.',
+      reply: 'Thank you Kidist! We harvest every morning before sunrise so your produce stays fresh all week.',
+      repliedAt: new Date(Date.now() - 2 * 24 * 3600 * 1000),
+      daysAgo: 3,
+    },
+    {
+      id: 'rev-seed-testimonial-2',
+      reviewerId: buyer2.id,
+      orderId: 'ord-history-trend-coffee-2',
+      listingId: coffeeListingId,
+      targetUserId: mekonnenUser.id,
+      targetRole: 'FARMER' as const,
+      rating: 5,
+      comment:
+        'Direct ordering from Kaffa Forest Coffee Estate gave our hospitality group full origin traceability and better green-bean pricing without middleman markups. Intercity delivery arrived ahead of schedule.',
+      reply: null,
+      repliedAt: null,
+      daysAgo: 5,
+    },
+    {
+      id: 'rev-seed-testimonial-3',
+      reviewerId: abebeUser.id,
+      orderId: null,
+      listingId: tomatoesListingId,
+      targetUserId: haileUser.id,
+      targetRole: 'DELIVERY_WORKER' as const,
+      rating: 5,
+      comment:
+        'Since moving our highland vegetable harvests onto AgriMarket, city buyers claim listings before noon and payouts reconcile cleanly without waiting weeks on brokers.',
+      reply: null,
+      repliedAt: null,
+      daysAgo: 7,
+    },
+    {
+      id: 'rev-seed-testimonial-4',
+      reviewerId: mekonnenUser.id,
+      orderId: null,
+      listingId: coffeeListingId,
+      targetUserId: truckWorker.id,
+      targetRole: 'DELIVERY_WORKER' as const,
+      rating: 5,
+      comment:
+        'Consolidated intercity logistics connects our Jimma specialty Arabica lots directly with Addis Ababa roasters using transparent transport quotes and digital scale verification.',
+      reply: null,
+      repliedAt: null,
+      daysAgo: 9,
+    },
+    {
+      id: 'rev-seed-testimonial-5',
+      reviewerId: almazUser.id,
+      orderId: null,
+      listingId: peppersListingId,
+      targetUserId: martaUser.id,
+      targetRole: 'DELIVERY_WORKER' as const,
+      rating: 5,
+      comment:
+        'Our irrigated Sidama bell peppers reach buyers fresh the same day. Direct farmer-set prices and verified delivery confirmations build real lasting trust with repeat customers.',
+      reply: null,
+      repliedAt: null,
+      daysAgo: 11,
+    },
+    {
+      id: 'rev-seed-testimonial-6',
+      reviewerId: haileUser.id,
+      orderId: null,
+      listingId: tomatoesListingId,
+      targetUserId: abebeUser.id,
+      targetRole: 'FARMER' as const,
+      rating: 4,
+      comment:
+        'Accurate farm pickup pins, sealed crate weights, and instant customer OTP confirmation keep every morning delivery corridor fast, transparent, and dispute-free.',
+      reply: null,
+      repliedAt: null,
+      daysAgo: 14,
+    },
+  ];
+
+  for (const rev of seededReviews) {
+    await prisma.review.upsert({
+      where: { id: rev.id },
+      update: {
+        reviewerId: rev.reviewerId,
+        orderId: rev.orderId,
+        listingId: rev.listingId,
+        targetUserId: rev.targetUserId,
+        targetRole: rev.targetRole,
+        rating: rev.rating,
+        comment: rev.comment,
+        reply: rev.reply,
+        repliedAt: rev.repliedAt,
+        isVerified: true,
+        status: 'PUBLISHED',
+      },
+      create: {
+        id: rev.id,
+        reviewerId: rev.reviewerId,
+        orderId: rev.orderId,
+        listingId: rev.listingId,
+        targetUserId: rev.targetUserId,
+        targetRole: rev.targetRole,
+        rating: rev.rating,
+        comment: rev.comment,
+        reply: rev.reply,
+        repliedAt: rev.repliedAt,
+        isVerified: true,
+        status: 'PUBLISHED',
+        createdAt: new Date(Date.now() - rev.daysAgo * 24 * 3600 * 1000),
+      },
+    });
+  }
+  console.log(`   ✅ ${seededReviews.length} Verified Community Testimonials seeded with Cloudinary avatars.`);
+
+  // Seed default About CMS content cleanly if not yet customized by Superadmin
+  const existingSettings = await prisma.platformSettings.findUnique({
+    where: { id: 'default' },
+    select: { aboutContent: true },
+  });
+  if (!existingSettings?.aboutContent) {
+    const defaultAbout = {
+      headline: 'Meet the Team Powering Farm-Direct Trade',
+      description:
+        "Ethiopia's trusted digital agricultural marketplace — uniting verified growers, regional logistics partners, and households under fair transparent pricing.",
+      mission:
+        'We empower Ethiopian farmers through direct digital market access while providing buyers with verified quality, fair prices, and traceable delivery across regions.',
+      vision:
+        'A connected agricultural economy where every Ethiopian grower earns fair value and every household enjoys fresh, traceable farm produce.',
+      heroImageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635482/agrimarket/about/seed_about_hero_hd.jpg',
+      teamMembers: [
+        {
+          id: 'seed-team-selamawit',
+          name: 'Selamawit Assefa',
+          title: 'Platform Director & SuperAdmin',
+          imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531001/agrimarket/avatars/seed_avatar_selamawit_hd.jpg',
+          bio: 'Leads national agricultural marketplace governance, pricing policies, and multi-region hub expansion.',
+          order: 0,
+        },
+        {
+          id: 'seed-team-bereket',
+          name: 'Bereket Tilahun',
+          title: 'Operations & Verification Lead',
+          imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798575210/agrimarket/avatars/wup8i6q6zu5z8r4q1p8i.png',
+          bio: 'Oversees farmer KYC credential verification, delivery fleet onboarding, and quality compliance.',
+          order: 1,
+        },
+        {
+          id: 'seed-team-abebe',
+          name: 'Abebe Tadesse',
+          title: 'Grower Advisory Representative',
+          imageUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531002/agrimarket/avatars/seed_avatar_abebe_hd.jpg',
+          bio: 'Represents highland vegetable cooperatives in shaping farmer listing tools and harvest scheduling.',
+          order: 2,
+        },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
+    await prisma.platformSettings.upsert({
+      where: { id: 'default' },
+      update: { aboutContent: defaultAbout as any, updatedById: superAdmin.id },
+      create: { id: 'default', aboutContent: defaultAbout as any, updatedById: superAdmin.id },
+    });
+    console.log('   ✅ Default About CMS content seeded with Cloudinary hero banner & team portraits.');
   }
 
   // Create an initial audit log record for platform seeding

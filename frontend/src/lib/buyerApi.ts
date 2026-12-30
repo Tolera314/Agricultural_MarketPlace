@@ -36,6 +36,14 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 export const buyerApi = {
   getPublicOverview: () => apiFetch<any>('/api/buyer/public-overview'),
 
+  getPublicTestimonials: (params?: { role?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.role && params.role !== 'ALL') q.set('role', params.role);
+    if (params?.limit) q.set('limit', String(params.limit));
+    const qs = q.toString() ? `?${q.toString()}` : '';
+    return apiFetch<any>(`/api/buyer/testimonials${qs}`);
+  },
+
   getDashboard: (lat?: number, lng?: number) => {
     const q = new URLSearchParams();
     if (lat !== undefined) q.set('lat', String(lat));

@@ -28,6 +28,8 @@ import {
   triggerBackup,
   handleGetAbout,
   handleUpdateAbout,
+  handleListSuperadminMedia,
+  handleUploadSuperadminMedia,
 } from '../controllers/superadmin.controller.js';
 import {
   handleListCategories,
@@ -63,8 +65,10 @@ router.post('/users/:id/revoke-sessions', revokeUserSessions);
 // 3. System Settings & Transaction Limits
 router.get('/settings', getSettings);
 router.patch('/settings', updateSettings);
-// 3b. About Page Content (superadmin editable)
+// 3b. About Page Content (superadmin editable) & Cloudinary Media Library
 router.patch('/about', handleUpdateAbout);
+router.get('/media', handleListSuperadminMedia);
+router.post('/media/upload', handleSingleUpload('file', uploadMemoryImage), handleUploadSuperadminMedia);
 
 // 4. Geographic Regions & Markets
 router.get('/markets', getMarketsAndCities);

@@ -153,6 +153,7 @@ export default function Home() {
         {/* 8. Testimonials (Real DB reviews) */}
         <Testimonials
           testimonials={overview?.testimonials ?? []}
+          summary={overview?.testimonialSummary ?? null}
           loading={overviewLoading}
         />
 

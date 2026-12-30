@@ -3,6 +3,7 @@ import { requireAuth, requireRole, optionalAuth } from '../middleware/requireAut
 import {
   handleGetDashboard,
   handleGetPublicOverview,
+  handleGetPublicTestimonials,
   handleGetNearbyFarmers,
   handleGetFarmerProfile,
   handleSearchProducts,
@@ -37,6 +38,7 @@ const router = Router();
 // 1. Public Guest Browsing Endpoints (No forced login or wall)
 // ============================================================
 router.get('/public-overview', optionalAuth, handleGetPublicOverview);
+router.get('/testimonials', optionalAuth, handleGetPublicTestimonials);
 router.get('/products', optionalAuth, handleSearchProducts);
 router.get('/products/:productId', optionalAuth, handleGetProductDetails);
 router.get('/farmers', optionalAuth, handleGetNearbyFarmers);

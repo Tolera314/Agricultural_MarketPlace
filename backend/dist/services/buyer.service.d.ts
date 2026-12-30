@@ -1073,13 +1073,51 @@ export declare function getPublicMarketplaceOverview(): Promise<{
         imageUrl: string | null;
     }[];
     testimonials: {
-        id: string;
-        name: string;
-        role: string;
-        location: string;
-        rating: number;
-        quote: string;
+        id: any;
+        name: any;
+        role: any;
+        reviewerRole: any;
+        location: any;
+        rating: any;
+        quote: any;
         avatarUrl: string | null;
+        isVerified: boolean;
+        tradeType: any;
+        contextLabel: any;
+        targetName: any;
+        farmerReply: any;
+        createdAt: any;
     }[];
+    testimonialSummary: {
+        averageRating: number | null;
+        totalReviews: number;
+        verifiedCount: number;
+    };
+}>;
+export declare function getPublicTestimonials(options?: {
+    role?: string;
+    limit?: number;
+}): Promise<{
+    items: {
+        id: any;
+        name: any;
+        role: any;
+        reviewerRole: any;
+        location: any;
+        rating: any;
+        quote: any;
+        avatarUrl: string | null;
+        isVerified: boolean;
+        tradeType: any;
+        contextLabel: any;
+        targetName: any;
+        farmerReply: any;
+        createdAt: any;
+    }[];
+    summary: {
+        averageRating: number | null;
+        totalReviews: number;
+        verifiedCount: number;
+    };
 }>;
 //# sourceMappingURL=buyer.service.d.ts.map

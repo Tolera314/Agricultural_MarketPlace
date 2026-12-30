@@ -30,6 +30,26 @@ interface PaymentTransactionItem {
   date: string;
 }
 
+function formatPaymentMethodLabel(method: string): string {
+  switch (method) {
+    case 'CASH_ON_DELIVERY':
+    case 'COD':
+      return 'Cash on Delivery';
+    case 'CHAPA':
+      return 'Chapa Digital';
+    case 'TELEBIRR':
+      return 'Telebirr';
+    case 'CBEBIRR':
+      return 'CBE Birr';
+    case 'BANK_TRANSFER':
+      return 'Bank Transfer';
+    case 'OTHER_DIGITAL':
+      return 'Other Digital';
+    default:
+      return method.replace(/_/g, ' ');
+  }
+}
+
 export default function AdminPaymentTransactionsPage() {
   const [items, setItems] = useState<PaymentTransactionItem[]>([]);
   const [summary, setSummary] = useState({
@@ -203,7 +223,11 @@ export default function AdminPaymentTransactionsPage() {
         >
           <option value="ALL">All Payment Methods</option>
           <option value="CHAPA">Chapa Digital</option>
-          <option value="COD">Cash on Delivery</option>
+          <option value="CASH_ON_DELIVERY">Cash on Delivery</option>
+          <option value="TELEBIRR">Telebirr</option>
+          <option value="CBEBIRR">CBE Birr</option>
+          <option value="BANK_TRANSFER">Bank Transfer</option>
+          <option value="OTHER_DIGITAL">Other Digital</option>
         </select>
         <select
           value={statusFilter}
@@ -263,7 +287,7 @@ export default function AdminPaymentTransactionsPage() {
                     </td>
                     <td className="px-4 py-3.5">
                       <span className="px-2 py-0.5 rounded-lg bg-gray-100 dark:bg-[#0E2E20] text-[10px] font-bold">
-                        {txn.paymentMethod}
+                        {formatPaymentMethodLabel(txn.paymentMethod)}
                       </span>
                     </td>
                     <td className="px-4 py-3.5 font-bold text-[#059669] dark:text-[#34D399]">
@@ -332,7 +356,7 @@ export default function AdminPaymentTransactionsPage() {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-500">Payment Method</span>
-                <span className="font-bold">{selectedTxn.paymentMethod}</span>
+                <span className="font-bold">{formatPaymentMethodLabel(selectedTxn.paymentMethod)}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-gray-500">Status</span>

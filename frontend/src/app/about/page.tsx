@@ -21,6 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Header, Footer } from '@/components/layout';
+import { Testimonials } from '@/components/landing';
 import { CartDrawer } from '@/components/cart/CartDrawer';
 import { useCart } from '@/context/CartContext';
 import { buyerApi } from '@/lib/buyerApi';
@@ -73,6 +74,7 @@ interface DynamicAboutContent {
   description?: string;
   mission?: string;
   vision?: string;
+  heroImageUrl?: string | null;
   teamMembers?: Array<{
     id: string;
     name: string;
@@ -177,35 +179,51 @@ export default function AboutPage() {
         {/* Hero / About AgriMarket */}
         <section id="about-hero" className="py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
           <div className="rounded-3xl bg-white dark:bg-[#11221C] border border-[#D5E3DB] dark:border-[#1E3A2F] p-6 sm:p-10 lg:p-14 shadow-sm">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs font-bold tracking-wide mb-4 border border-emerald-200/60 dark:border-emerald-800/40">
-              <Sprout className="w-3.5 h-3.5" />
-              <span>About AgriMarket</span>
-            </div>
+            <div className={aboutContent?.heroImageUrl ? 'grid grid-cols-1 lg:grid-cols-12 gap-8 items-center' : ''}>
+              <div className={aboutContent?.heroImageUrl ? 'lg:col-span-7' : ''}>
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E8F5E9] dark:bg-[#163327] text-[#075C3B] dark:text-[#34D399] text-xs font-bold tracking-wide mb-4 border border-emerald-200/60 dark:border-emerald-800/40">
+                  <Sprout className="w-3.5 h-3.5" />
+                  <span>About AgriMarket</span>
+                </div>
 
-            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-[#11382B] dark:text-[#F3FAF6] tracking-tight leading-tight max-w-4xl">
-              Connecting Farmers Directly to Markets
-            </h1>
+                <h1 className="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-[#11382B] dark:text-[#F3FAF6] tracking-tight leading-tight max-w-4xl">
+                  Connecting Farmers Directly to Markets
+                </h1>
 
-            <p className="mt-4 text-sm sm:text-base lg:text-lg text-[#4A675B] dark:text-[#A7BFB2] max-w-3xl leading-relaxed">
-              AgriMarket is an agricultural marketplace designed to connect farmers directly with buyers, making agricultural trade more accessible, transparent and efficient across Ethiopia.
-            </p>
+                <p className="mt-4 text-sm sm:text-base lg:text-lg text-[#4A675B] dark:text-[#A7BFB2] max-w-3xl leading-relaxed">
+                  AgriMarket is an agricultural marketplace designed to connect farmers directly with buyers, making agricultural trade more accessible, transparent and efficient across Ethiopia.
+                </p>
 
-            <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link
-                href="/products"
-                prefetch={false}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
-              >
-                <span>Explore Marketplace</span>
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/signup"
-                prefetch={false}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-[#075C3B]/30 dark:border-[#10B981]/50 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-50 dark:hover:bg-[#18352A] text-xs sm:text-sm font-bold transition-colors"
-              >
-                <span>Create Free Account</span>
-              </Link>
+                <div className="mt-7 flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/products"
+                    prefetch={false}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#075C3B] hover:bg-[#05462D] dark:bg-[#10B981] dark:hover:bg-[#059669] text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                  >
+                    <span>Explore Marketplace</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link
+                    href="/signup"
+                    prefetch={false}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-[#075C3B]/30 dark:border-[#10B981]/50 text-[#075C3B] dark:text-[#34D399] hover:bg-emerald-50 dark:hover:bg-[#18352A] text-xs sm:text-sm font-bold transition-colors"
+                  >
+                    <span>Create Free Account</span>
+                  </Link>
+                </div>
+              </div>
+
+              {aboutContent?.heroImageUrl && (
+                <div className="lg:col-span-5">
+                  <div className="rounded-2xl overflow-hidden border border-[#D5E3DB] dark:border-[#1E3A2F] shadow-md aspect-4/3 bg-[#EEF4F0] dark:bg-[#0B1B15]">
+                    <img
+                      src={aboutContent.heroImageUrl}
+                      alt={aboutContent.headline || 'AgriMarket Ethiopia'}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -585,6 +603,13 @@ export default function AboutPage() {
             </div>
           </div>
         </section>
+
+        {/* Community Voices / Verified Testimonials */}
+        <Testimonials
+          testimonials={overview?.testimonials ?? []}
+          summary={overview?.testimonialSummary ?? null}
+          loading={loading}
+        />
 
         {/* Join Us */}
         <section id="join-us" className="py-8 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto scroll-mt-24">

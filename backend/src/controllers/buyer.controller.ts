@@ -4,6 +4,7 @@ import { AuthenticationError } from '../utils/errors.js';
 import {
   getBuyerDashboardOverview,
   getPublicMarketplaceOverview,
+  getPublicTestimonials,
   getNearbyFarmers,
   searchProducts,
   countSearchProducts,
@@ -53,6 +54,20 @@ function getBuyerContext(req: Request) {
 export async function handleGetPublicOverview(_req: Request, res: Response, next: NextFunction) {
   try {
     const data = await getPublicMarketplaceOverview();
+    return res.json({ success: true, data });
+  } catch (err: any) {
+    return next(err);
+  }
+}
+
+export async function handleGetPublicTestimonials(req: Request, res: Response, next: NextFunction) {
+  try {
+    const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+    const limit = req.query.limit ? Number(req.query.limit) : undefined;
+    const data = await getPublicTestimonials({
+      ...(role ? { role } : {}),
+      ...(limit && Number.isFinite(limit) ? { limit } : {}),
+    });
     return res.json({ success: true, data });
   } catch (err: any) {
     return next(err);

@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { requireAuth, requireRole, optionalAuth } from '../middleware/requireAuth.js';
-import { handleGetDashboard, handleGetPublicOverview, handleGetNearbyFarmers, handleGetFarmerProfile, handleSearchProducts, handleGetProductDetails, handleGetCategories, handleCalculateCheckout, handleGetCart, handleReplaceCart, handleSyncCart, handleClearCart, handleCreateOrder, handleGetOrders, handleGetOrderDetails, handleCancelOrder, handleGetDeliveryTracking, handleGetAddresses, handleCreateAddress, handleUpdateAddress, handleDeleteAddress, handleToggleSavedFarmer, handleGetSavedFarmers, handleToggleFavorite, handleGetFavorites, handleGetNotifications, handleMarkNotificationRead, handleCreateSupportTicket, } from '../controllers/buyer.controller.js';
+import { handleGetDashboard, handleGetPublicOverview, handleGetPublicTestimonials, handleGetNearbyFarmers, handleGetFarmerProfile, handleSearchProducts, handleGetProductDetails, handleGetCategories, handleCalculateCheckout, handleGetCart, handleReplaceCart, handleSyncCart, handleClearCart, handleCreateOrder, handleGetOrders, handleGetOrderDetails, handleCancelOrder, handleGetDeliveryTracking, handleGetAddresses, handleCreateAddress, handleUpdateAddress, handleDeleteAddress, handleToggleSavedFarmer, handleGetSavedFarmers, handleToggleFavorite, handleGetFavorites, handleGetNotifications, handleMarkNotificationRead, handleCreateSupportTicket, } from '../controllers/buyer.controller.js';
 const router = Router();
 // ============================================================
 // 1. Public Guest Browsing Endpoints (No forced login or wall)
 // ============================================================
 router.get('/public-overview', optionalAuth, handleGetPublicOverview);
+router.get('/testimonials', optionalAuth, handleGetPublicTestimonials);
 router.get('/products', optionalAuth, handleSearchProducts);
 router.get('/products/:productId', optionalAuth, handleGetProductDetails);
 router.get('/farmers', optionalAuth, handleGetNearbyFarmers);

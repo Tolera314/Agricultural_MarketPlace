@@ -1165,6 +1165,13 @@ export const AM_DICTIONARY: TranslationDictionary = {
   "landing.testimonials.prevAria": "የቀድሞ ምስክርነት",
   "landing.testimonials.nextAria": "የሚቀጥለው ምስክርነት",
   "landing.testimonials.slideAria": "ወደ ስላይድ {n} ሂድ",
+  "landing.testimonials.verifiedOrder": "የተረጋገጠ ትዕዛዝ",
+  "landing.testimonials.allRoles": "ሁሉም አስተያየቶች",
+  "landing.testimonials.buyers": "ገዢዎች",
+  "landing.testimonials.farmers": "ገበሬዎች",
+  "landing.testimonials.couriers": "ሎጂስቲክስ",
+  "landing.testimonials.reviewsLabel": "{count} የተረጋገጡ ግምገማዎች",
+  "landing.testimonials.replyPrefix": "የአጋር መልስ፡",
 
   // CTA Banner section
   "landing.cta.badge": "ዛሬ አግሪማርኬትን ይቀላቀሉ",

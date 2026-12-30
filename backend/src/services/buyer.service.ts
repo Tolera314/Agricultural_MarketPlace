@@ -2426,6 +2426,8 @@ export async function getPublicMarketplaceOverview() {
     deliveredCount,
     activeListings,
     rawReviews,
+    reviewStatsAgg,
+    verifiedReviewsCount,
   ] = await Promise.all([
     prisma.farmerProfile.count({ where: { verificationStatus: 'VERIFIED' } }),
     prisma.user.count({ where: { role: 'BUYER', isActive: true } }),
@@ -2487,24 +2489,17 @@ export async function getPublicMarketplaceOverview() {
     }),
     prisma.review.findMany({
       where: { status: 'PUBLISHED', comment: { not: null } },
-      orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
-      take: 6,
-      select: {
-        id: true,
-        rating: true,
-        comment: true,
-        createdAt: true,
-        reviewer: {
-          select: {
-            id: true,
-            fullName: true,
-            role: true,
-            userProfile: { select: { avatarUrl: true } },
-            buyerProfile: { select: { preferredDeliveryAddress: true } },
-            farmerProfile: { select: { region: true, farmName: true } },
-          },
-        },
-      },
+      orderBy: [{ isVerified: 'desc' }, { rating: 'desc' }, { createdAt: 'desc' }],
+      take: 24,
+      select: PUBLIC_TESTIMONIAL_SELECT,
+    }),
+    prisma.review.aggregate({
+      where: { status: 'PUBLISHED', comment: { not: null } },
+      _avg: { rating: true },
+      _count: { _all: true },
+    }),
+    prisma.review.count({
+      where: { status: 'PUBLISHED', comment: { not: null }, isVerified: true },
     }),
   ]);
 
@@ -2658,30 +2653,12 @@ export async function getPublicMarketplaceOverview() {
   const hasActiveDemandTrends = trendingProducts.some((t) => t.orderCount > 0);
   const featuredMarketPrice = trendingProducts[0] ?? null;
 
-  const testimonials = rawReviews
-    .filter((r) => typeof r.comment === 'string' && r.comment.trim().length > 0)
-    .map((r) => {
-      const roleLabel =
-        r.reviewer.role === 'FARMER'
-          ? r.reviewer.farmerProfile?.farmName || 'Verified Farmer'
-          : r.reviewer.role === 'DELIVERY_WORKER'
-          ? 'Delivery Worker'
-          : 'Marketplace Buyer';
-      const location =
-        r.reviewer.farmerProfile?.region ||
-        r.reviewer.buyerProfile?.preferredDeliveryAddress?.split(',').pop()?.trim() ||
-        'Ethiopia';
-
-      return {
-        id: r.id,
-        name: r.reviewer.fullName,
-        role: roleLabel,
-        location,
-        rating: r.rating,
-        quote: r.comment!.trim(),
-        avatarUrl: r.reviewer.userProfile?.avatarUrl ?? null,
-      };
-    });
+  const testimonials = mapPublicTestimonials(rawReviews, 9);
+  const totalPublishedTestimonials = reviewStatsAgg._count._all;
+  const averageRating =
+    totalPublishedTestimonials > 0 && reviewStatsAgg._avg.rating !== null
+      ? Number(reviewStatsAgg._avg.rating.toFixed(1))
+      : null;
 
   return {
     stats: {
@@ -2698,5 +2675,158 @@ export async function getPublicMarketplaceOverview() {
     featuredMarketPrice,
     trendingProducts,
     testimonials,
+    testimonialSummary: {
+      averageRating,
+      totalReviews: totalPublishedTestimonials,
+      verifiedCount: verifiedReviewsCount,
+    },
+  };
+}
+
+const PUBLIC_TESTIMONIAL_SELECT = {
+  id: true,
+  rating: true,
+  comment: true,
+  reply: true,
+  isVerified: true,
+  targetRole: true,
+  createdAt: true,
+  order: { select: { tradeType: true } },
+  listing: { select: { name: true } },
+  targetUser: {
+    select: {
+      fullName: true,
+      farmerProfile: { select: { farmName: true } },
+    },
+  },
+  reviewer: {
+    select: {
+      id: true,
+      fullName: true,
+      role: true,
+      userProfile: { select: { avatarUrl: true } },
+      buyerProfile: { select: { preferredDeliveryAddress: true } },
+      farmerProfile: {
+        select: {
+          region: true,
+          farmName: true,
+          market: { select: { city: { select: { name: true } } } },
+        },
+      },
+      deliveryProfile: {
+        select: {
+          vehicleType: true,
+          deliveryZone: { select: { city: { select: { name: true } } } },
+        },
+      },
+    },
+  },
+} as const;
+
+function mapPublicTestimonials(rawReviews: any[], maxItems = 9) {
+  const seenReviewers = new Set<string>();
+  const results = [];
+
+  for (const r of rawReviews) {
+    const quote = typeof r.comment === 'string' ? r.comment.trim() : '';
+    if (quote.length < 8) continue;
+
+    const reviewerId = r.reviewer?.id || r.id;
+    if (seenReviewers.has(reviewerId)) continue;
+    seenReviewers.add(reviewerId);
+
+    const role = r.reviewer?.role || 'BUYER';
+    const roleLabel =
+      role === 'FARMER'
+        ? r.reviewer?.farmerProfile?.farmName || 'Verified Farmer'
+        : role === 'DELIVERY_WORKER'
+        ? 'Logistics Partner'
+        : r.order?.tradeType === 'INTERCITY'
+        ? 'Wholesale Buyer'
+        : 'Verified Buyer';
+
+    const buyerCity = r.reviewer?.buyerProfile?.preferredDeliveryAddress?.split(',').pop()?.trim();
+    const farmerCity = r.reviewer?.farmerProfile?.region || r.reviewer?.farmerProfile?.market?.city?.name;
+    const workerCity = r.reviewer?.deliveryProfile?.deliveryZone?.city?.name;
+    const location = buyerCity || farmerCity || workerCity || 'Ethiopia';
+
+    const targetName = r.targetUser?.farmerProfile?.farmName || r.targetUser?.fullName || null;
+    const contextLabel =
+      r.listing?.name ||
+      (r.targetRole === 'DELIVERY_WORKER'
+        ? 'Delivery Service'
+        : targetName
+        ? `From ${targetName}`
+        : r.order?.tradeType === 'INTERCITY'
+        ? 'Intercity Wholesale'
+        : 'Direct Farm Order');
+
+    results.push({
+      id: r.id,
+      name: r.reviewer?.fullName || 'AgriMarket Member',
+      role: roleLabel,
+      reviewerRole: role,
+      location,
+      rating: r.rating,
+      quote,
+      avatarUrl: resolveRealMediaUrl(r.reviewer?.userProfile?.avatarUrl ?? null),
+      isVerified: Boolean(r.isVerified),
+      tradeType: r.order?.tradeType ?? null,
+      contextLabel,
+      targetName,
+      farmerReply: typeof r.reply === 'string' && r.reply.trim() ? r.reply.trim() : null,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt || ''),
+    });
+
+    if (results.length >= maxItems) break;
+  }
+
+  return results;
+}
+
+export async function getPublicTestimonials(options: { role?: string; limit?: number } = {}) {
+  const limit = Math.min(24, Math.max(1, Number(options.limit || 9)));
+  const normalizedRole = options.role?.trim().toUpperCase();
+  const validRole =
+    normalizedRole === 'BUYER' || normalizedRole === 'FARMER' || normalizedRole === 'DELIVERY_WORKER'
+      ? normalizedRole
+      : undefined;
+
+  const where: any = {
+    status: 'PUBLISHED',
+    comment: { not: null },
+    ...(validRole ? { reviewer: { role: validRole } } : {}),
+  };
+
+  const [rawReviews, reviewStatsAgg, verifiedReviewsCount] = await Promise.all([
+    prisma.review.findMany({
+      where,
+      orderBy: [{ isVerified: 'desc' }, { rating: 'desc' }, { createdAt: 'desc' }],
+      take: limit * 2,
+      select: PUBLIC_TESTIMONIAL_SELECT,
+    }),
+    prisma.review.aggregate({
+      where: { status: 'PUBLISHED', comment: { not: null } },
+      _avg: { rating: true },
+      _count: { _all: true },
+    }),
+    prisma.review.count({
+      where: { status: 'PUBLISHED', comment: { not: null }, isVerified: true },
+    }),
+  ]);
+
+  const totalPublishedTestimonials = reviewStatsAgg._count._all;
+  const averageRating =
+    totalPublishedTestimonials > 0 && reviewStatsAgg._avg.rating !== null
+      ? Number(reviewStatsAgg._avg.rating.toFixed(1))
+      : null;
+
+  return {
+    items: mapPublicTestimonials(rawReviews, limit),
+    summary: {
+      averageRating,
+      totalReviews: totalPublishedTestimonials,
+      verifiedCount: verifiedReviewsCount,
+    },
   };
 }

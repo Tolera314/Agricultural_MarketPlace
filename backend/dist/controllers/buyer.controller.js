@@ -1,5 +1,5 @@
 import { AuthenticationError } from '../utils/errors.js';
-import { getBuyerDashboardOverview, getPublicMarketplaceOverview, getNearbyFarmers, searchProducts, countSearchProducts, getProductDetails, getFarmerProfile, getCategories, calculateCheckout, getBuyerCart, replaceBuyerCart, syncBuyerCart, clearBuyerCart, createBuyerOrder, getBuyerOrders, countBuyerOrders, getBuyerOrderDetails, cancelBuyerOrder, getBuyerAddresses, createBuyerAddress, updateBuyerAddress, deleteBuyerAddress, toggleSavedFarmer, getSavedFarmers, toggleProductFavorite, getProductFavorites, getBuyerNotifications, markNotificationAsRead, createSupportTicket, } from '../services/buyer.service.js';
+import { getBuyerDashboardOverview, getPublicMarketplaceOverview, getPublicTestimonials, getNearbyFarmers, searchProducts, countSearchProducts, getProductDetails, getFarmerProfile, getCategories, calculateCheckout, getBuyerCart, replaceBuyerCart, syncBuyerCart, clearBuyerCart, createBuyerOrder, getBuyerOrders, countBuyerOrders, getBuyerOrderDetails, cancelBuyerOrder, getBuyerAddresses, createBuyerAddress, updateBuyerAddress, deleteBuyerAddress, toggleSavedFarmer, getSavedFarmers, toggleProductFavorite, getProductFavorites, getBuyerNotifications, markNotificationAsRead, createSupportTicket, } from '../services/buyer.service.js';
 import { buildDeliveryTrackingPayload } from './delivery.controller.js';
 function parseOptionalCoord(raw) {
     if (raw === undefined || raw === null || raw === '')
@@ -19,6 +19,20 @@ function getBuyerContext(req) {
 export async function handleGetPublicOverview(_req, res, next) {
     try {
         const data = await getPublicMarketplaceOverview();
+        return res.json({ success: true, data });
+    }
+    catch (err) {
+        return next(err);
+    }
+}
+export async function handleGetPublicTestimonials(req, res, next) {
+    try {
+        const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+        const limit = req.query.limit ? Number(req.query.limit) : undefined;
+        const data = await getPublicTestimonials({
+            ...(role ? { role } : {}),
+            ...(limit && Number.isFinite(limit) ? { limit } : {}),
+        });
         return res.json({ success: true, data });
     }
     catch (err) {
