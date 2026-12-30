@@ -90,3 +90,92 @@ test('Web headers use circle-only avatar & globe-only language triggers; sidebar
   assert.equal(adminFarmersSrc.includes('farmName'), false);
   assert.match(adminFarmersSrc, />Farmer</);
 });
+
+test('Payment transactions filter uses canonical CASH_ON_DELIVERY, About CMS uses MediaPickerDrawer, and Testimonials UI renders rich community voices', async () => {
+  const paymentsSrc = fs.readFileSync(
+    path.join(FE_SRC, 'app', 'dashboard', 'admin', 'transactions', 'payments', 'page.tsx'),
+    'utf8'
+  );
+  assert.match(paymentsSrc, /value="CASH_ON_DELIVERY"/);
+  assert.equal(paymentsSrc.includes('value="COD"'), false);
+  assert.match(paymentsSrc, /formatPaymentMethodLabel/);
+
+  const aboutAdminSrc = fs.readFileSync(
+    path.join(FE_SRC, 'app', 'dashboard', 'superadmin', 'about', 'page.tsx'),
+    'utf8'
+  );
+  assert.match(aboutAdminSrc, /MediaPickerDrawer/);
+  assert.match(aboutAdminSrc, /Choose or Upload Photo/);
+  assert.match(aboutAdminSrc, /Choose or Upload Image/);
+
+  const { Testimonials } = await import('../components/landing/Testimonials.tsx');
+  const html = renderToStaticMarkup(
+    React.createElement(Testimonials, {
+      summary: { averageRating: 4.8, totalReviews: 6, verifiedCount: 6 },
+      testimonials: [
+        {
+          id: 't1',
+          name: 'Kidist Haile',
+          role: 'Verified Buyer',
+          reviewerRole: 'BUYER',
+          location: 'Addis Ababa',
+          rating: 5,
+          quote: 'Fresh tomatoes delivered cleanly with OTP check.',
+          avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635479/agrimarket/avatars/seed_avatar_kidist_hd.jpg',
+          isVerified: true,
+          contextLabel: 'Fresh Red Tomatoes',
+          farmerReply: 'Thank you for supporting local farmers!',
+          createdAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          id: 't2',
+          name: 'Abebe Tadesse',
+          role: 'Sheger Fresh Valley Farm',
+          reviewerRole: 'FARMER',
+          location: 'Bishoftu, Oromia',
+          rating: 5,
+          quote: 'Fair farm pricing and rapid urban buyers.',
+          avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531002/agrimarket/avatars/seed_avatar_abebe_hd.jpg',
+          isVerified: true,
+          contextLabel: 'Delivery Service',
+          createdAt: '2026-12-18T10:00:00.000Z',
+        },
+        {
+          id: 't3',
+          name: 'Mekonnen Birhanu',
+          role: 'Kaffa Forest Coffee Estate',
+          reviewerRole: 'FARMER',
+          location: 'Jimma, Oromia',
+          rating: 5,
+          quote: 'Direct intercity coffee trade with escrow safety.',
+          avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798531003/agrimarket/avatars/seed_avatar_mekonnen_hd.jpg',
+          isVerified: true,
+          createdAt: '2026-12-16T10:00:00.000Z',
+        },
+        {
+          id: 't4',
+          name: 'Haile Gebre',
+          role: 'Logistics Partner',
+          reviewerRole: 'DELIVERY_WORKER',
+          location: 'Addis Ababa',
+          rating: 4,
+          quote: 'Accurate pickup pins and clear handover OTP.',
+          avatarUrl: 'https://res.cloudinary.com/vz7jwzu6/image/upload/v1798635482/agrimarket/avatars/seed_avatar_haile_hd.jpg',
+          isVerified: true,
+          createdAt: '2026-12-15T10:00:00.000Z',
+        },
+      ],
+    })
+  );
+
+  assert.match(html, /4\.8/);
+  assert.match(html, /Verified Order/);
+  assert.match(html, /Fresh Red Tomatoes/);
+  assert.match(html, /Partner Reply:/);
+  assert.match(html, /seed_avatar_kidist_hd\.jpg/);
+  assert.match(html, /All Voices/);
+  assert.match(html, /Buyers/);
+  assert.match(html, /Farmers/);
+  assert.match(html, /Logistics/);
+  assert.match(html, /Go to slide 2/);
+});

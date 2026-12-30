@@ -18,6 +18,7 @@ export interface AboutContent {
   description: string;
   mission: string;
   vision: string;
+  heroImageUrl?: string | null;
   teamMembers: AboutTeamMember[];
   updatedAt: string;    // ISO timestamp set by server on each save
 }
@@ -30,6 +31,7 @@ export const DEFAULT_ABOUT_CONTENT: AboutContent = {
     'We eliminate the middleman between Ethiopian farmers and consumers, giving growers fair prices and buyers direct access to the freshest seasonal produce.',
   vision:
     'A future where every Ethiopian family can easily access affordable, farm-fresh food and every farmer has a fair digital marketplace.',
+  heroImageUrl: null,
   teamMembers: [],
   updatedAt: new Date().toISOString(),
 };

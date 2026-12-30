@@ -6,6 +6,16 @@ export interface UploadedAssetResult {
     resourceType: string;
     createdAt: string;
 }
+export interface CloudinaryMediaItem {
+    publicId: string;
+    secureUrl: string;
+    format: string;
+    bytes: number;
+    width?: number | undefined;
+    height?: number | undefined;
+    folder: string;
+    createdAt: string;
+}
 export interface ValidateFileOptions {
     allowedMimes?: string[];
     maxSizeBytes?: number;
@@ -70,4 +80,22 @@ export declare function generateSignedDeliveryUrl(publicId: string, options?: {
     resourceType?: 'image' | 'raw';
     expiresInSeconds?: number;
 }): string;
+declare const PUBLIC_MEDIA_FOLDER_MAP: {
+    readonly about: "agrimarket/about";
+    readonly avatars: "agrimarket/avatars";
+    readonly categories: "agrimarket/categories";
+    readonly products: "agrimarket/products";
+    readonly posts: "agrimarket/posts";
+};
+export type PublicMediaFolderKey = keyof typeof PUBLIC_MEDIA_FOLDER_MAP;
+export declare function resolveSafePublicMediaFolder(folder?: string | null): string;
+/**
+ * Lists safe, non-sensitive public image assets stored in Cloudinary
+ * (excluding private KYC verification documents and test scratch assets).
+ */
+export declare function listPublicCloudinaryMedia(options?: {
+    folder?: string | undefined;
+    maxResults?: number | undefined;
+}): Promise<CloudinaryMediaItem[]>;
+export {};
 //# sourceMappingURL=cloudinary.service.d.ts.map

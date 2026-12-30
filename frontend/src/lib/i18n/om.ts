@@ -1252,6 +1252,13 @@ export const OM_DICTIONARY: TranslationDictionary = {
   "landing.testimonials.prevAria": "Previous testimonial",
   "landing.testimonials.nextAria": "Next testimonial",
   "landing.testimonials.slideAria": "Go to slide {n}",
+  "landing.testimonials.verifiedOrder": "Ajaja Mirkanaa'e",
+  "landing.testimonials.allRoles": "Yaada Hunda",
+  "landing.testimonials.buyers": "Bitattoota",
+  "landing.testimonials.farmers": "Qonnaan Bultoota",
+  "landing.testimonials.couriers": "Geejjiba",
+  "landing.testimonials.reviewsLabel": "Yaada mirkanaa'e {count}",
+  "landing.testimonials.replyPrefix": "Deebii Michuu:",
 
   // CTA Banner section
   // NOTE: Afaan Oromoo translation not yet available — pending professional linguistic review.

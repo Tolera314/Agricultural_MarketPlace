@@ -73,6 +73,29 @@ export interface PublicTrendingProduct {
   imageUrl?: string | null;
 }
 
+export interface PublicTestimonial {
+  id: string;
+  name: string;
+  role: string;
+  reviewerRole?: 'BUYER' | 'FARMER' | 'DELIVERY_WORKER' | string;
+  location: string;
+  rating: number;
+  quote: string;
+  avatarUrl: string | null;
+  isVerified?: boolean;
+  tradeType?: 'LOCAL' | 'INTERCITY' | string | null;
+  contextLabel?: string | null;
+  targetName?: string | null;
+  farmerReply?: string | null;
+  createdAt?: string | null;
+}
+
+export interface PublicTestimonialSummary {
+  averageRating: number | null;
+  totalReviews: number;
+  verifiedCount: number;
+}
+
 export interface PublicMarketplaceOverview {
   stats: {
     verifiedFarmersCount: number;
@@ -93,13 +116,6 @@ export interface PublicMarketplaceOverview {
   hasActiveDemandTrends?: boolean;
   featuredMarketPrice: PublicTrendingProduct | null;
   trendingProducts?: PublicTrendingProduct[];
-  testimonials: Array<{
-    id: string;
-    name: string;
-    role: string;
-    location: string;
-    rating: number;
-    quote: string;
-    avatarUrl: string | null;
-  }>;
+  testimonials: PublicTestimonial[];
+  testimonialSummary?: PublicTestimonialSummary | null;
 }

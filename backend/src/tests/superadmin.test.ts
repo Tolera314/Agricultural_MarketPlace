@@ -289,6 +289,25 @@ async function runSuperadminTests() {
       'Safeguard protects sole active Superadmin from deactivation (400)'
     );
 
+    // ─── Test 15: Superadmin Media Library Picker API & Privacy Boundary ───
+    const mediaForbiddenRes = await fetch(`${baseUrl}/api/superadmin/media`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(mediaForbiddenRes.status === 403, 'Ordinary ADMIN cannot access Superadmin media library (403)');
+
+    const mediaRes = await fetch(`${baseUrl}/api/superadmin/media?folder=all`, {
+      headers: { Authorization: `Bearer ${superadminToken}` },
+    });
+    assert(mediaRes.status === 200, 'Superadmin Media Library returns 200 OK');
+    const mediaItems = asJsonArray((await readJsonObject(mediaRes, 'Media response')).data, 'Media items');
+    assert(
+      mediaItems.every((item) => {
+        const obj = asJsonObject(item, 'Media item');
+        return !String(obj.publicId || '').includes('/documents/');
+      }),
+      'Superadmin Media Library excludes private KYC documents folder'
+    );
+
     console.log(`\n📋 Superadmin Suite Results: ${passed} passed, ${failed} failed.`);
   } catch (err) {
     console.error('Test execution error:', err);

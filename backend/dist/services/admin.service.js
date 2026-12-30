@@ -1,5 +1,5 @@
 import prisma from '../config/prisma.js';
-import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, PaymentStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
+import { AuditAction, VerificationStatus, ListingStatus, OrderStatus, PaymentMethod, PaymentStatus, ApprovalStatus, ReconciliationStatus } from '@prisma/client';
 import { NotificationService } from './notification.service.js';
 import { inventoryService } from './logistics/inventory.service.js';
 import { shipmentService } from './logistics/shipment.service.js';
@@ -9,6 +9,31 @@ import { getPlatformSettings } from './governance.service.js';
 import { FinancialLedgerService } from './financial-ledger.service.js';
 import { syncParentOrderStatus } from './order-hierarchy.service.js';
 import { resolveRealMediaUrl } from './cloudinary.service.js';
+const PAYMENT_METHOD_FILTER_ALIASES = {
+    COD: PaymentMethod.CASH_ON_DELIVERY,
+    CASH: PaymentMethod.CASH_ON_DELIVERY,
+    CASH_ON_DELIVERY: PaymentMethod.CASH_ON_DELIVERY,
+    CHAPA: PaymentMethod.CHAPA,
+    TELEBIRR: PaymentMethod.TELEBIRR,
+    CBEBIRR: PaymentMethod.CBEBIRR,
+    CBE_BIRR: PaymentMethod.CBEBIRR,
+    BANK_TRANSFER: PaymentMethod.BANK_TRANSFER,
+    BANK: PaymentMethod.BANK_TRANSFER,
+    OTHER_DIGITAL: PaymentMethod.OTHER_DIGITAL,
+};
+function normalizePaymentMethodFilter(raw) {
+    if (!raw)
+        return undefined;
+    const trimmed = raw.trim().toUpperCase();
+    if (!trimmed || trimmed === 'ALL')
+        return undefined;
+    const mapped = PAYMENT_METHOD_FILTER_ALIASES[trimmed];
+    if (!mapped) {
+        throw new ValidationError(`Unsupported payment method filter: ${raw}`, 'method');
+    }
+    return mapped;
+}
+const VALID_PAYMENT_STATUS_FILTERS = new Set(Object.values(PaymentStatus));
 function calculateDateRange(options) {
     const now = new Date();
     const period = options?.period || '7d';
@@ -1659,14 +1684,19 @@ export class AdminService {
         const page = Math.max(1, Number(query.page || 1));
         const limit = Math.min(100, Math.max(1, Number(query.limit || 25)));
         const skip = (page - 1) * limit;
+        const normalizedStatus = query.status?.trim().toUpperCase();
+        if (normalizedStatus && normalizedStatus !== 'ALL' && !VALID_PAYMENT_STATUS_FILTERS.has(normalizedStatus)) {
+            throw new ValidationError(`Unsupported payment status filter: ${query.status}`, 'status');
+        }
         const where = {
             parentOrderId: null,
-            paymentStatus: query.status && query.status !== 'ALL'
-                ? query.status
+            paymentStatus: normalizedStatus && normalizedStatus !== 'ALL'
+                ? normalizedStatus
                 : { in: ['COMPLETED', 'PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED'] },
         };
-        if (query.method && query.method !== 'ALL') {
-            where.paymentMethod = query.method;
+        const normalizedMethod = normalizePaymentMethodFilter(query.method);
+        if (normalizedMethod) {
+            where.paymentMethod = normalizedMethod;
         }
         if (query.search && query.search.trim()) {
             const s = query.search.trim();

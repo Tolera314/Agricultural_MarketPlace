@@ -5,6 +5,8 @@ import {
   handleGetNearbyFarmers,
   handleGetFarmerProfile,
   handleGetCategories,
+  handleGetPublicOverview,
+  handleGetPublicTestimonials,
   handleGetDashboard,
   handleCalculateCheckout,
   handleCreateOrder,
@@ -506,6 +508,32 @@ async function runGuestBrowsingUnitTests() {
 
       assert(fellBack, 'Detects P2003 foreign key violation on marketId');
       assert(resultProfile && resultProfile.marketId === null, 'Safely falls back to marketId: null without crashing user onboarding');
+    }
+
+    // =========================================================================
+    // 11. Public Testimonials & Overview Summary Endpoint
+    // =========================================================================
+    console.log('\n--- 11. Public Testimonials & Overview Endpoint ---');
+    {
+      const reqOverview = createMockReq({});
+      const resOverview = createMockRes();
+      await handleGetPublicOverview(reqOverview, resOverview as unknown as Response, () => {});
+      assert(resOverview.statusCode === 200, 'Public marketplace overview returns 200 OK');
+      assert(Array.isArray(resOverview.data?.data?.testimonials), 'Public overview includes testimonials array');
+      assert(
+        resOverview.data?.data?.testimonialSummary && typeof resOverview.data.data.testimonialSummary.totalReviews === 'number',
+        'Public overview includes testimonialSummary metrics'
+      );
+
+      const reqTestimonials = createMockReq({ query: { role: 'BUYER', limit: '6' } });
+      const resTestimonials = createMockRes();
+      await handleGetPublicTestimonials(reqTestimonials, resTestimonials as unknown as Response, () => {});
+      assert(resTestimonials.statusCode === 200, 'Public testimonials endpoint returns 200 OK');
+      assert(Array.isArray(resTestimonials.data?.data?.items), 'Public testimonials endpoint returns items array');
+      assert(
+        resTestimonials.data.data.items.every((item: any) => item.reviewerRole === 'BUYER'),
+        'Public testimonials endpoint honors role filter'
+      );
     }
   } finally {
     try {

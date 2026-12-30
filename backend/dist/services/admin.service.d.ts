@@ -824,7 +824,7 @@ export declare class AdminService {
      * Reports & Analytics
      */
     static getReports(period?: 'today' | '7d' | '30d' | 'month' | 'all'): Promise<{
-        period: "today" | "month" | "7d" | "30d" | "all";
+        period: "all" | "today" | "month" | "7d" | "30d";
         summary: {
             totalOrders: number;
             grossVolume: number;

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/requireAuth.js';
-import { getDashboardOverview, getUsers, verifyFarmer, verifyWorker, provisionAdministrator, updateUserRole, updateUserStatus, revokeUserSessions, getSettings, updateSettings, getMarketsAndCities, createCity, createMarket, updateMarket, getIntercityRoutes, createIntercityRoute, updateIntercityRoute, getPricingRules, createPricingRule, updatePricingRule, getReports, getAuditLogs, getSecurityOverview, getDatabaseHealth, triggerBackup, handleGetAbout, handleUpdateAbout, } from '../controllers/superadmin.controller.js';
+import { getDashboardOverview, getUsers, verifyFarmer, verifyWorker, provisionAdministrator, updateUserRole, updateUserStatus, revokeUserSessions, getSettings, updateSettings, getMarketsAndCities, createCity, createMarket, updateMarket, getIntercityRoutes, createIntercityRoute, updateIntercityRoute, getPricingRules, createPricingRule, updatePricingRule, getReports, getAuditLogs, getSecurityOverview, getDatabaseHealth, triggerBackup, handleGetAbout, handleUpdateAbout, handleListSuperadminMedia, handleUploadSuperadminMedia, } from '../controllers/superadmin.controller.js';
 import { handleListCategories, handleCreateCategory, handleUpdateCategory, handleDeleteCategory, handleUploadCategoryImage, } from '../controllers/category.controller.js';
 import { handleSingleUpload, uploadMemoryImage } from '../middleware/upload.js';
 const router = Router();
@@ -23,8 +23,10 @@ router.post('/users/:id/revoke-sessions', revokeUserSessions);
 // 3. System Settings & Transaction Limits
 router.get('/settings', getSettings);
 router.patch('/settings', updateSettings);
-// 3b. About Page Content (superadmin editable)
+// 3b. About Page Content (superadmin editable) & Cloudinary Media Library
 router.patch('/about', handleUpdateAbout);
+router.get('/media', handleListSuperadminMedia);
+router.post('/media/upload', handleSingleUpload('file', uploadMemoryImage), handleUploadSuperadminMedia);
 // 4. Geographic Regions & Markets
 router.get('/markets', getMarketsAndCities);
 router.post('/cities', createCity);

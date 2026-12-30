@@ -6,6 +6,7 @@ export const DEFAULT_ABOUT_CONTENT = {
     description: "Ethiopia's trusted farm-direct marketplace — connecting verified growers with buyers across every region.",
     mission: 'We eliminate the middleman between Ethiopian farmers and consumers, giving growers fair prices and buyers direct access to the freshest seasonal produce.',
     vision: 'A future where every Ethiopian family can easily access affordable, farm-fresh food and every farmer has a fair digital marketplace.',
+    heroImageUrl: null,
     teamMembers: [],
     updatedAt: new Date().toISOString(),
 };

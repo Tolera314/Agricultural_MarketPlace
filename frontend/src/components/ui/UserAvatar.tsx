@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Image from 'next/image';
+import { SmartImage } from '@/components/ui/SmartImage';
 import { useT } from '@/context/LanguageContext';
 
 interface UserAvatarProps {
@@ -78,7 +78,7 @@ export function UserAvatar({
       <div
         className={`relative rounded-full overflow-hidden shrink-0 border border-emerald-500/20 shadow-xs ${sizeConfig.class} ${className}`}
       >
-        <Image
+        <SmartImage
           src={src}
           alt={alt || name || t('common.userAvatar')}
           width={sizeConfig.dim}

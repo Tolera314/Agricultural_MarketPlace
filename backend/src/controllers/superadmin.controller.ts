@@ -1,7 +1,15 @@
 import type { Request, Response, NextFunction } from 'express';
+import prisma from '../config/prisma.js';
 import { SuperadminService } from '../services/superadmin.service.js';
 import { AdminService } from '../services/admin.service.js';
 import { getAboutContent, updateAboutContent } from '../services/governance.service.js';
+import {
+  listPublicCloudinaryMedia,
+  resolveRealMediaUrl,
+  resolveSafePublicMediaFolder,
+  uploadToCloudinary,
+  validateFileBuffer,
+} from '../services/cloudinary.service.js';
 
 // ─── About page handlers ─────────────────────────────────────────────────────
 
@@ -18,10 +26,13 @@ export async function handleUpdateAbout(req: Request, res: Response, next: NextF
   try {
     const actorId = req.auth?.sub;
     if (!actorId) return res.status(401).json({ success: false, error: { message: 'Authentication required.' } });
-    const { headline, description, mission, vision, teamMembers } = req.body as Record<string, unknown>;
+    const { headline, description, mission, vision, heroImageUrl, teamMembers } = req.body as Record<string, unknown>;
     // Basic validation
     if (headline !== undefined && typeof headline !== 'string') {
       return res.status(400).json({ success: false, error: { message: 'headline must be a string.' } });
+    }
+    if (heroImageUrl !== undefined && heroImageUrl !== null && typeof heroImageUrl !== 'string') {
+      return res.status(400).json({ success: false, error: { message: 'heroImageUrl must be a string or null.' } });
     }
     if (teamMembers !== undefined && !Array.isArray(teamMembers)) {
       return res.status(400).json({ success: false, error: { message: 'teamMembers must be an array.' } });
@@ -31,9 +42,102 @@ export async function handleUpdateAbout(req: Request, res: Response, next: NextF
     if (description !== undefined) patch.description = String(description).trim();
     if (mission !== undefined) patch.mission = String(mission).trim();
     if (vision !== undefined) patch.vision = String(vision).trim();
+    if (heroImageUrl !== undefined) {
+      patch.heroImageUrl = typeof heroImageUrl === 'string' && heroImageUrl.trim() ? heroImageUrl.trim() : null;
+    }
     if (teamMembers !== undefined) patch.teamMembers = teamMembers;
     const data = await updateAboutContent(patch as never, actorId);
     return res.json({ success: true, data, message: 'About page content updated successfully.' });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleListSuperadminMedia(req: Request, res: Response, next: NextFunction) {
+  try {
+    const folder = typeof req.query.folder === 'string' ? req.query.folder : 'all';
+    const limit = req.query.limit ? Number(req.query.limit) : 60;
+    const cloudItems = await listPublicCloudinaryMedia({
+      folder,
+      ...(Number.isFinite(limit) ? { maxResults: limit } : {}),
+    });
+
+    const byUrl = new Map(cloudItems.map((item) => [item.secureUrl, item]));
+
+    // Supplement with active DB public media references if needed
+    const [about, categories, avatars, listings] = await Promise.all([
+      getAboutContent(),
+      prisma.category.findMany({ where: { iconUrl: { not: null } }, select: { iconUrl: true, name: true }, take: 20 }),
+      prisma.userProfile.findMany({ where: { avatarUrl: { not: null } }, select: { avatarUrl: true }, take: 20 }),
+      prisma.listingImage.findMany({ select: { url: true }, take: 20 }),
+    ]);
+
+    const addIfMissing = (rawUrl: string | null | undefined, itemFolder: string, idHint: string) => {
+      const url = resolveRealMediaUrl(rawUrl);
+      if (!url || byUrl.has(url)) return;
+      if (folder !== 'all' && folder.toLowerCase() !== itemFolder) return;
+      byUrl.set(url, {
+        publicId: `db/${itemFolder}/${idHint}`,
+        secureUrl: url,
+        format: url.split('.').pop()?.split('?')[0] || 'jpg',
+        bytes: 0,
+        folder: itemFolder,
+        createdAt: new Date(0).toISOString(),
+      });
+    };
+
+    if (about.heroImageUrl) addIfMissing(about.heroImageUrl, 'about', 'hero');
+    for (const m of about.teamMembers || []) addIfMissing(m.imageUrl, 'about', m.id);
+    for (const c of categories) addIfMissing(c.iconUrl, 'categories', c.name.toLowerCase().replace(/\s+/g, '-'));
+    for (const a of avatars) addIfMissing(a.avatarUrl, 'avatars', 'avatar');
+    for (const l of listings) addIfMissing(l.url, 'products', 'listing');
+
+    return res.json({ success: true, data: Array.from(byUrl.values()) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function handleUploadSuperadminMedia(req: Request, res: Response, next: NextFunction) {
+  try {
+    const actorId = req.auth?.sub || 'superadmin';
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        success: false,
+        error: { field: 'file', message: 'Please select an image file to upload.' },
+      });
+    }
+
+    validateFileBuffer(req.file.buffer, req.file.originalname, req.file.mimetype, {
+      allowedMimes: ['image/jpeg', 'image/png', 'image/webp'],
+      maxSizeBytes: 5 * 1024 * 1024,
+      fieldName: 'file',
+    });
+
+    const folderParam = typeof req.body?.folder === 'string'
+      ? req.body.folder
+      : typeof req.query.folder === 'string'
+        ? req.query.folder
+        : 'about';
+    const targetFolder = resolveSafePublicMediaFolder(folderParam);
+
+    const uploaded = await uploadToCloudinary(req.file.buffer, {
+      folder: targetFolder,
+      resourceType: 'image',
+      tags: ['cms_media', `superadmin_${actorId}`, targetFolder.split('/')[1] || 'about'],
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: 'Media image uploaded to Cloudinary successfully.',
+      data: {
+        secureUrl: uploaded.secureUrl,
+        publicId: uploaded.publicId,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+        folder: targetFolder.split('/')[1] || 'about',
+      },
+    });
   } catch (err) {
     return next(err);
   }

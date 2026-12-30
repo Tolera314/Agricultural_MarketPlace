@@ -45,9 +45,12 @@ export function SmartImage({
   ...rest
 }: ImageProps) {
   const isMockDom = typeof window !== "undefined" && !window.location?.href;
+  const isNodeTestRunner =
+    typeof process !== "undefined" && Boolean(process.env.NODE_TEST_CONTEXT);
   const resolvedSrc = typeof src === "string" ? src : "";
   if (
     isMockDom ||
+    isNodeTestRunner ||
     (typeof ResolvedNextImage !== "function" &&
       typeof ResolvedNextImage !== "object") ||
     (typeof ResolvedNextImage === "object" &&

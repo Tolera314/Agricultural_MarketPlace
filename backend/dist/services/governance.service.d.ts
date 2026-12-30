@@ -11,6 +11,7 @@ export interface AboutContent {
     description: string;
     mission: string;
     vision: string;
+    heroImageUrl?: string | null;
     teamMembers: AboutTeamMember[];
     updatedAt: string;
 }

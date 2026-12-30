@@ -151,6 +151,20 @@ async function runTests() {
     assert(Array.isArray(paymentsTxnJson.data), 'Admin Payment Transactions data is an array');
     assert(typeof paymentsTxnJson.meta?.totalPages === 'number', 'Admin Payment Transactions includes meta pagination');
 
+    // Regression: COD alias and CASH_ON_DELIVERY filter must both map cleanly without Prisma enum error
+    const paymentsCodAliasRes = await fetch(`${baseUrl}/api/admin/transactions/payments?method=COD&page=1&limit=10`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(paymentsCodAliasRes.status === 200, 'Admin Payment Transactions with method=COD alias returns 200');
+    const paymentsCodEnumRes = await fetch(`${baseUrl}/api/admin/transactions/payments?method=CASH_ON_DELIVERY&page=1&limit=10`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(paymentsCodEnumRes.status === 200, 'Admin Payment Transactions with method=CASH_ON_DELIVERY returns 200');
+    const paymentsInvalidMethodRes = await fetch(`${baseUrl}/api/admin/transactions/payments?method=NOT_A_METHOD`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert(paymentsInvalidMethodRes.status === 400, 'Admin Payment Transactions with invalid method returns 400');
+
     const codTxnRes = await fetch(`${baseUrl}/api/admin/transactions/reconciliations?page=1&limit=10`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
