@@ -691,8 +691,11 @@ export interface Notification {
   body?: string;
   readAt?: string | null;
   isRead?: boolean;
+  status?: string;
   createdAt?: string;
   type?: string;
+  actionPath?: string | null;
+  metadata?: Record<string, any> | null;
 }
 
 export interface SupportTicketInput {

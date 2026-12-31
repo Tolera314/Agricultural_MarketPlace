@@ -908,6 +908,14 @@ export async function submitFarmerApplication(req: Request, res: Response, next:
     });
     res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
 
+    NotificationService.notifyAdminsAndSuperadmins({
+      title: 'New Farmer KYC Verification Submitted',
+      message: `${result.user.fullName} submitted "${result.profile.farmName}" for farmer document verification.`,
+      type: 'ADMIN_FARMER_VERIFICATION',
+      metadata: { farmerId: result.user.id, profileId: result.profile.id, farmName: result.profile.farmName },
+      excludeUserId: result.user.id,
+    }).catch(() => {});
+
     return res.status(200).json({
       success: true,
       message: 'Farmer verification application submitted successfully. Administrator review is pending.',
@@ -1221,6 +1229,14 @@ export async function submitWorkerApplication(req: Request, res: Response, next:
       tokenVersion: result.user.tokenVersion,
     });
     res.cookie('accessToken', token, getAccessCookieOptions(undefined, req));
+
+    NotificationService.notifyAdminsAndSuperadmins({
+      title: 'New Delivery Partner Application',
+      message: `${result.user.fullName} submitted ${result.profile.vehicleType.replace(/_/g, ' ')} courier verification documents.`,
+      type: 'ADMIN_WORKER_VERIFICATION',
+      metadata: { workerId: result.user.id, profileId: result.profile.id, vehicleType: result.profile.vehicleType },
+      excludeUserId: result.user.id,
+    }).catch(() => {});
 
     return res.status(200).json({
       success: true,

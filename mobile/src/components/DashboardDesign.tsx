@@ -15,6 +15,7 @@ import { FontSize, Radius, Spacing, useThemeColors } from '../constants/theme';
 import { AnimatedPressable } from './AnimatedPressable';
 import { Avatar } from './ui';
 import { LanguageSelector } from './LanguageSelector';
+import { HeaderNotificationBell } from './HeaderNotificationBell';
 import { HeaderProfileAvatar } from './HeaderProfileAvatar';
 
 export function getTimeGreeting(): string {
@@ -74,28 +75,10 @@ export function DashboardHeader({
         {rightAction ? (
           rightAction
         ) : (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Notifications"
-            onPress={onNotificationPress}
-            activeOpacity={0.82}
-            style={[
-              styles.circleBtn,
-              {
-                backgroundColor: theme.surface,
-                borderColor: surfaceBorder,
-              },
-            ]}
-          >
-            <Ionicons name="notifications-outline" size={20} color={theme.primary} />
-            {unreadCount > 0 ? (
-              <View style={[styles.notifBadge, { backgroundColor: theme.danger }]}>
-                <Text style={styles.notifBadgeText}>
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </Text>
-              </View>
-            ) : null}
-          </TouchableOpacity>
+          <HeaderNotificationBell
+            initialUnreadCount={unreadCount}
+            onSeeMorePress={onNotificationPress}
+          />
         )}
         <HeaderProfileAvatar size={36} />
       </View>

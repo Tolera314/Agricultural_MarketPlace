@@ -42,6 +42,7 @@ export interface LocationConfig {
   dbPersistMinIntervalMs: number;
   maxAccuracyMeters: number;
   discoveryMaxAccuracyMeters: number;
+  coarseDiscoveryMaxAccuracyMeters: number;
   staleThresholdSeconds: number;
   maxLocationAgeSeconds: number;
   workerMaxAgeSeconds: number;
@@ -78,6 +79,10 @@ export function getLocationConfig(): LocationConfig {
     dbPersistMinIntervalMs: parsePositiveInt(process.env.LOCATION_DB_PERSIST_MIN_INTERVAL_MS, 10000),
     maxAccuracyMeters: parsePositiveFloat(process.env.LOCATION_MAX_ACCURACY_METERS, 100),
     discoveryMaxAccuracyMeters: parsePositiveFloat(process.env.LOCATION_DISCOVERY_MAX_ACCURACY_METERS, 2500),
+    coarseDiscoveryMaxAccuracyMeters: parsePositiveFloat(
+      process.env.LOCATION_COARSE_DISCOVERY_MAX_ACCURACY_METERS,
+      150000
+    ),
     staleThresholdSeconds: staleThreshold,
     maxLocationAgeSeconds: maxAge,
     workerMaxAgeSeconds: workerMaxAge,

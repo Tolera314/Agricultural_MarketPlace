@@ -13,7 +13,9 @@ import {
   escapeHtml,
   normalizeEthiopianSmsPhone,
   resolveLogisticsActionPath,
+  resolveNotificationActionPath,
 } from '../services/notification.service.js';
+import { validateGpsAccuracyMeters } from '../services/location.service.js';
 import { getChapaWebhookUrl } from '../services/payment.service.js';
 
 function restoreEnv(snapshot: Record<string, string | undefined>) {
@@ -334,4 +336,116 @@ test('Geez SMS handles GEEZ_SMS_API_KEY, numeric shortcode_id, 422 validation er
       BREVO_SENDER_EMAIL: prevBrevoSender,
     });
   }
+});
+
+test('Role-aware notification actionPath resolver maps Admin, Superadmin, Farmer, Worker, and Buyer links accurately', () => {
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_WITHDRAWAL_REQUEST', role: 'ADMIN' }),
+    '/dashboard/admin/transactions/withdrawals'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_COD_RECONCILIATION', role: 'ADMIN' }),
+    '/dashboard/admin/transactions/reconciliations'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_FARMER_VERIFICATION', role: 'ADMIN' }),
+    '/dashboard/admin/farmers'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_WORKER_VERIFICATION', role: 'ADMIN' }),
+    '/dashboard/admin/workers'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_SUPPORT_TICKET', role: 'ADMIN' }),
+    '/dashboard/admin/support-tickets'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_REPORT_SUBMITTED', role: 'ADMIN' }),
+    '/dashboard/admin/reports'
+  );
+
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_FARMER_VERIFICATION', role: 'SUPERADMIN' }),
+    '/dashboard/superadmin/users?role=FARMER'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_WORKER_VERIFICATION', role: 'SUPERADMIN' }),
+    '/dashboard/superadmin/users?role=DELIVERY_WORKER'
+  );
+  assert.equal(
+    resolveNotificationActionPath({ type: 'ADMIN_REPORT_SUBMITTED', role: 'SUPERADMIN' }),
+    '/dashboard/superadmin/audit-logs'
+  );
+
+  // Legacy mobile /shared/messages/* path must resolve dynamically per Web recipient role
+  assert.equal(
+    resolveNotificationActionPath({
+      type: 'DIRECT_MESSAGE',
+      role: 'FARMER',
+      metadata: { conversationId: 'conv-123', actionPath: '/shared/messages/conv-123' },
+    }),
+    '/dashboard/farmer/messages?conversationId=conv-123'
+  );
+  assert.equal(
+    resolveNotificationActionPath({
+      type: 'DIRECT_MESSAGE',
+      role: 'BUYER',
+      metadata: { conversationId: 'conv-123', actionPath: '/shared/messages/conv-123' },
+    }),
+    '/dashboard/buyer?tab=messages&conversationId=conv-123'
+  );
+
+  const enriched = NotificationService.enrichNotificationRecord(
+    {
+      id: 'notif-1',
+      type: 'POST_COMMENTED',
+      status: 'SENT',
+      readAt: null,
+      metadata: { postId: 'post-99' },
+    },
+    'FARMER'
+  );
+  assert.equal(enriched.isRead, false);
+  assert.equal(enriched.actionPath, '/dashboard/farmer/posts');
+  assert.equal(enriched.metadata.actionPath, '/dashboard/farmer/posts');
+});
+
+test('Location accuracy validator allows 50000m coarse discovery share while enforcing strict worker limits', () => {
+  assert.equal(
+    validateGpsAccuracyMeters({
+      accuracy: 50000,
+      isManualPin: false,
+      enforceStrictAccuracy: false,
+    }),
+    true
+  );
+
+  assert.equal(
+    validateGpsAccuracyMeters({
+      accuracy: 18,
+      isManualPin: false,
+      enforceStrictAccuracy: true,
+    }),
+    false
+  );
+
+  assert.throws(
+    () =>
+      validateGpsAccuracyMeters({
+        accuracy: 850,
+        isManualPin: false,
+        enforceStrictAccuracy: true,
+      }),
+    (err: any) => err?.code === 'ACCURACY_TOO_LOW'
+  );
+
+  assert.throws(
+    () =>
+      validateGpsAccuracyMeters({
+        accuracy: 250000,
+        isManualPin: false,
+        enforceStrictAccuracy: false,
+      }),
+    (err: any) => err?.code === 'ACCURACY_TOO_LOW'
+  );
 });

@@ -21,6 +21,7 @@ import { MarketLocation } from '@/types';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSelector } from './LanguageSelector';
 import { ProfileAvatarMenu } from './ProfileAvatarMenu';
+import { NotificationBellMenu } from './NotificationBellMenu';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
@@ -267,6 +268,8 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>{t(getRoleLabelKey(user.role))}</span>
                   </Link>
 
+                  <NotificationBellMenu size="sm" />
+
                   <ProfileAvatarMenu
                     name={user.fullName}
                     subtitle={user.phone || user.email}
@@ -323,28 +326,31 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               {isAuthenticated && user && (
-                <ProfileAvatarMenu
-                  name={user.fullName}
-                  subtitle={user.phone || user.email}
-                  badge={user.role}
-                  avatarUrl={(user as any)?.avatarUrl}
-                  size="sm"
-                  ariaLabel={t('header.userMenuAria')}
-                  actions={[
-                    {
-                      label: t('header.dashboard'),
-                      icon: LayoutDashboard,
-                      href: getRoleDashboardUrl(user.role),
-                    },
-                    {
-                      label: user.role === 'BUYER' ? t('header.myOrdersProfile') : t('header.accountSettings'),
-                      icon: User,
-                      href: user.role === 'BUYER' ? '/dashboard/buyer?tab=orders' : getRoleDashboardUrl(user.role),
-                    },
-                  ]}
-                  onSignOut={handleLogout}
-                  signOutLabel={t('nav.signOut')}
-                />
+                <>
+                  <NotificationBellMenu size="sm" />
+                  <ProfileAvatarMenu
+                    name={user.fullName}
+                    subtitle={user.phone || user.email}
+                    badge={user.role}
+                    avatarUrl={(user as any)?.avatarUrl}
+                    size="sm"
+                    ariaLabel={t('header.userMenuAria')}
+                    actions={[
+                      {
+                        label: t('header.dashboard'),
+                        icon: LayoutDashboard,
+                        href: getRoleDashboardUrl(user.role),
+                      },
+                      {
+                        label: user.role === 'BUYER' ? t('header.myOrdersProfile') : t('header.accountSettings'),
+                        icon: User,
+                        href: user.role === 'BUYER' ? '/dashboard/buyer?tab=orders' : getRoleDashboardUrl(user.role),
+                      },
+                    ]}
+                    onSignOut={handleLogout}
+                    signOutLabel={t('nav.signOut')}
+                  />
+                </>
               )}
 
               <button

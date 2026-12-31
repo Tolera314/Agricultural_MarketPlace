@@ -51,6 +51,8 @@ import {
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { NotificationBellMenu } from '@/components/layout/NotificationBellMenu';
+import { NotificationsCenterPage } from '@/components/notifications/NotificationsCenterPage';
 import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { LocationShareWidget } from '@/components/location/LocationShareWidget';
 import { LocationConsentModal } from '@/components/location/LocationConsentModal';
@@ -2288,6 +2290,22 @@ function WorkerDashboardContent(props: any) {
     router.push(key === 'dashboard' ? '/dashboard/worker' : `/dashboard/worker/${key}`);
   };
 
+  const handleWorkerNotificationNavigation = (href: string): boolean => {
+    if (!href.startsWith('/dashboard/worker')) return false;
+    try {
+      const parsed = new URL(href, 'http://localhost');
+      const pathSec = parsed.pathname.replace('/dashboard/worker', '').replace(/^\//, '');
+      const targetSec = (parsed.searchParams.get('tab') || pathSec || 'dashboard') as NavKey;
+      if (NAV_ITEMS.some((i) => i.key === targetSec)) {
+        navigateToSection(targetSec);
+        return true;
+      }
+    } catch {
+      // fall through
+    }
+    return false;
+  };
+
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dashData, setDashData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2687,18 +2705,12 @@ function WorkerDashboardContent(props: any) {
 
             <ThemeToggle />
 
-            <button
-              onClick={() => navigateToSection('notifications')}
-              aria-label="Notifications"
-              className="relative p-2 rounded-full text-[#47705B] dark:text-[#88B8A0] hover:text-[#0B3322] dark:hover:text-white hover:bg-[#F0F5F2] dark:hover:bg-[#12281E] transition-colors cursor-pointer"
-            >
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center border border-white dark:border-[#0A1812]">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </button>
+            <NotificationBellMenu
+              size="sm"
+              viewAllHref="/dashboard/worker/notifications"
+              onUnreadCountChange={setUnreadCount}
+              onNavigatePath={handleWorkerNotificationNavigation}
+            />
 
             <ProfileAvatarMenu
               name={user?.fullName || dashData?.worker?.fullName || 'Delivery Partner'}
@@ -2829,7 +2841,11 @@ function WorkerDashboardContent(props: any) {
           )}
 
           {activeSection === 'notifications' && (
-            <NotificationsSection onUnreadCountChange={setUnreadCount} />
+            <NotificationsCenterPage
+              title="System Alerts & Broadcasts"
+              subtitle="Important notifications on delivery assignments, route adjustments, inter-city freight dispatches, and cash remittance audits."
+              onNavigatePath={handleWorkerNotificationNavigation}
+            />
           )}
 
           {activeSection === 'incidents' && (

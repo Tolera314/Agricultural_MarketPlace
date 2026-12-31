@@ -3,6 +3,7 @@
 import React from 'react';
 import { LayoutDashboard, Settings, User } from 'lucide-react';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { NotificationBellMenu } from '@/components/layout/NotificationBellMenu';
 import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { useAuth } from '@/context/AuthContext';
 import { useT } from '@/context/LanguageContext';
@@ -24,6 +25,10 @@ export function FarmerHeaderControls({
 
   return (
     <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+      <NotificationBellMenu
+        size="sm"
+        viewAllHref="/dashboard/farmer/notifications"
+      />
       <LanguageSelector />
       <ProfileAvatarMenu
         name={resolvedName}

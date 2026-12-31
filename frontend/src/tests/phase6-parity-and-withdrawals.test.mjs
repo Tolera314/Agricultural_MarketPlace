@@ -179,3 +179,53 @@ test('Payment transactions filter uses canonical CASH_ON_DELIVERY, About CMS use
   assert.match(html, /Logistics/);
   assert.match(html, /Go to slide 2/);
 });
+
+test('MapLibre sprite missing resolver and cross-portal NotificationBellMenu with See more & deep links work across Web', async () => {
+  const mapInnerSrc = fs.readFileSync(path.join(FE_SRC, 'components', 'map', 'LocationMapInner.tsx'), 'utf8');
+  assert.match(mapInnerSrc, /setMissingStyleImageResolver/);
+  assert.match(mapInnerSrc, /styleimagemissing/);
+  assert.match(mapInnerSrc, /could not be loaded/);
+
+  for (const relPath of [
+    ['components', 'layout', 'Header.tsx'],
+    ['components', 'admin', 'AdminHeader.tsx'],
+    ['components', 'superadmin', 'SuperadminHeader.tsx'],
+    ['components', 'farmer', 'FarmerHeaderControls.tsx'],
+    ['app', 'dashboard', 'buyer', 'page.tsx'],
+    ['app', 'dashboard', 'worker', 'page.tsx'],
+  ]) {
+    const src = fs.readFileSync(path.join(FE_SRC, ...relPath), 'utf8');
+    assert.match(src, /NotificationBellMenu/, `Expected NotificationBellMenu in ${relPath.join('/')}`);
+  }
+
+  const bellSrc = fs.readFileSync(path.join(FE_SRC, 'components', 'layout', 'NotificationBellMenu.tsx'), 'utf8');
+  assert.match(bellSrc, /See more notifications/);
+  assert.match(bellSrc, /Mark all read/);
+
+  const { resolveWebNotificationHref, getWebNotificationsPageHref } = await import('../lib/notificationApi.ts');
+  assert.equal(getWebNotificationsPageHref('ADMIN'), '/dashboard/admin/notifications');
+  assert.equal(getWebNotificationsPageHref('SUPERADMIN'), '/dashboard/superadmin/notifications');
+  assert.equal(getWebNotificationsPageHref('FARMER'), '/dashboard/farmer/notifications');
+  assert.equal(getWebNotificationsPageHref('DELIVERY_WORKER'), '/dashboard/worker/notifications');
+  assert.equal(getWebNotificationsPageHref('BUYER'), '/dashboard/buyer/notifications');
+
+  assert.equal(
+    resolveWebNotificationHref({ type: 'ADMIN_WITHDRAWAL_REQUEST' }, 'ADMIN'),
+    '/dashboard/admin/transactions/withdrawals'
+  );
+  assert.equal(
+    resolveWebNotificationHref(
+      { type: 'DIRECT_MESSAGE', metadata: { conversationId: 'c42', actionPath: '/shared/messages/c42' } },
+      'BUYER'
+    ),
+    '/dashboard/buyer?tab=messages&conversationId=c42'
+  );
+  assert.equal(
+    resolveWebNotificationHref({ type: 'FARMER_WITHDRAWAL' }, 'FARMER'),
+    '/dashboard/farmer/earnings'
+  );
+  assert.equal(
+    resolveWebNotificationHref({ type: 'DELIVERY_OFFER' }, 'DELIVERY_WORKER'),
+    '/dashboard/worker?tab=offers'
+  );
+});

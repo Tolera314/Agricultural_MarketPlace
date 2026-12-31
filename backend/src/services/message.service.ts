@@ -171,22 +171,41 @@ export class MessageService {
       });
 
       // Notify farmer
-      await prisma.notification.create({
-        data: {
-          userId: farmerId,
-          title: `New message from ${buyer.fullName}`,
-          message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
-          type: 'DIRECT_MESSAGE',
-          channel: 'IN_APP',
-          status: 'SENT',
-          sentAt: new Date(),
-          metadata: {
-            conversationId: conversation.id,
-            buyerId,
-            actionPath: `/shared/messages/${conversation.id}`,
+      const firstMsgNotif = await prisma.notification
+        .create({
+          data: {
+            userId: farmerId,
+            title: `New message from ${buyer.fullName}`,
+            message: trimmed.length > 80 ? `${trimmed.slice(0, 80)}...` : trimmed,
+            type: 'DIRECT_MESSAGE',
+            channel: 'IN_APP',
+            status: 'SENT',
+            sentAt: new Date(),
+            metadata: {
+              conversationId: conversation.id,
+              buyerId,
+              actionPath: `/dashboard/farmer/messages?conversationId=${conversation.id}`,
+            },
           },
-        },
-      }).catch((err) => console.warn('[Message Notification Error]', err));
+        })
+        .catch((err) => {
+          console.warn('[Message Notification Error]', err);
+          return null;
+        });
+
+      if (firstMsgNotif) {
+        emitUserNotification({
+          userId: farmerId,
+          notification: {
+            id: firstMsgNotif.id,
+            title: firstMsgNotif.title,
+            message: firstMsgNotif.message,
+            type: firstMsgNotif.type,
+            metadata: (firstMsgNotif.metadata as Record<string, any> | null) ?? null,
+            createdAt: firstMsgNotif.createdAt,
+          },
+        });
+      }
     }
 
     return conversation;
@@ -544,6 +563,11 @@ export class MessageService {
     });
 
     // Notify recipient
+    const recipientActionPath =
+      recipientId === conversation.farmerId
+        ? `/dashboard/farmer/messages?conversationId=${encodeURIComponent(conversationId)}`
+        : `/dashboard/buyer?tab=messages&conversationId=${encodeURIComponent(conversationId)}`;
+
     const msgNotif = await prisma.notification
       .create({
         data: {
@@ -557,7 +581,7 @@ export class MessageService {
           metadata: {
             conversationId,
             senderId,
-            actionPath: `/shared/messages/${conversationId}`,
+            actionPath: recipientActionPath,
           },
         },
       })

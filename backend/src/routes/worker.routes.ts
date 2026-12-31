@@ -24,6 +24,7 @@ import {
   getCorridorBatchesAction,
   acceptCorridorBatchAction,
 } from '../controllers/worker.controller.js';
+import { handleMarkAllNotificationsRead } from '../controllers/notification.controller.js';
 
 const router = Router();
 
@@ -54,6 +55,7 @@ router.get('/profile', getWorkerProfile);
 router.patch('/profile', updateWorkerProfile);
 
 router.get('/notifications', getNotifications);
+router.patch('/notifications/read-all', handleMarkAllNotificationsRead);
 router.patch('/notifications/:id/read', markWorkerNotificationRead);
 router.post('/support', submitWorkerSupportTicket);
 

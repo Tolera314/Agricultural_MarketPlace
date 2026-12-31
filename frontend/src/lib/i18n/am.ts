@@ -8,6 +8,7 @@ export const AM_DICTIONARY: TranslationDictionary = {
   "nav.favorites": "የተቀመጡ",
   "nav.addresses": "አድራሻዎች",
   "nav.messages": "መልዕክቶች",
+  "nav.notifications": "ማሳወቂያዎች",
   "nav.profile": "መገለጫዬ",
   "nav.settings": "ቅንብሮች",
   "nav.signOut": "ውጣ",

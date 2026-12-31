@@ -6,6 +6,7 @@ export const EN_DICTIONARY = {
   "nav.favorites": "Saved",
   "nav.addresses": "Addresses",
   "nav.messages": "Messages",
+  "nav.notifications": "Notifications",
   "nav.profile": "My Profile",
   "nav.settings": "Settings",
   "nav.signOut": "Sign Out",

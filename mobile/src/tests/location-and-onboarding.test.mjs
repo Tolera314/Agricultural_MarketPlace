@@ -436,7 +436,7 @@ test('Google OAuth native redirect state, single-use link stash, and safe BUYER 
   assert.match(describeGoogleAuthError('redirect_uri_mismatch'), /EXPO_PUBLIC_GOOGLE_REDIRECT_URI/);
 });
 
-test('Mobile LocationMap supports Street and Satellite (hybrid) layer views', () => {
+test('Mobile LocationMap supports Street and Satellite (hybrid) layer views', async () => {
   const streetHtml = renderToStaticMarkup(
     React.createElement(LocationMap, {
       markers: [{ id: 'm1', latitude: 9.032, longitude: 38.746, title: 'Farm', role: 'FARMER' }],
@@ -453,4 +453,14 @@ test('Mobile LocationMap supports Street and Satellite (hybrid) layer views', ()
     })
   );
   assert.match(satelliteHtml, /data-map-type="hybrid"/);
+
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const mapDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'components', 'map');
+  const locationMapSrc = fs.readFileSync(path.join(mapDir, 'LocationMap.tsx'), 'utf8');
+  const webMapsShimSrc = fs.readFileSync(path.join(mapDir, 'NativeMapsModule.web.ts'), 'utf8');
+  assert.equal(locationMapSrc.includes("from 'react-native-maps'"), false);
+  assert.match(locationMapSrc, /from '\.\/NativeMapsModule'/);
+  assert.equal(webMapsShimSrc.includes('react-native-maps'), false);
 });

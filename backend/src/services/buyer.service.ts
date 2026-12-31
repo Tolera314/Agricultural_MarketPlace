@@ -2176,7 +2176,7 @@ export async function createSupportTicket(
     validatedOrderId = order.id;
   }
 
-  return prisma.supportTicket.create({
+  const ticket = await prisma.supportTicket.create({
     data: {
       buyerId: ctx.userId,
       orderId: validatedOrderId,
@@ -2186,6 +2186,16 @@ export async function createSupportTicket(
       status: 'OPEN',
     },
   });
+
+  NotificationService.notifyAdminsAndSuperadmins({
+    title: 'New Buyer Support Request',
+    message: `${ticket.subject} (${ticket.category}) requires administrator support review.`,
+    type: 'ADMIN_SUPPORT_TICKET',
+    metadata: { ticketId: ticket.id, orderId: ticket.orderId, submittedBy: ctx.userId },
+    excludeUserId: ctx.userId,
+  }).catch(() => {});
+
+  return ticket;
 }
 
 /** Persistent Cross-Device Cart & Guest Cart Synchronization */

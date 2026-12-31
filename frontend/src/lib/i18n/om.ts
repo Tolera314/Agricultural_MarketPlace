@@ -8,6 +8,7 @@ export const OM_DICTIONARY: TranslationDictionary = {
   "nav.favorites": "Olkaawwaman",
   "nav.addresses": "Teessoo",
   "nav.messages": "Ergaawwan",
+  "nav.notifications": "Beeksisa",
   "nav.profile": "Piroofaayilii Koo",
   "nav.settings": "Qindaa’ina",
   "nav.signOut": "Ba’i",

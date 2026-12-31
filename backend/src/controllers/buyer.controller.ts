@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { AuthPayload } from '../middleware/requireAuth.js';
 import { AuthenticationError } from '../utils/errors.js';
+import { NotificationService } from '../services/notification.service.js';
 import {
   getBuyerDashboardOverview,
   getPublicMarketplaceOverview,
@@ -632,8 +633,23 @@ export async function handleGetFavorites(req: Request, res: Response, next: Next
 export async function handleGetNotifications(req: Request, res: Response, next: NextFunction) {
   try {
     const ctx = getBuyerContext(req);
-    const notifs = await getBuyerNotifications(ctx);
-    return res.json({ success: true, count: notifs.length, data: notifs });
+    const page = req.query.page ? Number(req.query.page) : 1;
+    const limit = req.query.limit ? Number(req.query.limit) : 25;
+    const unreadOnly =
+      String(req.query.unreadOnly || '').toLowerCase() === 'true' ||
+      req.query.unreadOnly === '1';
+    const result = await NotificationService.listUserNotifications(ctx.userId, ctx.role, {
+      page,
+      limit,
+      unreadOnly,
+    });
+    return res.json({
+      success: true,
+      count: result.notifications.length,
+      unreadCount: result.unreadCount,
+      meta: result.meta,
+      data: result.notifications,
+    });
   } catch (err: any) {
     return next(err);
   }
@@ -643,8 +659,8 @@ export async function handleMarkNotificationRead(req: Request, res: Response, ne
   try {
     const ctx = getBuyerContext(req);
     const notifId = String(req.params.notifId || '');
-    const result = await markNotificationAsRead(ctx, notifId);
-    return res.json({ success: true, data: result.notif });
+    const result = await NotificationService.markSingleNotificationRead(ctx.userId, ctx.role, notifId);
+    return res.json({ success: true, unreadCount: result.unreadCount, data: result.notification });
   } catch (err: any) {
     return next(err);
   }

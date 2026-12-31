@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Bell, Shield, Menu } from 'lucide-react';
+import { Search, Shield, Menu } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
+import { NotificationBellMenu } from '@/components/layout/NotificationBellMenu';
 import { ProfileAvatarMenu } from '@/components/layout/ProfileAvatarMenu';
 import { getCachedUserProfile, logout } from '@/lib/auth';
 import { useAuth } from '@/context/AuthContext';
@@ -105,14 +106,7 @@ export function SuperadminHeader({ onSearch, onOpenMobileMenu }: SuperadminHeade
 
       {/* Right Controls: Notification, Theme, Profile */}
       <div className="flex items-center gap-3 sm:gap-5 shrink-0">
-        {/* Notification / Audit Log Shortcut */}
-        <button
-          title={t('superadmin.notificationsTitle')}
-          onClick={() => router.push('/dashboard/superadmin/audit-logs')}
-          className="relative p-2 text-gray-500 dark:text-gray-400 hover:text-[#064E3B] dark:hover:text-[#34D399] transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-[#0E261D] cursor-pointer"
-        >
-          <Bell className="w-5 h-5" />
-        </button>
+        <NotificationBellMenu viewAllHref="/dashboard/superadmin/notifications" />
 
         {/* Language Switcher & Theme Toggle */}
         <LanguageSelector />

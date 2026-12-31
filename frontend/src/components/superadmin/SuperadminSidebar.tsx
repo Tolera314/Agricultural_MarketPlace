@@ -25,6 +25,7 @@ import {
   Sprout,
   ShoppingBag,
   Truck,
+  Bell,
 } from 'lucide-react';
 
 interface NavSubItem {
@@ -81,6 +82,7 @@ export const SUPERADMIN_NAV_ITEMS: NavItem[] = [
   { nameKey: 'superadmin.nav.auditLogs', href: '/dashboard/superadmin/audit-logs', icon: FileText },
   { nameKey: 'superadmin.nav.security', href: '/dashboard/superadmin/security', icon: ShieldCheck },
   { nameKey: 'superadmin.nav.backupDatabase', href: '/dashboard/superadmin/backup', icon: Database },
+  { nameKey: 'nav.notifications', href: '/dashboard/superadmin/notifications', icon: Bell },
   { nameKey: 'superadmin.nav.aboutPage', href: '/dashboard/superadmin/about', icon: Info },
 ];
 

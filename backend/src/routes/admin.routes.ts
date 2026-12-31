@@ -36,6 +36,11 @@ import {
   updateSupportTicket,
 } from '../controllers/admin.controller.js';
 import {
+  handleListNotifications,
+  handleMarkAllNotificationsRead,
+  handleMarkSingleNotificationRead,
+} from '../controllers/notification.controller.js';
+import {
   handleListCategories,
   handleCreateCategory,
   handleUpdateCategory,
@@ -116,5 +121,10 @@ router.patch('/moderation/reviews/:reviewId', moderateReviewAction);
 // Support Tickets Triage & Reply Queue
 router.get('/support-tickets', getSupportTickets);
 router.patch('/support-tickets/:id', updateSupportTicket);
+
+// Admin Notifications & Alerts
+router.get('/notifications', handleListNotifications);
+router.patch('/notifications/read-all', handleMarkAllNotificationsRead);
+router.patch('/notifications/:id/read', handleMarkSingleNotificationRead);
 
 export default router;

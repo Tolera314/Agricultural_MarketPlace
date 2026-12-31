@@ -38,6 +38,11 @@ import {
   handleDeleteCategory,
   handleUploadCategoryImage,
 } from '../controllers/category.controller.js';
+import {
+  handleListNotifications,
+  handleMarkAllNotificationsRead,
+  handleMarkSingleNotificationRead,
+} from '../controllers/notification.controller.js';
 import { handleSingleUpload, uploadMemoryImage } from '../middleware/upload.js';
 
 const router = Router();
@@ -105,6 +110,11 @@ router.get('/security', getSecurityOverview);
 // 10. Database Health & Backups
 router.get('/backup/health', getDatabaseHealth);
 router.post('/backup/snapshot', triggerBackup);
+
+// 11. SuperAdmin Notifications & Alerts
+router.get('/notifications', handleListNotifications);
+router.patch('/notifications/read-all', handleMarkAllNotificationsRead);
+router.patch('/notifications/:id/read', handleMarkSingleNotificationRead);
 
 export default router;
 

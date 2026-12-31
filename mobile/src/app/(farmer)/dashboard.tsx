@@ -269,7 +269,7 @@ export default function FarmerDashboardScreen() {
         <DashboardHeader
           title={`${getTimeGreeting()}, ${firstName}`}
           onMenuPress={() => setMenuOpen(true)}
-          onNotificationPress={() => router.push('/shared/notifications')}
+          onNotificationPress={() => router.push('/(farmer)/notifications')}
           unreadCount={unreadNotifs}
         />
 

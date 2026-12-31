@@ -7,6 +7,7 @@
 import prisma from '../config/prisma.js';
 import { getCleanEnv, getFrontendUrl } from '../config/env.js';
 import { getPlatformSettings } from './governance.service.js';
+import { ForbiddenError, NotFoundError } from '../utils/errors.js';
 
 interface SendEmailParams {
   to: string;
@@ -70,32 +71,194 @@ function extractGeezErrorMessage(data: Record<string, any>, status: number): str
   return `HTTP ${status}`;
 }
 
-export function resolveLogisticsActionPath(type: string, role?: string | null): string {
-  const upperType = String(type || '').toUpperCase();
-  const upperRole = String(role || '').toUpperCase();
+export function resolveNotificationActionPath(params: {
+  type?: string | null | undefined;
+  role?: string | null | undefined;
+  metadata?: Record<string, any> | null | undefined;
+}): string {
+  const upperType = String(params.type || '').toUpperCase();
+  const upperRole = String(params.role || '').toUpperCase();
+  const meta =
+    params.metadata && typeof params.metadata === 'object' ? params.metadata : {};
+  const explicitPath =
+    typeof meta.actionPath === 'string' && meta.actionPath.startsWith('/')
+      ? meta.actionPath.trim()
+      : null;
+
+  const rolePrefix =
+    upperRole === 'FARMER'
+      ? '/dashboard/farmer'
+      : upperRole === 'DELIVERY_WORKER'
+        ? '/dashboard/worker'
+        : upperRole === 'BUYER'
+          ? '/dashboard/buyer'
+          : upperRole === 'ADMIN'
+            ? '/dashboard/admin'
+            : upperRole === 'SUPERADMIN'
+              ? '/dashboard/superadmin'
+              : null;
+
+  if (
+    explicitPath &&
+    rolePrefix &&
+    explicitPath.startsWith(rolePrefix) &&
+    !explicitPath.startsWith('/shared/')
+  ) {
+    return explicitPath;
+  }
+
+  const orderId =
+    typeof meta.orderId === 'string' && meta.orderId.trim() ? meta.orderId.trim() : null;
+  const conversationId =
+    typeof meta.conversationId === 'string' && meta.conversationId.trim()
+      ? meta.conversationId.trim()
+      : null;
+
+  if (upperRole === 'ADMIN') {
+    if (upperType.includes('WITHDRAWAL') || upperType.includes('PAYOUT')) {
+      return '/dashboard/admin/transactions/withdrawals';
+    }
+    if (upperType.includes('RECONCILIATION') || upperType.includes('COD')) {
+      return '/dashboard/admin/transactions/reconciliations';
+    }
+    if (upperType.includes('PAYMENT') || upperType.includes('TRANSACTION')) {
+      return '/dashboard/admin/transactions/payments';
+    }
+    if (
+      upperType.includes('REPORT') ||
+      upperType.includes('ESCALATION')
+    ) {
+      return '/dashboard/admin/reports';
+    }
+    if (upperType.includes('MODERATION') || upperType.includes('REVIEW')) {
+      return '/dashboard/admin/moderation';
+    }
+    if (upperType.includes('SUPPORT') || upperType.includes('TICKET')) {
+      return '/dashboard/admin/support-tickets';
+    }
+    if (upperType.includes('FARMER_VERIFICATION') || upperType.includes('ONBOARDING_FARMER')) {
+      return '/dashboard/admin/farmers';
+    }
+    if (upperType.includes('WORKER_VERIFICATION') || upperType.includes('ONBOARDING_WORKER')) {
+      return '/dashboard/admin/workers';
+    }
+    if (upperType.includes('INTERCITY') || upperType.includes('SHIPMENT')) {
+      return '/dashboard/admin/intercity';
+    }
+    if (upperType.includes('ORDER')) {
+      return '/dashboard/admin/orders';
+    }
+    return '/dashboard/admin/notifications';
+  }
+
+  if (upperRole === 'SUPERADMIN') {
+    if (upperType.includes('FARMER_VERIFICATION') || upperType.includes('ONBOARDING_FARMER')) {
+      return '/dashboard/superadmin/users?role=FARMER';
+    }
+    if (upperType.includes('WORKER_VERIFICATION') || upperType.includes('ONBOARDING_WORKER')) {
+      return '/dashboard/superadmin/users?role=DELIVERY_WORKER';
+    }
+    if (upperType.includes('SECURITY')) {
+      return '/dashboard/superadmin/security';
+    }
+    if (upperType.includes('AUDIT') || upperType.includes('REPORT') || upperType.includes('MODERATION') || upperType.includes('ESCALATION')) {
+      return '/dashboard/superadmin/audit-logs';
+    }
+    if (upperType.includes('COMMISSION') || upperType.includes('SETTING') || upperType.includes('SUPPORT') || upperType.includes('TICKET')) {
+      return '/dashboard/superadmin/settings';
+    }
+    if (
+      upperType.includes('WITHDRAWAL') ||
+      upperType.includes('RECONCILIATION') ||
+      upperType.includes('PAYMENT') ||
+      upperType.includes('ORDER') ||
+      upperType.includes('INTERCITY')
+    ) {
+      return '/dashboard/superadmin/reports';
+    }
+    return '/dashboard/superadmin/notifications';
+  }
 
   if (upperRole === 'FARMER') {
-    if (upperType.includes('WITHDRAWAL') || upperType.includes('PAYOUT')) {
+    if (upperType.includes('MESSAGE') || upperType.includes('CHAT') || conversationId) {
+      return conversationId
+        ? `/dashboard/farmer/messages?conversationId=${encodeURIComponent(conversationId)}`
+        : '/dashboard/farmer/messages';
+    }
+    if (upperType.includes('POST_') || meta.postId) {
+      return '/dashboard/farmer/posts';
+    }
+    if (upperType.includes('WITHDRAWAL') || upperType.includes('PAYOUT') || upperType.includes('EARNING')) {
       return '/dashboard/farmer/earnings';
     }
     if (upperType.includes('PICKUP') || upperType.includes('DELIVERY') || upperType.includes('SHIPMENT')) {
       return '/dashboard/farmer/deliveries';
     }
-    return '/dashboard/farmer/orders';
+    if (upperType.includes('REVIEW') || upperType.includes('RATING')) {
+      return '/dashboard/farmer/reviews';
+    }
+    if (upperType.includes('VERIFICATION') || upperType.includes('KYC')) {
+      return '/dashboard/farmer/profile';
+    }
+    if (upperType.includes('PRODUCT') || upperType.includes('LISTING') || upperType.includes('STOCK')) {
+      return '/dashboard/farmer/products';
+    }
+    return orderId
+      ? `/dashboard/farmer/orders?orderId=${encodeURIComponent(orderId)}`
+      : '/dashboard/farmer/orders';
   }
 
   if (upperRole === 'DELIVERY_WORKER') {
-    if (upperType.includes('SHIPMENT') || upperType.includes('CORRIDOR')) {
+    if (upperType.includes('OFFER')) {
+      return '/dashboard/worker?tab=offers';
+    }
+    if (upperType.includes('SHIPMENT') || upperType.includes('CORRIDOR') || upperType.includes('INTERCITY')) {
       return '/dashboard/worker?tab=intercity';
+    }
+    if (
+      upperType.includes('RECONCILIATION') ||
+      upperType.includes('COD') ||
+      upperType.includes('EARNING') ||
+      upperType.includes('PAYOUT')
+    ) {
+      return '/dashboard/worker?tab=earnings';
+    }
+    if (upperType.includes('VERIFICATION') || upperType.includes('KYC')) {
+      return '/dashboard/worker?tab=vehicle';
+    }
+    if (upperType.includes('SUPPORT') || upperType.includes('INCIDENT')) {
+      return '/dashboard/worker?tab=incidents';
+    }
+    if (upperType.includes('DELIVERY') || upperType.includes('DISPATCH') || upperType.includes('ORDER')) {
+      return '/dashboard/worker?tab=deliveries';
     }
     return '/dashboard/worker?tab=deliveries';
   }
 
   if (upperRole === 'BUYER') {
-    return '/dashboard/buyer?tab=orders';
+    if (upperType.includes('MESSAGE') || upperType.includes('CHAT') || conversationId) {
+      return conversationId
+        ? `/dashboard/buyer?tab=messages&conversationId=${encodeURIComponent(conversationId)}`
+        : '/dashboard/buyer?tab=messages';
+    }
+    if (upperType.includes('SUPPORT') || upperType.includes('TICKET')) {
+      return orderId
+        ? `/dashboard/buyer?tab=orders&orderId=${encodeURIComponent(orderId)}`
+        : '/dashboard/buyer/settings';
+    }
+    if (upperType.includes('PRODUCT')) {
+      return '/dashboard/buyer?tab=products';
+    }
+    return orderId
+      ? `/dashboard/buyer?tab=orders&orderId=${encodeURIComponent(orderId)}`
+      : '/dashboard/buyer?tab=orders';
   }
 
   return '/dashboard';
+}
+
+export function resolveLogisticsActionPath(type: string, role?: string | null): string {
+  return resolveNotificationActionPath({ type, role });
 }
 
 function buildBrandedEmailHtml(options: {
@@ -908,10 +1071,11 @@ export class NotificationService {
       const emailEnabled = settings ? settings.notifications.emailEnabled : true;
 
       const frontendUrl = this.frontendUrl;
-      const actionPath =
-        (typeof params.metadata?.actionPath === 'string' && params.metadata.actionPath.startsWith('/')
-          ? params.metadata.actionPath
-          : resolveLogisticsActionPath(params.type, user.role));
+      const actionPath = resolveNotificationActionPath({
+        type: params.type,
+        role: user.role,
+        metadata: params.metadata,
+      });
       const actionUrl = `${frontendUrl}${actionPath}`;
 
       const farmerPrefs = (user.farmerProfile?.notificationPreferences as Record<string, any> | null) || null;
@@ -1073,5 +1237,201 @@ export class NotificationService {
     }
 
     return { sent: expoTokens.length };
+  }
+
+  public static enrichNotificationRecord<T extends Record<string, any>>(
+    notif: T,
+    role?: string | null
+  ): T & { isRead: boolean; actionPath: string; metadata: Record<string, any> } {
+    const rawMeta =
+      notif.metadata && typeof notif.metadata === 'object' && !Array.isArray(notif.metadata)
+        ? (notif.metadata as Record<string, any>)
+        : {};
+    const actionPath = resolveNotificationActionPath({
+      type: notif.type,
+      role,
+      metadata: rawMeta,
+    });
+    const isRead = Boolean(notif.readAt || notif.status === 'READ');
+    return {
+      ...notif,
+      isRead,
+      actionPath,
+      metadata: {
+        ...rawMeta,
+        actionPath,
+      },
+    };
+  }
+
+  public static async listUserNotifications(
+    userId: string,
+    role: string | null | undefined,
+    options?: {
+      page?: number | undefined;
+      limit?: number | undefined;
+      unreadOnly?: boolean | undefined;
+      type?: string | undefined;
+    }
+  ) {
+    const page = Math.max(1, Math.floor(Number(options?.page) || 1));
+    const limit = Math.min(50, Math.max(1, Math.floor(Number(options?.limit) || 20)));
+    const skip = (page - 1) * limit;
+    const typeFilter = options?.type?.trim();
+
+    const baseWhere: Record<string, any> = { userId };
+    if (options?.unreadOnly) {
+      baseWhere.readAt = null;
+    }
+    if (typeFilter && typeFilter !== 'ALL') {
+      baseWhere.type = { contains: typeFilter, mode: 'insensitive' };
+    }
+
+    const [total, unreadCount, rows] = await Promise.all([
+      prisma.notification.count({ where: baseWhere }),
+      prisma.notification.count({ where: { userId, readAt: null } }),
+      prisma.notification.findMany({
+        where: baseWhere,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+    ]);
+
+    const notifications = rows.map((row) => this.enrichNotificationRecord(row, role));
+    return {
+      notifications,
+      unreadCount,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        unreadCount,
+      },
+    };
+  }
+
+  public static async markSingleNotificationRead(
+    userId: string,
+    role: string | null | undefined,
+    notifId: string
+  ) {
+    const existing = await prisma.notification.findUnique({ where: { id: notifId } });
+    if (!existing) {
+      throw new NotFoundError('notification', 'NOTIFICATION_NOT_FOUND');
+    }
+    if (existing.userId !== userId) {
+      throw new ForbiddenError(
+        'You are not authorized to modify another user’s notification.',
+        'FORBIDDEN_NOTIFICATION'
+      );
+    }
+
+    const updated =
+      existing.readAt && existing.status === 'READ'
+        ? existing
+        : await prisma.notification.update({
+            where: { id: notifId },
+            data: {
+              readAt: existing.readAt ?? new Date(),
+              status: 'READ',
+            },
+          });
+
+    const unreadCount = await prisma.notification.count({
+      where: { userId, readAt: null },
+    });
+
+    return {
+      notification: this.enrichNotificationRecord(updated, role),
+      unreadCount,
+    };
+  }
+
+  public static async markAllNotificationsRead(userId: string) {
+    const result = await prisma.notification.updateMany({
+      where: { userId, readAt: null },
+      data: {
+        readAt: new Date(),
+        status: 'READ',
+      },
+    });
+    return {
+      updatedCount: result.count,
+      unreadCount: 0,
+    };
+  }
+
+  /**
+   * Broadcasts an actionable IN_APP + Socket.IO notification to all active ADMIN & SUPERADMIN accounts.
+   */
+  public static async notifyAdminsAndSuperadmins(params: {
+    title: string;
+    message: string;
+    type: string;
+    metadata?: Record<string, any> | undefined;
+    excludeUserId?: string | undefined;
+  }): Promise<void> {
+    try {
+      const settings = await getPlatformSettings().catch(() => null);
+      if (settings && settings.notifications.inAppEnabled === false) return;
+
+      const admins = await prisma.user.findMany({
+        where: {
+          role: { in: ['ADMIN', 'SUPERADMIN'] },
+          isActive: true,
+          ...(params.excludeUserId ? { id: { not: params.excludeUserId } } : {}),
+        },
+        select: { id: true, role: true },
+      });
+      if (admins.length === 0) return;
+
+      const now = new Date();
+      const createdList = await Promise.all(
+        admins.map((adm) => {
+          const actionPath = resolveNotificationActionPath({
+            type: params.type,
+            role: adm.role,
+            metadata: params.metadata,
+          });
+          return prisma.notification.create({
+            data: {
+              userId: adm.id,
+              title: params.title,
+              message: params.message,
+              type: params.type,
+              channel: 'IN_APP',
+              status: 'SENT',
+              sentAt: now,
+              metadata: {
+                ...(params.metadata || {}),
+                actionPath,
+              } as any,
+            },
+          });
+        })
+      );
+
+      import('../socket.js')
+        .then(({ emitUserNotification }) => {
+          for (const notif of createdList) {
+            emitUserNotification({
+              userId: notif.userId,
+              notification: {
+                id: notif.id,
+                title: notif.title,
+                message: notif.message,
+                type: notif.type,
+                metadata: (notif.metadata as Record<string, any> | null) ?? null,
+                createdAt: notif.createdAt,
+              },
+            });
+          }
+        })
+        .catch(() => {});
+    } catch (err: any) {
+      console.warn('[NotificationService] Admin broadcast skipped:', err?.message || err);
+    }
   }
 }

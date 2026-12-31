@@ -1352,6 +1352,14 @@ export async function submitCashReconciliation(req: Request, res: Response, next
       });
     }
 
+    NotificationService.notifyAdminsAndSuperadmins({
+      title: 'COD Remittance Audit Submitted',
+      message: `Delivery partner submitted ${result.count} Cash-on-Delivery remittance record(s) (${paymentService || 'Transfer'}) for verification.`,
+      type: 'ADMIN_COD_RECONCILIATION',
+      metadata: { referenceNumber: referenceNumber || null, submittedCount: result.count },
+      excludeUserId: workerId,
+    }).catch(() => {});
+
     return res.json({
       success: true,
       message: 'Cash remittance submitted for administrative audit.',
@@ -1546,12 +1554,23 @@ export async function updateWorkerProfile(req: Request, res: Response, next: Nex
 export async function getNotifications(req: Request, res: Response, next: NextFunction) {
   try {
     const workerId = req.auth!.sub;
-    const notifications = await prisma.notification.findMany({
-      where: { userId: workerId },
-      orderBy: { createdAt: 'desc' },
-      take: 25,
+    const page = req.query.page ? Number(req.query.page) : 1;
+    const limit = req.query.limit ? Number(req.query.limit) : 25;
+    const unreadOnly =
+      String(req.query.unreadOnly || '').toLowerCase() === 'true' ||
+      req.query.unreadOnly === '1';
+    const result = await NotificationService.listUserNotifications(
+      workerId,
+      req.auth?.role || 'DELIVERY_WORKER',
+      { page, limit, unreadOnly }
+    );
+    return res.json({
+      success: true,
+      count: result.notifications.length,
+      unreadCount: result.unreadCount,
+      meta: result.meta,
+      data: result.notifications,
     });
-    return res.json({ success: true, data: notifications });
   } catch (err) {
     next(err);
   }
@@ -1562,18 +1581,12 @@ export async function markWorkerNotificationRead(req: Request, res: Response, ne
   try {
     const workerId = req.auth!.sub;
     const notifId = String(req.params.id || '');
-    const existing = await prisma.notification.findUnique({ where: { id: notifId } });
-    if (!existing) {
-      return res.status(404).json({ success: false, error: { message: 'Notification not found.' } });
-    }
-    if (existing.userId !== workerId) {
-      return res.status(403).json({ success: false, error: { message: 'Access denied.' } });
-    }
-    const updated = await prisma.notification.update({
-      where: { id: notifId },
-      data: { readAt: existing.readAt || new Date(), status: 'READ' },
-    });
-    return res.json({ success: true, data: updated });
+    const result = await NotificationService.markSingleNotificationRead(
+      workerId,
+      req.auth?.role || 'DELIVERY_WORKER',
+      notifId
+    );
+    return res.json({ success: true, unreadCount: result.unreadCount, data: result.notification });
   } catch (err) {
     next(err);
   }
@@ -1621,6 +1634,13 @@ export async function submitWorkerSupportTicket(req: Request, res: Response, nex
         status: 'OPEN',
       },
     });
+    NotificationService.notifyAdminsAndSuperadmins({
+      title: 'New Courier Support / Incident Report',
+      message: `${ticket.subject} (${ticket.category}) requires dispatch desk attention.`,
+      type: 'ADMIN_SUPPORT_TICKET',
+      metadata: { ticketId: ticket.id, orderId: ticket.orderId, submittedBy: workerId },
+      excludeUserId: workerId,
+    }).catch(() => {});
     return res.status(201).json({
       success: true,
       message: 'Support ticket submitted to AgriMarket dispatch desk.',
