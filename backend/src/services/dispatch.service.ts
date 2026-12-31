@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import prisma from '../config/prisma.js';
 import type { VehicleType, TradeType } from '@prisma/client';
 import { getPlatformSettings } from './governance.service.js';
@@ -296,32 +297,32 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
 
   if (candidates.length > 0) {
     const offerTitle = 'New Delivery Offer Available';
-    const createdOffers = await Promise.all(
-      candidates.map((cand) =>
-        prisma.notification.create({
-          data: {
-            userId: cand.workerId,
-            channel: 'IN_APP',
-            status: 'SENT',
-            sentAt: offerNow,
-            type: 'DELIVERY_OFFER',
-            title: offerTitle,
-            message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
-            metadata: {
-              jobId: job.id,
-              orderId: order.id,
-              distanceKm: cand.distanceKm,
-              deliveryFee: order.deliveryFee,
-              expiresAt: expiryDate.toISOString(),
-              actionPath: '/dashboard/worker?tab=offers',
-            },
-          },
-        })
-      )
-    );
+    const notificationPayloads = candidates.map((cand) => ({
+      id: crypto.randomUUID(),
+      userId: cand.workerId,
+      channel: 'IN_APP' as const,
+      status: 'SENT' as const,
+      sentAt: offerNow,
+      type: 'DELIVERY_OFFER',
+      title: offerTitle,
+      message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
+      metadata: {
+        jobId: job.id,
+        orderId: order.id,
+        distanceKm: cand.distanceKm,
+        deliveryFee: order.deliveryFee,
+        expiresAt: expiryDate.toISOString(),
+        actionPath: '/dashboard/worker?tab=offers',
+      },
+    }));
+
+    await prisma.notification.createMany({
+      data: notificationPayloads,
+    });
+
     import('../socket.js')
       .then(({ emitUserNotification }) => {
-        for (const notif of createdOffers) {
+        for (const notif of notificationPayloads) {
           emitUserNotification({
             userId: notif.userId,
             notification: {
@@ -329,8 +330,8 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
               title: notif.title,
               message: notif.message,
               type: notif.type,
-              metadata: (notif.metadata as Record<string, any> | null) ?? null,
-              createdAt: notif.createdAt,
+              metadata: notif.metadata,
+              createdAt: offerNow,
             },
           });
         }
