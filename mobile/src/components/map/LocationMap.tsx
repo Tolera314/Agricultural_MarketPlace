@@ -1,6 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import MapView, { Circle, Marker, Polyline, UrlTile } from 'react-native-maps';
+import {
+  MapView,
+  Circle,
+  Marker,
+  Polyline,
+  UrlTile,
+  type MapViewType,
+} from './NativeMapsModule';
 import { Ionicons } from '@expo/vector-icons';
 import { computeMapRegion, isValidCoordinate, LatLngPoint } from '../../utils/location';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
@@ -64,7 +71,7 @@ export function LocationMap({
   showMapTypeToggle = true,
 }: LocationMapProps) {
   const theme = useThemeColors();
-  const mapRef = useRef<MapView | null>(null);
+  const mapRef = useRef<MapViewType | null>(null);
   const [mapMode, setMapMode] = useState<MobileMapLayerMode>(defaultMapMode);
 
   const validMarkers = useMemo(
@@ -105,7 +112,7 @@ export function LocationMap({
     return Array.from(seen);
   }, [validMarkers]);
 
-  if (Platform.OS === 'web') {
+  if (Platform.OS === 'web' || !MapView) {
     return (
       <View style={[styles.webBox, { minHeight: height, backgroundColor: theme.surfaceAlt, borderColor: theme.border }]}>
         <View style={styles.webHeader}>
@@ -116,12 +123,18 @@ export function LocationMap({
           <Text style={[styles.webMeta, { color: theme.textSecondary }]}>No map pins available yet.</Text>
         ) : (
           validMarkers.map((m) => (
-            <View key={m.id} style={styles.webRow}>
+            <TouchableOpacity
+              key={m.id}
+              style={styles.webRow}
+              disabled={!m.onPress}
+              onPress={m.onPress}
+              activeOpacity={0.75}
+            >
               <Text style={[styles.webPinRole, { color: theme.text }]}>{PIN_META[m.role]?.label || m.role}</Text>
               <Text style={[styles.webMeta, { color: theme.textSecondary }]} numberOfLines={1}>
                 {m.title}{m.subtitle ? ` · ${m.subtitle}` : ''}
               </Text>
-            </View>
+            </TouchableOpacity>
           ))
         )}
       </View>

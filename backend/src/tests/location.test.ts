@@ -250,6 +250,28 @@ async function runTests() {
       );
     }
 
+    // 9. Accepts Coarse Desktop/IP Geolocation (e.g. 50000m) on Explicit Discovery Share
+    {
+      const res = await makeRequest(
+        server,
+        'POST',
+        '/api/location/share',
+        { Authorization: `Bearer ${workerToken}` },
+        {
+          latitude: 9.012,
+          longitude: 38.752,
+          accuracy: 50000,
+          consentGranted: true,
+          source: 'EXPLICIT_SHARE',
+        }
+      );
+      assert(
+        res.status === 201 && res.body?.data?.isLowAccuracy === true && res.body?.data?.accuracy === 50000,
+        '9. Accepts coarse desktop/IP geolocation (50000m) on /api/location/share with isLowAccuracy=true',
+        JSON.stringify(res.body)
+      );
+    }
+
   } finally {
     await prisma.userLocation.deleteMany({ where: { userId: { in: [workerUser.id, adminUser.id] } } }).catch(() => {});
     await prisma.userLocationRecord.deleteMany({ where: { userId: { in: [workerUser.id, adminUser.id] } } }).catch(() => {});

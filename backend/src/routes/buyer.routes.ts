@@ -31,6 +31,7 @@ import {
   handleMarkNotificationRead,
   handleCreateSupportTicket,
 } from '../controllers/buyer.controller.js';
+import { handleMarkAllNotificationsRead } from '../controllers/notification.controller.js';
 
 const router = Router();
 
@@ -80,6 +81,7 @@ router.post('/favorites/:listingId/toggle', requireAuth, requireRole('BUYER', 'A
 
 // Notifications & Support
 router.get('/notifications', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleGetNotifications);
+router.patch('/notifications/read-all', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleMarkAllNotificationsRead);
 router.patch('/notifications/:notifId/read', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleMarkNotificationRead);
 router.post('/support', requireAuth, requireRole('BUYER', 'ADMIN', 'SUPERADMIN'), handleCreateSupportTicket);
 

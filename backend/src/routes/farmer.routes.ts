@@ -25,6 +25,7 @@ import {
   markFarmerNotificationRead,
   submitFarmerSupportTicket,
 } from '../controllers/farmer.controller.js';
+import { handleMarkAllNotificationsRead } from '../controllers/notification.controller.js';
 
 const router = Router();
 
@@ -51,6 +52,7 @@ router.put('/profile', updateFarmerProfile);
 router.get('/settings', getFarmerSettings);
 router.put('/settings', updateFarmerSettings);
 router.get('/notifications', getFarmerNotifications);
+router.patch('/notifications/read-all', handleMarkAllNotificationsRead);
 router.patch('/notifications/:id/read', markFarmerNotificationRead);
 router.post('/support', submitFarmerSupportTicket);
 

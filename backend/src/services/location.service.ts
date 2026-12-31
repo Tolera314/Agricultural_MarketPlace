@@ -27,6 +27,44 @@ export const ACTIVE_SHIPMENT_STATUSES: ShipmentStatus[] = [
 
 const EARTH_RADIUS_METERS = 6_371_000;
 
+export function validateGpsAccuracyMeters(params: {
+  accuracy: number | null;
+  isManualPin: boolean;
+  enforceStrictAccuracy: boolean;
+  config?: ReturnType<typeof getLocationConfig>;
+}): boolean {
+  const { accuracy, isManualPin, enforceStrictAccuracy } = params;
+  const config = params.config ?? getLocationConfig();
+  if (accuracy === null || isManualPin) {
+    return false;
+  }
+
+  const upperAccuracyLimit = enforceStrictAccuracy
+    ? config.discoveryMaxAccuracyMeters
+    : Math.max(config.discoveryMaxAccuracyMeters, config.coarseDiscoveryMaxAccuracyMeters);
+
+  if (accuracy > upperAccuracyLimit) {
+    throw new ValidationError(
+      `GPS accuracy (${Math.round(accuracy)}m) exceeds maximum acceptable limit (${upperAccuracyLimit}m). Please retry with clearer GPS signal.`,
+      'accuracy',
+      undefined,
+      'ACCURACY_TOO_LOW'
+    );
+  }
+  if (accuracy > config.maxAccuracyMeters) {
+    if (enforceStrictAccuracy) {
+      throw new ValidationError(
+        `GPS signal accuracy (${Math.round(accuracy)}m) exceeds the ${config.maxAccuracyMeters}m live-tracking limit.`,
+        'accuracy',
+        undefined,
+        'ACCURACY_TOO_LOW'
+      );
+    }
+    return true;
+  }
+  return false;
+}
+
 export function haversineMeters(
   lat1: number,
   lon1: number,
@@ -223,28 +261,12 @@ export function validateLocationInput(
     Boolean(raw.deliveryJobId) ||
     Boolean(raw.shipmentId);
 
-  let isLowAccuracy = false;
-  if (accuracy !== null && !isManualPin) {
-    if (accuracy > config.discoveryMaxAccuracyMeters) {
-      throw new ValidationError(
-        `GPS accuracy (${Math.round(accuracy)}m) exceeds maximum acceptable limit (${config.discoveryMaxAccuracyMeters}m). Please retry with clearer GPS signal.`,
-        'accuracy',
-        undefined,
-        'ACCURACY_TOO_LOW'
-      );
-    }
-    if (accuracy > config.maxAccuracyMeters) {
-      if (enforceStrictAccuracy) {
-        throw new ValidationError(
-          `GPS signal accuracy (${Math.round(accuracy)}m) exceeds the ${config.maxAccuracyMeters}m live-tracking limit.`,
-          'accuracy',
-          undefined,
-          'ACCURACY_TOO_LOW'
-        );
-      }
-      isLowAccuracy = true;
-    }
-  }
+  const isLowAccuracy = validateGpsAccuracyMeters({
+    accuracy,
+    isManualPin,
+    enforceStrictAccuracy,
+    config,
+  });
 
   let altitude: number | null = null;
   if (raw.altitude !== undefined && raw.altitude !== null) {

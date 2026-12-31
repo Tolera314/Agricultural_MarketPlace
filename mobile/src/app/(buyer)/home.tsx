@@ -28,6 +28,7 @@ import { extractList, getErrorMessage } from '../../utils/format';
 import { ErrorView } from '../../components/ui';
 import { DashboardSkeleton } from '../../components/dashboard';
 import { LanguageSelector } from '../../components/LanguageSelector';
+import { HeaderNotificationBell } from '../../components/HeaderNotificationBell';
 import { HeaderProfileAvatar } from '../../components/HeaderProfileAvatar';
 import { Colors, FontSize, Radius, Spacing, useThemeColors } from '../../constants/theme';
 import { CategoryItem, FarmerSummary, ProductListing } from '../../types';
@@ -706,6 +707,7 @@ export default function BuyerHomeScreen() {
               <Ionicons name="search-outline" size={22} color={theme.text} />
             </TouchableOpacity>
             <LanguageSelector variant="compact" />
+            <HeaderNotificationBell compact />
             <HeaderProfileAvatar size={34} />
           </View>
         </View>

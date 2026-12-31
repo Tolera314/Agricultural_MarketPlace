@@ -4,7 +4,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import {
   Search,
-  Bell,
   ChevronDown,
   TrendingUp,
   Package,
@@ -591,22 +590,9 @@ export default function FarmerDashboardContent({
 
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [liveProducts, setLiveProducts] = useState<any[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [farmLocationLabel, setFarmLocationLabel] = useState<string>('');
-  const notifRef = useRef<HTMLDivElement>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(true);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setNotifOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   const loadDashboardData = async () => {
     setLoadingDashboard(true);
@@ -633,11 +619,10 @@ export default function FarmerDashboardContent({
     }
 
     try {
-      const [dashRes, ordersRes, prodsRes, notifsRes] = await Promise.all([
+      const [dashRes, ordersRes, prodsRes] = await Promise.all([
         farmerApi.getDashboard(),
         farmerApi.getOrders(),
         farmerApi.getMyProducts(),
-        farmerApi.getNotifications().catch(() => ({ data: [] })),
       ]);
       if (dashRes?.data?.metrics) {
         setMetrics(dashRes.data.metrics);
@@ -660,34 +645,10 @@ export default function FarmerDashboardContent({
       if (prodsRes?.data && Array.isArray(prodsRes.data)) {
         setLiveProducts(prodsRes.data);
       }
-      if (Array.isArray(notifsRes?.data)) {
-        setNotifications(notifsRes.data);
-      }
     } catch (err: any) {
       setDashboardError(err?.message || 'Unable to load farm metrics and orders from database.');
     } finally {
       setLoadingDashboard(false);
-    }
-  };
-
-  const unreadNotifsCount = notifications.filter((n) => !n.isRead).length;
-
-  const handleNotificationClick = async (notif: any) => {
-    if (!notif.isRead) {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notif.id ? { ...n, isRead: true } : n))
-      );
-      try {
-        await farmerApi.markNotificationRead(notif.id);
-      } catch {
-        // non-blocking
-      }
-    }
-    setNotifOpen(false);
-    if (String(notif.type || '').toUpperCase().includes('ORDER')) {
-      onNavigate('orders');
-    } else if (String(notif.type || '').toUpperCase().includes('PAYOUT')) {
-      onNavigate('earnings');
     }
   };
 
@@ -769,10 +730,6 @@ export default function FarmerDashboardContent({
             />
           </div>
           <div className="ml-auto flex items-center gap-3">
-            <button className="relative p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 transition-colors cursor-pointer text-gray-500 dark:text-gray-400">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500" />
-            </button>
             <FarmerHeaderControls farmerName={farmerDisplayName} onSelectPage={onNavigate} />
           </div>
         </header>
@@ -814,68 +771,7 @@ export default function FarmerDashboardContent({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Notification bell + live dropdown */}
-          <div className="relative" ref={notifRef}>
-            <button
-              type="button"
-              onClick={() => setNotifOpen((p) => !p)}
-              className="relative p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-white/5 transition-colors cursor-pointer text-gray-500 dark:text-gray-400"
-              aria-label="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-              {unreadNotifsCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                  {unreadNotifsCount > 9 ? '9+' : unreadNotifsCount}
-                </span>
-              )}
-            </button>
-
-            {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 bg-white dark:bg-[#0D2118] rounded-2xl border border-[#DEECE2] dark:border-[#1E4130] shadow-xl z-50 overflow-hidden">
-                <div className="px-4 py-3 border-b border-gray-100 dark:border-white/5 flex items-center justify-between">
-                  <span className="text-xs font-bold text-gray-800 dark:text-white">
-                    Farm Alerts ({notifications.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setNotifOpen(false)}
-                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 dark:divide-white/5">
-                  {notifications.length === 0 ? (
-                    <p className="p-6 text-center text-xs text-gray-400">No notifications yet.</p>
-                  ) : (
-                    notifications.slice(0, 12).map((n) => (
-                      <button
-                        type="button"
-                        key={n.id}
-                        onClick={() => handleNotificationClick(n)}
-                        className={`w-full text-left px-4 py-3 hover:bg-emerald-50/50 dark:hover:bg-white/5 transition-colors cursor-pointer ${
-                          !n.isRead ? 'bg-emerald-50/40 dark:bg-emerald-950/20' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-gray-800 dark:text-gray-100 truncate">
-                            {!n.isRead && <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5 align-middle" />}
-                            {n.title}
-                          </span>
-                          <span className="text-[10px] text-gray-400 shrink-0">
-                            {new Date(n.createdAt).toLocaleDateString()}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">{n.message}</p>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Circle-only avatar dropdown + Language selector */}
+          {/* Notification bell + live dropdown + Circle avatar dropdown + Language selector */}
           <FarmerHeaderControls farmerName={farmerDisplayName} onSelectPage={onNavigate} />
         </div>
       </header>

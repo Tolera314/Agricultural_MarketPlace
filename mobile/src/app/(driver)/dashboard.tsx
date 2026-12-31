@@ -384,7 +384,7 @@ export default function DriverDashboardScreen() {
         <DashboardHeader
           title={`${getTimeGreeting()}, ${firstName}`}
           onMenuPress={() => setMenuOpen(true)}
-          onNotificationPress={() => router.push('/shared/notifications')}
+          onNotificationPress={() => router.push('/(driver)/notifications')}
           unreadCount={data?.unreadNotifs ?? 0}
         />
 

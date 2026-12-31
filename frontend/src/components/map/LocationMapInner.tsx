@@ -24,6 +24,23 @@ import {
   type MapLayerMode,
 } from './mapConfig';
 
+const TRANSPARENT_STYLE_IMAGE = {
+  width: 1,
+  height: 1,
+  data: new Uint8Array([0, 0, 0, 0]),
+};
+
+function registerTransparentStyleImage(map: MapLibreMap, id: unknown) {
+  if (typeof id !== 'string' || id.length === 0) return;
+  try {
+    if (!map.hasImage(id)) {
+      map.addImage(id, TRANSPARENT_STYLE_IMAGE);
+    }
+  } catch {
+    // Ignore transient sprite-registration errors during unmount or style swaps
+  }
+}
+
 export interface LocationMapProps {
   center?: LatLngPoint | null;
   zoom?: number;
@@ -113,6 +130,17 @@ export function LocationMapInner({
       attributionControl: { compact: true },
     });
 
+    // Resolve missing OpenFreeMap/vector sprite tokens (e.g. "transportation:road_", " ")
+    // silently with a 1x1 transparent image before MapLibre logs sprite warnings.
+    if (typeof map.setMissingStyleImageResolver === 'function') {
+      map.setMissingStyleImageResolver((id: string) => {
+        registerTransparentStyleImage(map, id);
+      });
+    }
+    map.on('styleimagemissing', (ev: { id?: string }) => {
+      registerTransparentStyleImage(map, ev?.id);
+    });
+
     if (showNavigationControls && interactive) {
       map.addControl(new NavigationControl({ showCompass: true }), 'top-right');
     }
@@ -126,7 +154,7 @@ export function LocationMapInner({
 
     map.on('error', (ev: { error?: { message?: string; status?: number }; sourceId?: string }) => {
       const msg = ev?.error?.message || '';
-      if (msg.includes('AbortError')) return;
+      if (msg.includes('AbortError') || msg.includes('could not be loaded')) return;
 
       // Ignore individual tile misses once the base style has already initialized;
       // only fall back when root style loading or worker execution fails cleanly.

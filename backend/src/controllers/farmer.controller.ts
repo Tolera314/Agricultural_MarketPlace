@@ -1900,12 +1900,23 @@ export async function uploadProductImage(req: Request, res: Response, next: Next
 export async function getFarmerNotifications(req: Request, res: Response, next: NextFunction) {
   try {
     const farmerId = req.auth!.sub;
-    const notifications = await prisma.notification.findMany({
-      where: { userId: farmerId },
-      orderBy: { createdAt: 'desc' },
-      take: 25,
+    const page = req.query.page ? Number(req.query.page) : 1;
+    const limit = req.query.limit ? Number(req.query.limit) : 25;
+    const unreadOnly =
+      String(req.query.unreadOnly || '').toLowerCase() === 'true' ||
+      req.query.unreadOnly === '1';
+    const result = await NotificationService.listUserNotifications(farmerId, req.auth?.role || 'FARMER', {
+      page,
+      limit,
+      unreadOnly,
     });
-    return res.json({ success: true, data: notifications });
+    return res.json({
+      success: true,
+      count: result.notifications.length,
+      unreadCount: result.unreadCount,
+      meta: result.meta,
+      data: result.notifications,
+    });
   } catch (error) {
     next(error);
   }
@@ -1918,18 +1929,12 @@ export async function markFarmerNotificationRead(req: Request, res: Response, ne
   try {
     const farmerId = req.auth!.sub;
     const notifId = String(req.params.id || '');
-    const existing = await prisma.notification.findUnique({ where: { id: notifId } });
-    if (!existing) {
-      return res.status(404).json({ success: false, error: { message: 'Notification not found.' } });
-    }
-    if (existing.userId !== farmerId) {
-      return res.status(403).json({ success: false, error: { message: 'Access denied.' } });
-    }
-    const updated = await prisma.notification.update({
-      where: { id: notifId },
-      data: { readAt: existing.readAt || new Date(), status: 'READ' },
-    });
-    return res.json({ success: true, data: updated });
+    const result = await NotificationService.markSingleNotificationRead(
+      farmerId,
+      req.auth?.role || 'FARMER',
+      notifId
+    );
+    return res.json({ success: true, unreadCount: result.unreadCount, data: result.notification });
   } catch (error) {
     next(error);
   }
@@ -1973,6 +1978,13 @@ export async function submitFarmerSupportTicket(req: Request, res: Response, nex
         status: 'OPEN',
       },
     });
+    NotificationService.notifyAdminsAndSuperadmins({
+      title: 'New Farmer Support Ticket',
+      message: `${ticket.subject} (${ticket.category}) requires support triage.`,
+      type: 'ADMIN_SUPPORT_TICKET',
+      metadata: { ticketId: ticket.id, orderId: ticket.orderId, submittedBy: farmerId },
+      excludeUserId: farmerId,
+    }).catch(() => {});
     return res.status(201).json({
       success: true,
       message: 'Support ticket submitted successfully.',

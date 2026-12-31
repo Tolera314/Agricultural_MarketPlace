@@ -295,25 +295,47 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
   );
 
   if (candidates.length > 0) {
-    await prisma.notification.createMany({
-      data: candidates.map((cand) => ({
-        userId: cand.workerId,
-        channel: 'IN_APP',
-        status: 'SENT',
-        sentAt: offerNow,
-        type: 'DELIVERY_OFFER',
-        title: 'New Delivery Offer Available',
-        message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
-        metadata: {
-          jobId: job.id,
-          orderId: order.id,
-          distanceKm: cand.distanceKm,
-          deliveryFee: order.deliveryFee,
-          expiresAt: expiryDate.toISOString(),
-          actionPath: '/dashboard/worker?tab=deliveries',
-        },
-      })),
-    });
+    const offerTitle = 'New Delivery Offer Available';
+    const createdOffers = await Promise.all(
+      candidates.map((cand) =>
+        prisma.notification.create({
+          data: {
+            userId: cand.workerId,
+            channel: 'IN_APP',
+            status: 'SENT',
+            sentAt: offerNow,
+            type: 'DELIVERY_OFFER',
+            title: offerTitle,
+            message: `New ${order.tradeType.toLowerCase()} order available near you (${cand.distanceKm} km away). Fee: ETB ${Number(order.deliveryFee).toFixed(0)}.`,
+            metadata: {
+              jobId: job.id,
+              orderId: order.id,
+              distanceKm: cand.distanceKm,
+              deliveryFee: order.deliveryFee,
+              expiresAt: expiryDate.toISOString(),
+              actionPath: '/dashboard/worker?tab=offers',
+            },
+          },
+        })
+      )
+    );
+    import('../socket.js')
+      .then(({ emitUserNotification }) => {
+        for (const notif of createdOffers) {
+          emitUserNotification({
+            userId: notif.userId,
+            notification: {
+              id: notif.id,
+              title: notif.title,
+              message: notif.message,
+              type: notif.type,
+              metadata: (notif.metadata as Record<string, any> | null) ?? null,
+              createdAt: notif.createdAt,
+            },
+          });
+        }
+      })
+      .catch(() => {});
   }
 
   return {

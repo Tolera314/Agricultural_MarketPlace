@@ -54,7 +54,8 @@ import { buyerApi } from '@/lib/buyerApi';
 import { logisticsApi } from '@/lib/logisticsApi';
 import { paymentApi } from '@/lib/paymentApi';
 import { locationApi, type NearbyFarmerItem } from '@/lib/locationApi';
-import { useNotificationSocket } from '@/hooks/useNotificationSocket';
+import { NotificationBellMenu } from '@/components/layout/NotificationBellMenu';
+import { NotificationsCenterPage } from '@/components/notifications/NotificationsCenterPage';
 import { ratingApi, type OrderRatingEligibilityResponse } from '@/lib/ratingApi';
 import { VerifiedFarmerCard } from '@/components/marketplace/VerifiedFarmerCard';
 import { ProductShowcaseCard } from '@/components/marketplace/ProductShowcaseCard';
@@ -130,6 +131,7 @@ const BUYER_NAV_ITEMS = [
   { id: 'favorites', label: 'Favorites', href: '/dashboard/buyer/favorites', icon: Heart },
   { id: 'addresses', label: 'Delivery Addresses', href: '/dashboard/buyer/addresses', icon: MapPin },
   { id: 'messages', label: 'Messages', href: '/dashboard/buyer/messages', icon: MessageSquare },
+  { id: 'notifications', label: 'Notifications', href: '/dashboard/buyer/notifications', icon: Bell },
   { id: 'profile', label: 'Profile', href: '/dashboard/buyer/profile', icon: User },
   { id: 'settings', label: 'Settings', href: '/dashboard/buyer/settings', icon: Settings },
 ] as const;
@@ -173,6 +175,7 @@ export type BuyerTab =
   | 'favorites'
   | 'addresses'
   | 'messages'
+  | 'notifications'
   | 'profile'
   | 'settings';
 
@@ -200,6 +203,7 @@ function BuyerDashboardContent(props: any) {
       'favorites',
       'addresses',
       'messages',
+      'notifications',
       'profile',
       'settings',
     ];
@@ -225,6 +229,7 @@ function BuyerDashboardContent(props: any) {
       'favorites',
       'addresses',
       'messages',
+      'notifications',
       'profile',
       'settings',
     ];
@@ -248,6 +253,40 @@ function BuyerDashboardContent(props: any) {
     router.push(tab === 'dashboard' ? '/dashboard/buyer' : `/dashboard/buyer/${tab}`);
   };
 
+  const handleBuyerNotificationNavigation = (href: string): boolean => {
+    if (!href.startsWith('/dashboard/buyer')) return false;
+    try {
+      const parsed = new URL(href, 'http://localhost');
+      const pathSeg = parsed.pathname.replace('/dashboard/buyer', '').replace(/^\//, '');
+      const targetTab = (parsed.searchParams.get('tab') || pathSeg || 'dashboard') as BuyerTab;
+      const valid: BuyerTab[] = [
+        'dashboard',
+        'products',
+        'orders',
+        'farmers',
+        'favorites',
+        'addresses',
+        'messages',
+        'notifications',
+        'profile',
+        'settings',
+      ];
+      if (valid.includes(targetTab)) {
+        setActiveTab(targetTab);
+        router.push(href);
+        return true;
+      }
+      if (parsed.searchParams.get('conversationId')) {
+        setActiveTab('messages');
+        router.push(href);
+        return true;
+      }
+    } catch {
+      // fall back to default router.push
+    }
+    return false;
+  };
+
   // Core Data States
   const [dashboardData, setDashboardData] = useState<any>(null);
   const [nearbyFarmers, setNearbyFarmers] = useState<any[]>([]);
@@ -256,7 +295,6 @@ function BuyerDashboardContent(props: any) {
   const [savedFarmers, setSavedFarmers] = useState<any[]>([]);
   const [favorites, setFavorites] = useState<any[]>([]);
   const [addresses, setAddresses] = useState<Address[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
 
   // Search & Filter States
   const [searchQuery, setSearchQuery] = useState('');
@@ -307,7 +345,6 @@ function BuyerDashboardContent(props: any) {
   const [smsUpdates, setSmsUpdates] = useState<boolean>(true);
 
   // Modals & Drawers
-  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isSupportOpen, setIsSupportOpen] = useState(false);
   const [trackingOrder, setTrackingOrder] = useState<any | null>(null);
   const [verifyDeliveryModal, setVerifyDeliveryModal] = useState<{
@@ -528,11 +565,7 @@ function BuyerDashboardContent(props: any) {
       const favRes = await buyerApi.getFavorites().catch(() => null);
       if (favRes?.data) setFavorites(favRes.data);
 
-      // 5. Notifications
-      const notifRes = await buyerApi.getNotifications().catch(() => null);
-      if (notifRes?.data) setNotifications(notifRes.data);
-
-      // 6. Check Local Storage User
+      // 5. Check Local Storage User
       try {
         const rawUser = JSON.stringify(getCachedUserProfile());
         if (rawUser) {
@@ -558,18 +591,6 @@ function BuyerDashboardContent(props: any) {
   useEffect(() => {
     fetchAllData();
   }, [fetchAllData]);
-
-  useNotificationSocket((incoming: any) => {
-    setNotifications((prev) => (prev.some((n) => n.id === incoming.id) ? prev : [incoming, ...prev]));
-    setDashboardData((prev: any) =>
-      prev
-        ? {
-            ...prev,
-            unreadNotificationsCount: Number(prev.unreadNotificationsCount || 0) + 1,
-          }
-        : prev
-    );
-  });
 
   useEffect(() => {
     const activeCoords = buyerAutoGeo.coords ?? buyerGeo.coordinates;
@@ -1195,17 +1216,6 @@ function BuyerDashboardContent(props: any) {
     }
   };
 
-  const handleMarkNotificationRead = async (notifId: string) => {
-    try {
-      await buyerApi.markNotificationRead(notifId);
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notifId ? { ...n, readAt: n.readAt || new Date().toISOString(), status: 'READ' } : n))
-      );
-    } catch {
-      // ignore transient error
-    }
-  };
-
   const handleDeleteAddress = (addressId: string) => {
     setDeleteAddressConfirmId(addressId);
   };
@@ -1432,17 +1442,17 @@ function BuyerDashboardContent(props: any) {
               )}
             </button>
 
-            {/* Notification Bell */}
-            <button
-              onClick={() => setIsNotificationsOpen(true)}
-              className="relative p-2 rounded-xl text-[#517663] dark:text-[#88B8A0] hover:bg-[#EBF2EE] dark:hover:bg-[#11241B] transition-colors cursor-pointer"
-              title="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-              {dashboardData?.unreadNotificationsCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              )}
-            </button>
+            {/* Notification Bell Dropdown */}
+            <NotificationBellMenu
+              size="sm"
+              viewAllHref="/dashboard/buyer/notifications"
+              onUnreadCountChange={(count) =>
+                setDashboardData((prev: any) =>
+                  prev ? { ...prev, unreadNotificationsCount: count } : prev
+                )
+              }
+              onNavigatePath={handleBuyerNotificationNavigation}
+            />
 
             {/* Circle-Only User Profile Dropdown */}
             <ProfileAvatarMenu
@@ -2095,6 +2105,15 @@ function BuyerDashboardContent(props: any) {
             />
           )}
 
+          {/* TAB: NOTIFICATIONS CENTER */}
+          {activeTab === 'notifications' && (
+            <NotificationsCenterPage
+              title="Buyer Notifications"
+              subtitle="Order updates, seller messages, and delivery tracking alerts."
+              onNavigatePath={handleBuyerNotificationNavigation}
+            />
+          )}
+
           {/* TABS 8–9: PROFILE & SETTINGS */}
           {(activeTab === 'profile' || activeTab === 'settings') && (
             <BuyerProfileSettingsTab
@@ -2714,51 +2733,6 @@ function BuyerDashboardContent(props: any) {
               </div>
             </form>
       </SlideOverDrawer>
-
-      {/* ─── DRAWER: NOTIFICATIONS ─────────────────────────────────── */}
-      {isNotificationsOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-white dark:bg-[#0A1A14] h-full shadow-2xl flex flex-col justify-between border-l border-[#E5EDE7] dark:border-[#132A20] animate-in slide-in-from-right duration-200">
-            <div className="p-4 border-b border-[#E5EDE7] dark:border-[#132A20] flex items-center justify-between">
-              <h3 className="font-bold text-sm text-[#1E2923] dark:text-white">Notifications</h3>
-              <button onClick={() => setIsNotificationsOpen(false)} className="p-1 cursor-pointer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-4 flex-1 overflow-y-auto space-y-3">
-              {notifications.length === 0 ? (
-                <div className="text-center py-12 text-xs text-[#7A9988]">
-                  You have no notifications yet.
-                </div>
-              ) : notifications.map((notif) => (
-                <button
-                  type="button"
-                  key={notif.id}
-                  onClick={() => handleMarkNotificationRead(notif.id)}
-                  className={`w-full text-left p-3 rounded-xl border text-xs space-y-1 transition-colors cursor-pointer ${notif.readAt
-                    ? 'bg-gray-50/50 dark:bg-[#0D221A]/50 border-[#E5EDE7] dark:border-[#132A20]'
-                    : 'bg-emerald-50/60 dark:bg-[#112D22] border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100/70'
-                    }`}
-                >
-                  <div className="font-bold text-[#1E2923] dark:text-white flex items-center justify-between gap-2">
-                    <span>{notif.title}</span>
-                    <span className="text-[10px] text-[#7A9988] shrink-0">
-                      {new Date(notif.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#517663] dark:text-[#88B8A0]">{notif.message}</p>
-                  {!notif.readAt && (
-                    <span className="inline-block text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                      Tap to mark as read
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ─── DRAWER: ORDER FEEDBACK & SAFETY REPORTING ───────────────── */}
       <SlideOverDrawer

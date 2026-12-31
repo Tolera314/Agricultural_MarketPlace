@@ -89,6 +89,44 @@ test('Mobile header uses globe-only compact LanguageSelector and circle-only Hea
   const buyerHomeSrc = fs.readFileSync(path.join(MOB_SRC, 'app', '(buyer)', 'home.tsx'), 'utf8');
   assert.match(dashDesignSrc, /HeaderProfileAvatar/);
   assert.match(dashDesignSrc, /LanguageSelector/);
+  assert.match(dashDesignSrc, /HeaderNotificationBell/);
   assert.match(buyerHomeSrc, /HeaderProfileAvatar/);
   assert.match(buyerHomeSrc, /LanguageSelector/);
+  assert.match(buyerHomeSrc, /HeaderNotificationBell/);
+});
+
+test('Mobile notification bell dropdown includes See more, Mark all read, and role deep-link routing', async () => {
+  const { resolveMobileNotificationRoute, getMobileNotificationsPageRoute } = await import(
+    '../utils/notificationLinks.ts'
+  );
+
+  assert.equal(getMobileNotificationsPageRoute('BUYER'), '/shared/notifications');
+  assert.equal(getMobileNotificationsPageRoute('FARMER'), '/(farmer)/notifications');
+  assert.equal(getMobileNotificationsPageRoute('DELIVERY_WORKER'), '/(driver)/notifications');
+
+  assert.deepEqual(
+    resolveMobileNotificationRoute({ type: 'ORDER_SHIPPED', metadata: { orderId: 'ord-9' } }, 'BUYER'),
+    { pathname: '/shared/order/[id]', params: { id: 'ord-9' } }
+  );
+  assert.equal(
+    resolveMobileNotificationRoute({ type: 'FARMER_WITHDRAWAL' }, 'FARMER'),
+    '/(farmer)/earnings'
+  );
+  assert.deepEqual(
+    resolveMobileNotificationRoute({ type: 'DIRECT_MESSAGE', metadata: { conversationId: 'conv-7' } }, 'FARMER'),
+    { pathname: '/shared/messages/[id]', params: { id: 'conv-7' } }
+  );
+  assert.equal(
+    resolveMobileNotificationRoute({ type: 'SHIPMENT_ASSIGNED' }, 'DELIVERY_WORKER'),
+    '/(driver)/intercity'
+  );
+
+  const bellSrc = fs.readFileSync(path.join(MOB_SRC, 'components', 'HeaderNotificationBell.tsx'), 'utf8');
+  assert.match(bellSrc, /See more notifications/);
+  assert.match(bellSrc, /Mark all read/);
+  assert.match(bellSrc, /resolveMobileNotificationRoute/);
+
+  const screenSrc = fs.readFileSync(path.join(MOB_SRC, 'components', 'MobileNotificationsScreen.tsx'), 'utf8');
+  assert.match(screenSrc, /markAllRead/);
+  assert.match(screenSrc, /resolveMobileNotificationRoute/);
 });

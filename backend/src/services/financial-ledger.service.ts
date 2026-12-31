@@ -702,6 +702,19 @@ export class FinancialLedgerService {
       sendSms: true,
     });
 
+    NotificationService.notifyAdminsAndSuperadmins({
+      title: 'Farmer Withdrawal Verification Pending',
+      message: `Withdrawal ${result.reference} for ETB ${withdrawAmount.toLocaleString()} to ${result.destination} needs manual transfer approval.`,
+      type: 'ADMIN_WITHDRAWAL_REQUEST',
+      metadata: {
+        withdrawalId: result.id,
+        reference: result.reference,
+        amount: withdrawAmount,
+        farmerId,
+      },
+      excludeUserId: farmerId,
+    }).catch(() => {});
+
     return result;
   }
 

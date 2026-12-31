@@ -205,7 +205,9 @@ export function LocationConsentModal({
                 <div className="flex items-center justify-between">
                   <span className="text-[#6B8B7B] dark:text-[#88B8A0]">{t('location.accuracy')}</span>
                   <span className="font-bold text-[#075C3B] dark:text-[#34D399] bg-[#EBF6EE] dark:bg-[#173E2B] px-2 py-0.5 rounded-md">
-                    {t('location.meters', { acc: String(coordinates.accuracy) })}
+                    {coordinates.accuracy != null && coordinates.accuracy >= 1000
+                      ? `±${(coordinates.accuracy / 1000).toFixed(1)} km (approximate)`
+                      : t('location.meters', { acc: String(Math.round(coordinates.accuracy ?? 0)) })}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-[#7B998A] dark:text-[#6E9581] pt-1 border-t border-[#EDF5F0] dark:border-[#1A3326]">

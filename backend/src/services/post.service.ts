@@ -660,7 +660,7 @@ export class PostService {
               status: 'SENT',
               title: 'New Like on Your Farm Update',
               message: `${actor?.fullName || 'A marketplace member'} liked your farm activity update.`,
-              metadata: { postId, actorId: userId },
+              metadata: { postId, actorId: userId, actionPath: '/dashboard/farmer/posts' },
             },
           })
           .catch(() => undefined);
@@ -827,7 +827,7 @@ export class PostService {
               message: `${created.comment.author.fullName} commented on your activity post: "${content.slice(0, 70)}${
                 content.length > 70 ? '...' : ''
               }"`,
-              metadata: { postId, commentId: created.comment.id, actorId: userId },
+              metadata: { postId, commentId: created.comment.id, actorId: userId, actionPath: '/dashboard/farmer/posts' },
             },
           })
           .catch(() => undefined);

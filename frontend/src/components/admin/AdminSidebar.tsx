@@ -28,6 +28,7 @@ import {
   ArrowUpRight,
   Banknote,
   Sprout,
+  Bell,
 } from 'lucide-react';
 
 interface NavSubItem {
@@ -99,6 +100,7 @@ const NAV_ITEMS: NavItem[] = [
   },
   { nameKey: 'admin.nav.reports', href: '/dashboard/admin/reports', icon: FileText },
   { nameKey: 'admin.nav.moderation', href: '/dashboard/admin/moderation', icon: ShieldAlert },
+  { nameKey: 'nav.notifications', href: '/dashboard/admin/notifications', icon: Bell },
   { nameKey: 'nav.settings', href: '/dashboard/admin/settings', icon: Settings },
 ];
 

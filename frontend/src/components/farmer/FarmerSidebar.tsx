@@ -20,6 +20,7 @@ import {
   Send,
   Loader2,
   CheckCircle2,
+  Bell,
 } from 'lucide-react';
 import { logout } from '@/lib/auth';
 import { farmerApi } from '@/lib/farmerApi';
@@ -43,6 +44,7 @@ export const FARMER_NAV_ITEMS: FarmerNavItem[] = [
   { id: 'posts', labelKey: 'farmer.nav.activityPosts', href: '/dashboard/farmer/posts', icon: Sprout },
   { id: 'reviews', labelKey: 'farmer.nav.reviews', href: '/dashboard/farmer/reviews', icon: Star },
   { id: 'messages', labelKey: 'nav.messages', href: '/dashboard/farmer/messages', icon: MessageSquare },
+  { id: 'notifications', labelKey: 'nav.notifications', href: '/dashboard/farmer/notifications', icon: Bell },
   { id: 'settings', labelKey: 'nav.settings', href: '/dashboard/farmer/settings', icon: Settings },
 ];
 

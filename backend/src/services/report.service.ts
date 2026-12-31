@@ -20,6 +20,7 @@ import {
 import { AdminService } from './admin.service.js';
 import { RatingService } from './rating.service.js';
 import { sanitizeActorId } from '../middleware/requireAuth.js';
+import { NotificationService } from './notification.service.js';
 
 function getReportEscalationThreshold(): number {
   const raw = Number(process.env.REPORT_ESCALATION_THRESHOLD);
@@ -257,6 +258,18 @@ export class ReportService {
       },
     });
 
+    await NotificationService.notifyAdminsAndSuperadmins({
+      title: `New ${targetType.replace('_', ' ')} Moderation Report`,
+      message: `A report (${reasonLabel}) requires administrative review.`,
+      type: 'ADMIN_REPORT_SUBMITTED',
+      metadata: {
+        reportId: report.id,
+        targetType,
+        reasonCategory,
+      },
+      excludeUserId: resolvedUserId || undefined,
+    });
+
     // Notify Admins & SuperAdmins privately (NEVER notify the reported user)
     const admins = await prisma.user.findMany({
       where: { role: { in: ['ADMIN', 'SUPERADMIN'] }, isActive: true },
@@ -264,24 +277,6 @@ export class ReportService {
     });
 
     if (admins.length > 0) {
-      await prisma.notification
-        .createMany({
-          data: admins.map((adm) => ({
-            userId: adm.id,
-            type: 'ADMIN_REPORT_SUBMITTED',
-            channel: 'IN_APP',
-            status: 'SENT',
-            title: `New ${targetType.replace('_', ' ')} Moderation Report`,
-            message: `A report (${reasonLabel}) requires administrative review.`,
-            metadata: {
-              reportId: report.id,
-              targetType,
-              reasonCategory,
-            },
-          })),
-        })
-        .catch(() => undefined);
-
       // Multi-reporter escalation alert (non-punitive alert; zero auto-suspension or rating change)
       if (resolvedUserId) {
         const threshold = getReportEscalationThreshold();
