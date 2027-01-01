@@ -22,6 +22,7 @@ import {
   computeParentOrderRollupStatus,
   computeParentPaymentRollupStatus,
 } from '../services/order-hierarchy.service.js';
+import { calculateOrderPricingBreakdown, invalidateSettingsCache } from '../services/governance.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND_SRC = path.resolve(__dirname, '..');
@@ -329,8 +330,76 @@ test('Schema, migration, and controller invariants guarantee V1 manual withdrawa
   assert.match(migSrc, /ALTER COLUMN "status" SET DEFAULT 'PENDING'/);
   assert.match(migSrc, /financial_ledger_entries_amount_positive/);
   assert.match(predeploySrc, /20261226_phase6_ledger_withdrawals_child_orders\/migration\.sql/);
-  assert.match(farmerCtrl, /FinancialLedgerService\.createPendingWithdrawal/);
-  assert.equal(farmerCtrl.includes("status: 'COMPLETED'"), false);
+  const withdrawalHandler = farmerCtrl.slice(
+    farmerCtrl.indexOf('export async function requestFarmerWithdrawal'),
+    farmerCtrl.indexOf('export async function getFarmerDeliveries')
+  );
+  assert.match(withdrawalHandler, /FinancialLedgerService\.createPendingWithdrawal/);
+  assert.equal(withdrawalHandler.includes("status: 'COMPLETED'"), false);
   assert.match(ledgerSrc, /SELECT 1 AS acquired FROM pg_advisory_xact_lock/);
   assert.doesNotMatch(ledgerSrc, /tx\.\$queryRaw`SELECT pg_advisory_xact_lock/);
+});
+
+test('Checkout Delivery Toggle: requiresDelivery=false waives deliveryFee, skips dispatch, and enables farmer self-pickup completion', async () => {
+  const origPricingRuleFindMany = (prisma.pricingRule as any).findMany;
+  const origSettingsFindUnique = (prisma.platformSettings as any).findUnique;
+  const origSettingsUpsert = (prisma.platformSettings as any).upsert;
+  invalidateSettingsCache();
+  (prisma.pricingRule as any).findMany = async () => [];
+  (prisma.platformSettings as any).findUnique = async () => null;
+  (prisma.platformSettings as any).upsert = async () => ({ id: 'default' });
+
+  try {
+    const pickupPricing = await calculateOrderPricingBreakdown({
+      items: [{ subtotal: 1000 }],
+      fulfillmentType: 'LOCAL_DELIVERY',
+      requiresDelivery: false,
+    });
+    assert.equal(pickupPricing.deliveryFee, 0);
+    assert.equal(pickupPricing.productSubtotal, 1000);
+    assert.equal(
+      pickupPricing.totalAmount,
+      Number(
+        (
+          pickupPricing.productSubtotal +
+          pickupPricing.deliveryFee +
+          pickupPricing.platformCommission +
+          pickupPricing.taxAmount -
+          pickupPricing.discountAmount
+        ).toFixed(2)
+      )
+    );
+
+    const deliveryPricing = await calculateOrderPricingBreakdown({
+      items: [{ subtotal: 1000 }],
+      fulfillmentType: 'LOCAL_DELIVERY',
+      requiresDelivery: true,
+    });
+    assert.ok(deliveryPricing.deliveryFee > 0, 'Expected positive deliveryFee when requiresDelivery=true');
+  } finally {
+    (prisma.pricingRule as any).findMany = origPricingRuleFindMany;
+    (prisma.platformSettings as any).findUnique = origSettingsFindUnique;
+    (prisma.platformSettings as any).upsert = origSettingsUpsert;
+    invalidateSettingsCache();
+  }
+
+  const schemaSrc = fs.readFileSync(path.join(BACKEND_ROOT, 'prisma', 'schema.prisma'), 'utf8');
+  const predeploySrc = fs.readFileSync(path.join(BACKEND_ROOT, 'scripts', 'predeploy-db.mjs'), 'utf8');
+  const migSrc = fs.readFileSync(
+    path.join(BACKEND_ROOT, 'prisma', 'migrations', '20270101_add_order_requires_delivery', 'migration.sql'),
+    'utf8'
+  );
+  const dispatchSrc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'dispatch.service.ts'), 'utf8');
+  const buyerServiceSrc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'buyer.service.ts'), 'utf8');
+  const paymentServiceSrc = fs.readFileSync(path.join(BACKEND_SRC, 'services', 'payment.service.ts'), 'utf8');
+  const farmerCtrlSrc = fs.readFileSync(path.join(BACKEND_SRC, 'controllers', 'farmer.controller.ts'), 'utf8');
+
+  assert.match(schemaSrc, /requiresDelivery\s+Boolean\s+@default\(true\)/);
+  assert.match(migSrc, /ADD COLUMN IF NOT EXISTS "requiresDelivery" BOOLEAN NOT NULL DEFAULT true/);
+  assert.match(predeploySrc, /20270101_add_order_requires_delivery\/migration\.sql/);
+  assert.match(dispatchSrc, /requiresDelivery === false/);
+  assert.match(buyerServiceSrc, /requiresDelivery/);
+  assert.match(paymentServiceSrc, /requiresDelivery === false/);
+  assert.match(farmerCtrlSrc, /READY_FOR_PICKUP/);
+  assert.match(farmerCtrlSrc, /requiresDelivery/);
 });

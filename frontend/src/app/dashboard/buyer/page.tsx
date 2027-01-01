@@ -19,7 +19,6 @@ import {
   Bell,
   ChevronDown,
   ShoppingBag,
-  Star,
   Clock,
   Truck,
   CheckCircle2,
@@ -45,7 +44,6 @@ import {
   Crosshair,
   Scale,
   AlertTriangle,
-  ExternalLink,
 } from 'lucide-react';
 import { ThemeToggle } from '@/components/layout/ThemeToggle';
 import { LanguageSelector } from '@/components/layout/LanguageSelector';
@@ -120,6 +118,10 @@ const BuyerDeliveryTrackingModal = dynamic(
 );
 const BuyerAddAddressModal = dynamic(
   () => import('@/components/buyer/BuyerAddAddressModal'),
+  { ssr: false }
+);
+const BuyerOrderFeedbackDrawer = dynamic(
+  () => import('@/components/buyer/BuyerOrderFeedbackDrawer'),
   { ssr: false }
 );
 
@@ -320,6 +322,7 @@ function BuyerDashboardContent(props: any) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [selectedAddressId, setSelectedAddressId] = useState<string>('');
+  const [requiresDelivery, setRequiresDelivery] = useState<boolean>(true);
   const [paymentMethod, setPaymentMethod] = useState<'CHAPA' | 'CASH_ON_DELIVERY'>('CHAPA');
   const [checkoutNotes, setCheckoutNotes] = useState<string>('');
   const [confirmedOrderRef, setConfirmedOrderRef] = useState<string>('');
@@ -694,14 +697,15 @@ function BuyerDashboardContent(props: any) {
     buyerApi
       .calculateCheckout(
         cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
-        selectedAddr?.id,
-        selectedAddr
+        requiresDelivery ? selectedAddr?.id : undefined,
+        requiresDelivery && selectedAddr
           ? {
               destinationCity: selectedAddr.city,
               destinationLat: selectedAddr.latitude,
               destinationLng: selectedAddr.longitude,
             }
-          : undefined
+          : undefined,
+        { requiresDelivery }
       )
       .then((res) => {
         if (!cancelled) {
@@ -723,7 +727,7 @@ function BuyerDashboardContent(props: any) {
     return () => {
       cancelled = true;
     };
-  }, [cart, selectedAddressId, addresses]);
+  }, [cart, selectedAddressId, addresses, requiresDelivery]);
 
   const checkoutIdempotencyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
@@ -791,8 +795,8 @@ function BuyerDashboardContent(props: any) {
     if (cart.length === 0) return;
 
     const selectedAddr = addresses.find((a) => a.id === selectedAddressId) || addresses[0];
-    if (!selectedAddr) {
-      showNotification('Please add a delivery address before placing your order.', 'error');
+    if (requiresDelivery && !selectedAddr) {
+      showNotification('Please add a delivery address or uncheck delivery for farm self-pickup.', 'error');
       setEditingAddressId(null);
       setIsAddressModalOpen(true);
       return;
@@ -808,9 +812,12 @@ function BuyerDashboardContent(props: any) {
       return;
     }
 
-    const deliveryAddressStr = `${selectedAddr.streetAddress}, ${selectedAddr.city}`;
+    const deliveryAddressStr = requiresDelivery
+      ? `${selectedAddr!.streetAddress}, ${selectedAddr!.city}`
+      : checkoutPreview?.pickupSummary?.label || 'Customer Farm Self-Pickup';
     const checkoutFingerprint = [
-      selectedAddr.id,
+      requiresDelivery ? 'DELIVERY' : 'PICKUP',
+      requiresDelivery && selectedAddr ? selectedAddr.id : 'SELF_PICKUP',
       paymentMethod,
       ...cart.map((c) => `${c.listingId}:${c.quantity}`).sort(),
     ].join('|');
@@ -831,11 +838,19 @@ function BuyerDashboardContent(props: any) {
       const res = await buyerApi.createOrder({
         items: cart.map((c) => ({ listingId: c.listingId, quantity: c.quantity })),
         deliveryAddress: deliveryAddressStr,
-        deliveryAddressId: selectedAddr.id,
-        destinationCity: selectedAddr.city,
-        deliveryLatitude: selectedAddr.latitude,
-        deliveryLongitude: selectedAddr.longitude,
-        quotationToken: cartCalculations.transportBreakdown?.quotationToken,
+        ...(requiresDelivery && selectedAddr
+          ? {
+              deliveryAddressId: selectedAddr.id,
+              destinationCity: selectedAddr.city,
+              deliveryLatitude: selectedAddr.latitude,
+              deliveryLongitude: selectedAddr.longitude,
+            }
+          : {
+              deliveryLatitude: checkoutPreview?.pickupSummary?.latitude,
+              deliveryLongitude: checkoutPreview?.pickupSummary?.longitude,
+            }),
+        quotationToken: requiresDelivery ? cartCalculations.transportBreakdown?.quotationToken : undefined,
+        requiresDelivery,
         paymentMethod,
         idempotencyKey,
         buyerNotes: checkoutNotes,
@@ -2236,22 +2251,58 @@ function BuyerDashboardContent(props: any) {
 
               {checkoutStep === 'checkout' && (
                 <form id="checkoutForm" onSubmit={handleConfirmOrder} className="space-y-4 text-xs">
-                  <div>
-                    <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
-                      Delivery Destination
-                    </label>
-                    <select
-                      value={selectedAddressId}
-                      onChange={(e) => setSelectedAddressId(e.target.value)}
-                      className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#0D221A] text-[#1E2923] dark:text-white"
-                    >
-                      {addresses.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.label}: {a.streetAddress}, {a.city}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {/* Delivery Needed Checkbox Toggle */}
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[#DCE8E0] dark:border-[#1B3A2C] bg-[#F7FBF8] dark:bg-[#0D221A] cursor-pointer hover:border-[#075C3B] transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={requiresDelivery}
+                      onChange={(e) => setRequiresDelivery(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-[#B7D1C1] text-[#075C3B] focus:ring-[#075C3B] accent-[#075C3B] cursor-pointer"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-[#1E2923] dark:text-white flex items-center justify-between gap-2">
+                        <span>Delivery needed</span>
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
+                          {requiresDelivery ? 'Courier / Freight' : 'Free Self-Pickup'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#517663] dark:text-[#88B8A0] mt-0.5">
+                        {requiresDelivery
+                          ? 'Keep checked to have a verified courier deliver to your destination address.'
+                          : 'Unchecked: Collect produce directly from the farmer (ETB 0 delivery fee).'}
+                      </p>
+                    </div>
+                  </label>
+
+                  {requiresDelivery ? (
+                    <div>
+                      <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
+                        Delivery Destination
+                      </label>
+                      <select
+                        value={selectedAddressId}
+                        onChange={(e) => setSelectedAddressId(e.target.value)}
+                        className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#0D221A] text-[#1E2923] dark:text-white"
+                      >
+                        {addresses.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.label}: {a.streetAddress}, {a.city}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/60 dark:bg-emerald-950/30 space-y-1">
+                      <div className="font-bold text-[#075C3B] dark:text-[#34D399] flex items-center gap-1.5">
+                        <Store className="w-3.5 h-3.5" />
+                        <span>Farm Self-Pickup Selected (ETB 0 Delivery)</span>
+                      </div>
+                      <p className="text-[11px] text-[#375947] dark:text-[#A4CEB8]">
+                        {checkoutPreview?.pickupSummary?.label ||
+                          'Coordinate direct farm gate collection using your order pickup OTP after confirmation.'}
+                      </p>
+                    </div>
+                  )}
 
                   <div>
                     <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
@@ -2295,7 +2346,7 @@ function BuyerDashboardContent(props: any) {
                     </div>
                   )}
 
-                  {addresses.length === 0 && (
+                  {requiresDelivery && addresses.length === 0 && (
                     <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
                       <span>No saved delivery address yet.</span>
                       <button
@@ -2313,13 +2364,19 @@ function BuyerDashboardContent(props: any) {
 
                   <div>
                     <label className="block font-bold text-[#1E2923] dark:text-white mb-1">
-                      Special Delivery Notes (Optional)
+                      {requiresDelivery
+                        ? 'Special Delivery Notes (Optional)'
+                        : 'Pickup Notes / Collection Time (Optional)'}
                     </label>
                     <textarea
                       rows={2}
                       value={checkoutNotes}
                       onChange={(e) => setCheckoutNotes(e.target.value)}
-                      placeholder="e.g. Call when outside compound gate"
+                      placeholder={
+                        requiresDelivery
+                          ? 'e.g. Call when outside compound gate'
+                          : 'e.g. Will pick up tomorrow morning around 10:00 AM'
+                      }
                       className="w-full p-2.5 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-white dark:bg-[#0D221A]"
                     />
                   </div>
@@ -2380,13 +2437,17 @@ function BuyerDashboardContent(props: any) {
                   </div>
                   <div className="flex justify-between text-[#517663] dark:text-[#88B8A0]">
                     <span>
-                      {cartCalculations.fulfillmentType === 'INTERCITY_BULK'
+                      {!requiresDelivery
+                        ? 'Self-Pickup (No Delivery):'
+                        : cartCalculations.fulfillmentType === 'INTERCITY_BULK'
                         ? 'Inter-City Fixed Freight:'
                         : 'Local Courier Delivery:'}
                     </span>
-                    <span>
+                    <span className={!requiresDelivery ? 'font-bold text-emerald-600 dark:text-emerald-400' : ''}>
                       {loadingCheckoutPreview
                         ? '...'
+                        : !requiresDelivery
+                        ? 'Free (ETB 0)'
                         : cartCalculations.deliveryFee !== null
                         ? `ETB ${cartCalculations.deliveryFee}`
                         : 'Quoted at checkout'}
@@ -2735,153 +2796,17 @@ function BuyerDashboardContent(props: any) {
       </SlideOverDrawer>
 
       {/* ─── DRAWER: ORDER FEEDBACK & SAFETY REPORTING ───────────────── */}
-      <SlideOverDrawer
+      <BuyerOrderFeedbackDrawer
         open={Boolean(feedbackOrderId)}
+        loading={feedbackLoading}
+        eligibility={feedbackEligibility}
         onClose={() => {
           setFeedbackOrderId(null);
           setFeedbackEligibility(null);
         }}
-        maxWidthClass="max-w-lg"
-        icon={<Star className="w-5 h-5 text-amber-500" />}
-        title="Order Feedback, Ratings & Safety"
-        subtitle="Rate your farmer and delivery worker separately after delivery, or submit a private report."
-      >
-
-            {feedbackLoading ? (
-              <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#517663]">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Checking rating &amp; report eligibility...</span>
-              </div>
-            ) : !feedbackEligibility ? (
-              <p className="text-xs text-rose-600 py-4 text-center">
-                Unable to load participants for this order right now.
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {!feedbackEligibility.orderCompleted && (
-                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
-                    You can submit star ratings after your order is delivered. Private safety reports remain available anytime.
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#517663] dark:text-[#88B8A0]">
-                    Farmers in this Order
-                  </div>
-                  {feedbackEligibility.farmers.map((f) => (
-                    <div
-                      key={f.userId}
-                      className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-[#FAFDFB] dark:bg-[#11241B]"
-                    >
-                      <div className="min-w-0">
-                        <Link
-                          href={`/farmers/${encodeURIComponent(f.userId)}`}
-                          className="text-xs font-bold text-[#1E2923] dark:text-white hover:text-emerald-700 hover:underline"
-                        >
-                          {f.farmName}
-                        </Link>
-                        <div className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                          {f.fullName}
-                          {f.existingRating && ` • Rated ${f.existingRating.rating}★`}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {feedbackEligibility.orderCompleted && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRatingTarget({
-                                orderId: feedbackEligibility.orderId,
-                                targetUserId: f.userId,
-                                targetRole: 'FARMER',
-                                targetName: f.farmName,
-                                listingId: f.primaryListingId,
-                                existingRating: f.existingRating,
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            {f.existingRating ? 'Edit Rating' : 'Rate Farmer'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReportTarget({
-                              targetType: 'FARMER',
-                              targetId: f.userId,
-                              targetLabel: f.farmName,
-                              relatedOrderId: feedbackEligibility.orderId,
-                            })
-                          }
-                          className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-50 cursor-pointer"
-                        >
-                          Report
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {feedbackEligibility.deliveryWorker && (
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#517663] dark:text-[#88B8A0]">
-                      Assigned Delivery Worker
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border border-[#E5EDE7] dark:border-[#132A20] bg-[#FAFDFB] dark:bg-[#11241B]">
-                      <div className="min-w-0">
-                        <Link
-                          href={`/workers/${encodeURIComponent(feedbackEligibility.deliveryWorker.userId)}`}
-                          className="text-xs font-bold text-[#1E2923] dark:text-white hover:text-emerald-700 hover:underline inline-flex items-center gap-1"
-                        >
-                          <span>{feedbackEligibility.deliveryWorker.fullName}</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </Link>
-                        <div className="text-[11px] text-[#517663] dark:text-[#88B8A0]">
-                          {feedbackEligibility.deliveryWorker.vehicleType?.replace(/_/g, ' ') || 'Delivery Courier'}
-                          {feedbackEligibility.deliveryWorker.existingRating &&
-                            ` • Rated ${feedbackEligibility.deliveryWorker.existingRating.rating}★`}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {feedbackEligibility.deliveryWorker.deliveryCompleted && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRatingTarget({
-                                orderId: feedbackEligibility.orderId,
-                                targetUserId: feedbackEligibility.deliveryWorker!.userId,
-                                targetRole: 'DELIVERY_WORKER',
-                                targetName: feedbackEligibility.deliveryWorker!.fullName,
-                                existingRating: feedbackEligibility.deliveryWorker!.existingRating,
-                              })
-                            }
-                            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            {feedbackEligibility.deliveryWorker.existingRating ? 'Edit Rating' : 'Rate Driver'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setReportTarget({
-                              targetType: 'DELIVERY_WORKER',
-                              targetId: feedbackEligibility.deliveryWorker!.userId,
-                              targetLabel: feedbackEligibility.deliveryWorker!.fullName,
-                              relatedOrderId: feedbackEligibility.orderId,
-                            })
-                          }
-                          className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-50 cursor-pointer"
-                        >
-                          Report
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-      </SlideOverDrawer>
+        onRateTarget={setRatingTarget}
+        onReportTarget={setReportTarget}
+      />
 
       <RatingSubmissionForm
         open={Boolean(ratingTarget)}

@@ -72,7 +72,12 @@ export const buyerApi = {
   checkoutCalculate: (
     items: CheckoutLineItem[],
     deliveryAddressId?: string,
-    destination?: { destinationCity?: string; destinationLat?: number; destinationLng?: number }
+    destination?: {
+      destinationCity?: string;
+      destinationLat?: number;
+      destinationLng?: number;
+      requiresDelivery?: boolean;
+    }
   ) =>
     apiFetch<Envelope<CheckoutCalculation>>(
       '/api/buyer/checkout/calculate',
@@ -84,6 +89,9 @@ export const buyerApi = {
           ...(destination?.destinationCity ? { destinationCity: destination.destinationCity } : {}),
           ...(destination?.destinationLat !== undefined ? { destinationLat: destination.destinationLat } : {}),
           ...(destination?.destinationLng !== undefined ? { destinationLng: destination.destinationLng } : {}),
+          ...(destination?.requiresDelivery !== undefined
+            ? { requiresDelivery: destination.requiresDelivery }
+            : {}),
         }),
       },
       { auth: false }

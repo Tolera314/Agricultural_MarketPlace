@@ -36,6 +36,7 @@ interface FarmerOrder {
   totalPrice: string;
   status: string;
   tradeType?: string;
+  requiresDelivery?: boolean;
   originCity?: string | null;
   destinationCity?: string | null;
   shipmentTrackingNumber?: string | null;
@@ -79,6 +80,7 @@ export default function FarmerOrdersPage(props: any) {
           totalPrice: `ETB ${Number(o.totalPrice).toLocaleString()}`,
           status: o.status,
           tradeType: o.tradeType || 'LOCAL',
+          requiresDelivery: o.requiresDelivery !== false,
           originCity: o.originCity,
           destinationCity: o.destinationCity,
           shipmentTrackingNumber: o.shipmentTrackingNumber,
@@ -308,8 +310,13 @@ export default function FarmerOrdersPage(props: any) {
                             )}
                           </div>
                           <div>
-                            <div className="font-bold text-gray-800 dark:text-white flex items-center gap-1.5">
+                            <div className="font-bold text-gray-800 dark:text-white flex items-center gap-1.5 flex-wrap">
                               <span>{ord.product}</span>
+                              {ord.requiresDelivery === false && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[9px] font-black">
+                                  SELF-PICKUP
+                                </span>
+                              )}
                               {ord.tradeType === 'INTERCITY' && (
                                 <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 text-[9px] font-black">
                                   INTER-CITY
@@ -368,6 +375,15 @@ export default function FarmerOrdersPage(props: any) {
                               className="px-2.5 py-1 rounded-lg bg-purple-600 text-white font-bold hover:bg-purple-700 disabled:opacity-50 transition-colors cursor-pointer"
                             >
                               Mark Ready
+                            </button>
+                          )}
+                          {ord.status === 'READY_FOR_PICKUP' && ord.requiresDelivery === false && (
+                            <button
+                              disabled={updatingOrderId === ord.id}
+                              onClick={() => updateOrderStatus(ord.id, 'DELIVERED')}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-700 text-white font-bold hover:bg-emerald-800 disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              Complete Pickup
                             </button>
                           )}
                           <button

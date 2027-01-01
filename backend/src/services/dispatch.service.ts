@@ -87,6 +87,12 @@ export async function dispatchOrder(orderId: string, options: DispatchOptions = 
   }
 
   // 2. Validate Order Readiness
+  if ((order as any).requiresDelivery === false) {
+    throw Object.assign(
+      new Error('Buyer selected farm self-pickup (delivery not required). Courier dispatch is not applicable.'),
+      { status: 409 }
+    );
+  }
   if (['CANCELLED', 'DELIVERED', 'REFUNDED'].includes(order.status)) {
     throw Object.assign(new Error(`Order is in terminal status: ${order.status}`), { status: 400 });
   }

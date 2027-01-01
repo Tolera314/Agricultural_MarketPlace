@@ -92,6 +92,12 @@ export default function BuyerOrdersTab({
                         {order.fulfillmentType === 'INTERCITY_CONSOLIDATED' ? 'INTERCITY CONSOLIDATED' : 'INTERCITY BULK'}
                       </span>
                     )}
+                    {order.requiresDelivery === false && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 inline-flex items-center gap-1">
+                        <Store className="w-3 h-3" />
+                        Self-Pickup
+                      </span>
+                    )}
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getStatusBadgeClass(order.status)}`}
                     >

@@ -220,6 +220,15 @@ export interface CheckoutCalculation {
   total?: number | null;
   grandTotal?: number | null;
   currency?: string;
+  requiresDelivery?: boolean;
+  pickupSummary?: {
+    farmsCount?: number;
+    locations?: string[];
+    label?: string;
+    cityName?: string;
+    latitude?: number;
+    longitude?: number;
+  };
   fulfillmentType?: string;
   isFulfillable?: boolean;
   unfulfillableReason?: string;
@@ -252,6 +261,7 @@ export interface CreateOrderInput {
   deliveryLongitude?: number;
   destinationCity?: string;
   quotationToken?: string;
+  requiresDelivery?: boolean;
   paymentMethod: string;
   buyerNotes?: string;
   idempotencyKey?: string;
@@ -285,6 +295,7 @@ export interface Order {
   platformCommission?: number;
   paymentStatus?: string;
   paymentMethod?: string;
+  requiresDelivery?: boolean;
   createdAt?: string;
   updatedAt?: string;
   buyerName?: string;

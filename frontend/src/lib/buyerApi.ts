@@ -107,7 +107,8 @@ export const buyerApi = {
   calculateCheckout: (
     items: { listingId: string; quantity: number }[],
     deliveryAddressId?: string,
-    destinationInfo?: { destinationCity?: string; destinationLat?: number; destinationLng?: number }
+    destinationInfo?: { destinationCity?: string; destinationLat?: number; destinationLng?: number },
+    options?: { requiresDelivery?: boolean }
   ) =>
     apiFetch<any>('/api/buyer/checkout/calculate', {
       method: 'POST',
@@ -115,6 +116,9 @@ export const buyerApi = {
         items,
         deliveryAddressId,
         ...(destinationInfo || {}),
+        ...(options?.requiresDelivery !== undefined
+          ? { requiresDelivery: options.requiresDelivery }
+          : {}),
       }),
     }),
 
@@ -129,6 +133,7 @@ export const buyerApi = {
     deliveryAddressId?: string;
     destinationCity?: string;
     quotationToken?: string;
+    requiresDelivery?: boolean;
   }) =>
     apiFetch<any>('/api/buyer/orders', {
       method: 'POST',

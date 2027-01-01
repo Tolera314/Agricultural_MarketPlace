@@ -36,6 +36,7 @@ export default function CheckoutScreen() {
   const { items, clear } = useCart();
   const [addresses, setAddresses] = useState<BuyerAddress[]>([]);
   const [selectedAddrId, setSelectedAddrId] = useState<string | null>(null);
+  const [requiresDelivery, setRequiresDelivery] = useState<boolean>(true);
   const [manualAddress, setManualAddress] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'CHAPA' | 'CASH_ON_DELIVERY'>('CHAPA');
   const [calc, setCalc] = useState<CheckoutCalculation | null>(null);
@@ -70,18 +71,31 @@ export default function CheckoutScreen() {
 
   const fetchCalculation = useCallback(async () => {
     if (items.length === 0) return null;
-    const destLat = typedManual ? customCoords?.latitude : selectedAddr?.latitude;
-    const destLng = typedManual ? customCoords?.longitude : selectedAddr?.longitude;
-    const destCity = typedManual ? undefined : selectedAddr?.city;
+    const destLat = requiresDelivery ? (typedManual ? customCoords?.latitude : selectedAddr?.latitude) : undefined;
+    const destLng = requiresDelivery ? (typedManual ? customCoords?.longitude : selectedAddr?.longitude) : undefined;
+    const destCity = requiresDelivery ? (typedManual ? undefined : selectedAddr?.city) : undefined;
     const res = await buyerApi.checkoutCalculate(
       items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
-      typedManual ? undefined : selectedAddr?.id,
-      destCity || destLat !== undefined || destLng !== undefined
-        ? { destinationCity: destCity, destinationLat: destLat, destinationLng: destLng }
-        : undefined
+      requiresDelivery && !typedManual ? selectedAddr?.id : undefined,
+      {
+        ...(destCity ? { destinationCity: destCity } : {}),
+        ...(destLat !== undefined ? { destinationLat: destLat } : {}),
+        ...(destLng !== undefined ? { destinationLng: destLng } : {}),
+        requiresDelivery,
+      }
     );
     return unwrapResponse<CheckoutCalculation>(res);
-  }, [items, selectedAddr?.id, selectedAddr?.city, selectedAddr?.latitude, selectedAddr?.longitude, typedManual, customCoords?.latitude, customCoords?.longitude]);
+  }, [
+    items,
+    requiresDelivery,
+    selectedAddr?.id,
+    selectedAddr?.city,
+    selectedAddr?.latitude,
+    selectedAddr?.longitude,
+    typedManual,
+    customCoords?.latitude,
+    customCoords?.longitude,
+  ]);
 
   useEffect(() => {
     if (items.length === 0) return;
@@ -136,8 +150,8 @@ export default function CheckoutScreen() {
   const isUnfulfillable = calc?.fulfillmentType === 'UNFULFILLABLE' || calc?.isFulfillable === false;
 
   const confirm = async () => {
-    if (!effectiveAddress) {
-      Alert.alert('Delivery address required', 'Select a saved address or type a delivery address.');
+    if (requiresDelivery && !effectiveAddress) {
+      Alert.alert('Delivery address required', 'Select a saved address, type an address, or uncheck delivery for farm self-pickup.');
       return;
     }
     if (isUnfulfillable) {
@@ -146,14 +160,25 @@ export default function CheckoutScreen() {
     }
     setPlacing(true);
     try {
+      const resolvedPickupAddress =
+        calc?.pickupSummary?.label || 'Customer Farm Self-Pickup';
       const res = await buyerApi.createOrder({
         items: items.map((i) => ({ listingId: i.listingId, quantity: i.quantity })),
-        deliveryAddress: effectiveAddress,
-        deliveryAddressId: typedManual ? undefined : selectedAddr?.id,
-        deliveryLatitude: typedManual ? customCoords?.latitude : selectedAddr?.latitude,
-        deliveryLongitude: typedManual ? customCoords?.longitude : selectedAddr?.longitude,
-        destinationCity: typedManual ? undefined : selectedAddr?.city,
-        quotationToken: calc?.transportBreakdown?.quotationToken || undefined,
+        deliveryAddress: requiresDelivery ? effectiveAddress : resolvedPickupAddress,
+        deliveryAddressId: requiresDelivery && !typedManual ? selectedAddr?.id : undefined,
+        deliveryLatitude: requiresDelivery
+          ? typedManual
+            ? customCoords?.latitude
+            : selectedAddr?.latitude
+          : calc?.pickupSummary?.latitude,
+        deliveryLongitude: requiresDelivery
+          ? typedManual
+            ? customCoords?.longitude
+            : selectedAddr?.longitude
+          : calc?.pickupSummary?.longitude,
+        destinationCity: requiresDelivery && !typedManual ? selectedAddr?.city : undefined,
+        quotationToken: requiresDelivery ? calc?.transportBreakdown?.quotationToken || undefined : undefined,
+        requiresDelivery,
         paymentMethod,
         buyerNotes: notes.trim() || undefined,
         idempotencyKey: createIdempotencyKey('mobile'),
@@ -242,68 +267,137 @@ export default function CheckoutScreen() {
       >
         <ScreenHeader title="Checkout" subtitle="Review and confirm your order" />
 
-        <Card>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>Delivery Address</Text>
-          <Divider />
-          {addresses.length > 0 && (
-            <View style={styles.addrList}>
-              {addresses.slice(0, 4).map((a) => {
-                const active = !typedManual && selectedAddr?.id === a.id;
-                return (
-                  <TouchableOpacity
-                    key={a.id}
-                    style={[
-                      styles.addrChip,
-                      { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
-                      active && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
-                    ]}
-                    onPress={() => {
-                      setCalculating(true);
-                      setManualAddress('');
-                      setSelectedAddrId(a.id);
-                    }}
-                  >
-                    <Ionicons
-                      name={active ? 'radio-button-on' : 'radio-button-off'}
-                      size={14}
-                      color={active ? theme.primary : theme.textMuted}
-                    />
-                    <Text
-                      style={[
-                        styles.addrChipText,
-                        { color: active ? theme.primary : theme.textSecondary },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {a.label || 'Address'} · {formatAddress(a, '').slice(0, 40)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-          <Input
-            label={selectedAddr ? 'Or type a different address' : 'Delivery address *'}
-            value={manualAddress}
-            onChangeText={setManualAddress}
-            placeholder="Street address, subcity, city…"
-            multiline
-          />
+        <Card style={{ marginBottom: Spacing.md }}>
           <TouchableOpacity
-            style={[
-              styles.pinBtn,
-              { backgroundColor: theme.primaryTint, borderColor: theme.primary + '55' },
-            ]}
-            onPress={() => setPickerOpen(true)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: requiresDelivery }}
+            onPress={() => {
+              setCalculating(true);
+              setRequiresDelivery((prev) => !prev);
+            }}
+            activeOpacity={0.8}
+            style={styles.checkboxRow}
           >
-            <Ionicons name="location-outline" size={16} color={theme.primary} />
-            <Text style={[styles.pinText, { color: theme.primary }]}>
-              {customCoords
-                ? `Pinned drop-off: ${customCoords.latitude.toFixed(4)}, ${customCoords.longitude.toFixed(4)}`
-                : 'Pin exact drop-off on map / GPS'}
-            </Text>
+            <View
+              style={[
+                styles.checkboxBox,
+                {
+                  borderColor: requiresDelivery ? theme.primary : theme.borderStrong,
+                  backgroundColor: requiresDelivery ? theme.primary : 'transparent',
+                },
+              ]}
+            >
+              {requiresDelivery ? (
+                <Ionicons name="checkmark" size={15} color={theme.primaryOnDarkText} />
+              ) : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <View style={styles.checkboxTitleRow}>
+                <Text style={[styles.sectionTitle, { color: theme.text }]}>
+                  Delivery needed
+                </Text>
+                <View
+                  style={[
+                    styles.modePill,
+                    { backgroundColor: requiresDelivery ? theme.primaryTint : theme.successBg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modePillText,
+                      { color: requiresDelivery ? theme.primary : theme.success },
+                    ]}
+                  >
+                    {requiresDelivery ? 'Courier / Freight' : 'Free Self-Pickup'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.checkboxHint, { color: theme.textSecondary }]}>
+                {requiresDelivery
+                  ? 'A verified courier will deliver produce to your destination address.'
+                  : 'Unchecked: Arrange pickup directly from the farm (ETB 0 delivery fee).'}
+              </Text>
+            </View>
           </TouchableOpacity>
         </Card>
+
+        {requiresDelivery ? (
+          <Card>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Delivery Address</Text>
+            <Divider />
+            {addresses.length > 0 && (
+              <View style={styles.addrList}>
+                {addresses.slice(0, 4).map((a) => {
+                  const active = !typedManual && selectedAddr?.id === a.id;
+                  return (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[
+                        styles.addrChip,
+                        { backgroundColor: theme.surfaceAlt, borderColor: theme.border },
+                        active && { borderColor: theme.primary, backgroundColor: theme.primaryTint },
+                      ]}
+                      onPress={() => {
+                        setCalculating(true);
+                        setManualAddress('');
+                        setSelectedAddrId(a.id);
+                      }}
+                    >
+                      <Ionicons
+                        name={active ? 'radio-button-on' : 'radio-button-off'}
+                        size={14}
+                        color={active ? theme.primary : theme.textMuted}
+                      />
+                      <Text
+                        style={[
+                          styles.addrChipText,
+                          { color: active ? theme.primary : theme.textSecondary },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {a.label || 'Address'} · {formatAddress(a, '').slice(0, 40)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+            <Input
+              label={selectedAddr ? 'Or type a different address' : 'Delivery address *'}
+              value={manualAddress}
+              onChangeText={setManualAddress}
+              placeholder="Street address, subcity, city…"
+              multiline
+            />
+            <TouchableOpacity
+              style={[
+                styles.pinBtn,
+                { backgroundColor: theme.primaryTint, borderColor: theme.primary + '55' },
+              ]}
+              onPress={() => setPickerOpen(true)}
+            >
+              <Ionicons name="location-outline" size={16} color={theme.primary} />
+              <Text style={[styles.pinText, { color: theme.primary }]}>
+                {customCoords
+                  ? `Pinned drop-off: ${customCoords.latitude.toFixed(4)}, ${customCoords.longitude.toFixed(4)}`
+                  : 'Pin exact drop-off on map / GPS'}
+              </Text>
+            </TouchableOpacity>
+          </Card>
+        ) : (
+          <Card style={{ backgroundColor: theme.primaryTint, borderColor: theme.primary + '44' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Ionicons name="storefront-outline" size={18} color={theme.primary} />
+              <Text style={[styles.sectionTitle, { color: theme.primary }]}>
+                Customer Farm Self-Pickup
+              </Text>
+            </View>
+            <Text style={{ fontSize: FontSize.xs, color: theme.textSecondary, marginTop: 6, lineHeight: 18 }}>
+              {calc?.pickupSummary?.label ||
+                'Collect your produce directly from the seller farm. No delivery address is required.'}
+            </Text>
+          </Card>
+        )}
 
         <Card style={{ marginVertical: Spacing.md }}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>Payment Method</Text>
@@ -351,7 +445,14 @@ export default function CheckoutScreen() {
           ))}
           <Divider />
           <SumRow label="Subtotal" value={subtotal} />
-          <SumRow label="Delivery fee" value={deliveryFee ?? 'Calculated at dispatch'} />
+          <SumRow
+            label={requiresDelivery ? 'Delivery fee' : 'Self-Pickup (No Delivery)'}
+            value={
+              !requiresDelivery
+                ? 'Free (ETB 0)'
+                : deliveryFee ?? 'Calculated at dispatch'
+            }
+          />
           <SumRow label="Platform fee" value={platformCommission ?? '—'} />
           {calculating ? (
             <Text style={[styles.calcNote, { color: theme.textMuted }]}>Calculating exact fees…</Text>
@@ -368,7 +469,12 @@ export default function CheckoutScreen() {
             <Text style={[styles.totalLabel, { color: theme.text }]}>Total</Text>
             <Text style={[styles.totalValue, { color: theme.primary }]}>ETB {Number(total).toLocaleString()}</Text>
           </View>
-          <Input label="Delivery notes (optional)" value={notes} onChangeText={setNotes} placeholder="Gate code, landmark…" />
+          <Input
+            label={requiresDelivery ? 'Delivery notes (optional)' : 'Pickup notes (optional)'}
+            value={notes}
+            onChangeText={setNotes}
+            placeholder={requiresDelivery ? 'Gate code, landmark…' : 'Preferred pickup time or vehicle…'}
+          />
         </Card>
 
         <Button
@@ -422,6 +528,40 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { padding: Spacing.lg },
   sectionTitle: { fontSize: FontSize.md, fontWeight: '800' },
+  checkboxRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm + 2,
+  },
+  checkboxBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  checkboxTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  modePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+  },
+  modePillText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  checkboxHint: {
+    fontSize: FontSize.xs,
+    marginTop: 3,
+    lineHeight: 16,
+  },
   addrList: { gap: Spacing.sm, marginBottom: Spacing.md },
   addrChip: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
