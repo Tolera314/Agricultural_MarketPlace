@@ -953,16 +953,29 @@ export class AdminService {
   /**
    * Orders Management
    */
-  static async getOrders(query: { tradeType?: string; status?: OrderStatus; search?: string; page?: number; limit?: number }) {
+  static async getOrders(query: {
+    tradeType?: string;
+    status?: OrderStatus;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
     const where: any = {};
     if (query.tradeType && query.tradeType !== 'ALL') where.tradeType = query.tradeType;
-    if (query.status) where.status = query.status;
-    if (query.search) {
+    if (query.status && Object.values(OrderStatus).includes(query.status)) {
+      where.status = query.status;
+    }
+    const cleanSearch = typeof query.search === 'string' ? query.search.trim() : '';
+    if (cleanSearch) {
       where.OR = [
-        { id: { contains: query.search } },
-        { buyer: { fullName: { contains: query.search, mode: 'insensitive' } } },
-        { deliveryAddress: { contains: query.search, mode: 'insensitive' } },
+        { id: { contains: cleanSearch, mode: 'insensitive' } },
+        { buyer: { fullName: { contains: cleanSearch, mode: 'insensitive' } } },
+        { buyer: { phone: { contains: cleanSearch } } },
+        { deliveryAddress: { contains: cleanSearch, mode: 'insensitive' } },
       ];
+    } else {
+      // Avoid listing duplicate child rows alongside their multi-vendor parent order by default
+      where.parentOrderId = null;
     }
 
     const { page, limit, skip } = parsePagination(query.page, query.limit);
@@ -998,6 +1011,7 @@ export class AdminService {
             : o.items;
         const firstItem = effectiveItems[0];
         const snapshot: any = firstItem?.listingSnapshot || {};
+        const itemCount = effectiveItems.length;
         return {
           id: o.id,
           isParentOrder: o.isParentOrder,
@@ -1006,10 +1020,15 @@ export class AdminService {
           buyerName: o.buyer.fullName,
           buyerPhone: o.buyer.phone,
           tradeType: o.tradeType,
+          requiresDelivery: (o as any).requiresDelivery !== false,
           status: o.status,
           deliveryAddress: o.deliveryAddress,
-          itemCount: effectiveItems.length,
-          itemSummary: snapshot.name ? `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'})` : `${effectiveItems.length} Items`,
+          itemCount,
+          itemSummary: snapshot.name
+            ? itemCount > 1
+              ? `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'}) +${itemCount - 1} more`
+              : `${snapshot.name} (${Number(firstItem?.quantity || 1)} ${snapshot.unit || 'kg'})`
+            : `${itemCount} Items`,
           totalAmount: Number(o.totalAmount),
           productSubtotal: Number(o.productSubtotal),
           deliveryFee: Number(o.deliveryFee),
@@ -1017,7 +1036,11 @@ export class AdminService {
           paymentMethod: o.paymentMethod,
           paymentStatus: o.paymentStatus,
           assignedWorker: o.deliveryJob?.worker?.fullName || null,
-          deliveryStatus: o.deliveryJob?.status || 'UNASSIGNED',
+          deliveryStatus:
+            (o as any).requiresDelivery === false
+              ? 'SELF_PICKUP'
+              : o.deliveryJob?.status || 'UNASSIGNED',
+          allowedNextStatuses: ADMIN_ORDER_STATUS_TRANSITIONS[o.status] || [],
           createdAt: o.createdAt,
         };
       }),
@@ -1030,7 +1053,54 @@ export class AdminService {
       where: { id: orderId },
       include: {
         buyer: { select: { id: true, fullName: true, phone: true, email: true } },
-        items: true,
+        items: {
+          include: {
+            listing: {
+              select: {
+                id: true,
+                name: true,
+                farmerId: true,
+                farmer: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    phone: true,
+                    farmerProfile: { select: { farmName: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        childOrders: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            items: {
+              include: {
+                listing: {
+                  select: {
+                    id: true,
+                    name: true,
+                    farmerId: true,
+                    farmer: {
+                      select: {
+                        id: true,
+                        fullName: true,
+                        phone: true,
+                        farmerProfile: { select: { farmName: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            deliveryJob: {
+              include: {
+                worker: { select: { id: true, fullName: true, phone: true } },
+              },
+            },
+          },
+        },
         deliveryJob: {
           include: {
             worker: { select: { id: true, fullName: true, phone: true } },
@@ -1041,11 +1111,37 @@ export class AdminService {
         adminApproval: {
           include: { admin: { select: { fullName: true } } },
         },
+        disputes: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            raisedBy: { select: { id: true, fullName: true, role: true } },
+          },
+        },
       },
     });
 
-    if (!order) throw new Error('Order not found.');
-    return order;
+    if (!order) {
+      throw new NotFoundError('Order');
+    }
+
+    const auditLogs = await prisma.auditLog.findMany({
+      where: { entityType: 'Order', entityId: orderId },
+      orderBy: { occurredAt: 'desc' },
+      take: 20,
+      include: { actor: { select: { id: true, fullName: true, role: true } } },
+    });
+
+    const effectiveItems =
+      order.isParentOrder && order.childOrders.length > 0
+        ? order.childOrders.flatMap((c) => c.items)
+        : order.items;
+
+    return {
+      ...order,
+      items: effectiveItems,
+      allowedNextStatuses: ADMIN_ORDER_STATUS_TRANSITIONS[order.status] || [],
+      auditLogs,
+    };
   }
 
   /**
@@ -1334,7 +1430,10 @@ export class AdminService {
   static async updateOrderStatus(orderId: string, status: OrderStatus, reason: string, adminId: string) {
     const prev = await prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: {
+        items: true,
+        childOrders: { include: { items: true } },
+      },
     });
     if (!prev) throw new BusinessRuleError('Order not found.', 'ORDER_NOT_FOUND', 'orderId', 404);
 
@@ -1412,6 +1511,10 @@ export class AdminService {
       const nextOrder = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
 
       if (status === OrderStatus.CANCELLED && prev.status !== OrderStatus.CANCELLED) {
+        const effectiveItems =
+          prev.isParentOrder && prev.childOrders.length > 0
+            ? prev.childOrders.flatMap((c) => c.items)
+            : prev.items;
         const hadReservedStock =
           (prev.status === OrderStatus.PENDING_PAYMENT ||
             prev.status === OrderStatus.PENDING_APPROVAL ||
@@ -1423,11 +1526,11 @@ export class AdminService {
           prev.status === OrderStatus.READY_FOR_PICKUP;
 
         if (hadReservedStock) {
-          for (const item of prev.items) {
+          for (const item of effectiveItems) {
             await inventoryService.releaseReservation(tx, item.listingId, Number(item.quantity));
           }
         } else if (hadCommittedStock) {
-          for (const item of prev.items) {
+          for (const item of effectiveItems) {
             await tx.productListing.update({
               where: { id: item.listingId },
               data: { stockQuantity: { increment: item.quantity }, status: ListingStatus.ACTIVE },
@@ -1435,49 +1538,81 @@ export class AdminService {
           }
         }
 
-        const localJob = await tx.deliveryJob.findUnique({ where: { orderId } });
-        if (localJob && !['DELIVERED', 'CANCELLED', 'FAILED'].includes(localJob.status)) {
-          await tx.deliveryJob.update({
-            where: { id: localJob.id },
-            data: { status: 'CANCELLED', failedAt: new Date() },
+        if (prev.isParentOrder && prev.childOrders.length > 0) {
+          await tx.order.updateMany({
+            where: {
+              parentOrderId: orderId,
+              status: { notIn: [OrderStatus.DELIVERED, OrderStatus.REFUNDED, OrderStatus.CANCELLED] },
+            },
+            data: {
+              status: OrderStatus.CANCELLED,
+              cancelledAt: prev.cancelledAt || new Date(),
+              cancellationReason: reason || prev.cancellationReason,
+            },
           });
-          await tx.deliveryOffer.updateMany({
-            where: { jobId: localJob.id, status: 'PENDING' },
-            data: { status: 'WITHDRAWN' },
-          });
-          if (localJob.assignedWorker) {
-            await tx.deliveryWorkerProfile.updateMany({
-              where: { userId: localJob.assignedWorker, activeJobCount: { gt: 0 } },
-              data: { activeJobCount: { decrement: 1 } },
-            });
-          }
         }
 
-        const linkedShipments = await tx.shipmentOrder.findMany({
-          where: { orderId },
-          include: { shipment: true },
-        });
-        for (const so of linkedShipments) {
-          if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
-            await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
-            await tx.shipment.update({
-              where: { id: so.shipmentId },
-              data: { status: 'CANCELLED', assignedWorkerId: null },
+        const targetJobOrderIds =
+          prev.isParentOrder && prev.childOrders.length > 0
+            ? [orderId, ...prev.childOrders.map((c) => c.id)]
+            : [orderId];
+
+        for (const targetJobOrderId of targetJobOrderIds) {
+          const localJob = await tx.deliveryJob.findUnique({ where: { orderId: targetJobOrderId } });
+          if (localJob && !['DELIVERED', 'CANCELLED', 'FAILED'].includes(localJob.status)) {
+            await tx.deliveryJob.update({
+              where: { id: localJob.id },
+              data: { status: 'CANCELLED', failedAt: new Date() },
             });
+            await tx.deliveryOffer.updateMany({
+              where: { jobId: localJob.id, status: 'PENDING' },
+              data: { status: 'WITHDRAWN' },
+            });
+            if (localJob.assignedWorker) {
+              await tx.deliveryWorkerProfile.updateMany({
+                where: { userId: localJob.assignedWorker, activeJobCount: { gt: 0 } },
+                data: { activeJobCount: { decrement: 1 } },
+              });
+            }
+          }
+
+          const linkedShipments = await tx.shipmentOrder.findMany({
+            where: { orderId: targetJobOrderId },
+            include: { shipment: true },
+          });
+          for (const so of linkedShipments) {
+            if (['REQUESTED', 'QUOTATION_PENDING', 'AWAITING_APPROVAL', 'SCHEDULED'].includes(so.shipment.status)) {
+              await tx.shipmentOrder.update({ where: { id: so.id }, data: { status: 'CANCELLED' } });
+              await tx.shipment.update({
+                where: { id: so.shipmentId },
+                data: { status: 'CANCELLED', assignedWorkerId: null },
+              });
+            }
           }
         }
 
         await tx.transportSettlement.updateMany({
-          where: { orderId, status: { notIn: ['SETTLED', 'CANCELLED', 'REFUNDED'] } },
+          where: { orderId: { in: targetJobOrderIds }, status: { notIn: ['SETTLED', 'CANCELLED', 'REFUNDED'] } },
           data: { status: 'CANCELLED', notes: reason || 'Cancelled by administrator' },
         });
 
         await tx.adminApproval.updateMany({
-          where: { orderId, status: ApprovalStatus.PENDING },
+          where: { orderId: { in: targetJobOrderIds }, status: ApprovalStatus.PENDING },
           data: {
             status: ApprovalStatus.REJECTED,
             decisionAt: new Date(),
             decisionNotes: reason || 'Cancelled by administrator',
+          },
+        });
+      } else if (prev.isParentOrder && prev.childOrders.length > 0) {
+        await tx.order.updateMany({
+          where: {
+            parentOrderId: orderId,
+            status: { notIn: [OrderStatus.DELIVERED, OrderStatus.REFUNDED, OrderStatus.CANCELLED] },
+          },
+          data: {
+            status,
+            ...(status === OrderStatus.CONFIRMED ? { confirmedAt: new Date(), reservationExpiresAt: null } : {}),
           },
         });
       }
@@ -2180,10 +2315,28 @@ export class AdminService {
     const orderDateFilter: any = dateRange
       ? { isParentOrder: false, createdAt: { gte: dateRange.gte, lte: dateRange.lte } }
       : { isParentOrder: false };
+    const revenueOrderFilter: any = {
+      ...orderDateFilter,
+      status: { notIn: [OrderStatus.CANCELLED, OrderStatus.REFUNDED] },
+    };
 
-    const [orderAggregates, tradeGroups, paymentMethodGroups, farmers, buyers] = await Promise.all([
+    const [
+      allOrdersCount,
+      cancelledOrdersCount,
+      refundedOrdersCount,
+      orderAggregates,
+      tradeGroups,
+      paymentMethodGroups,
+      statusGroups,
+      farmers,
+      buyers,
+      workers,
+    ] = await Promise.all([
+      prisma.order.count({ where: orderDateFilter }),
+      prisma.order.count({ where: { ...orderDateFilter, status: OrderStatus.CANCELLED } }),
+      prisma.order.count({ where: { ...orderDateFilter, status: OrderStatus.REFUNDED } }),
       prisma.order.aggregate({
-        where: orderDateFilter,
+        where: revenueOrderFilter,
         _count: { _all: true },
         _sum: {
           totalAmount: true,
@@ -2193,11 +2346,16 @@ export class AdminService {
       }),
       prisma.order.groupBy({
         by: ['tradeType'],
-        where: orderDateFilter,
+        where: revenueOrderFilter,
         _count: { _all: true },
       }),
       prisma.order.groupBy({
         by: ['paymentMethod'],
+        where: revenueOrderFilter,
+        _count: { _all: true },
+      }),
+      prisma.order.groupBy({
+        by: ['status'],
         where: orderDateFilter,
         _count: { _all: true },
       }),
@@ -2206,9 +2364,13 @@ export class AdminService {
         _count: true,
       }),
       prisma.buyerProfile.count(),
+      prisma.deliveryWorkerProfile.groupBy({
+        by: ['verificationStatus'],
+        _count: true,
+      }),
     ]);
 
-    const totalOrders = orderAggregates._count._all;
+    const activeOrdersCount = orderAggregates._count._all;
     const grossVolume = Number(orderAggregates._sum?.totalAmount || 0);
     const platformCommission = Number(orderAggregates._sum?.platformCommission || 0);
     const deliveryFees = Number(orderAggregates._sum?.deliveryFee || 0);
@@ -2221,10 +2383,18 @@ export class AdminService {
       return acc;
     }, {});
 
+    const statusBreakdown = statusGroups.reduce((acc: Record<string, number>, g) => {
+      acc[g.status] = g._count._all;
+      return acc;
+    }, {});
+
     return {
       period: period || '7d',
       summary: {
-        totalOrders,
+        totalOrders: allOrdersCount,
+        activeOrders: activeOrdersCount,
+        cancelledOrders: cancelledOrdersCount,
+        refundedOrders: refundedOrdersCount,
         grossVolume,
         grossVolumeFormatted: `ETB ${grossVolume.toLocaleString()}`,
         platformCommission,
@@ -2235,6 +2405,8 @@ export class AdminService {
         registeredBuyers: buyers,
       },
       farmerStatusCounts: farmers,
+      workerStatusCounts: workers,
+      statusBreakdown,
       paymentMethodBreakdown,
     };
   }

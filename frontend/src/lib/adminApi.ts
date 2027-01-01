@@ -305,7 +305,7 @@ export const adminApi = {
       page: number;
       limit: number;
       totalPages: number;
-      counts: { pending: number; underReview: number };
+      counts: { pending: number; underReview: number; resolved?: number; dismissed?: number };
     }>(`/api/admin/moderation/reports${q ? `?${q}` : ''}`);
   },
 
@@ -338,6 +338,24 @@ export const adminApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+
+  getModerationReviews: (params?: {
+    status?: string;
+    targetRole?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const q = buildQueryString(params);
+    return fetchAdmin<{
+      items: any[];
+      total: number;
+      page: number;
+      limit: number;
+      totalPages: number;
+      counts: { published: number; hidden: number; moderated: number };
+    }>(`/api/admin/moderation/reviews${q ? `?${q}` : ''}`);
+  },
 
   moderateReview: (
     reviewId: string,

@@ -392,7 +392,7 @@ export class ReportService {
       }
     }
 
-    const [items, total, pendingCount, underReviewCount] = await Promise.all([
+    const [items, total, pendingCount, underReviewCount, resolvedCount, dismissedCount] = await Promise.all([
       prisma.report.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -425,6 +425,8 @@ export class ReportService {
       prisma.report.count({ where }),
       prisma.report.count({ where: { status: ReportStatus.PENDING } }),
       prisma.report.count({ where: { status: ReportStatus.UNDER_REVIEW } }),
+      prisma.report.count({ where: { status: ReportStatus.RESOLVED } }),
+      prisma.report.count({ where: { status: ReportStatus.DISMISSED } }),
     ]);
 
     return {
@@ -436,6 +438,8 @@ export class ReportService {
       counts: {
         pending: pendingCount,
         underReview: underReviewCount,
+        resolved: resolvedCount,
+        dismissed: dismissedCount,
       },
     };
   }
@@ -714,6 +718,76 @@ export class ReportService {
     return updatedReport;
   }
 
+  /** Admin customer reviews moderation queue (backed by real Review rows) */
+  static async listAdminReviews(query: {
+    status?: string;
+    targetRole?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(query.limit) || 15));
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.ReviewWhereInput = {};
+    if (query.status && query.status !== 'ALL') {
+      where.status = String(query.status).toUpperCase() as ReviewStatus;
+    }
+    if (query.targetRole && query.targetRole !== 'ALL') {
+      where.targetRole = String(query.targetRole).toUpperCase() as any;
+    }
+    if (query.search && query.search.trim()) {
+      const s = query.search.trim();
+      where.OR = [
+        { comment: { contains: s, mode: 'insensitive' } },
+        { reviewer: { fullName: { contains: s, mode: 'insensitive' } } },
+        { targetUser: { fullName: { contains: s, mode: 'insensitive' } } },
+        { listing: { name: { contains: s, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [items, total, publishedCount, hiddenCount, moderatedCount] = await Promise.all([
+      prisma.review.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip,
+        include: {
+          reviewer: { select: { id: true, fullName: true, role: true } },
+          targetUser: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+              farmerProfile: { select: { farmName: true } },
+            },
+          },
+          listing: { select: { id: true, name: true } },
+          order: { select: { id: true, status: true } },
+          moderatedBy: { select: { id: true, fullName: true } },
+        },
+      }),
+      prisma.review.count({ where }),
+      prisma.review.count({ where: { status: ReviewStatus.PUBLISHED } }),
+      prisma.review.count({ where: { status: ReviewStatus.HIDDEN } }),
+      prisma.review.count({ where: { status: ReviewStatus.MODERATED } }),
+    ]);
+
+    return {
+      items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+      counts: {
+        published: publishedCount,
+        hidden: hiddenCount,
+        moderated: moderatedCount,
+      },
+    };
+  }
+
   /** Direct admin review visibility moderation (for published review cleanup) */
   static async moderateReview(
     adminId: string,
@@ -721,31 +795,40 @@ export class ReportService {
     status: 'PUBLISHED' | 'HIDDEN' | 'MODERATED',
     reason?: string | null
   ) {
+    const normalizedStatus = String(status || '').trim().toUpperCase();
+    if (!['PUBLISHED', 'HIDDEN', 'MODERATED'].includes(normalizedStatus)) {
+      throw new ValidationError('Invalid review status. Expected PUBLISHED, HIDDEN, or MODERATED.', 'status');
+    }
+
     const existing = await prisma.review.findUnique({ where: { id: reviewId } });
     if (!existing) {
       throw new NotFoundError('review', 'RATING_NOT_FOUND');
     }
 
+    const safeAdminId = sanitizeActorId(adminId);
     const updated = await prisma.$transaction(async (tx) => {
       const r = await tx.review.update({
         where: { id: reviewId },
         data: {
-          status: status as ReviewStatus,
-          moderationReason: status === 'PUBLISHED' ? null : (sanitizeDescription(reason) || 'Moderated by administrator'),
-          moderatedById: adminId,
+          status: normalizedStatus as ReviewStatus,
+          moderationReason:
+            normalizedStatus === 'PUBLISHED'
+              ? null
+              : sanitizeDescription(reason) || 'Moderated by administrator',
+          moderatedById: safeAdminId,
           moderatedAt: new Date(),
         },
       });
 
       await tx.auditLog.create({
         data: {
-          actorId: adminId,
+          actorId: safeAdminId,
           action: AuditAction.MODERATE,
           entityType: 'Review',
           entityId: reviewId,
           previousValue: { status: existing.status },
-          newValue: { status },
-          reason: sanitizeDescription(reason) || `Review status set to ${status}`,
+          newValue: { status: normalizedStatus },
+          reason: sanitizeDescription(reason) || `Review status set to ${normalizedStatus}`,
         },
       });
 

@@ -31,6 +31,7 @@ import {
   getModerationReports,
   getModerationReportDetail,
   moderateReportAction,
+  getModerationReviews,
   moderateReviewAction,
   getSupportTickets,
   updateSupportTicket,
@@ -116,6 +117,7 @@ router.get('/audit-logs', getAuditLogs);
 router.get('/moderation/reports', getModerationReports);
 router.get('/moderation/reports/:reportId', getModerationReportDetail);
 router.patch('/moderation/reports/:reportId', moderateReportAction);
+router.get('/moderation/reviews', getModerationReviews);
 router.patch('/moderation/reviews/:reviewId', moderateReviewAction);
 
 // Support Tickets Triage & Reply Queue

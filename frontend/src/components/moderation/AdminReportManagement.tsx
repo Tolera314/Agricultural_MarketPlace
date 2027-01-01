@@ -12,6 +12,7 @@ import {
   Loader2,
   ExternalLink,
   History,
+  RefreshCw,
 } from 'lucide-react';
 import Link from 'next/link';
 import { adminApi } from '@/lib/adminApi';
@@ -30,8 +31,9 @@ const STATUS_BADGES: Record<string, string> = {
 
 export function AdminReportManagement() {
   const [reports, setReports] = useState<any[]>([]);
-  const [counts, setCounts] = useState({ pending: 0, underReview: 0 });
+  const [counts, setCounts] = useState({ pending: 0, underReview: 0, resolved: 0, dismissed: 0 });
   const [page, setPage] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +68,13 @@ export function AdminReportManagement() {
         limit: 15,
       });
       setReports(data.items || []);
-      setCounts(data.counts || { pending: 0, underReview: 0 });
+      setCounts({
+        pending: data.counts?.pending ?? 0,
+        underReview: data.counts?.underReview ?? 0,
+        resolved: data.counts?.resolved ?? 0,
+        dismissed: data.counts?.dismissed ?? 0,
+      });
+      setTotalItems(data.total ?? (data.items || []).length);
       setTotalPages(data.totalPages || 1);
     } catch (err: any) {
       setError(getHumanReadableErrorMessage(err, 'Unable to load moderation queue.'));
@@ -101,6 +109,16 @@ export function AdminReportManagement() {
     action?: any;
   }) {
     if (!selectedId || acting) return;
+    const actionName = payload.action || 'NONE';
+    if (
+      actionName !== 'NONE' &&
+      actionName !== 'DISMISS' &&
+      (payload.status ?? 'RESOLVED') === 'RESOLVED' &&
+      !resolutionNote.trim()
+    ) {
+      setActionError('Please enter a brief moderation decision note before applying this enforcement action.');
+      return;
+    }
     setActing(true);
     setActionError(null);
     setActionSuccess(null);
@@ -124,7 +142,7 @@ export function AdminReportManagement() {
   return (
     <div className="space-y-6">
       {/* Header Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4">
           <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Pending Review</div>
           <div className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">{counts.pending}</div>
@@ -133,11 +151,24 @@ export function AdminReportManagement() {
           <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Under Investigation</div>
           <div className="mt-1 text-2xl font-bold text-sky-600 dark:text-sky-400">{counts.underReview}</div>
         </div>
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 flex items-center gap-3">
-          <ShieldAlert className="h-7 w-7 text-emerald-700 dark:text-emerald-400 shrink-0" />
-          <div className="text-xs text-zinc-600 dark:text-zinc-300">
-            All safety reports remain strictly confidential and never reduce ratings automatically.
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4">
+          <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Resolved</div>
+          <div className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">{counts.resolved}</div>
+        </div>
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Dismissed</div>
+            <div className="mt-1 text-2xl font-bold text-zinc-700 dark:text-zinc-300">{counts.dismissed}</div>
           </div>
+          <button
+            type="button"
+            onClick={() => void loadReports()}
+            disabled={loading}
+            title="Refresh Moderation Queue"
+            className="p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:border-emerald-500 text-zinc-600 dark:text-zinc-300 cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
@@ -299,7 +330,8 @@ export function AdminReportManagement() {
         <PaginationBar
           page={page}
           totalPages={totalPages}
-          pageSize={20}
+          totalItems={totalItems}
+          pageSize={15}
           loading={loading}
           itemLabel="reports"
           onPageChange={(next) => setPage(next)}
@@ -521,10 +553,22 @@ export function AdminReportManagement() {
                             type="button"
                             disabled={acting}
                             onClick={() => executeModeration({ action: 'SUSPEND_WORKER', status: 'RESOLVED' })}
-                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-medium hover:bg-rose-700"
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-medium hover:bg-rose-700 cursor-pointer"
                           >
                             <Ban className="h-3.5 w-3.5" />
                             Suspend Worker
+                          </button>
+                        )}
+
+                        {rep.reportedUser?.role === 'BUYER' && rep.reportedUser?.isActive !== false && (
+                          <button
+                            type="button"
+                            disabled={acting}
+                            onClick={() => executeModeration({ action: 'DEACTIVATE_BUYER', status: 'RESOLVED' })}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 text-white text-xs font-medium hover:bg-rose-700 cursor-pointer"
+                          >
+                            <Ban className="h-3.5 w-3.5" />
+                            Deactivate Buyer
                           </button>
                         )}
 
