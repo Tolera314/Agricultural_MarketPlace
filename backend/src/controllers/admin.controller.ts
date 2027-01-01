@@ -502,6 +502,22 @@ export async function moderateReportAction(req: Request, res: Response, next: Ne
   }
 }
 
+export async function getModerationReviews(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { status, targetRole, search, page, limit } = req.query as Record<string, string | undefined>;
+    const data = await ReportService.listAdminReviews({
+      ...(status ? { status } : {}),
+      ...(targetRole ? { targetRole } : {}),
+      ...(search ? { search } : {}),
+      ...(page ? { page: Number(page) } : {}),
+      ...(limit ? { limit: Number(limit) } : {}),
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function moderateReviewAction(req: Request, res: Response, next: NextFunction) {
   try {
     const rawId = req.params.reviewId;

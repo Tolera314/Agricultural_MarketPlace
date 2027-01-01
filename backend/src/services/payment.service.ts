@@ -821,6 +821,9 @@ export async function finalizePaymentSuccess(txRef: string, gatewayResponse?: an
         ? [order]
         : [];
     for (const target of targets) {
+      if ((target as any).requiresDelivery === false) {
+        continue;
+      }
       if (target.tradeType === 'INTERCITY' || target.fulfillmentType === 'INTERCITY_BULK' || target.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
         try {
           await shipmentService.createShipmentFromOrder(target.id);
@@ -976,6 +979,9 @@ async function finalizePaymentSuccessById(orderId: string, txRef: string, gatewa
         ? [order]
         : [];
     for (const target of targets) {
+      if ((target as any).requiresDelivery === false) {
+        continue;
+      }
       if (target.tradeType === 'INTERCITY' || target.fulfillmentType === 'INTERCITY_BULK' || target.fulfillmentType === 'INTERCITY_CONSOLIDATED') {
         try {
           await shipmentService.createShipmentFromOrder(target.id);

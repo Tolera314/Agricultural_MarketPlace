@@ -130,3 +130,17 @@ test('Mobile notification bell dropdown includes See more, Mark all read, and ro
   assert.match(screenSrc, /markAllRead/);
   assert.match(screenSrc, /resolveMobileNotificationRoute/);
 });
+
+test('Mobile buyer checkout supports optional Delivery needed toggle and Free Self-Pickup pricing', () => {
+  const checkoutSrc = fs.readFileSync(path.join(MOB_SRC, 'app', '(buyer)', 'checkout.tsx'), 'utf8');
+  const buyerApiSrc = fs.readFileSync(path.join(MOB_SRC, 'services', 'buyerApi.ts'), 'utf8');
+  const typesSrc = fs.readFileSync(path.join(MOB_SRC, 'types', 'index.ts'), 'utf8');
+
+  assert.match(checkoutSrc, /requiresDelivery/);
+  assert.match(checkoutSrc, /Delivery needed/);
+  assert.match(checkoutSrc, /Free Self-Pickup/);
+  assert.match(checkoutSrc, /Free \(ETB 0\)/);
+  assert.match(checkoutSrc, /Customer Farm Self-Pickup/);
+  assert.match(buyerApiSrc, /requiresDelivery\?: boolean/);
+  assert.match(typesSrc, /requiresDelivery\?: boolean/);
+});

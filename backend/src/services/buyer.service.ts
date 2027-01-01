@@ -728,8 +728,10 @@ export async function calculateCheckout(
   items: { listingId: string; quantity: number }[],
   deliveryAddressId?: string,
   destinationInfo?: { destinationCity?: string | undefined; destinationLat?: number | undefined; destinationLng?: number | undefined },
-  buyerId?: string
+  buyerId?: string,
+  options?: { requiresDelivery?: boolean | undefined }
 ) {
+  const requiresDelivery = options?.requiresDelivery !== false;
   if (!Array.isArray(items) || items.length === 0) {
     throw new ValidationError('At least one product item is required to calculate checkout.', 'items');
   }
@@ -742,6 +744,7 @@ export async function calculateCheckout(
     lat: number;
     lng: number;
   } | null = null;
+  const pickupLocationNames = new Set<string>();
   let totalVolumeM3 = 0;
   let dominantHandling: any = 'STANDARD_DRY';
 
@@ -825,6 +828,16 @@ export async function calculateCheckout(
     ) {
       dominantHandling = 'FRAGILE_PERISHABLE';
     }
+
+    const farmLabel =
+      listing.farmerProfile?.farmName ||
+      listing.farmer?.fullName ||
+      'Farm Pickup Point';
+    const farmRegion =
+      listing.farmerProfile?.market?.city?.name ||
+      listing.farmerProfile?.region ||
+      '';
+    pickupLocationNames.add(farmRegion ? `${farmLabel} (${farmRegion})` : farmLabel);
 
     if (!firstListingOrigin) {
       const originCityFromMarket = listing.farmerProfile?.market?.city?.name || listing.farmerProfile?.region || undefined;
@@ -914,8 +927,11 @@ export async function calculateCheckout(
   const isSameCity = originGeo.cityName.trim().toLowerCase() === destGeo.cityName.trim().toLowerCase();
   const estDistKm = haversineKm(originGeo.lat, originGeo.lng, destGeo.latitude, destGeo.longitude);
 
-  // Trigger centralized fulfillment engine when cross-city, bulk (>300kg), or distance significant
-  if (!isSameCity || totalWeightKg > 300 || estDistKm >= 50 || (verifiedItems.some((i) => i.intercityEligible) && !isSameCity)) {
+  // Trigger centralized fulfillment engine ONLY when buyer requests platform delivery
+  if (
+    requiresDelivery &&
+    (!isSameCity || totalWeightKg > 300 || estDistKm >= 50 || (verifiedItems.some((i) => i.intercityEligible) && !isSameCity))
+  ) {
     const decision = await evaluateFulfillmentEligibility({
       originCity: originGeo.cityName,
       destinationCity: destGeo.cityName,
@@ -978,6 +994,7 @@ export async function calculateCheckout(
         marketId: i.marketId,
       })),
       fulfillmentType: fulfillmentType === 'INTERCITY_BULK' ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
+      requiresDelivery,
       intercityRouteId,
       intercityTransportFee: transportFee,
     }),
@@ -990,6 +1007,19 @@ export async function calculateCheckout(
   const discountAmount = pricingBreakdown.discountAmount;
   const totalAmount = pricingBreakdown.totalAmount;
 
+  const pickupLabelList = Array.from(pickupLocationNames);
+  const pickupSummary = {
+    farmsCount: pickupLabelList.length || 1,
+    locations: pickupLabelList,
+    label:
+      pickupLabelList.length > 0
+        ? `Farm Self-Pickup · ${pickupLabelList.slice(0, 2).join(', ')}${pickupLabelList.length > 2 ? ` +${pickupLabelList.length - 2} more` : ''}`
+        : `Farm Self-Pickup (${originGeo.cityName})`,
+    cityName: originGeo.cityName,
+    latitude: originGeo.lat,
+    longitude: originGeo.lng,
+  };
+
   return {
     items: verifiedItems,
     productSubtotal,
@@ -1001,6 +1031,8 @@ export async function calculateCheckout(
     taxAmount,
     discountAmount,
     totalAmount,
+    requiresDelivery,
+    pickupSummary,
     commissionRatePct: pricingBreakdown.commissionRatePct,
     appliedRuleIds: pricingBreakdown.appliedRuleIds,
     fulfillmentType,
@@ -1010,7 +1042,7 @@ export async function calculateCheckout(
     requiresAdminApproval,
     intercityRouteId,
     originCity: originGeo.cityName,
-    destinationCity: destGeo.cityName,
+    destinationCity: requiresDelivery ? destGeo.cityName : originGeo.cityName,
     transportBreakdown,
     currency: settings.platform.currency || 'ETB',
   };
@@ -1021,17 +1053,19 @@ export async function createBuyerOrder(
   ctx: BuyerContext,
   data: {
     items: { listingId: string; quantity: number }[];
-    deliveryAddress: string;
-    deliveryLatitude: number;
-    deliveryLongitude: number;
+    deliveryAddress?: string | undefined;
+    deliveryLatitude?: number | undefined;
+    deliveryLongitude?: number | undefined;
     paymentMethod: string;
     idempotencyKey?: string;
     buyerNotes?: string;
     deliveryAddressId?: string;
     destinationCity?: string;
     quotationToken?: string;
+    requiresDelivery?: boolean | undefined;
   }
 ) {
+  const deliveryNeeded = data.requiresDelivery !== false;
   if (data.idempotencyKey) {
     const existing = await prisma.order.findUnique({
       where: { idempotencyKey: data.idempotencyKey },
@@ -1082,14 +1116,31 @@ export async function createBuyerOrder(
 
   const calc = await calculateCheckout(
     data.items,
-    data.deliveryAddressId,
-    {
-      ...(data.destinationCity !== undefined ? { destinationCity: data.destinationCity } : {}),
-      destinationLat: data.deliveryLatitude,
-      destinationLng: data.deliveryLongitude,
-    },
-    ctx.userId
+    deliveryNeeded ? data.deliveryAddressId : undefined,
+    deliveryNeeded
+      ? {
+          ...(data.destinationCity !== undefined ? { destinationCity: data.destinationCity } : {}),
+          ...(data.deliveryLatitude !== undefined ? { destinationLat: data.deliveryLatitude } : {}),
+          ...(data.deliveryLongitude !== undefined ? { destinationLng: data.deliveryLongitude } : {}),
+        }
+      : undefined,
+    ctx.userId,
+    { requiresDelivery: deliveryNeeded }
   );
+
+  const resolvedDeliveryAddress = deliveryNeeded
+    ? String(data.deliveryAddress || '').trim()
+    : String(data.deliveryAddress || '').trim() ||
+      calc.pickupSummary?.label ||
+      'Customer Farm Self-Pickup';
+  const resolvedDeliveryLat =
+    typeof data.deliveryLatitude === 'number' && Number.isFinite(data.deliveryLatitude)
+      ? data.deliveryLatitude
+      : calc.pickupSummary?.latitude ?? 9.0125;
+  const resolvedDeliveryLng =
+    typeof data.deliveryLongitude === 'number' && Number.isFinite(data.deliveryLongitude)
+      ? data.deliveryLongitude
+      : calc.pickupSummary?.longitude ?? 38.7636;
 
   if (!calc.isFulfillable || calc.fulfillmentType === 'UNFULFILLABLE') {
     throw new BusinessRuleError(
@@ -1241,12 +1292,13 @@ export async function createBuyerOrder(
         farmerId: singleFarmerId,
         isParentOrder: isMultiFarmerCheckout,
         tradeType: isIntercity ? 'INTERCITY' : 'LOCAL',
+        requiresDelivery: deliveryNeeded,
         fulfillmentType: isIntercity ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
         status: initialOrderStatus as any,
         intercityRouteId: calc.intercityRouteId || null,
-        deliveryAddress: data.deliveryAddress,
-        deliveryLatitude: data.deliveryLatitude,
-        deliveryLongitude: data.deliveryLongitude,
+        deliveryAddress: resolvedDeliveryAddress,
+        deliveryLatitude: resolvedDeliveryLat,
+        deliveryLongitude: resolvedDeliveryLng,
         productSubtotal: calc.productSubtotal,
         deliveryFee: calc.deliveryFee,
         transportFee: calc.transportFee || 0,
@@ -1346,12 +1398,13 @@ export async function createBuyerOrder(
             farmerId: share.farmerId,
             isParentOrder: false,
             tradeType: isIntercity ? 'INTERCITY' : 'LOCAL',
+            requiresDelivery: deliveryNeeded,
             fulfillmentType: isIntercity ? 'INTERCITY_BULK' : 'LOCAL_DELIVERY',
             status: initialOrderStatus as any,
             intercityRouteId: calc.intercityRouteId || null,
-            deliveryAddress: data.deliveryAddress,
-            deliveryLatitude: data.deliveryLatitude,
-            deliveryLongitude: data.deliveryLongitude,
+            deliveryAddress: resolvedDeliveryAddress,
+            deliveryLatitude: resolvedDeliveryLat,
+            deliveryLongitude: resolvedDeliveryLng,
             productSubtotal: share.productSubtotal,
             deliveryFee: share.deliveryFee,
             transportFee: share.transportFee,
@@ -1425,6 +1478,20 @@ export async function createBuyerOrder(
         : [createdOrder];
 
     for (const targetOrder of fulfillmentOrders) {
+      if ((targetOrder as any).requiresDelivery === false || !deliveryNeeded) {
+        if (targetOrder.deliveryOtp) {
+          NotificationService.notifyUserLogisticsEvent({
+            userId: ctx.userId,
+            title: `Self-Pickup Order Confirmed (#${targetOrder.id.slice(-6).toUpperCase()})`,
+            message: `Your farm self-pickup order #${targetOrder.id.slice(-6).toUpperCase()} is confirmed (ETB 0 delivery). Pickup verification code: ${targetOrder.deliveryOtp}. Present this code when collecting directly from the farm.`,
+            type: 'ORDER_CONFIRMED_OTP',
+            metadata: { orderId: targetOrder.id, isDeliveryOtp: true },
+            sendSms: true,
+            sendEmail: true,
+          });
+        }
+        continue;
+      }
       if (targetOrder.tradeType === 'INTERCITY' || targetOrder.fulfillmentType === 'INTERCITY_BULK') {
         try {
           await shipmentService.createShipmentFromOrder(targetOrder.id);
@@ -1453,7 +1520,9 @@ export async function createBuyerOrder(
       NotificationService.notifyUserLogisticsEvent({
         userId: fg.farmerId,
         title: `New Confirmed Order (#${createdOrder.id.slice(-6).toUpperCase()})`,
-        message: `A buyer placed a confirmed Cash-on-Delivery order (#${createdOrder.id.slice(-6).toUpperCase()}). Please prepare produce for courier pickup.`,
+        message: deliveryNeeded
+          ? `A buyer placed a confirmed Cash-on-Delivery order (#${createdOrder.id.slice(-6).toUpperCase()}). Please prepare produce for courier pickup.`
+          : `A buyer placed a confirmed Farm Self-Pickup order (#${createdOrder.id.slice(-6).toUpperCase()}). Please pack the produce for direct customer collection (no courier needed).`,
         type: 'ORDER_NEW_COD',
         metadata: { orderId: createdOrder.id },
         sendSms: true,
@@ -1564,6 +1633,7 @@ function formatBuyerOrderRecord(o: any) {
     totalAmount: Number(o.totalAmount),
     paymentMethod: o.paymentMethod,
     paymentStatus: o.paymentStatus,
+    requiresDelivery: o.requiresDelivery !== false,
     fulfillmentType: o.fulfillmentType,
     transportFee: Number(o.transportFee || 0),
     loadingFee: Number(o.loadingFee || 0),

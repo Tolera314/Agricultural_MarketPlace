@@ -26,10 +26,14 @@ export default function AdminOrdersPage() {
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [tradeTypeFilter, setTradeTypeFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('');
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
+  const [nextStatusInput, setNextStatusInput] = useState('');
+  const [statusReasonInput, setStatusReasonInput] = useState('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
@@ -41,6 +45,7 @@ export default function AdminOrdersPage() {
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await adminApi.getOrdersPaginated({
         search: search || undefined,
@@ -52,7 +57,7 @@ export default function AdminOrdersPage() {
       setOrders(res.items || []);
       setMeta(res.meta);
     } catch (err: any) {
-      console.error('Failed to load orders:', err);
+      setLoadError(err?.message || 'Failed to load marketplace orders.');
     } finally {
       setLoading(false);
     }
@@ -108,8 +113,38 @@ export default function AdminOrdersPage() {
     try {
       const details = await adminApi.getOrderById(orderId);
       setSelectedOrder(details);
+      const firstAllowed = Array.isArray(details?.allowedNextStatuses) ? details.allowedNextStatuses[0] || '' : '';
+      setNextStatusInput(firstAllowed);
+      setStatusReasonInput('');
     } catch (err: any) {
       setErrorMessage(err?.message || 'Failed to fetch order details.');
+    }
+  };
+
+  const handleDetailStatusTransition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !nextStatusInput || updatingStatus) return;
+    setUpdatingStatus(true);
+    setErrorMessage(null);
+    try {
+      await adminApi.updateOrderStatus(
+        selectedOrder.id,
+        nextStatusInput,
+        statusReasonInput.trim() || `Administrative transition to ${nextStatusInput}`
+      );
+      setActionMessage(`Order updated to ${nextStatusInput}.`);
+      setTimeout(() => setActionMessage(null), 3000);
+      setStatusReasonInput('');
+      await fetchOrders();
+      const refreshed = await adminApi.getOrderById(selectedOrder.id).catch(() => null);
+      if (refreshed) {
+        setSelectedOrder(refreshed);
+        setNextStatusInput(refreshed?.allowedNextStatuses?.[0] || '');
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Failed to update order status.');
+    } finally {
+      setUpdatingStatus(false);
     }
   };
 
@@ -168,22 +203,37 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      {loadError && (
+        <div className="p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-800 dark:text-rose-300 rounded-xl flex items-center justify-between gap-2">
+          <span>{loadError}</span>
+          <button type="button" onClick={fetchOrders} className="underline cursor-pointer">
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex-1 relative">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
           <input
             type="text"
-            placeholder="Search by order ID, buyer name, or address..."
+            placeholder="Search by order ID, buyer name, phone, or address..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
           />
         </div>
 
         <select
           value={tradeTypeFilter}
-          onChange={(e) => setTradeTypeFilter(e.target.value)}
+          onChange={(e) => {
+            setTradeTypeFilter(e.target.value);
+            setPage(1);
+          }}
           className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
         >
           <option value="ALL">All Trade Types</option>
@@ -193,17 +243,26 @@ export default function AdminOrdersPage() {
 
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
           className="px-3 py-2 text-xs bg-white dark:bg-[#0A2218] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5] focus:outline-none focus:border-[#10B981]"
         >
           <option value="">All Statuses</option>
+          <option value="DRAFT">Draft</option>
+          <option value="PENDING_PAYMENT">Pending Payment</option>
+          <option value="PENDING_APPROVAL">Pending Approval</option>
+          <option value="APPROVED">Approved</option>
           <option value="CONFIRMED">Confirmed</option>
           <option value="PREPARING">Preparing</option>
           <option value="READY_FOR_PICKUP">Ready For Pickup</option>
           <option value="IN_TRANSIT">In Transit / Shipped</option>
+          <option value="PARTIALLY_DELIVERED">Partially Delivered</option>
           <option value="DELIVERED">Delivered</option>
-          <option value="PENDING_APPROVAL">Pending Approval</option>
+          <option value="DISPUTED">Disputed</option>
           <option value="CANCELLED">Cancelled</option>
+          <option value="REFUNDED">Refunded</option>
         </select>
       </div>
 
@@ -243,7 +302,7 @@ export default function AdminOrdersPage() {
                       <div className="font-bold text-[#142E24] dark:text-[#E2EAE5] font-mono">
                         #{o.id.slice(0, 8)}
                       </div>
-                      <div className="mt-0.5">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             o.tradeType === 'INTERCITY'
@@ -253,6 +312,16 @@ export default function AdminOrdersPage() {
                         >
                           {o.tradeType}
                         </span>
+                        {o.requiresDelivery === false && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                            Self-Pickup
+                          </span>
+                        )}
+                        {o.isParentOrder && o.childOrdersCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
+                            {o.childOrdersCount} farms
+                          </span>
+                        )}
                       </div>
                     </td>
 
@@ -293,7 +362,7 @@ export default function AdminOrdersPage() {
                     </td>
 
                     <td className="px-4 py-3.5 text-gray-600 dark:text-gray-400">
-                      {o.assignedWorker || 'Unassigned'}
+                      {o.requiresDelivery === false ? 'Customer Pickup' : o.assignedWorker || 'Unassigned'}
                     </td>
 
                     <td className="px-5 py-3.5 text-right">
@@ -386,33 +455,154 @@ export default function AdminOrdersPage() {
                 <p className="text-gray-400 font-medium">Buyer Contact</p>
                 <p className="font-bold text-gray-800 dark:text-gray-200 mt-0.5">{selectedOrder.buyer.fullName}</p>
                 <p className="text-gray-600 dark:text-gray-400">{selectedOrder.buyer.phone}</p>
+                {selectedOrder.buyer.email && (
+                  <p className="text-gray-500 text-[11px]">{selectedOrder.buyer.email}</p>
+                )}
               </div>
               <div>
-                <p className="text-gray-400 font-medium">Delivery Destination</p>
+                <p className="text-gray-400 font-medium">
+                  {selectedOrder.requiresDelivery === false ? 'Fulfillment Mode (Customer Pickup)' : 'Delivery Destination'}
+                </p>
                 <p className="font-semibold text-gray-800 dark:text-gray-200 mt-0.5">{selectedOrder.deliveryAddress}</p>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  Status: <span className="font-bold">{selectedOrder.status}</span> · Payment:{' '}
+                  <span className="font-bold">{selectedOrder.paymentMethod}</span> ({selectedOrder.paymentStatus})
+                </p>
+                {selectedOrder.payment?.chapaTxRef && (
+                  <p className="text-[11px] text-gray-500 font-mono">Ref: {selectedOrder.payment.chapaTxRef}</p>
+                )}
               </div>
             </div>
 
+            {Array.isArray(selectedOrder.allowedNextStatuses) && selectedOrder.allowedNextStatuses.length > 0 && (
+              <form
+                onSubmit={handleDetailStatusTransition}
+                className="p-4 rounded-2xl border border-[#DCE8E0] dark:border-[#1E3A2F] bg-[#F8FBF9] dark:bg-[#0A2218] space-y-3"
+              >
+                <div className="text-xs font-bold text-[#142E24] dark:text-[#E2EAE5]">
+                  Administrative Status Transition
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={nextStatusInput}
+                    onChange={(e) => setNextStatusInput(e.target.value)}
+                    className="px-3 py-2 text-xs bg-white dark:bg-[#071912] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5]"
+                  >
+                    {selectedOrder.allowedNextStatuses.map((s: string) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={statusReasonInput}
+                    onChange={(e) => setStatusReasonInput(e.target.value)}
+                    placeholder="Reason recorded in audit log..."
+                    className="flex-1 px-3 py-2 text-xs bg-white dark:bg-[#071912] border border-[#E3EAE5] dark:border-[#163D2F] rounded-xl text-[#142E24] dark:text-[#E2EAE5]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={updatingStatus || !nextStatusInput}
+                    className="px-4 py-2 rounded-xl bg-[#075C3B] hover:bg-[#05482E] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    {updatingStatus ? 'Saving...' : 'Update Status'}
+                  </button>
+                </div>
+              </form>
+            )}
+
             <div>
               <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                Order Items (Agreed Price Snapshots)
+                Order Items ({(selectedOrder.items || []).length})
               </h4>
               <div className="divide-y divide-gray-100 dark:divide-[#143427] border border-gray-100 dark:border-[#143427] bg-white dark:bg-[#0E1C17] rounded-xl overflow-hidden">
-                {selectedOrder.items.map((item: any) => (
-                  <div key={item.id} className="p-3 flex items-center justify-between text-xs">
+                {(selectedOrder.items || []).map((item: any) => (
+                  <div key={item.id} className="p-3 flex items-center justify-between text-xs gap-3">
                     <div>
-                      <p className="font-bold text-gray-800 dark:text-gray-200">{item.listingSnapshot?.name || 'Produce'}</p>
+                      <p className="font-bold text-gray-800 dark:text-gray-200">
+                        {item.listing?.name || item.listingSnapshot?.name || 'Produce'}
+                      </p>
                       <p className="text-gray-400 text-[11px]">
                         Qty: {Number(item.quantity)} · Frozen Unit Price: ETB {Number(item.agreedUnitPrice).toLocaleString()}
+                        {item.listing?.farmer?.farmerProfile?.farmName
+                          ? ` · Farm: ${item.listing.farmer.farmerProfile.farmName}`
+                          : ''}
                       </p>
                     </div>
-                    <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                    <div className="font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
                       ETB {Number(item.subtotal).toLocaleString()}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
+
+            {Array.isArray(selectedOrder.childOrders) && selectedOrder.childOrders.length > 0 && (
+              <div>
+                <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                  Vendor Fulfillment Sub-Orders ({selectedOrder.childOrders.length})
+                </h4>
+                <div className="space-y-2">
+                  {selectedOrder.childOrders.map((child: any) => (
+                    <div
+                      key={child.id}
+                      className="p-3 rounded-xl border border-gray-100 dark:border-[#143427] bg-white dark:bg-[#0E1C17] text-xs flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <p className="font-bold text-gray-800 dark:text-gray-200">
+                          #{child.id.slice(0, 8)} ·{' '}
+                          {child.items?.[0]?.listing?.farmer?.farmerProfile?.farmName ||
+                            child.items?.[0]?.listing?.farmer?.fullName ||
+                            'Vendor Order'}
+                        </p>
+                        <p className="text-[11px] text-gray-500">
+                          Status: {child.status} · Worker: {child.deliveryJob?.worker?.fullName || 'Unassigned'}
+                        </p>
+                      </div>
+                      <div className="font-bold text-emerald-700 dark:text-emerald-400">
+                        ETB {Number(child.totalAmount).toLocaleString()}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedOrder.deliveryJob && (
+              <div className="p-3.5 rounded-xl border border-gray-100 dark:border-[#143427] bg-white dark:bg-[#0E1C17] text-xs space-y-1.5">
+                <div className="font-bold text-gray-700 dark:text-gray-200 flex items-center justify-between">
+                  <span>Delivery Job · {selectedOrder.deliveryJob.status}</span>
+                  <span>
+                    {selectedOrder.deliveryJob.worker
+                      ? `${selectedOrder.deliveryJob.worker.fullName} (${selectedOrder.deliveryJob.worker.phone})`
+                      : 'No courier assigned'}
+                  </span>
+                </div>
+                {Array.isArray(selectedOrder.deliveryJob.events) && selectedOrder.deliveryJob.events.length > 0 && (
+                  <div className="text-[11px] text-gray-500 space-y-0.5 pt-1">
+                    {selectedOrder.deliveryJob.events.slice(0, 5).map((ev: any) => (
+                      <div key={ev.id}>
+                        • {ev.status}: {ev.notes || 'Update'} ({new Date(ev.occurredAt).toLocaleString()})
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {Array.isArray(selectedOrder.disputes) && selectedOrder.disputes.length > 0 && (
+              <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/40 dark:bg-rose-950/20 text-xs space-y-1.5">
+                <div className="font-bold text-rose-700 dark:text-rose-300">
+                  Order Disputes ({selectedOrder.disputes.length})
+                </div>
+                {selectedOrder.disputes.map((d: any) => (
+                  <div key={d.id} className="text-[11px] text-gray-700 dark:text-gray-300">
+                    <span className="font-bold">{d.status}</span> · {d.reason}: {d.description}
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="border-t border-gray-100 dark:border-[#143427] pt-3 space-y-1.5 text-xs">
               <div className="flex justify-between text-gray-600 dark:text-gray-400">
@@ -427,11 +617,36 @@ export default function AdminOrdersPage() {
                 <span>Platform Commission:</span>
                 <span>ETB {Number(selectedOrder.platformCommission).toLocaleString()}</span>
               </div>
+              {Number(selectedOrder.payment?.refundAmount || 0) > 0 && (
+                <div className="flex justify-between text-amber-600 dark:text-amber-400 font-semibold">
+                  <span>Refunded Amount:</span>
+                  <span>ETB {Number(selectedOrder.payment.refundAmount).toLocaleString()}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold text-[#142E24] dark:text-[#E6F0EB] pt-1 border-t border-gray-100 dark:border-[#143427]">
                 <span>Total Amount:</span>
                 <span className="text-emerald-600 dark:text-emerald-400">ETB {Number(selectedOrder.totalAmount).toLocaleString()}</span>
               </div>
             </div>
+
+            {Array.isArray(selectedOrder.auditLogs) && selectedOrder.auditLogs.length > 0 && (
+              <div className="pt-2 border-t border-gray-100 dark:border-[#143427] space-y-1.5">
+                <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                  Administrative Audit Trail
+                </h4>
+                {selectedOrder.auditLogs.map((log: any) => (
+                  <div
+                    key={log.id}
+                    className="text-[11px] bg-gray-50 dark:bg-[#0B231A] px-3 py-2 rounded-lg flex items-center justify-between gap-2"
+                  >
+                    <span className="text-gray-700 dark:text-gray-300">
+                      <span className="font-bold">{log.actor?.fullName || 'System'}</span> ({log.action}) — {log.reason || 'Recorded'}
+                    </span>
+                    <span className="text-gray-400 shrink-0">{new Date(log.occurredAt).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </SlideOverDrawer>

@@ -152,10 +152,10 @@ export const farmerApi = {
     return apiFetch('/api/farmer/orders');
   },
 
-  updateOrderStatus(orderId: string, status: string): Promise<any> {
+  updateOrderStatus(orderId: string, status: string, otpCode?: string): Promise<any> {
     return apiFetch(`/api/farmer/orders/${orderId}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(otpCode ? { otpCode } : {}) }),
     });
   },
 

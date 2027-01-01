@@ -1026,6 +1026,7 @@ export async function getFarmerOrders(req: Request, res: Response, next: NextFun
         totalPrice: Number(item.subtotal),
         status: item.order.status,
         tradeType: item.order.tradeType,
+        requiresDelivery: (item.order as any).requiresDelivery !== false,
         fulfillmentType: item.order.fulfillmentType,
         transportFee: Number(item.order.transportFee || 0),
         originCity: item.order.quotationSnapshot?.originCity || activeShipment?.originCityName || null,
@@ -1160,13 +1161,13 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
     const farmerId = req.auth!.sub;
     const rawId = req.params.id;
     const orderId = Array.isArray(rawId) ? rawId[0] : rawId;
-    const { status } = req.body;
+    const { status, otpCode } = req.body;
 
     if (!orderId) {
       return res.status(400).json({ success: false, error: { message: 'Order ID is required.' } });
     }
 
-    const validStatuses = ['PREPARING', 'READY_FOR_PICKUP'];
+    const validStatuses = ['PREPARING', 'READY_FOR_PICKUP', 'DELIVERED'];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
@@ -1201,6 +1202,14 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
       });
     }
 
+    const isSelfPickup = (orderItem.order as any).requiresDelivery === false;
+    if (status === 'DELIVERED' && !isSelfPickup) {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'Only self-pickup orders can be completed directly by the farmer without courier POD.' },
+      });
+    }
+
     const currentStatus = orderItem.order.status;
     if (['PENDING_PAYMENT', 'PENDING_APPROVAL', 'CANCELLED', 'REFUNDED', 'DELIVERED', 'IN_TRANSIT'].includes(currentStatus)) {
       return res.status(409).json({
@@ -1220,20 +1229,53 @@ export async function updateFarmerOrderStatus(req: Request, res: Response, next:
         error: { message: `Order must be CONFIRMED or PREPARING before marking READY_FOR_PICKUP (currently ${currentStatus}).` },
       });
     }
+    if (status === 'DELIVERED') {
+      if (!['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(currentStatus)) {
+        return res.status(409).json({
+          success: false,
+          error: { message: `Self-pickup order must be confirmed/ready before completing handover (currently ${currentStatus}).` },
+        });
+      }
+      if (orderItem.order.deliveryOtp && otpCode !== undefined && String(otpCode).trim() !== orderItem.order.deliveryOtp) {
+        return res.status(400).json({
+          success: false,
+          error: { field: 'otpCode', message: 'Pickup verification code does not match the buyer order code.' },
+        });
+      }
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       const nextOrder = await tx.order.update({
         where: { id: orderId },
-        data: { status: status as any },
+        data: {
+          status: status as any,
+          ...(status === 'DELIVERED' && orderItem.order.paymentMethod === 'CASH_ON_DELIVERY'
+            ? { paymentStatus: 'COMPLETED' }
+            : {}),
+        },
       });
+      if (status === 'DELIVERED' && orderItem.order.paymentMethod === 'CASH_ON_DELIVERY') {
+        await tx.payment.updateMany({
+          where: { orderId },
+          data: { status: 'COMPLETED', paidAt: new Date() },
+        });
+      }
       await syncParentOrderStatus(tx, orderId);
       return nextOrder;
     });
 
     NotificationService.notifyUserLogisticsEvent({
       userId: orderItem.order.buyerId,
-      title: `Order #${orderId.slice(-6).toUpperCase()} ${status.replace(/_/g, ' ')}`,
-      message: `Farmer updated your order (${orderItem.listing.name}) to status ${status.replace(/_/g, ' ')}.`,
+      title:
+        status === 'DELIVERED' && isSelfPickup
+          ? `Self-Pickup Completed (#${orderId.slice(-6).toUpperCase()})`
+          : `Order #${orderId.slice(-6).toUpperCase()} ${status.replace(/_/g, ' ')}`,
+      message:
+        status === 'READY_FOR_PICKUP' && isSelfPickup
+          ? `Your order (${orderItem.listing.name}) is ready for farm pickup!${orderItem.order.deliveryOtp ? ` Present pickup code ${orderItem.order.deliveryOtp} on arrival.` : ''}`
+          : status === 'DELIVERED' && isSelfPickup
+          ? `Your farm self-pickup order (${orderItem.listing.name}) has been handed over and marked completed.`
+          : `Farmer updated your order (${orderItem.listing.name}) to status ${status.replace(/_/g, ' ')}.`,
       type: `ORDER_${status}`,
       metadata: { orderId, status },
       sendSms: true,

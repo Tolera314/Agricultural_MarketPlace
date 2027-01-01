@@ -830,6 +830,7 @@ model Order {
   farmerId            String?
   isParentOrder       Boolean        @default(false)
   tradeType           TradeType      @default(LOCAL)
+  requiresDelivery    Boolean        @default(true)
   status              OrderStatus    @default(DRAFT)
   deliveryAddress     String
   deliveryLatitude    Float

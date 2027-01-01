@@ -31,6 +31,7 @@ export const ORDERED_IDEMPOTENT_MIGRATIONS = [
   'prisma/migrations/20261225_about_content/migration.sql',
   'prisma/migrations/20261226_phase5_indexes_and_constraints/migration.sql',
   'prisma/migrations/20261226_phase6_ledger_withdrawals_child_orders/migration.sql',
+  'prisma/migrations/20270101_add_order_requires_delivery/migration.sql',
 ];
 
 function runPrisma(args, input) {

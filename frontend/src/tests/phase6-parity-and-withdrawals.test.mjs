@@ -229,3 +229,25 @@ test('MapLibre sprite missing resolver and cross-portal NotificationBellMenu wit
     '/dashboard/worker?tab=offers'
   );
 });
+
+test('Web buyer checkout supports optional delivery toggle, self-pickup handover, and real Admin orders/moderation/reports contracts', () => {
+  const buyerPage = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'buyer', 'page.tsx'), 'utf8');
+  const buyerApi = fs.readFileSync(path.join(FE_SRC, 'lib', 'buyerApi.ts'), 'utf8');
+  const buyerOrdersTab = fs.readFileSync(path.join(FE_SRC, 'components', 'buyer', 'BuyerOrdersTab.tsx'), 'utf8');
+  const farmerOrdersPage = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'farmer', 'orders', 'page.tsx'), 'utf8');
+  const adminOrdersPage = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'admin', 'orders', 'page.tsx'), 'utf8');
+  const adminModPage = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'admin', 'moderation', 'page.tsx'), 'utf8');
+  const adminReportsPage = fs.readFileSync(path.join(FE_SRC, 'app', 'dashboard', 'admin', 'reports', 'page.tsx'), 'utf8');
+
+  assert.match(buyerApi, /requiresDelivery\?: boolean/);
+  assert.match(buyerPage, /Delivery needed/);
+  assert.match(buyerPage, /Free \(ETB 0\)/);
+  assert.match(buyerPage, /requiresDelivery/);
+  assert.match(buyerOrdersTab, /Self-Pickup/);
+  assert.match(farmerOrdersPage, /Self-Pickup/i);
+  assert.match(farmerOrdersPage, /Complete Pickup/);
+  assert.match(adminOrdersPage, /requiresDelivery/);
+  assert.match(adminOrdersPage, /allowedNextStatuses/);
+  assert.match(adminModPage, /AdminReviewModeration/);
+  assert.match(adminReportsPage, /statusBreakdown/);
+});

@@ -256,13 +256,22 @@ export async function handleGetCategories(req: Request, res: Response, next: Nex
 // ─── Checkout Calculation ─────────────────────────────────────
 export async function handleCalculateCheckout(req: Request, res: Response, next: NextFunction) {
   try {
-    const { items, deliveryAddressId, destinationCity, destinationLat, destinationLng } = req.body;
+    const {
+      items,
+      deliveryAddressId,
+      destinationCity,
+      destinationLat,
+      destinationLng,
+      requiresDelivery,
+    } = req.body;
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({
         success: false,
         error: { message: 'Items array is required for checkout calculation.' },
       });
     }
+
+    const deliveryNeeded = requiresDelivery === undefined ? true : Boolean(requiresDelivery);
 
     const calculation = await calculateCheckout(
       items,
@@ -272,7 +281,8 @@ export async function handleCalculateCheckout(req: Request, res: Response, next:
         ...(typeof destinationLat === 'number' ? { destinationLat } : {}),
         ...(typeof destinationLng === 'number' ? { destinationLng } : {}),
       },
-      req.auth?.sub
+      req.auth?.sub,
+      { requiresDelivery: deliveryNeeded }
     );
     return res.json({ success: true, data: calculation });
   } catch (err: any) {
@@ -338,6 +348,7 @@ export async function handleCreateOrder(req: Request, res: Response, next: NextF
       deliveryAddressId,
       destinationCity,
       quotationToken,
+      requiresDelivery,
     } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
@@ -347,24 +358,27 @@ export async function handleCreateOrder(req: Request, res: Response, next: NextF
       });
     }
 
-    if (!deliveryAddress || typeof deliveryAddress !== 'string') {
+    const deliveryNeeded = requiresDelivery === undefined ? true : Boolean(requiresDelivery);
+
+    if (deliveryNeeded && (!deliveryAddress || typeof deliveryAddress !== 'string' || !deliveryAddress.trim())) {
       return res.status(400).json({
         success: false,
-        error: { message: 'Delivery address is required.' },
+        error: { message: 'Delivery address is required when delivery is requested.' },
       });
     }
 
     const result = await createBuyerOrder(ctx, {
       items,
-      deliveryAddress,
-      deliveryLatitude: typeof deliveryLatitude === 'number' ? deliveryLatitude : 9.0125,
-      deliveryLongitude: typeof deliveryLongitude === 'number' ? deliveryLongitude : 38.7636,
+      deliveryAddress: typeof deliveryAddress === 'string' ? deliveryAddress : '',
+      ...(typeof deliveryLatitude === 'number' ? { deliveryLatitude } : {}),
+      ...(typeof deliveryLongitude === 'number' ? { deliveryLongitude } : {}),
       paymentMethod: paymentMethod || 'CHAPA',
       idempotencyKey,
       buyerNotes,
       deliveryAddressId,
       destinationCity,
       quotationToken,
+      requiresDelivery: deliveryNeeded,
     });
 
     return res.status(result.duplicatePrevented ? 200 : 201).json({

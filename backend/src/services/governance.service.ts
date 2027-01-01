@@ -253,10 +253,17 @@ export interface OrderPricingBreakdown {
 export async function calculateOrderPricingBreakdown(params: {
   items: PricedLineInput[];
   fulfillmentType: 'LOCAL_DELIVERY' | 'INTERCITY_BULK';
+  requiresDelivery?: boolean | undefined;
   intercityRouteId?: string | null | undefined;
   intercityTransportFee?: number | undefined;
 }): Promise<OrderPricingBreakdown> {
-  const { items, fulfillmentType, intercityRouteId, intercityTransportFee = 0 } = params;
+  const {
+    items,
+    fulfillmentType,
+    requiresDelivery = true,
+    intercityRouteId,
+    intercityTransportFee = 0,
+  } = params;
   const productSubtotal = Number(items.reduce((sum, item) => sum + Number(item.subtotal || 0), 0).toFixed(2));
 
   let activeRules: Array<{
@@ -354,9 +361,11 @@ export async function calculateOrderPricingBreakdown(params: {
     }
   }
 
-  // 2. Delivery Fee
+  // 2. Delivery Fee (0 ETB when buyer selects farm self-pickup / delivery not required)
   let deliveryFee = 0;
-  if (fulfillmentType === 'INTERCITY_BULK') {
+  if (requiresDelivery === false) {
+    deliveryFee = 0;
+  } else if (fulfillmentType === 'INTERCITY_BULK') {
     deliveryFee = Number(intercityTransportFee.toFixed(2));
     if (deliveryFee === 0) {
       const intercityRule = pickBestScopedRule('INTERCITY_FEE');
